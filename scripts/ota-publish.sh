@@ -15,5 +15,10 @@ esac
 [ -z "$(git status --porcelain --untracked-files=no)" ] || { echo "refusing: uncommitted changes"; exit 1; }
 git fetch -q origin "$branch"
 [ "$(git rev-parse HEAD)" = "$(git rev-parse "origin/$branch")" ] || { echo "refusing: HEAD is not origin/$branch (push or pull first)"; exit 1; }
+if [ "$branch" = "native-3.1" ]; then
+  # 3.1+ installs only updates signed with our key, served by our own server (not Expo).
+  echo "publishing $branch @ $(git rev-parse --short HEAD) → updates.onlymonkes.app channel production, runtime $runtime (signed)"
+  exec node scripts/ota-publish-signed.mjs --channel production --message "$msg"
+fi
 echo "publishing $branch @ $(git rev-parse --short HEAD) → channel production, runtime $runtime"
 exec npx eas update --branch production --environment production --platform android --message "$msg" --non-interactive
