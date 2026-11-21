@@ -77,6 +77,8 @@ export function setNotificationReplyHandler(fn: (text: string) => void): void {
 // app open sees that popup directly — the push notification for the same
 // event is redundant and gets dismissed on arrival if the app is
 // foregrounded, in the receipt listener below.
+const AK_LAST_DM_PUSH = "last_dm_push_opened_v1";
+
 const POPUP_BACKED_NOTIFICATION_TYPES = new Set([
   "banana_bet_open",
   "banana_bet_settled",
@@ -84,9 +86,32 @@ const POPUP_BACKED_NOTIFICATION_TYPES = new Set([
   "live_room_invite",
 ]);
 
-async function handleBananaBetNotificationData(data: Record<string, unknown> | undefined): Promise<void> {
+async function handleBananaBetNotificationData(data: Record<string, unknown> | undefined, responseId?: string): Promise<void> {
   if (!data || typeof data.type !== "string") return;
   const { useAppStore } = await import("@/store/appStore");
+  if (data.type === "dm") {
+    // 2026-11-21: tapping a DM push opens that DM (the bot sends the sender's
+    // inbox id as `from`; older bots only the name → the Messages list). Before
+    // login the route waits like a deep link and opens once chat is ready.
+    const from = typeof data.from === "string" && /^[0-9a-f]{64}$/i.test(data.from) ? data.from.toLowerCase() : null;
+    const route = from ? `/dm/${from}` : "/dms";
+    // Android can report the push that launched the app again on later normal
+    // launches — open each one once, or every start would jump into an old DM.
+    if (responseId) {
+      const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
+      if (await AsyncStorage.getItem(AK_LAST_DM_PUSH).catch(() => null) === responseId) return;
+      await AsyncStorage.setItem(AK_LAST_DM_PUSH, responseId).catch(() => {});
+    }
+    const { wallet, myInboxId } = useAppStore.getState();
+    if (wallet && myInboxId) {
+      const { router } = await import("expo-router");
+      router.push(route as any);
+    } else {
+      const { holdLink } = await import("@/lib/deepLinks");
+      holdLink(route);
+    }
+    return;
+  }
   if (data.type === "banana_bet_open" || data.type === "banana_bet_settled") {
     // 2026-09-15: BananaBetting was fully removed bot-side 2026-09-02 — no
     // generator, no /bet, no settlement logic left to ever produce a real
@@ -293,7 +318,7 @@ try {
         _replyHandler?.(response.userText.trim());
         return;
       }
-      void handleBananaBetNotificationData(response?.notification?.request?.content?.data);
+      void handleBananaBetNotificationData(response?.notification?.request?.content?.data, response?.notification?.request?.identifier);
     });
 
     // Cold start: the app was fully killed and the user tapped a notification
@@ -302,7 +327,7 @@ try {
     // launched this session.
     Notifications.getLastNotificationResponseAsync?.()
       .then((response: any) => {
-        void handleBananaBetNotificationData(response?.notification?.request?.content?.data);
+        void handleBananaBetNotificationData(response?.notification?.request?.content?.data, response?.notification?.request?.identifier);
       })
       .catch(() => {});
   }
