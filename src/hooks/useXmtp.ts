@@ -454,6 +454,20 @@ const STALE_DUPLICATE_INBOX_IDS = [
   "d913d0a6a2e5720af8015bb2cef3aff5e023528facfe5005152cea5cd0710f71",
 ];
 
+/**
+ * True when Main Chat already has this own message as PUBLISHED since `sinceMs`
+ * (a send that timed out but went through) — the outbox drops it instead of
+ * sending a duplicate. Unpublished/failed local copies don't count.
+ */
+export async function ownMessageOnNetwork(content: string, sinceMs: number): Promise<boolean> {
+  if (!_group || !_myInboxId) return false;
+  const raws: any[] = await (_group as any).messages({ afterNs: sinceMs * 1_000_000 });
+  return raws.some((raw) => {
+    if (raw.senderInboxId !== _myInboxId || raw.deliveryStatus !== "PUBLISHED") return false;
+    return decodeMessage(raw, _myInboxId)?.content === content;
+  });
+}
+
 export async function pruneStaleDuplicateMembers(): Promise<{ before: number; after: number; removed: number; stillPresent: string[] }> {
   if (!_group) throw new Error("Not connected to chat");
   await (_group as any).sync();

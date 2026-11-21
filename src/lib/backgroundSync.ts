@@ -35,6 +35,11 @@ export function setOfflineQueueFlusher(fn: () => Promise<void>): void {
   _flushQueueFn = fn;
 }
 
+/** Resend the Main Chat outbox now (after a (re)connect or a failed send). */
+export function flushOfflineQueueNow(): void {
+  _flushQueueFn?.().catch(() => {});
+}
+
 export function registerNetworkSync(
   syncFn: () => Promise<void>,
   reconnectFn: () => Promise<void>,

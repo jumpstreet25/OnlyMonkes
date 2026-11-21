@@ -777,6 +777,7 @@
     "tipLinkRangeError": "El monto del TipLink debe estar entre 0.001 y 10 SOL.",
     "tipLinkFailed": "Error en TipLink",
     "queuedWillSendOnline": "En cola — se enviará cuando haya conexión",
+    "notSentRetrying": "Aún no se envió — reintentando automáticamente",
     "failedToSendMessage": "Error al enviar el mensaje",
     "cameraPermissionRequired": "Se requiere permiso de cámara",
     "cameraPermissionBody": "Permite el acceso a la cámara en la configuración de tu dispositivo.",
