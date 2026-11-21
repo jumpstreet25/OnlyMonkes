@@ -14,7 +14,7 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { debouncedSetItem } from "@/lib/debouncedStorage";
+import { debouncedSetItem, debouncedGetItem } from "@/lib/debouncedStorage";
 import { cacheImageContent, deleteCachedImage } from "@/lib/mediaCache";
 import type { ChatMessage } from "@/types";
 
@@ -87,7 +87,7 @@ function isPreservable(content: string): boolean {
  */
 export async function loadCachedMessages(channelKey: string): Promise<ChatMessage[]> {
   try {
-    const raw = await AsyncStorage.getItem(AK_PREFIX + channelKey);
+    const raw = await debouncedGetItem(AK_PREFIX + channelKey);
     if (!raw) return [];
     const items: SerializedMessage[] = JSON.parse(raw);
     const now = Date.now();
@@ -111,7 +111,20 @@ export async function loadCachedMessages(channelKey: string): Promise<ChatMessag
  * Save messages for a channel, merging with existing cache.
  * Deduplicates by message ID, caps at MAX_CACHED_MESSAGES.
  */
-export async function saveCachedMessages(
+/** One save at a time per channel: two overlapping saves read the same old copy
+ *  and the later write dropped the earlier one's messages (2026-11-21). */
+const _saveChains = new Map<string, Promise<void>>();
+
+export function saveCachedMessages(
+  channelKey: string,
+  messages: ChatMessage[],
+): Promise<void> {
+  const run = (_saveChains.get(channelKey) ?? Promise.resolve()).then(() => saveNow(channelKey, messages));
+  _saveChains.set(channelKey, run);
+  return run;
+}
+
+async function saveNow(
   channelKey: string,
   messages: ChatMessage[],
 ): Promise<void> {
