@@ -137,4 +137,4 @@ const stored = join(mkdtempSync(join(tmpdir(), "om-ota-m-")), "manifest.json");
 writeFileSync(stored, JSON.stringify({ body, signature, keyid: "main" }));
 await put(`manifests/${runtime}/${channel}/${manifest.id}.json`, stored, "application/json");
 await put(`manifests/${runtime}/${channel}/latest.json`, stored, "application/json");
-console.log(`published ${manifest.id} → ${runtime}/${channel}. Phones pick it up within ~1 min (edge cache) on their next launch.`);
+console.log(`published ${manifest.id} → ${runtime}/${channel}. Phones pick it up on their next launch.`);
