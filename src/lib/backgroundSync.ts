@@ -38,6 +38,12 @@ export function setOfflineQueueFlusher(fn: () => Promise<void>): void {
 /** Resend the Main Chat outbox now (after a (re)connect or a failed send). */
 export function flushOfflineQueueNow(): void {
   _flushQueueFn?.().catch(() => {});
+  flushPendingVotes();
+}
+
+/** Poll votes saved on the phone but not yet confirmed by XMTP (src/lib/poll.ts). */
+function flushPendingVotes(): void {
+  import("@/lib/poll").then((m) => m.sendPendingVotes()).catch(() => {});
 }
 
 export function registerNetworkSync(
@@ -65,6 +71,7 @@ export function registerNetworkSync(
       _reconnectCooldown = 2000;
       _syncFn?.().catch(() => {});
       _flushQueueFn?.().catch(() => {});
+      flushPendingVotes();
     }
     wasOnline = nowOnline;
   });
@@ -75,6 +82,7 @@ export function registerNetworkSync(
     if (lastAppState !== "active" && next === "active" && _isOnline) {
       _syncFn?.().catch(() => {});
       _flushQueueFn?.().catch(() => {});
+      flushPendingVotes();
     }
     lastAppState = next;
   });
