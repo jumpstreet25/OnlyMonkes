@@ -32,7 +32,7 @@ export function PollPopup() {
       // Same toast/Modal-close race fix as every other popup this session —
       // close first, defer the toast 350ms.
       dismiss();
-      setTimeout(() => toast.success("🗳️ Vote recorded — results in ~30h"), 350);
+      setTimeout(() => toast.success("🗳️ Vote sent — Monke confirms it in your DMs"), 350);
     } catch (err: any) {
       const { toast } = await import("sonner-native");
       toast.error(err?.message ?? "Vote failed — try again");

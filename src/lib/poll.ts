@@ -55,25 +55,124 @@ export function parsePollResult(content: string): PollResultData | null {
   }
 }
 
+// 2026-11-21: castVote used to open the bot DM and send inside the tap, so a slow
+// XMTP send (the same morning Main Chat sends hung) left the pop-up spinning for
+// minutes and the voter tapped again. Now a tap only saves the vote on the phone;
+// it goes out in the background and is resent after a reconnect or a restart
+// until XMTP confirms it. A repeat is harmless: the bot rejects a second vote.
 const VOTE_CONNECT_WAIT_MS = 15_000;
+const PENDING_VOTES_KEY = "poll_pending_votes_v1";
+const PENDING_MAX_AGE_MS = 48 * 3600_000;
+const VOTE_SEND_TIMEOUT_MS = 30_000;
+const VOTE_RETRY_MS = [15_000, 60_000, 180_000];
 
-export async function castVote(pollId: string, optionId: string): Promise<void> {
-  const { getXmtpClient } = await import("@/hooks/useXmtp");
-  const { openOrCreateDm } = await import("@/lib/xmtp");
-  const { BOT_INBOX_IDS } = await import("@/lib/constants");
+type PendingVote = { pollId: string; optionId: string; at: number; tries: number };
+
+/** What sending needs; loaded lazily (import cycles), passed in by tests. */
+export type VoteDeps = {
+  getClient: () => unknown;
+  openDm: (client: any, peerInboxId: string) => Promise<{ send: (text: string) => Promise<unknown> }>;
+  botInboxId: string;
+  forgetOpenPoll: (pollId: string) => void;
+  report: (message: string, level: "info" | "warning", extra: Record<string, unknown>) => void;
+};
+
+async function loadDeps(): Promise<VoteDeps> {
+  const [{ getXmtpClient }, { openOrCreateDm }, { BOT_INBOX_IDS }, { useAppStore }, Sentry] = await Promise.all([
+    import("@/hooks/useXmtp"), import("@/lib/xmtp"), import("@/lib/constants"), import("@/store/appStore"), import("@sentry/react-native"),
+  ]);
+  return {
+    getClient: getXmtpClient,
+    openDm: openOrCreateDm,
+    botInboxId: BOT_INBOX_IDS[0],
+    forgetOpenPoll: (id) => useAppStore.getState().forgetOpenPoll(id),
+    report: (message, level, extra) => { Sentry.captureMessage(message, { level, extra }); },
+  };
+}
+
+async function loadPending(): Promise<PendingVote[]> {
+  try {
+    const raw = await AsyncStorage.getItem(PENDING_VOTES_KEY);
+    const list = raw ? (JSON.parse(raw) as PendingVote[]) : [];
+    return Array.isArray(list) ? list.filter((v) => v && Date.now() - v.at < PENDING_MAX_AGE_MS) : [];
+  } catch { return []; }
+}
+
+async function savePending(list: PendingVote[]): Promise<void> {
+  try { await AsyncStorage.setItem(PENDING_VOTES_KEY, JSON.stringify(list.slice(-10))); } catch { /* best effort */ }
+}
+
+/** Saves the vote and returns at once; sending runs in the background (sendPendingVotes). */
+export async function castVote(pollId: string, optionId: string, deps?: VoteDeps): Promise<void> {
+  const pending = (await loadPending()).filter((v) => v.pollId !== pollId);
+  pending.push({ pollId, optionId, at: Date.now(), tries: 0 });
+  await savePending(pending);
+  await recordMyVote(pollId, optionId);
+  const d = deps ?? await loadDeps();
+  d.forgetOpenPoll(pollId);
+  sendPendingVotes(d).catch(() => {});
+}
+
+let _sending: Promise<void> | null = null;
+let _retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Send every saved vote XMTP hasn't confirmed yet. Safe to call any time (one run at a time). */
+export function sendPendingVotes(deps?: VoteDeps): Promise<void> {
+  _sending ??= runPendingVotes(deps).finally(() => { _sending = null; });
+  return _sending;
+}
+
+async function runPendingVotes(deps?: VoteDeps): Promise<void> {
+  const pending = await loadPending();
+  if (pending.length === 0) return;
+  const d = deps ?? await loadDeps();
+
+  const started = Date.now();
   // A vote tapped from a push or right after opening the app can land before the chat
-  // client is up (Sentry "Not connected", 2026-11-13): wait for it instead of failing.
-  let client = getXmtpClient();
+  // client is up (Sentry "Not connected", 2026-11-13): wait for it.
+  let client = d.getClient();
   for (let waited = 0; !client && waited < VOTE_CONNECT_WAIT_MS; waited += 300) {
     await new Promise((r) => setTimeout(r, 300));
-    client = getXmtpClient();
+    client = d.getClient();
   }
-  if (!client) throw new Error("Still connecting to chat. Try again in a moment.");
-  const dm = await openOrCreateDm(client, BOT_INBOX_IDS[0]);
-  await dm.send(`/vote ${pollId} ${optionId}`);
-  await recordMyVote(pollId, optionId);
-  const { useAppStore } = await import("@/store/appStore");
-  useAppStore.getState().forgetOpenPoll(pollId);
+  const waitMs = Date.now() - started;
+  const sent = new Set<string>();
+  let failed = false;
+  for (const vote of pending) {
+    if (!client) { failed = true; break; }
+    vote.tries++;
+    const t0 = Date.now();
+    let dmMs = 0;
+    try {
+      await Promise.race([
+        (async () => {
+          const dm = await d.openDm(client, d.botInboxId);
+          dmMs = Date.now() - t0;
+          await dm.send(`/vote ${vote.pollId} ${vote.optionId}`);
+        })(),
+        new Promise((_, reject) => setTimeout(() => reject(new Error("vote send timeout")), VOTE_SEND_TIMEOUT_MS)),
+      ]);
+      sent.add(vote.pollId);
+      const totalMs = Date.now() - started;
+      if (totalMs > 10_000 || vote.tries > 1) {
+        d.report("Poll vote slow", "info", { waitMs, dmMs, sendMs: Date.now() - t0 - dmMs, totalMs, tries: vote.tries });
+      }
+    } catch (err) {
+      failed = true;
+      d.report("Poll vote send failed", "warning", { error: String((err as Error)?.message ?? err).slice(0, 160), waitMs, dmMs, afterMs: Date.now() - t0, tries: vote.tries });
+      // A send that timed out may still land; the bot rejects the resend, so retrying is safe.
+    }
+  }
+  const latest = await loadPending();
+  const byId = new Map(pending.map((v) => [v.pollId, v]));
+  const left = latest.filter((v) => !sent.has(v.pollId)).map((v) => byId.get(v.pollId) ?? v);
+  await savePending(left);
+  if (failed && left.length > 0) {
+    const delay = VOTE_RETRY_MS[Math.min(left[0].tries - 1, VOTE_RETRY_MS.length - 1)] ?? VOTE_RETRY_MS[0];
+    if (_retryTimer) clearTimeout(_retryTimer);
+    _retryTimer = setTimeout(() => { _retryTimer = null; sendPendingVotes(d).catch(() => {}); }, Math.max(delay, 5_000));
+    (_retryTimer as { unref?: () => void }).unref?.();
+  }
 }
 
 // ─── My-vote tracking — same reasoning as bananaBet.ts's my-bet tracking:
