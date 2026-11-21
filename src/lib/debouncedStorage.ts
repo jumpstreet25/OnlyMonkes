@@ -13,6 +13,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const _pendingWrites = new Map<string, string>();
 const _timers = new Map<string, ReturnType<typeof setTimeout>>();
+/** Values handed to AsyncStorage whose write hasn't finished yet. */
+const _inFlight = new Map<string, string>();
 
 const DEFAULT_DEBOUNCE_MS = 500;
 
@@ -38,10 +40,25 @@ export function debouncedSetItem(
       const val = _pendingWrites.get(key);
       _pendingWrites.delete(key);
       if (val !== undefined) {
-        AsyncStorage.setItem(key, val).catch(() => {});
+        _inFlight.set(key, val);
+        AsyncStorage.setItem(key, val).catch(() => {}).finally(() => {
+          if (_inFlight.get(key) === val) _inFlight.delete(key);
+        });
       }
     }, debounceMs),
   );
+}
+
+/**
+ * Read a key, seeing a debounced write that hasn't reached AsyncStorage yet.
+ * Read-modify-write callers must use this: a plain getItem returns the old
+ * value for up to the debounce window, and the next write then drops whatever
+ * the pending one added (2026-11-21, Main Chat cache).
+ */
+export async function debouncedGetItem(key: string): Promise<string | null> {
+  const pending = _pendingWrites.get(key) ?? _inFlight.get(key);
+  if (pending !== undefined) return pending;
+  return AsyncStorage.getItem(key);
 }
 
 /**

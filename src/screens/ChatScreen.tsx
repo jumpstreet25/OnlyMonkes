@@ -41,7 +41,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/store/appStore";
 import { useChatStore } from "@/store/chatStore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useXmtp, triggerProfileRebroadcast, _streamHealth, _getLastStreamEvent, ownMessageOnNetwork } from "@/hooks/useXmtp";
+import { useXmtp, triggerProfileRebroadcast, _streamHealth, _getLastStreamEvent, ownMessageOnNetwork, sendDiagnostics } from "@/hooks/useXmtp";
 import { prepareWalletBoundXmtp, XMTP_SIGNATURE_REQUIRED_ERROR } from "@/lib/xmtp";
 import { signBytesWithMwa } from "@/hooks/useMobileWallet";
 import { useAbortableFetch } from "@/hooks/useAbortableFetch";
@@ -90,6 +90,7 @@ import { showLocalNotification, CH_LIVE } from "@/lib/notifications";
 import { registerNetworkSync, unregisterNetworkSync, setOfflineQueueFlusher, flushOfflineQueueNow } from "@/lib/backgroundSync";
 import { enqueueMessage, dequeueMessage, flushOfflineQueue, getQueuedMessages, markInFlight, clearInFlight, type QueuedMessage } from "@/lib/offlineQueue";
 import { appendCachedMessage } from "@/lib/messageCache";
+import * as Sentry from "@sentry/react-native";
 import { flushPendingWrites } from "@/lib/debouncedStorage";
 import { PinnedBar } from "@/components/PinnedBar";
 import { OpenPollBar } from "@/components/OpenPollBar";
@@ -460,7 +461,16 @@ export default function ChatScreen() {
           if (!replyTo) return send(text);
           return reply(replyTo as ChatMessage, text);
         },
-        store.updateMessageStatus,
+        (id, status) => {
+          store.updateMessageStatus(id, status);
+          const q = status === "sent" ? queued.find((m) => m.id === id) : undefined;
+          if (q) {
+            Sentry.captureMessage("Main Chat send recovered by outbox", {
+              level: "info",
+              extra: { afterS: Math.round((Date.now() - q.queuedAt) / 1000), retries: q.retryCount },
+            });
+          }
+        },
         (q) => ownMessageOnNetwork(q.content, q.queuedAt - 60_000),
       );
     });
@@ -953,6 +963,8 @@ export default function ChatScreen() {
     };
     await enqueueMessage(queued).catch(() => {});
     markInFlight(optimistic.id);
+    const sendStart = Date.now();
+    const atStart = sendDiagnostics();
     const sending = currentReplyingTo ? reply(currentReplyingTo, text) : send(text);
     // A send that outlives its timeout may still land: it stays in flight (the
     // outbox won't resend it) and settles the bubble itself when it finishes.
@@ -962,7 +974,13 @@ export default function ChatScreen() {
         useChatStore.getState().updateMessageStatus(optimistic.id, "sent");
         appendCachedMessage("main_chat", { ...optimistic, status: "sent" }).catch(() => {});
       },
-      () => {},
+      (err) => {
+        // Why sends fail (2026-11-21: two never reached the network after a resume).
+        Sentry.captureMessage("Main Chat send failed", {
+          level: "warning",
+          extra: { error: String((err as Error)?.message ?? err).slice(0, 200), afterMs: Date.now() - sendStart, reply: !!currentReplyingTo, atStart, atEnd: sendDiagnostics() },
+        });
+      },
     ).finally(() => clearInFlight(optimistic.id));
     try {
       await Promise.race([
@@ -971,7 +989,13 @@ export default function ChatScreen() {
       ]);
       playSound("send");
       markOnboardingStep("sentMessage");
-    } catch {
+    } catch (err) {
+      if ((err as Error)?.message === "send timeout") {
+        Sentry.captureMessage("Main Chat send stuck", {
+          level: "warning",
+          extra: { timeoutMs: SEND_TIMEOUT_MS, reply: !!currentReplyingTo, atStart, atEnd: sendDiagnostics() },
+        });
+      }
       useChatStore.getState().updateMessageStatus(optimistic.id, "pending");
       toast(t("chatScreen.notSentRetrying"));
       setTimeout(() => flushOfflineQueueNow(), 10_000);

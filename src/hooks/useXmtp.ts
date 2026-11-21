@@ -172,6 +172,20 @@ export const _streamHealth = {
 
 /** Read accessor for the most recent stream event timestamp (HEALTH: beacon). */
 export function _getLastStreamEvent(): number { return _lastStreamEvent; }
+/** Timing around a Main Chat send that didn't confirm (no content, no ids) — for Sentry. */
+export function sendDiagnostics(): Record<string, number | boolean | string | null> {
+  const now = Date.now();
+  const ago = (t: number) => (t > 0 ? Math.round((now - t) / 1000) : null);
+  return {
+    sinceForegroundS: ago(_lastForegroundAt),
+    sinceBackgroundS: ago(_lastBackgroundAt),
+    sinceStreamEventS: ago(_lastStreamEvent),
+    streamAlive: _streamAlive,
+    initRunning: _initRunning,
+    hasGroup: !!_group,
+    appState: AppState.currentState,
+  };
+}
 /** Read accessor for the current stream-alive flag (HEALTH: beacon). */
 export function _getStreamAliveFlag(): boolean { return _streamAlive; }
 let _profileBroadcastDone = false;
