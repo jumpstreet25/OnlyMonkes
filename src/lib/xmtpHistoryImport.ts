@@ -18,6 +18,7 @@ import * as FileSystem from "expo-file-system/legacy";
 import * as Sentry from "@sentry/react-native";
 import { AppState } from "react-native";
 import { prepareOldHistoryArchive, type OmClient } from "@/lib/xmtpSdk";
+import { repairLegacyDmIds, type DmRepairReport } from "@/lib/legacyDmRepair";
 
 const V5_KEY_PREFIX = "xmtp_v5_enc_key_";
 const V5_KEY_LEGACY = "xmtp_v5_enc_key";
@@ -26,7 +27,7 @@ const OLD_INBOX_PREFIX = "xmtp_v8_history_inbox_";
 const MAX_ATTEMPTS = 3;
 
 export type HistoryImportResult =
-  | { status: "imported"; groups: number; messages: number }
+  | { status: "imported"; groups: number; messages: number; repaired?: DmRepairReport }
   | { status: "skipped"; reason: "done" | "no-old-key" | "no-old-database" | "gave-up" }
   | { status: "failed"; error: string };
 
@@ -84,19 +85,33 @@ async function run(client: OmClient, wallet: string): Promise<HistoryImportResul
   let lastError = "";
   try {
     for (const databasePath of candidates) {
+      // One non-canonical DM id fails the whole import (libxmtp#4911): convert a repaired copy.
+      // If the copy can't be opened (wrong key = another wallet's database), the original is
+      // converted as before and fails the same way.
+      let source = databasePath;
+      let cleanupDir: string | null = null;
+      let repaired: DmRepairReport | undefined;
       try {
-        const report = await prepareOldHistoryArchive(client, { databasePath, databaseKey: key, archiveKey, outputPath });
+        ({ path: source, cleanupDir, report: repaired } = await repairLegacyDmIds(databasePath, key));
+      } catch (e) {
+        Sentry.addBreadcrumb({ category: "xmtp", message: "history dm repair skipped", data: { error: String((e as Error)?.message ?? e).slice(0, 120) } });
+      }
+      try {
+        const report = await prepareOldHistoryArchive(client, { databasePath: source, databaseKey: key, archiveKey, outputPath });
         await SecureStore.setItemAsync(doneKey, "done");
         // A legacy inbox's messages carry that old inbox ID as sender — keep it so the history
         // view still shows them as the user's own.
         const oldInbox = databasePath.match(/xmtp-production-([0-9a-f]{64})\.db3$/i)?.[1]?.toLowerCase();
         if (oldInbox) await SecureStore.setItemAsync(OLD_INBOX_PREFIX + wallet.slice(0, 16), oldInbox).catch(() => {});
-        const result = { status: "imported" as const, groups: Number(report.groupCount), messages: Number(report.messageCount) };
-        Sentry.addBreadcrumb({ category: "xmtp", message: "history import", data: { groups: result.groups, messages: result.messages, candidates: candidates.length } });
+        const result = { status: "imported" as const, groups: Number(report.groupCount), messages: Number(report.messageCount), repaired };
+        Sentry.addBreadcrumb({ category: "xmtp", message: "history import", data: { groups: result.groups, messages: result.messages, candidates: candidates.length, ...repaired } });
         return result;
       } catch (e) {
         lastError = String((e as Error)?.message ?? e).slice(0, 200); // wrong key = another wallet's database: try the next
+        if (repaired) lastError = `${lastError} [dms ${repaired.dms} fixed ${repaired.fixed} self ${repaired.droppedSelf} bad ${repaired.droppedMalformed}]`.slice(0, 260);
         await FileSystem.deleteAsync(`file://${outputPath}`, { idempotent: true }).catch(() => {});
+      } finally {
+        if (cleanupDir) await FileSystem.deleteAsync(`file://${cleanupDir}`, { idempotent: true }).catch(() => {});
       }
     }
     await SecureStore.setItemAsync(doneKey, `failed:${attempts + 1}`);

@@ -53,6 +53,8 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   runtimeVersion: '3.5',
   plugins: [
     'expo-router',
+    // SQLCipher: legacyDmRepair.ts opens the old encrypted XMTP database (also set in android/gradle.properties).
+    ['expo-sqlite', { useSQLCipher: true }],
     // Expo 58 dropped the top-level `splash` field; same image and colour here.
     ['expo-splash-screen', { image: './assets/splash.png', resizeMode: 'contain', backgroundColor: '#0A0A0F' }],
     'expo-secure-store',
