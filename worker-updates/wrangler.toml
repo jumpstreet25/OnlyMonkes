@@ -1,0 +1,16 @@
+# Our own signed expo-updates server for the 3.1+ app (see src/index.ts).
+# Deploy: cd worker-updates && npx wrangler deploy   (from master)
+name = "onlymonkes-updates"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# The update URL is built into the 3.1 APK — never move it.
+routes = [{ pattern = "updates.onlymonkes.app", custom_domain = true }]
+
+[[r2_buckets]]
+binding = "UPDATES"
+bucket_name = "onlymonkes-updates"
+
+[observability]
+enabled = true

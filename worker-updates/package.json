@@ -1,0 +1,9 @@
+{
+  "name": "onlymonkes-updates",
+  "private": true,
+  "scripts": { "deploy": "wrangler deploy" },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20260804.1",
+    "wrangler": "^4.155.0"
+  }
+}
