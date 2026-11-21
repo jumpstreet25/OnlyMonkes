@@ -174,6 +174,20 @@ export const _streamHealth = {
 
 /** Read accessor for the most recent stream event timestamp (HEALTH: beacon). */
 export function _getLastStreamEvent(): number { return _lastStreamEvent; }
+/** Timing around a Main Chat send that didn't confirm (no content, no ids) — for Sentry. */
+export function sendDiagnostics(): Record<string, number | boolean | string | null> {
+  const now = Date.now();
+  const ago = (t: number) => (t > 0 ? Math.round((now - t) / 1000) : null);
+  return {
+    sinceForegroundS: ago(_lastForegroundAt),
+    sinceBackgroundS: ago(_lastBackgroundAt),
+    sinceStreamEventS: ago(_lastStreamEvent),
+    streamAlive: _streamAlive,
+    initRunning: _initRunning,
+    hasGroup: !!_group,
+    appState: AppState.currentState ?? null,
+  };
+}
 /** Read accessor for the current stream-alive flag (HEALTH: beacon). */
 export function _getStreamAliveFlag(): boolean { return _streamAlive; }
 let _profileBroadcastDone = false;
@@ -455,6 +469,20 @@ const STALE_DUPLICATE_INBOX_IDS = [
   "43a273a7fcf834f5243f9cc2acd6f266faacf6e32383d8bfdb36207c5225ec75",
   "d913d0a6a2e5720af8015bb2cef3aff5e023528facfe5005152cea5cd0710f71",
 ];
+
+/**
+ * True when Main Chat already has this own message as PUBLISHED since `sinceMs`
+ * (a send that timed out but went through) — the outbox drops it instead of
+ * sending a duplicate. Unpublished/failed local copies don't count.
+ */
+export async function ownMessageOnNetwork(content: string, sinceMs: number): Promise<boolean> {
+  if (!_group || !_myInboxId) return false;
+  const raws: any[] = await (_group as any).messages({ afterNs: sinceMs * 1_000_000 });
+  return raws.some((raw) => {
+    if (raw.senderInboxId !== _myInboxId || raw.deliveryStatus !== "PUBLISHED") return false;
+    return decodeMessage(raw, _myInboxId)?.content === content;
+  });
+}
 
 export async function pruneStaleDuplicateMembers(): Promise<{ before: number; after: number; removed: number; stillPresent: string[] }> {
   if (!_group) throw new Error("Not connected to chat");

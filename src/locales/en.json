@@ -783,6 +783,7 @@
     "tipLinkRangeError": "Tip link amount must be between 0.001 and 10 SOL.",
     "tipLinkFailed": "TipLink failed",
     "queuedWillSendOnline": "Queued — will send when online",
+    "notSentRetrying": "Not sent yet — retrying automatically",
     "failedToSendMessage": "Failed to send message",
     "cameraPermissionRequired": "Camera permission required",
     "cameraPermissionBody": "Please allow camera access in your device settings.",
