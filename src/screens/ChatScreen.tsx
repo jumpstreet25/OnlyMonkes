@@ -41,7 +41,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/store/appStore";
 import { useChatStore } from "@/store/chatStore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useXmtp, triggerProfileRebroadcast, _streamHealth, _getLastStreamEvent } from "@/hooks/useXmtp";
+import { useXmtp, triggerProfileRebroadcast, _streamHealth, _getLastStreamEvent, ownMessageOnNetwork } from "@/hooks/useXmtp";
 import { prepareWalletBoundXmtp, XMTP_SIGNATURE_REQUIRED_ERROR } from "@/lib/xmtp";
 import { signBytesWithMwa } from "@/hooks/useMobileWallet";
 import { useAbortableFetch } from "@/hooks/useAbortableFetch";
@@ -87,8 +87,8 @@ import { addReactionListener as addAvatarReactionListener, disconnectFromAvatarR
 import { settleAvatarRoomSession } from "@/lib/bananaRaids";
 import type { VideoRoomData } from "@/lib/liveVideo";
 import { showLocalNotification, CH_LIVE } from "@/lib/notifications";
-import { registerNetworkSync, unregisterNetworkSync, setOfflineQueueFlusher, isOnline } from "@/lib/backgroundSync";
-import { enqueueMessage, flushOfflineQueue } from "@/lib/offlineQueue";
+import { registerNetworkSync, unregisterNetworkSync, setOfflineQueueFlusher, flushOfflineQueueNow } from "@/lib/backgroundSync";
+import { enqueueMessage, dequeueMessage, flushOfflineQueue, getQueuedMessages, markInFlight, clearInFlight, type QueuedMessage } from "@/lib/offlineQueue";
 import { appendCachedMessage } from "@/lib/messageCache";
 import { flushPendingWrites } from "@/lib/debouncedStorage";
 import { PinnedBar } from "@/components/PinnedBar";
@@ -120,6 +120,9 @@ import { ChatModals } from "@/components/ChatModals";
 import { MonkeGlass, MonkeGlassActionButton } from "@/components/MonkeGlass";
 import { GoLivePicker } from "@/components/GoLivePicker";
 import { ChatMessageList } from "@/components/ChatMessageList";
+
+/** After this a send counts as stuck: the bubble shows 🕐 and the outbox takes over. */
+const SEND_TIMEOUT_MS = 20_000;
 
 export default function ChatScreen() {
   const { t } = useTranslation();
@@ -358,6 +361,7 @@ export default function ChatScreen() {
   // ─── XMTP connect + network-aware sync ───────────────────────────────────────
   useEffect(() => {
     initialize().then(async () => {
+      flushOfflineQueueNow();
       // 2026-08-06: profile backfill used to run only when GlobeScreen
       // opened — so the header 🌍 count stayed at whatever this device had
       // already cached (often ~3 on a device that missed old PROFILE_UPDATE
@@ -431,14 +435,33 @@ export default function ChatScreen() {
     });
 
     setOfflineQueueFlusher(async () => {
-      const { updateMessageStatus } = useChatStore.getState();
+      // A (re)connect rebuilds Main Chat from the cache and history, which drops
+      // bubbles of messages that never went out — show them again (🕐) first.
+      const queued = await getQueuedMessages();
+      const store = useChatStore.getState();
+      const app = useAppStore.getState();
+      for (const q of queued) {
+        if (store._msgIdSet.has(q.id)) continue;
+        store.addMessage({
+          id: q.id,
+          senderAddress: app.myInboxId ?? "",
+          senderUsername: app.username ?? undefined,
+          senderNft: app.verifiedNft ?? undefined,
+          content: q.content,
+          sentAt: new Date(q.queuedAt),
+          reactions: {} as ChatMessage["reactions"],
+          replyTo: q.replyTo,
+          status: "pending",
+        });
+      }
       await flushOfflineQueue(
         (text) => send(text),
         (replyTo, text) => {
           if (!replyTo) return send(text);
           return reply(replyTo as ChatMessage, text);
         },
-        updateMessageStatus,
+        store.updateMessageStatus,
+        (q) => ownMessageOnNetwork(q.content, q.queuedAt - 60_000),
       );
     });
 
@@ -479,6 +502,7 @@ export default function ChatScreen() {
           // The full reconnect takes a while on a phone; show the last 15 min right away.
           syncMessages({ quick: true }).catch(() => {});
           await initialize();
+          flushOfflineQueueNow();
         } else {
           await syncMessages();
         }
@@ -916,33 +940,41 @@ export default function ChatScreen() {
 
     setTimeout(() => flatListRef.current?.scrollToOffset({ offset: 0, animated: true }), 50);
 
+    // Outbox first: the message survives a hung send, a killed app or a reopen,
+    // and is resent until XMTP confirms it (see offlineQueue.ts).
+    const queued: QueuedMessage = {
+      id: optimistic.id,
+      content: text,
+      replyTo: currentReplyingTo
+        ? { id: currentReplyingTo.id, content: currentReplyingTo.content, senderAddress: currentReplyingTo.senderAddress, senderUsername: currentReplyingTo.senderUsername }
+        : undefined,
+      queuedAt: Date.now(),
+      retryCount: 0,
+    };
+    await enqueueMessage(queued).catch(() => {});
+    markInFlight(optimistic.id);
+    const sending = currentReplyingTo ? reply(currentReplyingTo, text) : send(text);
+    // A send that outlives its timeout may still land: it stays in flight (the
+    // outbox won't resend it) and settles the bubble itself when it finishes.
+    sending.then(
+      () => {
+        dequeueMessage(optimistic.id).catch(() => {});
+        useChatStore.getState().updateMessageStatus(optimistic.id, "sent");
+        appendCachedMessage("main_chat", { ...optimistic, status: "sent" }).catch(() => {});
+      },
+      () => {},
+    ).finally(() => clearInFlight(optimistic.id));
     try {
-      if (currentReplyingTo) {
-        await reply(currentReplyingTo, text);
-      } else {
-        await send(text);
-      }
+      await Promise.race([
+        sending,
+        new Promise((_, reject) => setTimeout(() => reject(new Error("send timeout")), SEND_TIMEOUT_MS)),
+      ]);
       playSound("send");
-      useChatStore.getState().updateMessageStatus(optimistic.id, "sent");
       markOnboardingStep("sentMessage");
-      appendCachedMessage("main_chat", { ...optimistic, status: "sent" }).catch(() => {});
     } catch {
-      if (!isOnline()) {
-        await enqueueMessage({
-          id: optimistic.id,
-          content: text,
-          replyTo: currentReplyingTo
-            ? { id: currentReplyingTo.id, content: currentReplyingTo.content, senderAddress: currentReplyingTo.senderAddress, senderUsername: currentReplyingTo.senderUsername }
-            : undefined,
-          queuedAt: Date.now(),
-          retryCount: 0,
-        });
-        useChatStore.getState().updateMessageStatus(optimistic.id, "pending");
-        toast(t("chatScreen.queuedWillSendOnline"));
-      } else {
-        useChatStore.getState().updateMessageStatus(optimistic.id, "failed");
-        toast.error(t("chatScreen.failedToSendMessage"));
-      }
+      useChatStore.getState().updateMessageStatus(optimistic.id, "pending");
+      toast(t("chatScreen.notSentRetrying"));
+      setTimeout(() => flushOfflineQueueNow(), 10_000);
     } finally {
       setIsSending(false);
     }

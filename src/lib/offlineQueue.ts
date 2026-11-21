@@ -1,16 +1,19 @@
 /**
- * offlineQueue.ts
+ * offlineQueue.ts — Main Chat outbox.
  *
- * Persistent offline message queue backed by AsyncStorage.
- * Messages that fail to send while offline are queued here and
- * auto-flushed when the network comes back (triggered by backgroundSync).
+ * Every Main Chat text message is saved here BEFORE it is sent and removed only
+ * once XMTP confirms it (2026-11-21: two messages sent on a Seeker after a
+ * resume never reached the network, and nothing kept them — they vanished on
+ * reopen). Anything still here is shown again as a 🕐 bubble after each
+ * (re)connect and resent, unless the network already has it.
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const AK_QUEUE = "offline_msg_queue_v1";
 const MAX_QUEUE_SIZE = 50;
-const MAX_RETRIES = 3;
+/** Give up on a message this old — resending a "GM" hours later is worse than not. */
+export const OUTBOX_MAX_AGE_MS = 60 * 60_000;
 
 export interface QueuedMessage {
   id: string;         // matches the optimistic message id in chatStore
@@ -21,6 +24,11 @@ export interface QueuedMessage {
 }
 
 let _flushing = false;
+/** Messages whose first send is still running (it may finish after its timeout). */
+const _inFlight = new Set<string>();
+
+export function markInFlight(id: string): void { _inFlight.add(id); }
+export function clearInFlight(id: string): void { _inFlight.delete(id); }
 
 async function loadQueue(): Promise<QueuedMessage[]> {
   try {
@@ -34,12 +42,10 @@ async function saveQueue(queue: QueuedMessage[]): Promise<void> {
 }
 
 export async function enqueueMessage(msg: QueuedMessage): Promise<void> {
-  const queue = await loadQueue();
+  const queue = (await loadQueue()).filter(m => m.id !== msg.id);
   queue.push(msg);
-  // Trim oldest if over limit
   while (queue.length > MAX_QUEUE_SIZE) queue.shift();
   await saveQueue(queue);
-  console.log(`[OfflineQueue] Enqueued message (${queue.length} in queue)`);
 }
 
 export async function dequeueMessage(id: string): Promise<void> {
@@ -56,17 +62,19 @@ export async function getQueueSize(): Promise<number> {
 }
 
 /**
- * Flush the offline queue by attempting to send each message.
- * Called automatically when network comes back online.
+ * Resend everything still in the outbox.
  *
- * @param sendFn  — function to send a plain text message via XMTP
- * @param replyFn — function to send a reply via XMTP
- * @param updateStatus — chatStore.updateMessageStatus
+ * @param sendFn       send a plain text message via XMTP
+ * @param replyFn      send a reply via XMTP
+ * @param updateStatus chatStore.updateMessageStatus
+ * @param alreadySent  true when the network already has this message (a send
+ *                     that timed out but went through) — it is then dropped, not resent
  */
 export async function flushOfflineQueue(
   sendFn: (text: string) => Promise<void>,
   replyFn: (replyTo: QueuedMessage["replyTo"], text: string) => Promise<void>,
-  updateStatus: (id: string, status: "sending" | "sent" | "failed") => void,
+  updateStatus: (id: string, status: "sending" | "sent" | "failed" | "pending") => void,
+  alreadySent?: (msg: QueuedMessage) => Promise<boolean>,
 ): Promise<void> {
   if (_flushing) return;
   _flushing = true;
@@ -75,31 +83,35 @@ export async function flushOfflineQueue(
     const queue = await loadQueue();
     if (queue.length === 0) return;
 
-    console.log(`[OfflineQueue] Flushing ${queue.length} queued message(s)`);
-    const remaining: QueuedMessage[] = [];
-
+    const done = new Set<string>();
     for (const msg of queue) {
+      if (_inFlight.has(msg.id)) continue;
+      if (Date.now() - msg.queuedAt > OUTBOX_MAX_AGE_MS) {
+        updateStatus(msg.id, "failed");
+        done.add(msg.id);
+        continue;
+      }
       try {
-        updateStatus(msg.id, "sending");
-        if (msg.replyTo) {
-          await replyFn(msg.replyTo, msg.content);
-        } else {
-          await sendFn(msg.content);
+        if (alreadySent && await alreadySent(msg)) {
+          updateStatus(msg.id, "sent");
+          done.add(msg.id);
+          continue;
         }
+        updateStatus(msg.id, "sending");
+        if (msg.replyTo) await replyFn(msg.replyTo, msg.content);
+        else await sendFn(msg.content);
         updateStatus(msg.id, "sent");
-        console.log(`[OfflineQueue] Sent queued message ${msg.id}`);
+        done.add(msg.id);
       } catch {
         msg.retryCount++;
-        if (msg.retryCount >= MAX_RETRIES) {
-          updateStatus(msg.id, "failed");
-          console.log(`[OfflineQueue] Gave up on ${msg.id} after ${MAX_RETRIES} retries`);
-        } else {
-          remaining.push(msg);
-        }
+        updateStatus(msg.id, "pending");
       }
     }
 
-    await saveQueue(remaining);
+    // Re-read so a message queued while this flush ran is kept.
+    const latest = await loadQueue();
+    const byId = new Map(queue.map(m => [m.id, m]));
+    await saveQueue(latest.filter(m => !done.has(m.id)).map(m => byId.get(m.id) ?? m));
   } finally {
     _flushing = false;
   }
