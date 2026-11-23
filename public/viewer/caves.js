@@ -577,7 +577,11 @@ function showBoard(d) {
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const board = el("div", "stats");
   board.append(el("span", null, `THIS WEEK · CAVE ${levelIx + 1}`), el("b"));
-  d.top.slice(0, 5).forEach((r, i) => board.append(el("span", null, `${i + 1}. ${r.name}`), el("b", null, fmtRun(r.t))));
+  d.top.slice(0, 5).forEach((r, i) => {
+    const name = el("span", null, `${i + 1}. ${r.name}`);
+    if (r.rp) { const w = el("button", "watch", "▶"); Object.assign(w.dataset, { watchWeek: d.week, watchCave: String(levelIx + 1), watchRank: String(i + 1), watchName: r.name, watchFrom: "clear" }); name.append(" ", w); }
+    board.append(name, el("b", null, fmtRun(r.t)));
+  });
   const you = el("div", d.improved && d.rank ? "tag" : "dim",
     d.rank ? `${d.improved ? "NEW WEEK BEST · " : ""}#${d.rank} this week · best ${fmtRun(d.best)}` : `Your best this week ${fmtRun(d.best)} · top 10 shown on the board`);
   const cta = msg.querySelector(".cta");
@@ -623,6 +627,7 @@ function post(m) {
 
 // The live input for one tick, quantised the way a replay stores it:
 // [forward ×256, strafe ×256, turn (radians) ×16384, flags: 1 fire, 2 aim assist].
+const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const q16 = (v) => Math.max(-32767, Math.min(32767, Math.round(v)));
 function liveInput(dt) {
   const fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - touch.my - gpad.my;
@@ -662,7 +667,8 @@ function encodeReplay(r, ms = 0) {
 const isBestRun = (ms) => { const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10); return !best || ms < best; };
 
 // ── Playback: the same cave from the same start, fed the recorded inputs instead of the controls. ──
-function startReplay(json) {
+// from: "clear" (back to that clear card) or "title" (back to the cave select).
+function startReplay(json, from = "clear", label = "YOUR RUN") {
   let r; try { r = typeof json === "string" ? JSON.parse(json) : json; } catch { return false; }
   if (!r || r.f !== REPLAY_FORMAT || r.v !== CAVES_VERSION || !LEVELS[r.cave - 1]) { say("REPLAY", "This replay is from another version of the game"); return false; }
   const rows = unb64(r.data), sums = unb64(r.sums);
@@ -675,7 +681,7 @@ function startReplay(json) {
   loadLevel(!!r.carry);
   state = "play"; t0 = 0; rec = null; paused = 0;
   replay = {
-    r, ms: r.ms, back,
+    r, ms: r.ms, back, from, label, src: json,
     next() {
       if (tick >= r.ticks) return null;
       while (left <= 0) { row += 5; if (row >= rows.length) return null; left = rows[row]; }
@@ -689,7 +695,7 @@ function startReplay(json) {
     },
     get drift() { return drift; },
   };
-  say("REPLAY", `${LEVELS[levelIx].name} · ${fmtRun(r.ms)} · ${isTouch ? "tap FIRE" : "Space"} to stop`);
+  say(`REPLAY · ${esc(label)}`, `${LEVELS[levelIx].name} · ${fmtRun(r.ms)} · ${isTouch ? "tap FIRE" : "Space"} to stop`);
   setTimeout(() => { if (replay && state === "play") say(""); }, 2200);
   return true;
 }
@@ -699,15 +705,16 @@ function endReplay(cleared = false) {
   const r = replay; replay = null;
   if (!r) return;
   const { level, ...stats } = r.back; levelIx = level; Object.assign(player, stats);
+  if (r.from === "title") { state = "title"; loadLevel(); titleCard(); return; }
   const tap = isTouch ? "Tap FIRE" : "Space", last = DEMO || levelIx === LEVELS.length - 1;
   state = last ? "won" : "clear"; clearTime = r.ms;
-  card("REPLAY", [
+  card(`REPLAY · ${esc(r.label)}`, [
     `<div class="big">${fmtRun(r.ms)}</div>`,
     r.drift ? `<div class="dim">Out of sync after ${fmt(r.drift * TICK_MS)} · the game changed since this run</div>` : cleared ? `<div class="tag">SAME RUN, TICK FOR TICK</div>` : `<div class="dim">Stopped</div>`,
-    lastRun ? `<button class="share" id="replaybtn">WATCH AGAIN</button>` : "",
+    `<button class="share" id="replaybtn">WATCH AGAIN</button>`,
     `<div class="cta">${tap} ${last ? "to play again" : `for cave ${levelIx + 2}`}</div>`,
   ]);
-  document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun); });
+  document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); startReplay(r.src, r.from, r.label); });
 }
 
 function update(dt) {
@@ -900,8 +907,8 @@ function update(dt) {
         `<div class="cta">${tap} ${last ? "to play again" : `for cave ${levelIx + 2}`}</div>`,
       ]);
       document.getElementById("sharebtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastClear) post({ event: "share", n, ...lastClear }); });
-      document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun); });
-      if (t0) post({ event: "clear", v: CAVES_VERSION, level: levelIx + 1, timeMs: Math.round(clearTime), kills: p.kills, secrets: secretsFound, bananas: p.bananas });
+      document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun, "clear", "YOUR RUN"); });
+      if (t0) post({ event: "clear", v: CAVES_VERSION, level: levelIx + 1, timeMs: Math.round(clearTime), kills: p.kills, secrets: secretsFound, bananas: p.bananas, replay: lastRun || undefined });
     }
   }
 }
@@ -1318,10 +1325,22 @@ if (!ROYALE && !DEMO) fetch("/api/caves/board").then((r) => (r.ok ? r.json() : n
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   box.innerHTML = `<span>THIS WEEK'S FASTEST</span><b></b>` + LEVELS.map((_, i) => {
     const r = (d.caves[i + 1] || [])[0];
-    return `<span>Cave ${i + 1} · ${r ? esc(r.name || "Monke") : "open"}</span><b>${r ? fmtRun(r.t) : "--"}</b>`;
+    const watch = r?.rp ? ` <button class="watch" data-watch-week="${esc(d.week)}" data-watch-cave="${i + 1}" data-watch-rank="1" data-watch-name="${esc(r.name || "Monke")}" data-watch-from="title">▶</button>` : "";
+    return `<span>Cave ${i + 1} · ${r ? esc(r.name || "Monke") : "open"}${watch}</span><b>${r ? fmtRun(r.t) : "--"}</b>`;
   }).join("");
   box.style.display = "";
 }).catch(() => {});
+// ▶ on a board row: fetch that week's run from the board (same origin) and play it.
+msg.addEventListener("pointerdown", (e) => {
+  const b = e.target.closest?.("button[data-watch-cave]"); if (!b) return;
+  e.stopPropagation(); e.preventDefault();
+  const { watchWeek: week, watchCave: cave, watchRank: rank, watchName: name, watchFrom: from } = b.dataset;
+  b.disabled = true;
+  fetch(`/api/caves/replay?week=${encodeURIComponent(week)}&cave=${encodeURIComponent(cave)}&rank=${encodeURIComponent(rank)}`)
+    .then((r) => (r.ok ? r.text() : null))
+    .then((t) => { b.disabled = false; if (t && (state === "title" || state === "clear" || state === "won")) startReplay(t, from === "title" ? "title" : "clear", `#${rank} ${name}`); })
+    .catch(() => { b.disabled = false; });
+}, true);
 document.getElementById("fire").style.background = WEAPON.shot.color === "rainbow" ? swatch("rainbow") : WEAPON.shot.color;
 setTimeout(() => document.getElementById("help").classList.add("gone"), 6000);
 
