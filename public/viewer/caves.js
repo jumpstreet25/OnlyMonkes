@@ -53,6 +53,13 @@ const fog = (d) => Math.max(0.12, Math.min(1, 1.25 - d * 0.085));
 // ── Seeded noise so textures are the same every load ──
 let seed = 1337;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+// ── Replays (2026-11-23): the game runs in fixed 60 Hz ticks on its own clock (simMs) with its
+// own seeded randomness (grnd, reset per cave), and every tick's input goes through one quantised
+// record, so a run replays exactly from its inputs (DOOM's demo files work the same way).
+// Anything that changes gameplay must bump CAVES_VERSION, or old replays drift.
+const TICK = 1 / 60, TICK_MS = 1000 / 60;
+let simMs = 0, gseed = 1, pendTurn = 0;
+const grnd = () => ((gseed = (gseed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 
 function makeTex(paint) {
   const t = new Uint32Array(TEX * TEX);
@@ -284,6 +291,7 @@ let totals = { foes: 0, items: 0 };
 const currentLevel = () => (ROYALE ? ARENAS[0] : LEVELS[levelIx]);
 function loadLevel(keepStats = false) {
   const LEVEL = currentLevel().rows;
+  simMs = 0; gseed = 9001 + levelIx * 7919; flowCell = -1; pendTurn = 0;
   MW = Math.max(...LEVEL.map((r) => r.length)); MH = LEVEL.length;
   const lv = currentLevel(), theme = THEMES[lv.theme] || null;
   Object.assign(TEXTURES, JUNGLE_WALLS, theme ? theme.walls : ROCK);
@@ -301,9 +309,9 @@ function loadLevel(keepStats = false) {
       const cx = x + 0.5, cy = y + 0.5;
       if (c === "P") { player.x = cx; player.y = cy; c = "."; }
       else if (ROYALE && "RhHqQ".includes(c)) { if (c === "R") { player.x = cx; player.y = cy; } c = "."; } // the match owns spawns and pickups
-      else if (c === "J") { things.push({ kind: "jeet", x: cx, y: cy, hp: 3, cool: 0, seen: false, phase: rnd() * 6 }); c = "."; }
-      else if (c === "G") { things.push({ kind: "goblin", x: cx, y: cy, hp: 2, cool: 0, seen: false, phase: rnd() * 6 }); c = "."; }
-      else if (FOE_LETTERS[c]) { const kind = FOE_LETTERS[c]; things.push({ kind, x: cx, y: cy, hp: FOES[kind].hp, cool: rnd(), seen: false, phase: rnd() * 6, face: rnd() * 6.3 }); c = "."; }
+      else if (c === "J") { things.push({ kind: "jeet", x: cx, y: cy, hp: 3, cool: 0, seen: false, phase: grnd() * 6 }); c = "."; }
+      else if (c === "G") { things.push({ kind: "goblin", x: cx, y: cy, hp: 2, cool: 0, seen: false, phase: grnd() * 6 }); c = "."; }
+      else if (FOE_LETTERS[c]) { const kind = FOE_LETTERS[c]; things.push({ kind, x: cx, y: cy, hp: FOES[kind].hp, cool: grnd(), seen: false, phase: grnd() * 6, face: grnd() * 6.3 }); c = "."; }
       else if (c === "X") {
         boss = LEVELS[levelIx].boss === "phone"
           ? { kind: "phone", x: cx, y: cy, hp: lv.bossHp || 22, max: lv.bossHp || 22, armour: lv.bossArmour || 8, cool: 1, spit: 1.5, tax: 6, call: 4, minions: !!lv.bossMinions, seen: false, phase: 0 }
@@ -381,8 +389,8 @@ function bump(x, y) {
   const w = wallAt(x, y), need = DOOR_BADGE[w];
   if (need) {
     if (player.badges.has(need)) { const d = doorAt(x, y); if (d) { d.stay = true; openDoor(d); } }
-    else if (performance.now() - player.lockedAt > 1800) {
-      player.lockedAt = performance.now(); sfx.hurt();
+    else if (simMs - player.lockedAt > 1800) {
+      player.lockedAt = simMs; sfx.hurt();
       say(`${BADGES[need].name} BADGE NEEDED`, "Find it somewhere in this cave."); setTimeout(() => { if (state === "play") say(""); }, 1500);
     }
     return;
@@ -407,7 +415,7 @@ document.getElementById("help").textContent = isTouch ? "Left stick: move · dra
 addEventListener("keydown", (e) => { keys.add(e.code); if (e.code === "Space") e.preventDefault(); unlockAudio(); });
 addEventListener("keyup", (e) => keys.delete(e.code));
 view.addEventListener("click", () => { unlockAudio(); if (!isTouch && document.pointerLockElement !== view) view.requestPointerLock?.(); });
-addEventListener("mousemove", (e) => { if (document.pointerLockElement === view) turn(e.movementX * 0.0035); });
+addEventListener("mousemove", (e) => { if (document.pointerLockElement === view) pendTurn += e.movementX * 0.0035; });
 addEventListener("mousedown", (e) => { if (document.pointerLockElement === view && e.button === 0) touch.fire = true; });
 
 // Gamepads (any controller the browser maps to the standard layout: Xbox, PlayStation,
@@ -462,7 +470,7 @@ turnEl.addEventListener("pointerdown", (e) => { turnId = e.pointerId; turnX = e.
 turnEl.addEventListener("pointermove", (e) => {
   if (e.pointerId !== turnId) return;
   const sticky = settings.assist && assistTarget(0.07, 14) ? 0.55 : 1;
-  turn((e.clientX - turnX) * 0.008 * settings.sens * sticky); turnX = e.clientX;
+  pendTurn += (e.clientX - turnX) * 0.008 * settings.sens * sticky; turnX = e.clientX;
 });
 const endTurn = () => { turnId = null; };
 turnEl.addEventListener("pointerup", endTurn); turnEl.addEventListener("pointercancel", endTurn);
@@ -472,7 +480,6 @@ fireEl.addEventListener("pointerup", () => { touch.fire = false; });
 fireEl.addEventListener("pointercancel", () => { touch.fire = false; });
 
 function turn(a) {
-  if (state === "play" && !t0 && a) t0 = performance.now();
   const c = Math.cos(a), s = Math.sin(a), p = player;
   [p.dx, p.dy] = [p.dx * c - p.dy * s, p.dx * s + p.dy * c];
   [p.px, p.py] = [p.px * c - p.py * s, p.px * s + p.py * c];
@@ -599,7 +606,7 @@ if (inApp) {
 let state = "title", t0 = 0, clearTime = 0, paused = 0;
 // Highest cave beaten (campaign, below) and whether the player chose a cave on the title card.
 let beaten = DEMO ? 0 : parseInt(store.get("beaten") || "0", 10) || 0, picked = false;
-const runTime = () => (t0 ? performance.now() - t0 : 0);
+const runTime = () => (t0 ? simMs - t0 : 0);
 // Clear grade: time vs par 40 pts, kills 30, secrets 20, items 10 → S 90+ · A 75+ · B 55+ · C 35+ · D.
 function grade(ms, par, kills, secs, items) {
   const t = !par ? 25 : ms <= par ? 40 : ms <= par * 1.5 ? 25 : ms <= par * 2 ? 10 : 0;
@@ -614,10 +621,100 @@ function post(m) {
   else if (parent !== window) parent.postMessage(s, location.origin);
 }
 
+// The live input for one tick, quantised the way a replay stores it:
+// [forward ×256, strafe ×256, turn (radians) ×16384, flags: 1 fire, 2 aim assist].
+const q16 = (v) => Math.max(-32767, Math.min(32767, Math.round(v)));
+function liveInput(dt) {
+  const fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - touch.my - gpad.my;
+  const side = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0) + touch.mx + gpad.mx;
+  const rot = (keys.has("ArrowRight") || keys.has("KeyE") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("KeyQ") ? 1 : 0) + Math.max(-1.3, Math.min(1.3, gpad.turn * 1.3));
+  const firing = keys.has("Space") || touch.fire || gpad.fire;
+  const t = rot * 2.6 * dt + pendTurn; pendTurn = 0;
+  return [q16(fwd * 256), q16(side * 256), q16(t * 16384), (firing ? 1 : 0) | (isTouch && settings.assist ? 2 : 0)];
+}
+
+// ── Recording: one run of one cave, from startCave to the clear. A death or restart drops it. ──
+const REPLAY_FORMAT = 1, SUM_EVERY = 60;
+let rec = null, replay = null, lastRun = null;
+function startRecording(carry) {
+  rec = ROYALE ? null : { v: CAVES_VERSION, cave: levelIx + 1, n: OWN_MONKE ? n : 0, carry, inputs: [], sums: [] };
+}
+// Player position and health once a second, so a replay that drifts says so.
+const stateSum = () => [Math.round(player.x * 1000), Math.round(player.y * 1000), Math.round(player.hp)];
+function recordTick(inp) {
+  rec.inputs.push(inp);
+  if (rec.inputs.length % SUM_EVERY === 0) rec.sums.push(stateSum());
+}
+const b64 = (i16) => { let bin = ""; const u8 = new Uint8Array(i16.buffer); for (let i = 0; i < u8.length; i += 8192) bin += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(bin); };
+const unb64 = (str) => { const bin = atob(str), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Int16Array(u8.buffer); };
+// Runs of identical ticks: [count, fwd, side, turn, flags] … (a straight run or a held button is one row).
+function encodeReplay(r, ms = 0) {
+  if (!r) return null;
+  const out = [];
+  for (let i = 0; i < r.inputs.length;) {
+    const a = r.inputs[i]; let k = 1;
+    while (i + k < r.inputs.length && k < 32767) { const b = r.inputs[i + k]; if (b[0] !== a[0] || b[1] !== a[1] || b[2] !== a[2] || b[3] !== a[3]) break; k++; }
+    out.push(k, a[0], a[1], a[2], a[3]); i += k;
+  }
+  return JSON.stringify({ f: REPLAY_FORMAT, v: r.v, cave: r.cave, n: r.n, carry: r.carry, ms, ticks: r.inputs.length, data: b64(Int16Array.from(out)), sums: b64(Int16Array.from(r.sums.flat().map((x) => Math.max(-32768, Math.min(32767, x))))) });
+}
+// Clear-time best check before the clear card overwrites the stored best.
+const isBestRun = (ms) => { const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10); return !best || ms < best; };
+
+// ── Playback: the same cave from the same start, fed the recorded inputs instead of the controls. ──
+function startReplay(json) {
+  let r; try { r = typeof json === "string" ? JSON.parse(json) : json; } catch { return false; }
+  if (!r || r.f !== REPLAY_FORMAT || r.v !== CAVES_VERSION || !LEVELS[r.cave - 1]) { say("REPLAY", "This replay is from another version of the game"); return false; }
+  const rows = unb64(r.data), sums = unb64(r.sums);
+  let row = 0, left = rows[0] || 0, tick = 0, drift = 0;
+  // What the real clear left you with, put back when the replay ends (a stopped replay
+  // mustn't hand its half-way health and ammo to the next cave).
+  const back = { level: levelIx, hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills };
+  levelIx = r.cave - 1;
+  if (r.carry) Object.assign(player, r.carry);
+  loadLevel(!!r.carry);
+  state = "play"; t0 = 0; rec = null; paused = 0;
+  replay = {
+    r, ms: r.ms, back,
+    next() {
+      if (tick >= r.ticks) return null;
+      while (left <= 0) { row += 5; if (row >= rows.length) return null; left = rows[row]; }
+      left--; tick++;
+      return [rows[row + 1], rows[row + 2], rows[row + 3], rows[row + 4]];
+    },
+    check() {
+      if (tick % SUM_EVERY || drift) return;
+      const k = (tick / SUM_EVERY - 1) * 3, now = stateSum();
+      if (k + 2 < sums.length && (sums[k] !== Math.max(-32768, Math.min(32767, now[0])) || sums[k + 1] !== Math.max(-32768, Math.min(32767, now[1])) || sums[k + 2] !== now[2])) drift = tick;
+    },
+    get drift() { return drift; },
+  };
+  say("REPLAY", `${LEVELS[levelIx].name} · ${fmtRun(r.ms)} · ${isTouch ? "tap FIRE" : "Space"} to stop`);
+  setTimeout(() => { if (replay && state === "play") say(""); }, 2200);
+  return true;
+}
+// Ends a replay (cleared = it reached the exit) and puts the clear card back: the cave was
+// already beaten, so the next tap goes on exactly as it would have from the real clear.
+function endReplay(cleared = false) {
+  const r = replay; replay = null;
+  if (!r) return;
+  const { level, ...stats } = r.back; levelIx = level; Object.assign(player, stats);
+  const tap = isTouch ? "Tap FIRE" : "Space", last = DEMO || levelIx === LEVELS.length - 1;
+  state = last ? "won" : "clear"; clearTime = r.ms;
+  card("REPLAY", [
+    `<div class="big">${fmtRun(r.ms)}</div>`,
+    r.drift ? `<div class="dim">Out of sync after ${fmt(r.drift * TICK_MS)} · the game changed since this run</div>` : cleared ? `<div class="tag">SAME RUN, TICK FOR TICK</div>` : `<div class="dim">Stopped</div>`,
+    lastRun ? `<button class="share" id="replaybtn">WATCH AGAIN</button>` : "",
+    `<div class="cta">${tap} ${last ? "to play again" : `for cave ${levelIx + 2}`}</div>`,
+  ]);
+  document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun); });
+}
+
 function update(dt) {
   const p = player;
   if (paused) return;
   if (state !== "play") {
+    pendTurn = 0;
     if (ROYALE && state === "wait") return;
     if (keys.has("Space") || keys.has("Enter") || touch.fire || gpad.tap) {
       touch.fire = false; gpad.tap = false; keys.clear();
@@ -630,15 +727,23 @@ function update(dt) {
     }
     return;
   }
+  simMs += TICK_MS;
+  let inp;
+  if (replay) {
+    // Any button during a replay ends it.
+    if (keys.has("Space") || keys.has("Enter") || touch.fire || gpad.fire) { touch.fire = false; keys.clear(); endReplay(); return; }
+    inp = replay.next();
+    if (!inp) { endReplay(); return; }
+    replay.check(); // same point in the tick as recordTick's checkpoint
+  } else inp = liveInput(dt);
+  if (rec) recordTick(inp);
   tickDoors(dt);
   if (ROYALE && me?.dead) { royaleTick(dt); return; }
   // move
-  let fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - touch.my - gpad.my;
-  let side = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0) + touch.mx + gpad.mx;
-  const rot = (keys.has("ArrowRight") || keys.has("KeyE") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("KeyQ") ? 1 : 0) + Math.max(-1.3, Math.min(1.3, gpad.turn * 1.3));
-  const firing = keys.has("Space") || touch.fire || gpad.fire;
-  if (!t0 && (fwd || side || rot || firing)) t0 = performance.now();
-  if (rot) turn(rot * 2.6 * dt);
+  let fwd = inp[0] / 256, side = inp[1] / 256;
+  const turned = inp[2] / 16384, firing = !!(inp[3] & 1), assist = !!(inp[3] & 2);
+  if (!t0 && (fwd || side || turned || firing)) t0 = simMs;
+  if (turned) turn(turned);
   const len = Math.hypot(fwd, side); if (len > 1) { fwd /= len; side /= len; }
   const speed = 3.2 * dt, R = 0.22;
   const mx = (p.dx * fwd - p.dy * side) * speed, my = (p.dy * fwd + p.dx * side) * speed;
@@ -659,7 +764,7 @@ function update(dt) {
     // Phones: aim assist bends the shot onto an enemy within ~6° of the crosshair
     // (DOOM's auto-aim checks a few degrees either side the same way).
     let vx = p.dx, vy = p.dy;
-    if (isTouch && settings.assist) {
+    if (assist) {
       const t = assistTarget(0.105, 14);
       if (t) { const d = Math.hypot(t.x - p.x, t.y - p.y); vx = (t.x - p.x) / d; vy = (t.y - p.y) / d; }
     }
@@ -695,8 +800,8 @@ function update(dt) {
         }
         if (e.hp <= 0) {
           if (!e.summoned) p.kills++;
-          e.dieAt = performance.now(); sfx.die();
-          const r = rnd();
+          e.dieAt = simMs || 1; sfx.die();
+          const r = grnd();
           if (r < 0.4) things.push({ kind: "ammo", x: e.x, y: e.y }); else if (r < 0.7) things.push({ kind: "banana", x: e.x, y: e.y, dropped: true });
         } else sfx.hit();
       }
@@ -716,7 +821,7 @@ function update(dt) {
     // Paper hands: a jeet down to its last hit runs away instead of fighting.
     const flee = e.kind === "jeet" && e.hp === 1;
     // The bear charges in bursts: slow, then a rush every few seconds.
-    const rush = e.kind === "bear" && Math.sin(performance.now() / 700) > 0.6;
+    const rush = e.kind === "bear" && Math.sin(simMs / 700) > 0.6;
     const sp = (e.kind === "goblin" ? 2.3 : e.kind === "bear" ? (rush ? 3.4 : 0.9) : 1.5) * dt * (flee ? -1.3 : 1);
     if (d > (e.kind === "bear" ? 1.1 : 0.6) || flee) {
       const [ux, uy] = chase(e, dx, dy, d);
@@ -730,7 +835,7 @@ function update(dt) {
         // The rug pull: grabs bananas and vanishes somewhere else in the cave.
         const took = Math.min(p.bananas, 4); p.bananas -= took; e.cool = 1.5; sfx.steal();
         for (let k = 0; k < 40; k++) {
-          const nx = 1.5 + Math.floor(rnd() * (MW - 2)), ny = 1.5 + Math.floor(rnd() * (MH - 2));
+          const nx = 1.5 + Math.floor(grnd() * (MW - 2)), ny = 1.5 + Math.floor(grnd() * (MH - 2));
           if (!wallAt(nx, ny) && Math.hypot(nx - p.x, ny - p.y) > 6) { e.x = nx; e.y = ny; e.seen = false; break; }
         }
       }
@@ -764,13 +869,16 @@ function update(dt) {
     if (s.life <= 0 || wallAt(s.x, s.y)) spits.splice(i, 1);
   }
   // drop corpses after a moment
-  for (let i = things.length - 1; i >= 0; i--) if (things[i].dieAt && performance.now() - things[i].dieAt > 700) things.splice(i, 1);
+  for (let i = things.length - 1; i >= 0; i--) if (things[i].dieAt && simMs - things[i].dieAt > 700) things.splice(i, 1);
 
-  if (p.hp <= 0) { p.hp = 0; state = "dead"; say("REKT", `${isTouch ? "Tap FIRE" : "Space"} to try ${LEVELS[levelIx].name} again`); }
+  if (p.hp <= 0) { p.hp = 0; rec = null; if (replay) { endReplay(); return; } state = "dead"; say("REKT", `${isTouch ? "Tap FIRE" : "Space"} to try ${LEVELS[levelIx].name} again`); }
   else if (door && Math.hypot(door.x - p.x, door.y - p.y) < 1.05) {
     if (boss && boss.hp > 0) { if (!p.lockedSaid) { say("LOCKED", boss.kind === "phone" ? "The Banana Phone holds the exit. Take it down." : "The bear holds the exit. Take it down."); p.lockedSaid = true; setTimeout(() => { say(""); p.lockedSaid = false; }, 1600); } }
     else {
+      if (replay) { endReplay(true); return; }
       clearTime = runTime(); sfx.clear(); noteBeaten(levelIx + 1);
+      lastRun = rec && t0 ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null;
+      if (lastRun && isBestRun(Math.round(clearTime))) store.set(`replay:${CAVES_VERSION}:${levelIx + 1}`, lastRun);
       const last = DEMO || levelIx === LEVELS.length - 1, tap = isTouch ? "Tap FIRE" : "Space";
       state = last ? "won" : "clear";
       const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10);
@@ -788,9 +896,11 @@ function update(dt) {
         `<div class="stats"><span>KILLS</span><b>${pct(p.kills, totals.foes)}</b><span>ITEMS</span><b>${pct(p.items, totals.items)}</b><span>SECRETS</span><b>${pct(secretsFound, secrets)}</b></div>`,
         DEMO ? `<div class="dim">${LEVELS.length - 1} more caves and the Banana Phone wait for Saga Monke holders<br>${GET_APP}</div>` : "",
         share ? `<button class="share" id="sharebtn">SHARE CLEAR</button>` : "",
+        lastRun ? `<button class="share" id="replaybtn">WATCH REPLAY</button>` : "",
         `<div class="cta">${tap} ${last ? "to play again" : `for cave ${levelIx + 2}`}</div>`,
       ]);
       document.getElementById("sharebtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastClear) post({ event: "share", n, ...lastClear }); });
+      document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun); });
       if (t0) post({ event: "clear", v: CAVES_VERSION, level: levelIx + 1, timeMs: Math.round(clearTime), kills: p.kills, secrets: secretsFound, bananas: p.bananas });
     }
   }
@@ -846,7 +956,7 @@ addEventListener("devicemotion", (e) => {
   if (mag <= 0) return;
   const dt = Math.min(0.05, (e.interval || 16) / ((e.interval || 16) > 1 ? 1000 : 1));
   const sticky = settings.assist && assistTarget(0.07, 14) ? 0.55 : 1;
-  turn(Math.sign(tiltRate) * mag * Math.PI / 180 * dt * TILT_GAIN * settings.sens * sticky);
+  pendTurn += Math.sign(tiltRate) * mag * Math.PI / 180 * dt * TILT_GAIN * settings.sens * sticky;
 });
 
 // Chasing around walls: a distance-to-player field over the open floor, rebuilt
@@ -900,7 +1010,7 @@ function foeAI(e, dx, dy, d, dt) {
     const want = d > 6 ? 1 : d < 3.5 ? -0.6 : 0, side = Math.sin(e.phase * 0.25);
     move(e, (ux * want - uy * side) * sp, (uy * want + ux * side) * sp);
     if (sees && d < f.range && e.cool <= 0) { e.cool = f.cool; sfx.pop(); spits.push({ x: e.x, y: e.y, vx: ux * 4.5, vy: uy * 4.5, life: 3, dmg: dmg(f.hit), spr: "xshot" }); }
-    if (d < 1.8 && player.popup <= 0) { player.popup = 1.2; player.popupX = rnd(); sfx.pop(); }
+    if (d < 1.8 && player.popup <= 0) { player.popup = 1.2; player.popupX = grnd(); sfx.pop(); }
   } else if (e.kind === "keeper") {
     // Turns slowly to keep its shield on you; walk around it and hit it from behind.
     const want = Math.atan2(dy, dx); let diff = want - e.face;
@@ -921,7 +1031,7 @@ function foeAI(e, dx, dy, d, dt) {
 function phoneAI(e, dx, dy, d, dt) {
   const p = player, bare = e.armour <= 0, ux = dx / d, uy = dy / d;
   const want = d > 4.5 ? 1 : d < 2.6 ? -1 : 0;
-  const strafe = Math.sin(performance.now() / (bare ? 380 : 620));
+  const strafe = Math.sin(simMs / (bare ? 380 : 620));
   const sp = (bare ? 2.6 : 1.7) * dt;
   const mx = (ux * want - uy * strafe) * sp, my = (uy * want + ux * strafe) * sp;
   if (!wallAt(e.x + mx * 2, e.y)) e.x += mx;
@@ -941,8 +1051,8 @@ function phoneAI(e, dx, dy, d, dt) {
     e.call = 12;
     const alive = things.filter((t) => t.kind === "bat" && t.hp > 0 && t.summoned).length;
     for (let k = alive; k < 2; k++) {
-      const a = rnd() * Math.PI * 2, bx = e.x + Math.cos(a) * 1.2, by = e.y + Math.sin(a) * 1.2;
-      if (!wallAt(bx, by)) things.push({ kind: "bat", x: bx, y: by, hp: FOES.bat.hp, cool: 1, seen: true, phase: rnd() * 6, face: a, summoned: true });
+      const a = grnd() * Math.PI * 2, bx = e.x + Math.cos(a) * 1.2, by = e.y + Math.sin(a) * 1.2;
+      if (!wallAt(bx, by)) things.push({ kind: "bat", x: bx, y: by, hp: FOES.bat.hp, cool: 1, seen: true, phase: grnd() * 6, face: a, summoned: true });
     }
     say("NEW NOTIFICATIONS", "The Banana Phone pinged for backup"); setTimeout(() => { if (state === "play") say(""); }, 1200);
   }
@@ -993,6 +1103,7 @@ function drawShot(s, x0, y0, size, tY) {
     }
   }
 }
+const clockLabel = document.querySelector("#clock span");
 function render() {
   // Whole pixels: on an odd-height canvas H / 2 lands between rows, and the floor rows
   // were then written half a row (= half the screen) to the side.
@@ -1152,6 +1263,8 @@ function render() {
   } else {
     $("bananas").textContent = player.bananas;
     $("clock").textContent = fmtRun(state === "play" ? runTime() : clearTime);
+    const label = replay ? "replay" : "time";
+    if (clockLabel.textContent !== label) clockLabel.textContent = label;
   }
   drawFace();
 }
@@ -1250,7 +1363,8 @@ addEventListener("keydown", (e) => {
 
 function startCave(keepLoadout) {
   if (ROYALE) { startMatch(); return; }
-  loadLevel(keepLoadout); state = "play"; t0 = 0;
+  const carry = keepLoadout ? { hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills } : null;
+  loadLevel(keepLoadout); state = "play"; t0 = 0; replay = null; startRecording(carry);
   say(LEVELS[levelIx].name, `${DEMO ? "Demo" : `Cave ${levelIx + 1} of ${LEVELS.length}`} · the clock starts when you move`);
   setTimeout(() => { if (state === "play") say(""); }, 2200);
 }
@@ -1332,7 +1446,7 @@ function startMatch() {
 function begin() {
   for (const f of royale.fighters) if (f !== me) monkeSprite(f.n);
   takeSpawn();
-  state = "play"; t0 = performance.now();
+  state = "play"; t0 = simMs || TICK_MS;
   scoreEl.hidden = false; showScore();
   say(ARENAS[0].name, `First to ${VS.KILLS_TO_WIN} kills`);
   setTimeout(() => { if (state === "play" && !me.dead) say(""); }, 1800);
@@ -1513,7 +1627,7 @@ const menu = document.getElementById("menu");
 function setPaused(on) {
   if (on === !!paused || (on && state !== "play")) return;
   if (on) { paused = performance.now(); touch.fire = false; keys.clear(); document.exitPointerLock?.(); }
-  else { if (t0) t0 += performance.now() - paused; paused = 0; }
+  else paused = 0; // the sim clock doesn't run while paused
   menu.hidden = !on;
 }
 document.getElementById("pause").addEventListener("pointerdown", (e) => { e.stopPropagation(); setPaused(true); });
@@ -1542,10 +1656,16 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; t0 = performance.now(); say(""); } };
+if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; t0 = TICK_MS; say(""); }, TICK, get rec() { return rec; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
+let acc = 0;
 function loop(now) {
-  const dt = Math.min(0.05, (now - last) / 1000); last = now;
-  pollPad(); update(dt); render(); if (window.__caves) window.__caves.frames++;
+  acc += Math.min(0.25, (now - last) / 1000); last = now;
+  pollPad();
+  // Fixed 60 Hz game ticks whatever the screen's refresh rate (replays depend on it).
+  let steps = 0;
+  if (!window.__caves?.hold) while (acc >= TICK && steps < 8) { update(TICK); acc -= TICK; steps++; }
+  if (steps === 8 || window.__caves?.hold) acc = 0;
+  render(); if (window.__caves) window.__caves.frames++;
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
