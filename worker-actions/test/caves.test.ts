@@ -9,7 +9,7 @@ jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn(async ()
 jest.mock("../src/referrals", () => ({ cleanName: (s: unknown) => String(s ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 16) }));
 jest.mock("../src/shareCard", () => ({ monkeImageForNumber: (n: number) => (Number.isInteger(n) && n >= 1 && n <= 9999 ? "x" : null) }));
 
-import { __test, board, handleCaves, isoWeek, runProblem, CAVES_VERSION } from "../src/caves";
+import { __test, board, handleCaves, isoWeek, runProblem, replayFor, CAVES_VERSION, REPLAY_MAX_CHARS } from "../src/caves";
 
 if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
 
@@ -148,5 +148,48 @@ describe("GET /api/caves/board", () => {
     const res = await get(env);
     expect(res.status).toBe(200);
     expect((await res.json()).caves[1]).toEqual([{ name: "Jump.skr", n: 8982, t: 60_000 }]);
+  });
+});
+
+describe("replays (2026-11-23)", () => {
+  const rp = (over: Record<string, unknown> = {}) => JSON.stringify({ f: 1, v: CAVES_VERSION, cave: 1, n: 8982, carry: null, ms: 60_000, ticks: 3_700, data: "AQACAA==", sums: "", ...over });
+  test("replayFor keeps only a replay that matches the run", () => {
+    expect(replayFor(run({ replay: rp() }))).toBe(rp());
+    expect(replayFor(run())).toBeNull();
+    expect(replayFor(run({ replay: rp({ ms: 59_000 }) }))).toBeNull(); // other time
+    expect(replayFor(run({ replay: rp({ cave: 2 }) }))).toBeNull();
+    expect(replayFor(run({ replay: rp({ v: 0 }) }))).toBeNull();
+    expect(replayFor(run({ replay: rp({ ticks: 3_000 }) }))).toBeNull(); // 50 s of ticks can't hold a 60 s run
+    expect(replayFor(run({ replay: rp({ data: "<script>" }) }))).toBeNull();
+    expect(replayFor(run({ replay: "not json" }))).toBeNull();
+    expect(replayFor(run({ replay: "x".repeat(REPLAY_MAX_CHARS + 1) }))).toBeNull();
+  });
+  test("the holder's best keeps its replay; the board marks it; GET serves it", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const out = await (await __test.submit(env, run({ replay: rp() }), T)).json();
+    expect(out.top[0]).toMatchObject({ t: 60_000, rp: true });
+    const week = isoWeek(T);
+    const get = (q: string) => handleCaves(new Request(`https://onlymonkes.app/api/caves/replay?${q}`), env, "/api/caves/replay");
+    const res = await get(`week=${week}&cave=1&rank=1`);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe(rp());
+    expect((await get(`week=${week}&cave=1&rank=2`)).status).toBe(404);
+    expect((await get(`week=bad&cave=1&rank=1`)).status).toBe(400);
+    expect((await get(`week=${week}&cave=9&rank=1`)).status).toBe(400);
+    // a slower run doesn't replace the best's replay
+    await __test.submit(env, run({ timeMs: 70_000, replay: rp({ ms: 70_000, ticks: 4_300 }) }), T + 20_000);
+    expect(await (await get(`week=${week}&cave=1&rank=1`)).text()).toBe(rp());
+  });
+  test("a run without a replay still counts, with no ▶", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const out = await (await __test.submit(env, run({ replay: rp({ ms: 1 }) }), T)).json();
+    expect(out.top[0].rp).toBeUndefined();
+    expect(out.improved).toBe(true);
+  });
+  test("replays stay hidden until the board is on", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "testers", CAVES_TESTERS: sha(HOLDER) };
+    await __test.submit(env, run({ replay: rp() }), T);
+    const res = await handleCaves(new Request(`https://onlymonkes.app/api/caves/replay?week=${isoWeek(T)}&cave=1&rank=1`), env, "/api/caves/replay");
+    expect(res.status).toBe(404);
   });
 });
