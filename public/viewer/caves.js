@@ -153,10 +153,98 @@ const THEMES = {
   hq: { walls: HQ, floor: FLOORS.t, ceil: HQ_CEIL, lit: NIGHT_SKY, light: HQ_LIGHT, decor: HQ_DECOR_LETTERS, frames: HQ_FRAMES },
   tech: { walls: TECH, floor: FLOORS.r, ceil: TECH_CEIL, lit: PANELS, light: TECH_LIGHT, decor: TECH_DECOR_LETTERS, frames: TECH_FRAMES },
 };
-const LAMPS = new Set(["torch", "pylon", "lamppost", "pylon_hq"]);
 const DECOR_SCALE = { tree: 1.05, cabinet: 1.0, torch: 0.7, pylon: 0.72, topiary: 0.8, lamppost: 0.95, plant: 0.62, pylon_hq: 0.8, cooler: 0.55 };
 let wallFrames = {};
-let floorAt = new Array(1), ceilAt = new Array(1), light = new Float32Array(1);
+let floorAt = new Array(1), ceilAt = new Array(1);
+// ── Light (2026-11-23) ── coloured, per cell, blended smoothly between cell centres. Ambient
+// (sky or rock, tinted per theme) + lamps (each lights only the cells it can see; torches
+// flicker, some tech/HQ lights are broken and blink) + moving lights each frame (shots, the
+// muzzle flash, enemies dying, badges and idols glowing). Light can go over 1 (brighter than
+// the texture), capped per channel. Drawing only: the rules (caves-sim.js) never read it.
+let LR = new Float32Array(1), LG = new Float32Array(1), LB = new Float32Array(1);
+let AR = new Float32Array(1), AG = new Float32Array(1), AB = new Float32Array(1), openCell = new Uint8Array(1);
+let lamps = [];
+const LAMP_KIND = {
+  torch: { c: [1.0, 0.62, 0.3], r: 6, k: 0.95, flicker: 1 },
+  pylon: { c: [0.45, 0.85, 1.0], r: 6, k: 0.9, pulse: 1 },
+  lamppost: { c: [1.0, 0.9, 0.68], r: 6, k: 0.85 },
+  pylon_hq: { c: [0.85, 0.6, 1.0], r: 6, k: 0.9, pulse: 1 },
+  mushroom: { c: [0.35, 1.0, 0.65], r: 2.6, k: 0.45, pulse: 1 },
+};
+const AMBIENT_TINT = { jungle: { sky: [1.04, 1.0, 0.86], rock: [0.94, 1.0, 1.1] }, tech: { sky: [0.9, 1.0, 1.08], rock: [0.9, 1.0, 1.12] }, garden: { sky: [1.04, 0.98, 1.0], rock: [0.95, 0.92, 0.95] }, hq: { sky: [0.72, 0.82, 1.1], rock: [0.92, 0.9, 1.0] } };
+function buildLight(lv, theme) {
+  const n = MW * MH;
+  AR = new Float32Array(n); AG = new Float32Array(n); AB = new Float32Array(n); LR = new Float32Array(n); LG = new Float32Array(n); LB = new Float32Array(n);
+  openCell = new Uint8Array(n);
+  const tint = AMBIENT_TINT[lv.theme] || { sky: [1, 1, 1], rock: [1, 1, 1] };
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    const i = y * MW + x, c = map[y][x], sky = lv.ceil?.[y]?.[x] === "o";
+    openCell[i] = c === "." || DOOR_CHARS.has(c) ? 1 : 0;
+    const a = !theme ? 1 : sky ? theme.light.sky : theme.light.rock, t = sky ? tint.sky : tint.rock;
+    AR[i] = Math.min(1, a * t[0]); AG[i] = Math.min(1, a * t[1]); AB[i] = Math.min(1, a * t[2]); // only lamps and moving lights go past 1
+    if (lv.floor?.[y]?.[x] === "c") { AR[i] += 0.05; AG[i] += 0.22; AB[i] += 0.3; } // coolant glows
+  }
+  lamps = [];
+  for (const t of things) {
+    const L = t.kind === "decor" && LAMP_KIND[t.d]; if (!L) continue;
+    const cells = [], w = [], R = L.r, x0 = Math.floor(t.x), y0 = Math.floor(t.y);
+    for (let y = Math.max(0, y0 - 6); y <= Math.min(MH - 1, y0 + 6); y++) for (let x = Math.max(0, x0 - 6); x <= Math.min(MW - 1, x0 + 6); x++) {
+      const d = Math.hypot(t.x - x - 0.5, t.y - y - 0.5);
+      if (d >= R || !openCell[y * MW + x]) continue;
+      if (d > 1 && !lineOfSight(t.x, t.y, x + 0.5, y + 0.5)) continue;
+      cells.push(y * MW + x); w.push(L.k * (1 - d / R) ** 1.25);
+    }
+    const h = (x0 * 73 + y0 * 151) % 97;
+    lamps.push({ cells: Int32Array.from(cells), w: Float32Array.from(w), c: L.c, flicker: L.flicker, pulse: L.pulse, broken: (t.d === "pylon" || t.d === "pylon_hq") && h % 6 === 0, phase: h });
+  }
+}
+function addLamp(cx, cy, R, r, g, b, k, los = true) {
+  const x0 = Math.floor(cx), y0 = Math.floor(cy), ri = Math.ceil(R);
+  for (let y = Math.max(0, y0 - ri); y <= Math.min(MH - 1, y0 + ri); y++) for (let x = Math.max(0, x0 - ri); x <= Math.min(MW - 1, x0 + ri); x++) {
+    const i = y * MW + x; if (!openCell[i]) continue;
+    const d = Math.hypot(cx - x - 0.5, cy - y - 0.5); if (d >= R) continue;
+    if (los && d > 1.2 && !lineOfSight(cx, cy, x + 0.5, y + 0.5)) continue;
+    const f = k * (1 - d / R) ** 1.4; LR[i] += r * f; LG[i] += g * f; LB[i] += b * f;
+  }
+}
+function updateLight(now) {
+  LR.set(AR); LG.set(AG); LB.set(AB);
+  for (const L of lamps) {
+    let f = 1;
+    if (L.flicker) f = 0.86 + 0.08 * Math.sin(now * 0.011 + L.phase) + 0.06 * Math.sin(now * 0.029 + L.phase * 3) + (Math.sin(now * 0.13 + L.phase * 7) > 0.97 ? -0.18 : 0);
+    else if (L.pulse) f = 0.9 + 0.1 * Math.sin(now * 0.002 + L.phase);
+    if (L.broken) { const t = (now / 90 + L.phase * 5) % 64; f *= t < 3 || (t > 8 && t < 10) ? 0.15 : 1; }
+    const [r, g, b] = L.c;
+    for (let k = 0; k < L.cells.length; k++) { const i = L.cells[k], v = L.w[k] * f; LR[i] += r * v; LG[i] += g * v; LB[i] += b * v; }
+  }
+  for (const s of shots) if (s.c) addLamp(s.x, s.y, 2.6, s.c[0] / 255, s.c[1] / 255, s.c[2] / 255, 0.9);
+  for (const s of spits) addLamp(s.x, s.y, 1.8, 0.3, 0.9, 0.35, 0.5, false);
+  if (player.flash > 0 && WEAPON) { const c = shotColour(WEAPON.shot.color, now); addLamp(player.x + player.dx * 0.6, player.y + player.dy * 0.6, 3.6, c[0] / 255, c[1] / 255, c[2] / 255, 1.2 * player.flash / 0.06); }
+  for (const t of things) {
+    if (t.dieAt && simMs - t.dieAt < 260) addLamp(t.x, t.y, 2.4, 1, 0.55, 0.25, 0.9 * (1 - (simMs - t.dieAt) / 260));
+    else if (t.kind === "badge") { const c = BADGES[t.b].c, k = 0.45 + 0.15 * Math.sin(now / 300); addLamp(t.x, t.y, 2.2, c[0] / 255, c[1] / 255, c[2] / 255, k); }
+    else if (t.kind === "idol") addLamp(t.x, t.y, 1.8, 1, 0.82, 0.3, 0.35 + 0.1 * Math.sin(now / 350));
+  }
+  // walls take the light of the open cells next to them, so blending at a wall face doesn't go dark
+  for (let i = MW; i < MW * MH - MW; i++) {
+    if (openCell[i]) continue;
+    let r = 0, g = 0, b = 0, c = 0;
+    for (const j of [i - 1, i + 1, i - MW, i + MW]) if (openCell[j]) { r += LR[j]; g += LG[j]; b += LB[j]; c++; }
+    if (c) { LR[i] = r / c; LG[i] = g / c; LB[i] = b / c; }
+  }
+}
+// Light at a world point, blended between the four nearest cell centres; times f (fog / side).
+let lr = 1, lg = 1, lb = 1;
+function lightAt(wx, wy, f) {
+  const gx = wx - 0.5, gy = wy - 0.5, ix = Math.floor(gx), iy = Math.floor(gy), fx = gx - ix, fy = gy - iy;
+  if (ix < 0 || iy < 0 || ix >= MW - 1 || iy >= MH - 1) { lr = lg = lb = f; return; }
+  const i = iy * MW + ix, a = (1 - fx) * (1 - fy), b = fx * (1 - fy), c = (1 - fx) * fy, d = fx * fy;
+  lr = (LR[i] * a + LR[i + 1] * b + LR[i + MW] * c + LR[i + MW + 1] * d) * f;
+  lg = (LG[i] * a + LG[i + 1] * b + LG[i + MW] * c + LG[i + MW + 1] * d) * f;
+  lb = (LB[i] * a + LB[i + 1] * b + LB[i + MW] * c + LB[i + MW + 1] * d) * f;
+}
+const LMAX = 1.6;
+const shade3 = (c, r, g, b) => ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * Math.min(LMAX, b)) << 16 | Math.min(255, ((c >>> 8) & 255) * Math.min(LMAX, g)) << 8 | Math.min(255, (c & 255) * Math.min(LMAX, r))) >>> 0;
 let baseFloor = FLOOR, baseCeil = CEIL;
 
 // ── Sprites from character maps ──
@@ -291,17 +379,13 @@ function loadLevel(keepStats = false) {
   wallFrames = theme ? theme.frames : {};
   simLoad(lv, levelIx, { keepStats, royale: ROYALE });
   seen = new Uint8Array(MW * MH);
-  // Per-cell floor/ceiling and light: sunlit clearings (sky) are bright, tunnels are
-  // dim, and torches warm everything within a few tiles.
-  floorAt = new Array(MW * MH); ceilAt = new Array(MW * MH); light = new Float32Array(MW * MH);
-  const torches = things.filter((t) => t.kind === "decor" && LAMPS.has(t.d));
+  // Per-cell floor/ceiling textures; light is buildLight (sky clearings bright, tunnels dim, lamps).
+  floorAt = new Array(MW * MH); ceilAt = new Array(MW * MH);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const i = y * MW + x, fc = lv.floor?.[y]?.[x], cc = lv.ceil?.[y]?.[x];
     floorAt[i] = FLOORS[fc] || baseFloor; ceilAt[i] = cc === "o" ? (theme ? theme.lit : SKY) : baseCeil;
-    let l = !theme ? 1 : cc === "o" ? theme.light.sky : theme.light.rock;
-    for (const t of torches) { const d = Math.hypot(t.x - x - 0.5, t.y - y - 0.5); if (d < 4.5) l += 0.38 * (1 - d / 4.5); }
-    light[i] = Math.min(1.35, l);
   }
+  buildLight(lv, theme);
 }
 // ── Input ──
 const keys = new Set();
@@ -734,6 +818,7 @@ function render() {
   const fz = floorH(p.x, p.y);
   if (camZ === null || Math.abs(fz - camZ) > 1.2) camZ = fz; else camZ += (fz - camZ) * 0.22;
   const eye = camZ + 0.5;
+  updateLight(now);
   // ceiling (always at height 1), row by row
   const r0x = p.dx - p.px, r0y = p.dy - p.py, r1x = p.dx + p.px, r1y = p.dy + p.py;
   for (let y = 0; y < half; y++) {
@@ -743,8 +828,9 @@ function render() {
     const f = fog(dist);
     for (let x = 0; x < W; x++) {
       const ix = Math.floor(fx), iy = Math.floor(fy), tx = (TEX * (fx - ix)) & (TEX - 1), ty = (TEX * (fy - iy)) & (TEX - 1);
-      const ci = iy * MW + ix, ok = ix >= 0 && iy >= 0 && ix < MW && iy < MH, l = ok ? Math.min(1, f * light[ci]) : f;
-      buf[y * W + x] = shade((ok ? ceilAt[ci] : baseCeil)[ty * TEX + tx], l);
+      const ci = iy * MW + ix, ok = ix >= 0 && iy >= 0 && ix < MW && iy < MH;
+      lightAt(fx, fy, f);
+      buf[y * W + x] = shade3((ok ? ceilAt[ci] : baseCeil)[ty * TEX + tx], lr, lg, lb);
       fx += sx; fy += sy;
     }
   }
@@ -767,7 +853,8 @@ function render() {
           const d = k / (y - half), wx = p.x + d * rx, wy = p.y + d * ry;
           const ix = Math.floor(wx), iy = Math.floor(wy), tx = (TEX * (wx - ix)) & (TEX - 1), ty = (TEX * (wy - iy)) & (TEX - 1);
           const ci = iy * MW + ix, ft = floorAt[ci] || baseFloor;
-          buf[y * W + x] = shade(ft[(FLOWING.has(ft) ? (ty + flowY) & (TEX - 1) : ty) * TEX + tx], Math.min(1, fog(d) * (light[ci] || 1)));
+          lightAt(wx, wy, fog(d));
+          buf[y * W + x] = shade3(ft[(FLOWING.has(ft) ? (ty + flowY) & (TEX - 1) : ty) * TEX + tx], lr, lg, lb);
         }
         if (yTop < yb) yb = yTop;
       }
@@ -795,9 +882,10 @@ function render() {
           const yT = Math.max(0, Math.floor(rowOf(hn, d1))), yB = Math.min(yb, Math.ceil(rowOf(hc, d1)));
           if (yT < yB) {
             let wx = side === 0 ? p.y + d1 * ry : p.x + d1 * rx; wx -= Math.floor(wx);
-            const tx = Math.floor(wx * TEX) & (TEX - 1), f = Math.min(1, fog(d1) * (side ? 0.62 : 0.8) * (light[my * MW + mx] || 1)), st = TEX * d1 / H;
+            const tx = Math.floor(wx * TEX) & (TEX - 1), st = TEX * d1 / H;
+            lightAt(p.x + (d1 - 0.02) * rx, p.y + (d1 - 0.02) * ry, fog(d1) * (side ? 0.62 : 0.8));
             let v = (yT - rowOf(hn, d1)) * st;
-            for (let y = yT; y < yB; y++) { buf[y * W + x] = shade(LEDGE[((v | 0) & (TEX - 1)) * TEX + tx], f); v += st; }
+            for (let y = yT; y < yB; y++) { buf[y * W + x] = shade3(LEDGE[((v | 0) & (TEX - 1)) * TEX + tx], lr, lg, lb); v += st; }
             yb = yT;
           }
         }
@@ -817,15 +905,12 @@ function render() {
     if (doorHit) tx = Math.min(TEX - 1, Math.floor(doorHit.u * TEX));
     const fr = wallFrames[cell], tex = fr ? fr[(Math.floor(now / 380) + mx * 7 + my * 13) % fr.length] : TEXTURES[cell] || TEXTURES["#"];
     const hx = p.x + perp * rx, hy = p.y + perp * ry;
-    const li = Math.floor(hy - ry * 0.02) * MW + Math.floor(hx - rx * 0.02);
-    const f = Math.min(1, fog(perp) * (side ? 0.78 : 1) * (light[li] || 1)), step = TEX * perp / H;
-    // Shots light up the wall they fly past, in their own colour.
-    let lr = 0, lg = 0, lb = 0;
-    for (const s of shots) { const k = 0.85 / (1 + ((s.x - hx) ** 2 + (s.y - hy) ** 2) * 2.2); if (k > 0.04) { lr += s.c[0] * k; lg += s.c[1] * k; lb += s.c[2] * k; } }
+    const step = TEX * perp / H;
+    // Light just in front of the wall face (shots and lamps included: see updateLight).
+    lightAt(hx - rx * 0.02, hy - ry * 0.02, fog(perp) * (side ? 0.78 : 1));
     let tpos = (top - yWall) * step;
     if (cell === "W") tpos -= (now / 30) % TEX;
-    if (lr + lg + lb < 8) for (let y = top; y <= bot; y++) { buf[y * W + x] = shade(tex[(((tpos | 0) & (TEX - 1)) * TEX) + tx], f); tpos += step; }
-    else for (let y = top; y <= bot; y++) { buf[y * W + x] = addLight(shade(tex[(((tpos | 0) & (TEX - 1)) * TEX) + tx], f), lr, lg, lb); tpos += step; }
+    for (let y = top; y <= bot; y++) { buf[y * W + x] = shade3(tex[(((tpos | 0) & (TEX - 1)) * TEX) + tx], lr, lg, lb); tpos += step; }
   }
   // sprites, far to near
   const sprites = [];
@@ -861,6 +946,7 @@ function render() {
     const size = Math.floor((H / tY) * s.scale * (s.dying ? 0.6 : 1));
     const floorY = Math.floor(half + (eye - (s.z || 0)) * H / tY - (s.lift || 0) * (H / tY));
     const y0 = floorY - size, x0 = scrX - (size >> 1), f = fog(tY);
+    lightAt(s.x, s.y, s.dying ? f * 0.5 : f); const sr = lr, sg = lg, sb = lb;
     if (s.mask) { drawShot(s, x0, y0, size, tY); continue; }
     for (let x = Math.max(0, x0); x < Math.min(W, x0 + size); x++) {
       if (tY >= zbuf[x]) continue;
@@ -869,16 +955,18 @@ function render() {
       for (let k = clipN[x] - 1; k >= 0; k--) if (clipD[x * CLIPS + k] < tY) { yEnd = Math.min(yEnd, clipY[x * CLIPS + k]); break; }
       for (let y = Math.max(0, y0); y < yEnd; y++) {
         const c = s.spr.data[Math.floor((y - y0) * s.spr.h / size) * s.spr.w + tx];
-        if (c) buf[y * W + x] = s.flash ? rgb(255, 255, 255) : shade(c, s.dying ? f * 0.5 : f);
+        if (c) buf[y * W + x] = s.flash ? rgb(255, 255, 255) : shade3(c, sr, sg, sb);
       }
     }
   }
   // launcher
   const bob = Math.sin(performance.now() / 160) * (Math.abs(touch.mx) + Math.abs(touch.my) + Math.abs(gpad.mx) + Math.abs(gpad.my) + (keys.size ? 1 : 0) > 0 ? 2 : 0);
   if (player.flash > 0) { const c = shotColour(WEAPON.shot.color, now); for (let y = H - 70; y < H; y++) for (let x = (W >> 1) - 40; x < (W >> 1) + 50; x++) { const k = 0.5 * (1 - Math.hypot(x - W / 2 - 6, y - H + 40) / 60); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k); } }
+  lightAt(p.x, p.y, 1); const gr = Math.max(0.55, lr), gg = Math.max(0.55, lg), gb = Math.max(0.55, lb);
   const G = 3, gx = Math.round(W / 2 - GUN.w * G / 2 + 8), gy = H - GUN.h * G + 8 + Math.round(player.kick * 10 + bob);
   for (let y = 0; y < GUN.h; y++) for (let x = 0; x < GUN.w; x++) {
-    const c = GUN.data[y * GUN.w + x]; if (!c) continue;
+    const c0 = GUN.data[y * GUN.w + x]; if (!c0) continue;
+    const c = shade3(c0, gr, gg, gb);
     for (let yy = 0; yy < G; yy++) for (let xx = 0; xx < G; xx++) {
       const px = gx + x * G + xx, py = gy + y * G + yy;
       if (px >= 0 && px < W && py >= 0 && py < H) buf[py * W + px] = c;
