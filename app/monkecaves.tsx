@@ -99,6 +99,9 @@ export default function MonkeCavesRoute() {
           key={uri}
           ref={web}
           source={{ uri }}
+          // Tells the page it is inside OnlyMonkes. Any React Native WebView (wallet browsers too)
+          // has window.ReactNativeWebView, so the page no longer trusts that alone (demo leak).
+          injectedJavaScriptBeforeContentLoaded="window.__ONLYMONKES_APP=1;true;"
           onMessage={onMessage}
           style={styles.viewer}
           bounces={false}
