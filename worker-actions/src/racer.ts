@@ -30,7 +30,7 @@ import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
 
 /** racer-sim.js RV. Bump both together when the physics or track builder changes. */
-export const RACER_VERSION = 3;
+export const RACER_VERSION = 4;
 export const LAPS = 3;
 /** RV 2: shortest track is ~1,440 units; boosting the whole way (126 u/s) can't lap under ~11.4 s. */
 export const MIN_LAP_MS = 10_000;
@@ -86,12 +86,12 @@ export function runProblem(r: Record<string, unknown>, now = Date.now()): string
   return null;
 }
 
-/** A ghost is a list of [x, z, heading] frames covering the race. */
+/** A ghost is a list of [x, z, heading] frames covering the race; RV 4 adds the height ([x, z, heading, y]) for jumps. */
 export function ghostOk(g: unknown, ms: number): g is number[][] {
   if (!Array.isArray(g) || g.length > GHOST_MAX) return false;
   const want = (ms / 1000) * GHOST_HZ;
   if (Math.abs(g.length - want) > want * 0.03 + 10) return false;
-  return g.every((f) => Array.isArray(f) && f.length === 3 && f.every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 5000));
+  return g.every((f) => Array.isArray(f) && (f.length === 3 || f.length === 4) && f.every((v) => typeof v === "number" && Number.isFinite(v) && Math.abs(v) < 5000));
 }
 
 async function who(env: Env, proof: any, action: string): Promise<{ wallet: string } | { error: string; status: number }> {
