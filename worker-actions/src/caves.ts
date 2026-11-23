@@ -46,7 +46,7 @@ import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
-export const CAVES_VERSION = 8;
+export const CAVES_VERSION = 9;
 /** Older game versions still accepted for the caves they didn't change (v2 → v3 rebuilt cave 2 only;
  *  v3 → v4 added Data Center as cave 3 and moved Big Tech HQ to cave 4), so a page cached through
  *  the deploy doesn't lose a run. A v3 "cave 3" run was Big Tech HQ, so it isn't accepted as cave 3;
@@ -54,8 +54,9 @@ export const CAVES_VERSION = 8;
  *  v5 → v6 rebuilt cave 5 (Big Tech HQ full size), so v5 counts for caves 1–4. v6 → v7 moved the rules
  *  into caves-sim.js with fixed math (same levels; only v6 replays stop playing), so v6 counts for all.
  *  v7 → v8 added floor heights to cave 1 (the great-hall pit can only be climbed out by its east steps),
- *  so v6 and v7 count for caves 2–5. */
-const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 6: [2, 3, 4, 5], 7: [2, 3, 4, 5] };
+ *  so v6 and v7 counted for caves 2–5; v8 → v9 added heights to caves 2–5 (cave 1 unchanged), so v8
+ *  counts for cave 1 only and v6/v7 for none. */
+const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 8: [1] };
 /**
  * Fastest possible clear per cave (ms), a little under the shortest walkable route at full
  * speed (3.2 cells/s, secret walls and doors counted open) plus the boss kill. v2 (Lost Temple
