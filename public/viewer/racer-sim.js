@@ -1,8 +1,10 @@
 // MonkeKart (was Monke RC) — the rules, with no DOM or three.js so they run in Node checks and (later)
 // on the worker. One track per local calendar day (3am→3am) built from the date; a fixed 120 Hz step so a run
-// and its ghost replay the same everywhere. World: x/z ground plane, y up, heading a
+// plays the same everywhere. World: x/z ground plane, y up, heading a
 // (forward = (cos a, sin a) in x/z). Each track point also has a height T.y[i].
-export const RV = 4;
+export const RV = 5;
+/** Track shapes are seeded with this, not RV, so a physics-only bump keeps the day's track (RV 5). */
+export const TRACK_V = 4;
 export const DT = 1 / 120;
 export const LAPS = 3;
 // RV 2 (2026-11-12, owner: "without boost the car travels slow"): RV 1's drag cancelled
@@ -16,7 +18,11 @@ export const LAPS = 3;
 // RV 4 (2026-11-23, owner: "add hills, tunnels and such … maybe ramps too"): the car has a height of
 // its own and leaves the road — off kicker ramps (1–2 a track, on long straights with room to land)
 // and over fast crests. Steeper hills (15% grades, taller), a tunnel on almost every track and longer.
-// A clean straight landing after real airtime gives a short boost. Ghost frames carry the height.
+// A clean straight landing after real airtime gives a short boost.
+// RV 5 (2026-11-23, owner: "no shortcuts, no ghosts, build the rest"): air tricks — press DRIFT in
+// the air to spin; every full spin landed adds boost, landing mid-spin is a bail. Banana peels (spin
+// out) and oil slicks (no grip) lie on the road. Weekly cup: three tracks in a row (cupTracks). No
+// ghost recording any more.
 export const ROAD_W = 32;          // road width
 export const SHOULDER = 8;         // grass strip between road edge and barrier
 export const V_MAX = 90;           // top speed on road
@@ -30,7 +36,6 @@ export const DRIFT_TIERS = [{ charge: 0.5, s: 0.5 }, { charge: 1.1, s: 0.9 }, { 
 export const driftTier = (charge) => DRIFT_TIERS.reduce((t, d, i) => (charge >= d.charge ? i + 1 : t), 0);
 /** Start boost for pressing right before GO (racer.js times it; quality 0..1). */
 export const LAUNCH_MAX_S = 1.0;
-export const GHOST_EVERY = 3;      // record a ghost frame every 3 steps (40 Hz)
 export const CLEARANCE = 13;       // overpass: height between the two roads where they cross
 export const TUNNEL_H = 15;        // tunnel ceiling over the road
 const GRAV = 30;                   // pull along the slope (units/s² per unit of grade)
@@ -39,6 +44,11 @@ export const G = 70;               // gravity in the air (arcade: short, punchy 
 export const KICK = 8, KICK_H = 4.5; // kicker ramp: 8 points (32 units) up to a 4.5-high lip
 const LAND = 48;                   // straight road needed after a lip
 const AIR_BOOST_S = 0.45, AIR_BOOST_MIN = 0.45; // clean landing after this much airtime → boost
+export const SPIN_S = 0.42;        // one air spin takes this long
+export const TRICK_BOOST_S = 0.4, TRICK_BOOST_MAX = 1.4; // per full spin landed, capped
+const BAIL_KEEP = 0.55;            // landing mid-spin keeps this much speed
+export const PEEL_R = 2.4, OIL_R = 5;  // hazard radius
+const SLIP_S = 0.7, SLIP_KEEP = 0.6, OIL_S = 0.9;
 export const LAYOUTS = ["circuit", "eight", "long"];
 
 export function hashSeed(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
@@ -62,6 +72,21 @@ export function todayId(d = new Date()) {
 export function nextTrackAt(id) {
   const [y, m, d] = id.split("-").map(Number);
   return new Date(y, m - 1, d + 1, DAY_START_H, 0).getTime();
+}
+
+/** Weekly cup (RV 5): the ISO week of a race day, and its three tracks. Keep in step with worker racer.ts. */
+export function cupWeek(dayId) {
+  const [y, m, d] = dayId.split("-").map(Number), t = new Date(Date.UTC(y, m - 1, d));
+  const wd = t.getUTCDay() || 7; t.setUTCDate(t.getUTCDate() + 4 - wd);
+  const y0 = Date.UTC(t.getUTCFullYear(), 0, 1), w = Math.ceil(((t.getTime() - y0) / 86400000 + 1) / 7);
+  return `${t.getUTCFullYear()}-W${pad(w)}`;
+}
+export const CUP_TRACKS = 3;
+export const cupTracks = (week) => Array.from({ length: CUP_TRACKS }, (_, k) => `${week}-${k + 1}`);
+/** The Monday of a cup week, for the look (themeFor takes a date). */
+export function cupMonday(week) {
+  const [y, w] = week.split("-W").map(Number), j4 = new Date(Date.UTC(y, 0, 4)), wd = j4.getUTCDay() || 7;
+  return new Date(j4.getTime() + ((w - 1) * 7 + 1 - wd) * 86400000).toISOString().slice(0, 10);
 }
 
 // ── Track ──
@@ -146,7 +171,7 @@ function ctrlEight(r) {
  * with at least CLEARANCE between them.
  */
 export function buildTrack(id) {
-  const seed = hashSeed(`monke-rc:${RV}:${id}`);
+  const seed = hashSeed(`monke-rc:${TRACK_V}:${id}`);
   const roll = rng(seed ^ 0x1a40)();
   const layout = id === "demo" ? "circuit" : roll < 0.4 ? "circuit" : roll < 0.75 ? "eight" : "long";
   for (let attempt = 0; attempt < 80; attempt++) {
@@ -269,6 +294,18 @@ export function buildTrack(id) {
       if (s > 0.2 || inTunnel(T, i) || T.pads.some((p) => Math.abs(p.i - i) < N / 10) || T.jumps.some((j) => cyc(j.i, i, N) < KICK + LAND)) continue;
       T.pads.push({ i, off: (pr() - 0.5) * (ROAD_W * 0.45) });
     }
+    // Hazards: banana peels and oil slicks on straighter road, one side of the road (there is
+    // always a clear lane), away from the start, pads, jumps and their landings, and each other.
+    T.hazards = [];
+    const zr = rng(seed ^ 0xba7a), nHaz = id === "demo" ? 2 : 3 + Math.floor(zr() * 3);
+    for (let tries = 0; tries < 400 && T.hazards.length < nHaz; tries++) {
+      const i = 50 + Math.floor(zr() * (N - 100));
+      let s = 0; for (let k = -10; k <= 10; k++) s += Math.abs(T.curv[(i + k) % N]);
+      if (s > 0.3 || busy(i, 4) || T.pads.some((p) => cyc(p.i, i, N) < 14) || T.jumps.some((j) => cyc(j.i, i, N) < 16 || ((i - j.i + N) % N) < LAND + 6)) continue;
+      if (T.hazards.some((h) => cyc(h.i, i, N) < N / 12)) continue;
+      const kind = zr() < 0.6 ? "peel" : "oil", sgn = zr() < 0.5 ? -1 : 1;
+      T.hazards.push({ i, kind, off: sgn * (kind === "oil" ? 5 + zr() * 5 : 3 + zr() * 9) });
+    }
     T.checkpoints = [0.25, 0.5, 0.75].map((f) => Math.floor(N * f));
     return T;
   }
@@ -301,13 +338,15 @@ export function nearest(T, x, z, hint, w = 30) {
 export function sideOf(T, i, x, z) { const p = T.pts[i], n = T.nor[i]; return (x - p[0]) * n[0] + (z - p[1]) * n[1]; }
 
 // ── Run ──
+export function hazardXZ(T, h) { const p = T.pts[h.i], n = T.nor[h.i]; return [p[0] + n[0] * h.off, p[1] + n[1] * h.off]; }
+
 export function createRun(T) {
   const p = T.pts[0], t = T.tan[0];
   return {
     T, x: p[0] - t[0] * 10, z: p[1] - t[1] * 10, a: Math.atan2(t[1], t[0]), y: T.y[T.N - 3], vy: 0, air: false, airT: 0,
     vf: 0, vl: 0, steer: 0, idx: T.N - 3, lap: 0, cp: 0, t: 0, started: false, done: false,
     lapStart: 0, laps: [], boost: 0, driftCharge: 0, drifting: false, grass: false, hitWall: 0, lastPad: -1,
-    ghost: [], step: 0, cpTimes: [],
+    cpTimes: [], spin: 0, spinA: 0, spins: 0, trickHeld: false, slip: 0, oil: 0, hazCd: 0, slipA: 0,
   };
 }
 
@@ -330,8 +369,19 @@ export function step(r, input) {
   if (r.done) return ev;
   if (r.started) r.t += DT;
   const T = r.T;
-  // steering eases toward the input; faster cars turn a little less
-  r.steer += (Math.max(-1, Math.min(1, input.steer)) - r.steer) * Math.min(1, DT * 10);
+  // steering eases toward the input; faster cars turn a little less. Spun out on a peel: no steering.
+  const steerIn = r.slip > 0 ? 0 : Math.max(-1, Math.min(1, input.steer)) * (r.oil > 0 ? 0.5 : 1);
+  r.steer += (steerIn - r.steer) * Math.min(1, DT * 10);
+  // Air tricks: a fresh DRIFT press in the air starts a spin (toward the steer, right if none).
+  const press = !!input.drift && !r.trickHeld; r.trickHeld = !!input.drift;
+  if (r.air && press && !r.spin) { r.spin = input.steer < -0.2 ? -1 : 1; r.spinA = 0; }
+  if (r.spin) {
+    r.spinA += (Math.PI * 2 / SPIN_S) * DT;
+    if (r.spinA >= Math.PI * 2) { r.spins++; ev.push({ type: "spin", n: r.spins }); r.spin = 0; r.spinA = 0; }
+  }
+  if (r.slip > 0) { r.slip -= DT; r.slipA += 14 * DT; } else r.slipA = 0;
+  if (r.oil > 0) r.oil -= DT;
+  if (r.hazCd > 0) r.hazCd -= DT;
   const spd = speedOf(r);
   const drift = !r.air && !!input.drift && spd > 40 && Math.abs(r.steer) > 0.35;
   const tier = driftTier(r.driftCharge);
@@ -357,7 +407,7 @@ export function step(r, input) {
   // turning pushes velocity sideways; grip pulls it back in line
   const turnRate = r.steer * turnK * Math.sign(r.vf || 1);
   r.vl += -turnRate * r.vf * DT * (drift ? 0.55 : 0.18);
-  r.vl *= Math.exp(-(drift ? DRIFT_GRIP : GRIP) * DT);
+  r.vl *= Math.exp(-(drift ? DRIFT_GRIP : GRIP) * DT * (r.oil > 0 ? 0.2 : 1));
   const ca = Math.cos(r.a), sa = Math.sin(r.a);
   r.x += (ca * r.vf - sa * r.vl) * DT;
   r.z += (sa * r.vf + ca * r.vl) * DT;
@@ -372,13 +422,14 @@ export function step(r, input) {
   if (r.air) {
     r.vy -= G * DT; r.y += r.vy * DT; r.airT += DT;
     if (r.y <= g) {
-      const impact = -r.vy, clean = Math.abs(r.vl) < 6 && !input.drift;
+      const impact = -r.vy, bail = !!r.spin, clean = !bail && Math.abs(r.vl) < 6, spins = r.spins;
       r.y = g; r.vy = 0; r.air = false;
       if (impact > 34) r.vf *= 0.93;
-      const boost = clean && r.airT >= AIR_BOOST_MIN;
-      if (boost) r.boost = Math.max(r.boost, AIR_BOOST_S);
-      ev.push({ type: "land", air: +r.airT.toFixed(2), impact: Math.round(impact), boost });
-      r.airT = 0;
+      if (bail) r.vf *= BAIL_KEEP;
+      const boost = clean && (spins > 0 || r.airT >= AIR_BOOST_MIN);
+      if (boost) r.boost = Math.max(r.boost, Math.min(TRICK_BOOST_MAX, (r.airT >= AIR_BOOST_MIN ? AIR_BOOST_S : 0) + TRICK_BOOST_S * spins));
+      ev.push({ type: "land", air: +r.airT.toFixed(2), impact: Math.round(impact), boost, spins: clean ? spins : 0, bail });
+      r.airT = 0; r.spin = 0; r.spinA = 0; r.spins = 0;
     }
   } else {
     const ball = r.y + r.vy * DT - 0.5 * G * DT * DT;
@@ -405,6 +456,13 @@ export function step(r, input) {
     const di = (r.idx - p.i + T.N) % T.N;
     if (!r.air && di <= 3 && Math.abs(side - p.off) < 6.5 && r.lastPad !== p.i) { r.lastPad = p.i; r.boost = Math.max(r.boost, BOOST_PAD_S); ev.push({ type: "pad" }); }
   }
+  // hazards (on the ground only): a peel spins the kart out, oil takes the grip away
+  if (!r.air && r.hazCd <= 0) for (const h of T.hazards || []) {
+    if (cyc(r.idx, h.i, T.N) > 3) continue;
+    const [hx, hz] = hazardXZ(T, h), d = Math.hypot(r.x - hx, r.z - hz);
+    if (h.kind === "peel" && d < PEEL_R + 1.4) { r.slip = SLIP_S; r.vf *= SLIP_KEEP; r.hazCd = 1; r.drifting = false; r.driftCharge = 0; ev.push({ type: "slip" }); }
+    else if (h.kind === "oil" && d < OIL_R + 1) { r.oil = OIL_S; r.hazCd = 1; ev.push({ type: "oil" }); }
+  }
   // checkpoints and laps (moving forward past each in order; the line is index 0)
   const fwd = (a, b) => { const d = (b - a + T.N) % T.N; return d > 0 && d < T.N / 2; };
   if (r.cp < 3 && fwd(prev, r.idx) && passed(prev, r.idx, T.checkpoints[r.cp], T.N)) {
@@ -421,28 +479,19 @@ export function step(r, input) {
       if (r.lap >= LAPS) { r.done = true; ev.push({ type: "finish", ms: Math.round(r.t * 1000) }); }
     }
   }
-  if (r.started && r.step++ % GHOST_EVERY === 0) r.ghost.push([+r.x.toFixed(2), +r.z.toFixed(2), +r.a.toFixed(3), +r.y.toFixed(2)]);
   return ev;
 }
 
 function passed(a, b, c, N) { return ((c - a + N) % N) <= ((b - a + N) % N) && ((c - a + N) % N) > 0; }
 
-/** Ghost pose at run time t (seconds since the line), interpolated. */
-export function ghostAt(g, t) {
-  if (!g?.length) return null;
-  const f = t / (DT * GHOST_EVERY), i = Math.floor(f);
-  if (i >= g.length - 1) { const L = g[g.length - 1]; return { x: L[0], z: L[1], a: L[2], y: L[3], done: true }; }
-  const k = f - i, A = g[Math.max(0, i)], B = g[i + 1];
-  let da = B[2] - A[2]; da = Math.atan2(Math.sin(da), Math.cos(da));
-  // RV 4 frames carry the height (index 3) so a ghost flies off ramps too; older frames don't.
-  const y = A.length > 3 && B.length > 3 ? A[3] + (B[3] - A[3]) * k : undefined;
-  return { x: A[0] + (B[0] - A[0]) * k, z: A[1] + (B[1] - A[1]) * k, a: A[2] + da * k, y };
-}
-
 /** A simple driver used by the checks and the debug autopilot: aims a few points ahead. */
 export function autopilot(r, look = 9, skill = 1) {
   const T = r.T, i = (r.idx + look) % T.N, p = T.pts[i];
-  const want = Math.atan2(p[1] - r.z, p[0] - r.x);
+  // steer around a hazard coming up: aim at the far side of the road from it
+  let off = 0;
+  for (const h of T.hazards || []) { const d = (h.i - r.idx + T.N) % T.N; if (d > 0 && d < 40) off = h.off > 0 ? h.off - 11 : h.off + 11; }
+  off = Math.max(-ROAD_W / 2 + 3, Math.min(ROAD_W / 2 - 3, off));
+  const n = T.nor[i], want = Math.atan2(p[1] + n[1] * off - r.z, p[0] + n[0] * off - r.x);
   const da = Math.atan2(Math.sin(want - r.a), Math.cos(want - r.a));
   let curveAhead = 0; for (let k = 4; k < 30; k += 2) curveAhead = Math.max(curveAhead, Math.abs(T.curv[(r.idx + k) % T.N]));
   const target = V_MAX * (1 - Math.min(0.62, curveAhead * 11 / skill));
