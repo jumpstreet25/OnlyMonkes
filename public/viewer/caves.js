@@ -8,7 +8,7 @@ import { LEVELS } from "/viewer/caves-levels.js";
 import {
   CAVES_VERSION, TICK, TICK_MS, AMMO_START, BADGES, DOOR_BADGE, DOOR_CHARS, BLOCKING_DECOR, REPLAY_FORMAT, SUM_EVERY, KEEPER_LOCK, fx,
   cave, MW, MH, secrets, secretsFound, boss, door, simMs, t0, setT0, runTime, blockers, doors, totals, map, things, shots, spits, player,
-  grnd, dsin, dcos, dhypot, datan2, simLoad, simPre, simPlay, movePlayer, turn, hurtPlayer, wallAt, solidAt, doorAt, isFoe, dmg,
+  grnd, dsin, dcos, dhypot, datan2, fh, floorH, simLoad, simPre, simPlay, movePlayer, turn, hurtPlayer, wallAt, solidAt, doorAt, isFoe, dmg,
   lineOfSight, hearing, assistTarget, flowAt, chase, stateSum, replayReader, cleanCarry,
 } from "/viewer/caves-sim.js";
 import { paintFace } from "/viewer/caves-face.js";
@@ -47,6 +47,7 @@ function setRes(w, h) {
   frame = ctx.createImageData(W, H);
   buf = new Uint32Array(frame.data.buffer);
   zbuf = new Float32Array(W);
+  clipD = new Float32Array(W * CLIPS); clipY = new Int16Array(W * CLIPS); clipN = new Uint8Array(W);
 }
 
 const rgb = (r, g, b) => ((255 << 24) | (b << 16) | (g << 8) | r) >>> 0;
@@ -721,72 +722,110 @@ function drawShot(s, x0, y0, size, tY) {
   }
 }
 const clockLabel = document.querySelector("#clock span");
+// Ledges (floor height changes) per column, near to far, so sprites behind a ledge are cut off.
+const CLIPS = 12;
+let clipD = new Float32Array(1), clipY = new Int16Array(1), clipN = new Uint8Array(1), camZ = null;
+const LEDGE = makeTex((x, y) => { const n = 0.55 + rnd() * 0.35, lip = y < 3 ? 1.25 : 1; return rgb(110 * n * lip, 96 * n * lip, 84 * n * lip); });
 function render() {
   // Whole pixels: on an odd-height canvas H / 2 lands between rows, and the floor rows
   // were then written half a row (= half the screen) to the side.
   const p = player, half = H >> 1, now = performance.now(), flowY = Math.floor(now / 90) & (TEX - 1);
-  // floor + ceiling, row by row
+  // Eye height follows the floor (smoothly, so a step reads as a step, not a jump cut).
+  const fz = floorH(p.x, p.y);
+  if (camZ === null || Math.abs(fz - camZ) > 1.2) camZ = fz; else camZ += (fz - camZ) * 0.22;
+  const eye = camZ + 0.5;
+  // ceiling (always at height 1), row by row
   const r0x = p.dx - p.px, r0y = p.dy - p.py, r1x = p.dx + p.px, r1y = p.dy + p.py;
-  for (let y = half + 1; y < H; y++) {
-    const dist = half / (y - half);
+  for (let y = 0; y < half; y++) {
+    const dist = (1 - eye) * H / (half - y);
     const sx = dist * (r1x - r0x) / W, sy = dist * (r1y - r0y) / W;
     let fx = p.x + dist * r0x, fy = p.y + dist * r0y;
-    const f = fog(dist), yc = H - y - 1;
+    const f = fog(dist);
     for (let x = 0; x < W; x++) {
       const ix = Math.floor(fx), iy = Math.floor(fy), tx = (TEX * (fx - ix)) & (TEX - 1), ty = (TEX * (fy - iy)) & (TEX - 1);
       const ci = iy * MW + ix, ok = ix >= 0 && iy >= 0 && ix < MW && iy < MH, l = ok ? Math.min(1, f * light[ci]) : f;
-      const ft = ok ? floorAt[ci] : baseFloor;
-      buf[y * W + x] = shade(ft[(FLOWING.has(ft) ? (ty + flowY) & (TEX - 1) : ty) * TEX + tx], l);
-      buf[yc * W + x] = shade((ok ? ceilAt[ci] : baseCeil)[ty * TEX + tx], l);
+      buf[y * W + x] = shade((ok ? ceilAt[ci] : baseCeil)[ty * TEX + tx], l);
       fx += sx; fy += sy;
     }
   }
   for (const s of shots) s.c = shotColour((s.w || WEAPON).shot.color, now);
-  // walls
+  const rowOf = (h, d) => half + (eye - h) * H / d; // screen row of height h at distance d
+  // walls + floors, column by column, near to far
   for (let x = 0; x < W; x++) {
     const cam = 2 * x / W - 1, rx = p.dx + p.px * cam, ry = p.dy + p.py * cam;
     let mx = Math.floor(p.x), my = Math.floor(p.y);
     const ddx = Math.abs(1 / rx), ddy = Math.abs(1 / ry);
     const stx = rx < 0 ? -1 : 1, sty = ry < 0 ? -1 : 1;
     let sdx = (rx < 0 ? p.x - mx : mx + 1 - p.x) * ddx, sdy = (ry < 0 ? p.y - my : my + 1 - p.y) * ddy;
-    let side = 0, cell = null, doorHit = null;
+    let side = 0, cell = null, doorHit = null, d0 = 1e-4, hc = fh[my * MW + mx] || 0, yb = H, nClip = 0;
     for (let i = 0; i < 160; i++) {
+      const d1 = Math.min(sdx, sdy);
+      // this cell's floor from d0 to d1 (only seen from above)
+      if (hc < eye) {
+        const k = (eye - hc) * H, yTop = Math.max(half + 1, Math.ceil(half + k / d1)), yBot = Math.min(yb, Math.ceil(half + k / d0));
+        for (let y = yTop; y < yBot; y++) {
+          const d = k / (y - half), wx = p.x + d * rx, wy = p.y + d * ry;
+          const ix = Math.floor(wx), iy = Math.floor(wy), tx = (TEX * (wx - ix)) & (TEX - 1), ty = (TEX * (wy - iy)) & (TEX - 1);
+          const ci = iy * MW + ix, ft = floorAt[ci] || baseFloor;
+          buf[y * W + x] = shade(ft[(FLOWING.has(ft) ? (ty + flowY) & (TEX - 1) : ty) * TEX + tx], Math.min(1, fog(d) * (light[ci] || 1)));
+        }
+        if (yTop < yb) yb = yTop;
+      }
       if (sdx < sdy) { sdx += ddx; mx += stx; side = 0; } else { sdy += ddy; my += sty; side = 1; }
-      cell = map[my]?.[mx]; if (cell === ".") continue;
-      if (DOOR_CHARS.has(cell)) {
+      cell = map[my]?.[mx];
+      let open = cell === ".";
+      if (!open && DOOR_CHARS.has(cell)) {
         // Hit the door slab in the middle of the cell, unless the ray passes the open part.
-        const d = doors.get(my * MW + mx);
-        if (d) {
-          const t = d.alongX ? (my + 0.5 - p.y) / ry : (mx + 0.5 - p.x) / rx;
+        const dr = doors.get(my * MW + mx);
+        if (dr) {
+          const t = dr.alongX ? (my + 0.5 - p.y) / ry : (mx + 0.5 - p.x) / rx;
           const hx = p.x + t * rx, hy = p.y + t * ry;
           if (t > 0 && Math.floor(hx) === mx && Math.floor(hy) === my) {
-            const u = (d.alongX ? hx : hy) - (d.alongX ? mx : my);
-            if (u >= d.open) { doorHit = { t, u: u - d.open }; break; }
+            const u = (dr.alongX ? hx : hy) - (dr.alongX ? mx : my);
+            if (u >= dr.open) { doorHit = { t, u: u - dr.open }; break; }
           }
-          continue;
+          open = true;
         }
       }
-      break;
+      if (!open) break;
+      // a step up: draw its face; a drop: the edge hides what's below it
+      const hn = fh[my * MW + mx] || 0;
+      if (hn !== hc) {
+        if (hn > hc) {
+          const yT = Math.max(0, Math.floor(rowOf(hn, d1))), yB = Math.min(yb, Math.ceil(rowOf(hc, d1)));
+          if (yT < yB) {
+            let wx = side === 0 ? p.y + d1 * ry : p.x + d1 * rx; wx -= Math.floor(wx);
+            const tx = Math.floor(wx * TEX) & (TEX - 1), f = Math.min(1, fog(d1) * (side ? 0.62 : 0.8) * (light[my * MW + mx] || 1)), st = TEX * d1 / H;
+            let v = (yT - rowOf(hn, d1)) * st;
+            for (let y = yT; y < yB; y++) { buf[y * W + x] = shade(LEDGE[((v | 0) & (TEX - 1)) * TEX + tx], f); v += st; }
+            yb = yT;
+          }
+        }
+        if (nClip < CLIPS) { clipD[x * CLIPS + nClip] = d1; clipY[x * CLIPS + nClip] = yb; nClip++; }
+        hc = hn;
+      }
+      d0 = d1;
     }
+    clipN[x] = nClip;
     if (mx >= 0 && my >= 0 && mx < MW && my < MH) seen[my * MW + mx] = 1;
     const perp = doorHit ? doorHit.t : side === 0 ? sdx - ddx : sdy - ddy;
     zbuf[x] = perp;
-    const lh = Math.floor(H / perp);
-    const top = Math.max(0, Math.floor(half - lh / 2)), bot = Math.min(H - 1, Math.floor(half + lh / 2));
+    // the wall from the ceiling (1) down to the floor in front of it
+    const yWall = rowOf(1, perp), top = Math.max(0, Math.floor(yWall)), bot = Math.min(yb, Math.ceil(rowOf(hc, perp))) - 1;
     let wx = side === 0 ? p.y + perp * ry : p.x + perp * rx; wx -= Math.floor(wx);
     let tx = Math.floor(wx * TEX); if ((side === 0 && rx > 0) || (side === 1 && ry < 0)) tx = TEX - tx - 1;
     if (doorHit) tx = Math.min(TEX - 1, Math.floor(doorHit.u * TEX));
     const fr = wallFrames[cell], tex = fr ? fr[(Math.floor(now / 380) + mx * 7 + my * 13) % fr.length] : TEXTURES[cell] || TEXTURES["#"];
     const hx = p.x + perp * rx, hy = p.y + perp * ry;
     const li = Math.floor(hy - ry * 0.02) * MW + Math.floor(hx - rx * 0.02);
-    const f = Math.min(1, fog(perp) * (side ? 0.78 : 1) * (light[li] || 1)), step = TEX / lh;
+    const f = Math.min(1, fog(perp) * (side ? 0.78 : 1) * (light[li] || 1)), step = TEX * perp / H;
     // Shots light up the wall they fly past, in their own colour.
     let lr = 0, lg = 0, lb = 0;
     for (const s of shots) { const k = 0.85 / (1 + ((s.x - hx) ** 2 + (s.y - hy) ** 2) * 2.2); if (k > 0.04) { lr += s.c[0] * k; lg += s.c[1] * k; lb += s.c[2] * k; } }
-    let tpos = (top - half + lh / 2) * step;
+    let tpos = (top - yWall) * step;
     if (cell === "W") tpos -= (now / 30) % TEX;
-    if (lr + lg + lb < 8) for (let y = top; y <= bot; y++) { buf[y * W + x] = shade(tex[((tpos & (TEX - 1)) * TEX) + tx], f); tpos += step; }
-    else for (let y = top; y <= bot; y++) { buf[y * W + x] = addLight(shade(tex[((tpos & (TEX - 1)) * TEX) + tx], f), lr, lg, lb); tpos += step; }
+    if (lr + lg + lb < 8) for (let y = top; y <= bot; y++) { buf[y * W + x] = shade(tex[(((tpos | 0) & (TEX - 1)) * TEX) + tx], f); tpos += step; }
+    else for (let y = top; y <= bot; y++) { buf[y * W + x] = addLight(shade(tex[(((tpos | 0) & (TEX - 1)) * TEX) + tx], f), lr, lg, lb); tpos += step; }
   }
   // sprites, far to near
   const sprites = [];
@@ -806,11 +845,11 @@ function render() {
     else if (t.kind === "idol") { spr = SPR.idol; scale = 0.42; lift = 0.06 + Math.sin(now / 350) * 0.03; }
     else if (t.kind === "health" && t.big) { spr = SPR.healthBig; scale = 0.42; }
     else { spr = SPR[t.kind]; scale = 0.4; }
-    sprites.push({ x: t.x, y: t.y, spr, scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
+    sprites.push({ x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
   }
-  for (const s of shots) sprites.push({ x: s.x, y: s.y, mask: s.mask || SHOT, c: s.c, scale: 0.14, lift: 0.24 });
+  for (const s of shots) sprites.push({ x: s.x, y: s.y, z: s.z ?? floorH(s.x, s.y), mask: s.mask || SHOT, c: s.c, scale: 0.14, lift: 0.24 });
   if (ROYALE && royale) royaleSprites(sprites, now);
-  for (const s of spits) sprites.push({ x: s.x, y: s.y, spr: s.spr ? SPR[s.spr] : SLIME, scale: s.spr ? 0.32 : 0.4, lift: s.spr ? 0.22 : 0.1 });
+  for (const s of spits) sprites.push({ x: s.x, y: s.y, z: floorH(s.x, s.y), spr: s.spr ? SPR[s.spr] : SLIME, scale: s.spr ? 0.32 : 0.4, lift: s.spr ? 0.22 : 0.1 });
   for (const s of sprites) s.d = (p.x - s.x) ** 2 + (p.y - s.y) ** 2;
   sprites.sort((a, b) => b.d - a.d);
   const inv = 1 / (p.px * p.dy - p.dx * p.py);
@@ -820,13 +859,15 @@ function render() {
     if (tY <= 0.1) continue;
     const scrX = Math.floor((W / 2) * (1 + tX / tY));
     const size = Math.floor((H / tY) * s.scale * (s.dying ? 0.6 : 1));
-    const floorY = Math.floor(half + (H / tY) / 2 - (s.lift || 0) * (H / tY));
+    const floorY = Math.floor(half + (eye - (s.z || 0)) * H / tY - (s.lift || 0) * (H / tY));
     const y0 = floorY - size, x0 = scrX - (size >> 1), f = fog(tY);
     if (s.mask) { drawShot(s, x0, y0, size, tY); continue; }
     for (let x = Math.max(0, x0); x < Math.min(W, x0 + size); x++) {
       if (tY >= zbuf[x]) continue;
       const tx = Math.floor((x - x0) * s.spr.w / size);
-      for (let y = Math.max(0, y0); y < Math.min(H, floorY); y++) {
+      let yEnd = Math.min(H, floorY);
+      for (let k = clipN[x] - 1; k >= 0; k--) if (clipD[x * CLIPS + k] < tY) { yEnd = Math.min(yEnd, clipY[x * CLIPS + k]); break; }
+      for (let y = Math.max(0, y0); y < yEnd; y++) {
         const c = s.spr.data[Math.floor((y - y0) * s.spr.h / size) * s.spr.w + tx];
         if (c) buf[y * W + x] = s.flash ? rgb(255, 255, 255) : shade(c, s.dying ? f * 0.5 : f);
       }

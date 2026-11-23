@@ -19,6 +19,11 @@ Map letters (caves.js): # rock  C chart wall  B crate  S secret wall  D exit  d 
   R Jungle Royale spawn point (arenas only)
 Jungle caves also carry `floor` rows (g grass, m mud, w water, s stone) and `ceil` rows
 (o open sky) so clearings are sunlit and tunnels are dark.
+Floor heights (2026-11-23, caves-sim.js): `ht` on rooms/blobs/halls and `stairs()`, in eighths
+of a wall (0 = normal, −8 = a full wall down, +3 the highest a floor may go, since the ceiling
+is at 8). Emitted as `height` rows, letter = chr(105 + eighths) (i = 0). A walker steps up at
+most 2 eighths; dropping is free. check() refuses a cave where any floor you can reach can't
+walk back out to the exit.
 Every cave layout here is our own.
 """
 import json, math, random, struct, sys, zlib
@@ -39,10 +44,12 @@ class Cave:
         self.g = [["#"] * w for _ in range(h)]
         self.fl = [["."] * w for _ in range(h)]   # floor texture per cell ("." = level default)
         self.sky = [["."] * w for _ in range(h)]  # "o" = open sky
+        self.ht = [[0] * w for _ in range(h)]     # floor height in eighths of a wall
         self.rng = random.Random(seed)
 
-    def _mark(self, i, j, floor, sky):
+    def _mark(self, i, j, floor, sky, ht=None):
         self.g[j][i] = "."
+        if ht is not None: self.ht[j][i] = ht
         if floor: self.fl[j][i] = floor
         if sky: self.sky[j][i] = "o"
 
@@ -53,7 +60,7 @@ class Cave:
                     if 0 < i + di < self.w - 1 and 0 < j + dj < self.h - 1 and self.g[j + dj][i + di] == "#":
                         self.g[j + dj][i + di] = wall
 
-    def blob(self, cx, cy, rx, ry, wall=None, floor=None, sky=False):
+    def blob(self, cx, cy, rx, ry, wall=None, floor=None, sky=False, ht=None):
         """A natural cave or clearing: an ellipse with a wobbly edge."""
         k = [self.rng.uniform(-0.18, 0.18) for _ in range(6)]
         cells = []
@@ -63,14 +70,14 @@ class Cave:
                 a = math.atan2(dy, dx)
                 edge = 1 + k[0] * math.sin(2 * a + k[1] * 9) + k[2] * math.sin(3 * a + k[3] * 9) + k[4] * math.sin(5 * a + k[5] * 9)
                 if dx * dx + dy * dy < edge * edge:
-                    self._mark(i, j, floor, sky); cells.append((i, j))
+                    self._mark(i, j, floor, sky, ht); cells.append((i, j))
         if wall: self._ring(cells, wall)
         return self
 
-    def room(self, x, y, w, h, wall=None, floor=None, sky=False):
+    def room(self, x, y, w, h, wall=None, floor=None, sky=False, ht=None):
         for j in range(y, y + h):
             for i in range(x, x + w):
-                self._mark(i, j, floor, sky)
+                self._mark(i, j, floor, sky, ht)
         if wall:  # retexture the rock ring around the room
             for j in range(y - 1, y + h + 1):
                 for i in range(x - 1, x + w + 1):
@@ -78,14 +85,25 @@ class Cave:
                         self.g[j][i] = wall
         return self
 
-    def hall(self, pts, width=2, floor=None, sky=False):
+    def hall(self, pts, width=2, floor=None, sky=False, ht=None):
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
             assert x0 == x1 or y0 == y1, f"{self.name}: hall {pts} not axis-aligned"
             for j in range(min(y0, y1), max(y0, y1) + 1):
                 for i in range(min(x0, x1), max(x0, x1) + 1):
                     for k in range(width):
-                        if x0 == x1: self._mark(i + k, j, floor, sky)
-                        else: self._mark(i, j + k, floor, sky)
+                        if x0 == x1: self._mark(i + k, j, floor, sky, ht)
+                        else: self._mark(i, j + k, floor, sky, ht)
+        return self
+
+    def stairs(self, x, y, w, h, frm, to, along="x", floor=None, sky=False):
+        """A flight of steps over a rectangle: height goes frm → to (eighths) across it, one
+        step per cell along `along` ("x" = west→east, "y" = north→south), at most 2 per step."""
+        n = (w if along == "x" else h) - 1
+        for j in range(y, y + h):
+            for i in range(x, x + w):
+                k = (i - x) if along == "x" else (j - y)
+                self._mark(i, j, floor, sky, round(frm + (to - frm) * k / n) if n else to)
+        assert n == 0 or abs(to - frm) / n <= 2, f"{self.name}: stairs at {(x, y)} too steep"
         return self
 
     def put(self, ch, *cells):
@@ -111,6 +129,7 @@ class Cave:
         for d, b in DOOR_OF.items():
             if find(d): assert b in badges, f"{self.name}: door {d} but no badge {b}"
 
+        ht = self.ht
         def reach(have):
             seen, q = {starts[0]}, deque([starts[0]])
             while q:
@@ -118,7 +137,7 @@ class Cave:
                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     nx, ny = x + dx, y + dy
                     c = rows[ny][nx]
-                    ok = c in FLOORISH or c in "Sd" or (c in DOOR_OF and DOOR_OF[c] in have)
+                    ok = (c in FLOORISH or c in "Sd" or (c in DOOR_OF and DOOR_OF[c] in have)) and ht[ny][nx] - ht[y][x] <= 2
                     if c == "D": seen.add((nx, ny))
                     if ok and (nx, ny) not in seen:
                         seen.add((nx, ny)); q.append((nx, ny))
@@ -131,6 +150,19 @@ class Cave:
             have.add(b)
         assert exits[0] in reach(have), f"{self.name}: exit unreachable with every badge"
         floor = reach(have)
+        # No traps: from every floor you can reach, the exit is still reachable (steps count).
+        walk = lambda c: c in FLOORISH or c in "SdD" or c in DOOR_OF
+        back, q = {exits[0]}, deque([exits[0]])
+        while q:
+            x, y = q.popleft()
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = x + dx, y + dy
+                if (nx, ny) not in back and walk(rows[ny][nx]) and ht[y][x] - ht[ny][nx] <= 2:
+                    back.add((nx, ny)); q.append((nx, ny))
+        trapped = [p for p in floor if p not in back]
+        assert not trapped, f"{self.name}: no way back out from {sorted(trapped)[:5]}"
+        bad = [(i, j) for j in range(self.h) for i in range(self.w) if rows[j][i] in FLOORISH and not -8 <= ht[j][i] <= 3]
+        assert not bad, f"{self.name}: floor height out of range at {bad[:5]}"
         stray = [(i, j, rows[j][i]) for j, r in enumerate(rows) for i, c in enumerate(r)
                  if c in THINGS and (i, j) not in floor]
         assert not stray, f"{self.name}: things off the reachable floor {stray[:5]}"
@@ -155,6 +187,8 @@ class Cave:
         if getattr(self, "face", None) is not None: lv["face"] = self.face
         lv.update(getattr(self, "extra", {}))
         lv["rows"] = self.rows()
+        if any(any(r) for r in self.ht):
+            lv["height"] = ["".join("." if k == 0 else chr(105 + k) for k in r) for r in self.ht]
         if self.theme:
             lv["floor"] = ["".join(r) for r in self.fl]
             lv["ceil"] = ["".join(r) for r in self.sky]
@@ -174,7 +208,7 @@ def lost_temple():
 
     # 1. Start clearing (sun, grass) with a waterfall pool. Two ways north.
     c.blob(10, 46, 7.5, 5, wall="V", floor="g", sky=True)
-    c.room(5, 49, 11, 4, floor="w", sky=True)                             # the pool under the falls
+    c.room(5, 49, 11, 4, floor="w", sky=True, ht=-2)                      # the pool under the falls, sunk a step
     c.put("W", *[(x, 53) for x in range(5, 16) if x != 13])
     c.room(12, 54, 4, 3, floor="s").put("S", (13, 53))                     # secret 1: behind the falls
     c.hall([(6, 31), (6, 42)], floor="m")                                  # west: vine tunnel (dark)
@@ -183,6 +217,7 @@ def lost_temple():
 
     # 2. Hub: temple ruins courtyard. The blue gate is on its east side.
     c.room(4, 20, 21, 11, floor="s", sky=True)
+    c.room(10, 23, 9, 5, floor="s", sky=True, ht=2).room(12, 24, 5, 3, floor="s", sky=True, ht=3)  # the temple dais
     c.put("T", (9, 23), (9, 27), (19, 23), (19, 27))
     c.hall([(25, 25), (26, 25)], width=1).put("7", (25, 25))
 
@@ -196,14 +231,18 @@ def lost_temple():
 
     # 4. Behind the blue gate: the great hall (torches), the flooded crypt, the sun well.
     c.room(27, 20, 15, 13, floor="s")
+    # The fighting pit: drop in anywhere (half a wall), climb out only by the east steps.
+    c.room(31, 24, 7, 5, floor="s", ht=-4).room(38, 25, 1, 3, floor="s", ht=-2)
     c.put("T", (30, 23), (30, 29), (38, 23), (38, 29))
     c.room(32, 15, 5, 4, floor="s").put("S", (34, 19))                     # secret 3: above the hall
-    c.hall([(34, 33), (34, 34)], width=1).put("d", (34, 33))
-    c.room(28, 35, 15, 11, wall="V", floor="w")                            # flooded crypt
-    c.room(24, 39, 3, 3, floor="m").put("S", (27, 40))                     # secret 4: crypt closet
+    c.hall([(34, 33), (34, 34)], width=1, ht=-2).put("d", (34, 33))
+    c.room(28, 35, 15, 11, wall="V", floor="w", ht=-4)                     # flooded crypt, half a wall down
+    c.room(24, 39, 3, 3, floor="m", ht=-4).put("S", (27, 40))              # secret 4: crypt closet
+    c.ht[40][27] = -4
     c.hall([(42, 26), (46, 26)], width=1).put("d", (42, 26))
     c.blob(50, 25, 6, 7, wall="V", floor="g", sky=True)                    # sun well
     c.hall([(43, 40), (49, 40), (49, 31)], floor="m")                      # crypt → sun well loop
+    c.stairs(43, 40, 4, 2, -4, 0, along="x", floor="m")                    # up out of the crypt
 
     # 5. North-east: the Big Tech dig site and the way out.
     c.hall([(50, 14), (50, 19)], width=1).put("d", (50, 15))
