@@ -40,6 +40,7 @@
   #pads button { position: absolute; pointer-events: auto; touch-action: none; border-radius: 50%; font: 900 13px/1 ui-monospace, monospace; letter-spacing: 1px; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,0.6); border: 3px solid rgba(255,255,255,0.4); -webkit-tap-highlight-color: transparent; }
   #drift { right: 0; bottom: 0; width: 108px; height: 108px; background: rgba(255,210,63,0.42); }
   #brake { right: 104px; bottom: 96px; width: 76px; height: 76px; background: rgba(233,40,60,0.42); }
+  #horn { right: 18px; bottom: 122px; width: 58px; height: 58px; background: rgba(120,90,255,0.42); font-size: 22px !important; }
   #pads button.on { transform: scale(0.92); border-color: #fff; }
   #drift.on { background: rgba(255,210,63,0.85); color: #1a1408; text-shadow: none; } #brake.on { background: rgba(233,40,60,0.85); }
   #pads button[hidden] { display: none; }
@@ -78,14 +79,13 @@
 <div id="toast"></div>
 <div id="hint">Drag left / right to steer · drag far to drift · hold a drift longer for a bigger boost · tap right before GO for a start boost</div>
 <div id="wheel"><i></i></div>
-<div id="pads" hidden><button id="brake" aria-label="Brake">BRAKE</button><button id="drift" aria-label="Drift">DRIFT</button></div>
+<div id="pads" hidden><button id="horn" aria-label="Horn" hidden>📯</button><button id="brake" aria-label="Brake">BRAKE</button><button id="drift" aria-label="Drift">DRIFT</button></div>
 <div class="card" id="card" hidden></div>
 <div id="menu" hidden>
   <div>
     <h1>PAUSED</h1>
     <button id="resume">Resume</button>
     <button id="restart">Restart race</button>
-    <button id="ghostbtn">Ghost: on</button>
     <button id="sound">Sound: on</button>
     <button id="ctrlbtn" hidden>Controls: Buttons</button>
   </div>
