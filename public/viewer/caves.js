@@ -5,6 +5,12 @@
 import { imageFor, loadImage, readGrid } from "/viewer/monkeModel.js";
 import { weaponFor, heldSprite, shotMask, shotColour } from "/viewer/caves-weapons.js";
 import { LEVELS } from "/viewer/caves-levels.js";
+import {
+  CAVES_VERSION, TICK, TICK_MS, AMMO_START, BADGES, DOOR_BADGE, DOOR_CHARS, BLOCKING_DECOR, REPLAY_FORMAT, SUM_EVERY, KEEPER_LOCK, fx,
+  cave, MW, MH, secrets, secretsFound, boss, door, simMs, t0, setT0, runTime, blockers, doors, totals, map, things, shots, spits, player,
+  grnd, dsin, dcos, dhypot, datan2, simLoad, simPre, simPlay, movePlayer, turn, hurtPlayer, wallAt, solidAt, doorAt, isFoe, dmg,
+  lineOfSight, hearing, assistTarget, flowAt, chase, stateSum, replayReader, cleanCarry,
+} from "/viewer/caves-sim.js";
 import { paintFace } from "/viewer/caves-face.js";
 import { WALL_PAINT, FLOOR_PAINT, SKY_PAINT, DECOR_PAL, DECOR_ROWS, DECOR_LETTERS, DECOR_BLOCKS } from "/viewer/caves-world.js";
 import { GARDEN_WALL_PAINT, GARDEN_WALL_FRAMES, GARDEN_FLOOR_PAINT, GARDEN_SKY_PAINT, GARDEN_CEIL_PAINT, GARDEN_LIGHT, GARDEN_DECOR_PAL, GARDEN_DECOR_ROWS, GARDEN_DECOR_LETTERS } from "/viewer/caves-garden.js";
@@ -56,10 +62,9 @@ const rnd = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7ffffff
 // ── Replays (2026-11-23): the game runs in fixed 60 Hz ticks on its own clock (simMs) with its
 // own seeded randomness (grnd, reset per cave), and every tick's input goes through one quantised
 // record, so a run replays exactly from its inputs (DOOM's demo files work the same way).
-// Anything that changes gameplay must bump CAVES_VERSION, or old replays drift.
-const TICK = 1 / 60, TICK_MS = 1000 / 60;
-let simMs = 0, gseed = 1, pendTurn = 0;
-const grnd = () => ((gseed = (gseed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+// The rules themselves are caves-sim.js (no drawing), which the board server can run too.
+// Anything that changes gameplay must bump CAVES_VERSION there, or old replays drift.
+let pendTurn = 0;
 
 function makeTex(paint) {
   const t = new Uint32Array(TEX * TEX);
@@ -67,8 +72,6 @@ function makeTex(paint) {
   return t;
 }
 // Badges: 1 blue, 2 pink, 3 gold (pickups) open doors 7, 8, 9.
-const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
-const DOOR_BADGE = { 7: 1, 8: 2, 9: 3 };
 const badgeDoorTex = ([r, g, b]) => makeTex((x, y) => {
   const edge = x < 2 || x > TEX - 3 || y < 2 || y > TEX - 3, seam = x === 15 || x === 16;
   const card = x > 10 && x < 21 && y > 9 && y < 24, clip = x > 13 && x < 18 && y > 7 && y < 11;
@@ -149,11 +152,10 @@ const THEMES = {
   hq: { walls: HQ, floor: FLOORS.t, ceil: HQ_CEIL, lit: NIGHT_SKY, light: HQ_LIGHT, decor: HQ_DECOR_LETTERS, frames: HQ_FRAMES },
   tech: { walls: TECH, floor: FLOORS.r, ceil: TECH_CEIL, lit: PANELS, light: TECH_LIGHT, decor: TECH_DECOR_LETTERS, frames: TECH_FRAMES },
 };
-const BLOCKING_DECOR = new Set([...DECOR_BLOCKS, "cabinet", "pylon", "topiary", "lamppost", "plant", "pylon_hq"]);
 const LAMPS = new Set(["torch", "pylon", "lamppost", "pylon_hq"]);
 const DECOR_SCALE = { tree: 1.05, cabinet: 1.0, torch: 0.7, pylon: 0.72, topiary: 0.8, lamppost: 0.95, plant: 0.62, pylon_hq: 0.8, cooler: 0.55 };
 let wallFrames = {};
-let floorAt = new Array(1), ceilAt = new Array(1), light = new Float32Array(1), blockers = new Set();
+let floorAt = new Array(1), ceilAt = new Array(1), light = new Float32Array(1);
 let baseFloor = FLOOR, baseCeil = CEIL;
 
 // ── Sprites from character maps ──
@@ -272,70 +274,22 @@ function equip(n) {
 }
 
 // ── Levels ── map letters are listed in scripts/caves/build-levels.py.
-// Speed-run board (worker caves.ts) only takes runs from this level set. Change a
-// level → bump this and CAVES_VERSION/MIN_MS in worker-actions/src/caves.ts together.
-const CAVES_VERSION = 6; // 6: cave 5 Big Tech HQ rebuilt full size, the finale (2026-11-14)
+// Speed-run board (worker caves.ts) only takes runs from this level set. Change a level →
+// bump CAVES_VERSION (caves-sim.js) and CAVES_VERSION/MIN_MS in worker-actions/src/caves.ts together.
 // Levels: caves-levels.js (built by scripts/caves/build-levels.py).
 let levelIx = 0;
-let MW = 0, MH = 0, secrets = 0, secretsFound = 0, boss = null;
-const map = [];
 // Ammo: one shared type for every weapon (Seeker batteries +10, Seeker phones +40).
-const AMMO_START = 50, AMMO_MAX = 150;
-const player = { x: 1.5, y: 1.5, dx: 1, dy: 0, px: 0, py: 0.66, hp: 100, bananas: 0, ammo: AMMO_START, kills: 0, hurt: 0, slime: 0, cool: 0, kick: 0, flash: 0, popup: 0, popupX: 0 };
-const things = []; // enemies + pickups
-const shots = [], spits = [];
-let door = null;
 let seen = new Uint8Array(1); // map cells the player has seen (automap)
-let totals = { foes: 0, items: 0 };
 
 const currentLevel = () => (ROYALE ? ARENAS[0] : LEVELS[levelIx]);
 function loadLevel(keepStats = false) {
-  const LEVEL = currentLevel().rows;
-  simMs = 0; gseed = 9001 + levelIx * 7919; flowCell = -1; pendTurn = 0;
-  MW = Math.max(...LEVEL.map((r) => r.length)); MH = LEVEL.length;
+  pendTurn = 0;
   const lv = currentLevel(), theme = THEMES[lv.theme] || null;
   Object.assign(TEXTURES, JUNGLE_WALLS, theme ? theme.walls : ROCK);
   baseFloor = theme ? theme.floor : FLOOR; baseCeil = theme ? theme.ceil : CEIL;
   wallFrames = theme ? theme.frames : {};
-  const decorOf = theme ? theme.decor : DECOR_LETTERS;
-  blockers = new Set();
-  map.length = 0; things.length = 0; shots.length = 0; spits.length = 0; door = null; boss = null; secrets = 0; secretsFound = 0;
-  const carry = keepStats ? { hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills } : null;
-  for (let y = 0; y < MH; y++) {
-    const row = [];
-    for (let x = 0; x < MW; x++) {
-      let c = (LEVEL[y][x] || "#");
-      if (x === 0 || y === 0 || x === MW - 1 || y === MH - 1) c = c === "D" ? "D" : "#";
-      const cx = x + 0.5, cy = y + 0.5;
-      if (c === "P") { player.x = cx; player.y = cy; c = "."; }
-      else if (ROYALE && "RhHqQ".includes(c)) { if (c === "R") { player.x = cx; player.y = cy; } c = "."; } // the match owns spawns and pickups
-      else if (c === "J") { things.push({ kind: "jeet", x: cx, y: cy, hp: 3, cool: 0, seen: false, phase: grnd() * 6 }); c = "."; }
-      else if (c === "G") { things.push({ kind: "goblin", x: cx, y: cy, hp: 2, cool: 0, seen: false, phase: grnd() * 6 }); c = "."; }
-      else if (FOE_LETTERS[c]) { const kind = FOE_LETTERS[c]; things.push({ kind, x: cx, y: cy, hp: FOES[kind].hp, cool: grnd(), seen: false, phase: grnd() * 6, face: grnd() * 6.3 }); c = "."; }
-      else if (c === "X") {
-        boss = LEVELS[levelIx].boss === "phone"
-          ? { kind: "phone", x: cx, y: cy, hp: lv.bossHp || 22, max: lv.bossHp || 22, armour: lv.bossArmour || 8, cool: 1, spit: 1.5, tax: 6, call: 4, minions: !!lv.bossMinions, seen: false, phase: 0 }
-          : { kind: "bear", x: cx, y: cy, hp: 18, max: 18, cool: 0, seen: false, phase: 0 };
-        things.push(boss); c = ".";
-      }
-      else if (c === "S") secrets++;
-      else if (c === "I") { things.push({ kind: "idol", x: cx, y: cy }); c = "."; }
-      else if (decorOf[c]) { const d = decorOf[c]; things.push({ kind: "decor", d, x: cx, y: cy }); if (BLOCKING_DECOR.has(d)) blockers.add(y * MW + x); c = "."; }
-      else if (c === "b") { things.push({ kind: "banana", x: cx, y: cy }); c = "."; }
-      else if (c === "h" || c === "H") { things.push({ kind: "health", x: cx, y: cy, big: c === "H" }); c = "."; }
-      else if (c === "q" || c === "Q") { things.push({ kind: "ammo", x: cx, y: cy, big: c === "Q" }); c = "."; }
-      else if (BADGES[c]) { things.push({ kind: "badge", x: cx, y: cy, b: +c }); c = "."; }
-      else if (c === "D") door = { x: cx, y: cy };
-      row.push(c);
-    }
-    map.push(row);
-  }
-  Object.assign(player, { dx: 1, dy: 0, px: 0, py: 0.66, hp: 100, bananas: 0, ammo: AMMO_START, kills: 0, hurt: 0, slime: 0, cool: 0, kick: 0, flash: 0, badges: new Set(), lockedAt: 0, look: 0, lookUntil: 0, ouch: 0, grin: 0 }, carry || {});
+  simLoad(lv, levelIx, { keepStats, royale: ROYALE });
   seen = new Uint8Array(MW * MH);
-  if (lv.face != null) {
-    const a = lv.face * Math.PI / 180;
-    Object.assign(player, { dx: Math.cos(a), dy: Math.sin(a), px: -Math.sin(a) * 0.66, py: Math.cos(a) * 0.66 });
-  }
   // Per-cell floor/ceiling and light: sunlit clearings (sky) are bright, tunnels are
   // dim, and torches warm everything within a few tiles.
   floorAt = new Array(MW * MH); ceilAt = new Array(MW * MH); light = new Float32Array(MW * MH);
@@ -347,65 +301,7 @@ function loadLevel(keepStats = false) {
     for (const t of torches) { const d = Math.hypot(t.x - x - 0.5, t.y - y - 0.5); if (d < 4.5) l += 0.38 * (1 - d / 4.5); }
     light[i] = Math.min(1.35, l);
   }
-  doors = new Map();
-  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (DOOR_CHARS.has(map[y][x])) {
-    // A door between walls left and right runs along x (its slab sits at y + 0.5).
-    const solid = (c) => c && c !== "." && !DOOR_CHARS.has(c);
-    doors.set(y * MW + x, { x, y, alongX: solid(map[y][x - 1]) && solid(map[y][x + 1]), open: 0, want: 0, wait: 0, stay: false });
-  }
-  totals = { foes: things.filter(isFoe).length, items: things.filter((t) => t.kind === "banana" || t.kind === "idol").length };
-  player.items = 0;
 }
-// Doors (d, and badge doors 7 8 9) slide sideways along the middle of their cell.
-// open: 0 shut … 1 open; a plain door shuts again 4 s after it's left clear.
-const DOOR_CHARS = new Set(["d", "7", "8", "9"]);
-let doors = new Map();
-const doorAt = (x, y) => doors.get(Math.floor(y) * MW + Math.floor(x));
-const wallAt = (x, y) => {
-  const r = map[Math.floor(y)]; const c = r ? r[Math.floor(x)] : "#";
-  if (c === "." || c === undefined) return null;
-  if (DOOR_CHARS.has(c)) { const d = doorAt(x, y); if (d && d.open > 0.85) return null; }
-  return c;
-};
-// Walls plus the decorations you can't walk through (trees, torches).
-const solidAt = (x, y) => wallAt(x, y) || (blockers.has(Math.floor(y) * MW + Math.floor(x)) ? "Y" : null);
-function openDoor(d) { if (d.want !== 1) { d.want = 1; sfx.door(); } d.wait = 4; }
-function tickDoors(dt) {
-  for (const d of doors.values()) {
-    d.open = Math.max(0, Math.min(1, d.open + (d.want ? 2 : -2) * dt));
-    if (d.want && !d.stay && d.open >= 1) {
-      // Don't shut on anyone standing in the doorway.
-      const busy = Math.floor(player.x) === d.x && Math.floor(player.y) === d.y || things.some((t) => isFoe(t) && t.hp > 0 && Math.floor(t.x) === d.x && Math.floor(t.y) === d.y);
-      if (busy) d.wait = 1; else if ((d.wait -= dt) <= 0) { d.want = 0; sfx.door(); }
-    }
-  }
-}
-const KEEPER_LOCK = 6;
-const isFoe = (t) => t.kind === "jeet" || t.kind === "goblin" || t.kind === "bear" || t.kind === "phone" || !!FOES[t.kind];
-// Every cave hits a little harder than the one before (one difficulty for everyone).
-const dmg = (n) => Math.round(n * (1 + 0.15 * levelIx));
-// Walking into a secret wall slides it open.
-function bump(x, y) {
-  const w = wallAt(x, y), need = DOOR_BADGE[w];
-  if (need) {
-    if (player.badges.has(need)) { const d = doorAt(x, y); if (d) { d.stay = true; openDoor(d); } }
-    else if (simMs - player.lockedAt > 1800) {
-      player.lockedAt = simMs; sfx.hurt();
-      say(`${BADGES[need].name} BADGE NEEDED`, "Find it somewhere in this cave."); setTimeout(() => { if (state === "play") say(""); }, 1500);
-    }
-    return;
-  }
-  if (w === "d") { const d = doorAt(x, y); if (d) openDoor(d); return; }
-  if (w !== "S") return;
-  map[Math.floor(y)][Math.floor(x)] = "."; secretsFound++; sfx.secret();
-  say("SECRET!", `${secretsFound}/${secrets} found`); setTimeout(() => { if (state === "play") say(""); }, 1200);
-}
-function lineOfSight(ax, ay, bx, by) {
-  const d = Math.hypot(bx - ax, by - ay), steps = Math.ceil(d / 0.15);
-  for (let i = 1; i < steps; i++) { const t = i / steps; if (wallAt(ax + (bx - ax) * t, ay + (by - ay) * t)) return false; }
-  return true;
-}
-
 // ── Input ──
 const keys = new Set();
 const touch = { mx: 0, my: 0, turn: 0, fire: false };
@@ -479,11 +375,6 @@ fireEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); touch.fire 
 fireEl.addEventListener("pointerup", () => { touch.fire = false; });
 fireEl.addEventListener("pointercancel", () => { touch.fire = false; });
 
-function turn(a) {
-  const c = Math.cos(a), s = Math.sin(a), p = player;
-  [p.dx, p.dy] = [p.dx * c - p.dy * s, p.dx * s + p.dy * c];
-  [p.px, p.py] = [p.px * c - p.py * s, p.px * s + p.py * c];
-}
 
 // ── Sound: tiny synth, no files ──
 let audio = null;
@@ -555,17 +446,14 @@ function drawFace() {
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const c = img[y][x]; if (!c) continue; face.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; face.fillRect(x, y, 1, 1); }
 }
 // Every hit on the player goes through here: the face glances toward the attacker
-// (DOOM's status face does the same) and pulls an "ouch" on a big hit.
-function hurtPlayer(amount, from, flash = 0.3) {
-  const p = player;
-  p.hp -= amount; p.hurt = flash; sfx.hurt(); rumble(amount >= 20 ? 260 : 120, amount >= 20 ? 0.9 : 0.45);
-  if (amount >= 20) p.ouch = 0.6;
-  if (from) {
-    const a = Math.atan2(from.y - p.y, from.x - p.x) - Math.atan2(p.dy, p.dx), d = Math.atan2(Math.sin(a), Math.cos(a));
-    p.look = Math.abs(d) < 0.35 ? 0 : d > 0 ? 1 : -1; p.lookUntil = performance.now() + 900;
-  }
-}
 const msg = document.getElementById("msg");
+// The rules (caves-sim.js) make sounds and show lines through these.
+Object.assign(fx, {
+  sfx: (name) => sfx[name]?.(),
+  say: (title, line, ms) => { say(title, line); if (ms) setTimeout(() => { if (state === "play") say(""); }, ms); },
+  rumble: (ms, strength) => rumble(ms, strength),
+  now: () => performance.now(),
+});
 const say = (title, line = "") => { msg.className = ""; msg.innerHTML = title ? `<h1>${title}</h1><p>${line}</p>` : ""; };
 // A framed card for the title and cave-clear screens (our own strings only, never user text).
 const card = (title, lines) => { msg.className = "card"; msg.innerHTML = `<h1>${title}</h1>${lines.join("")}`; };
@@ -607,10 +495,9 @@ if (inApp) {
 // ── Game state ──
 // title → play → clear | dead | won. t0 = 0 until the first move, turn or shot, so a
 // speed run starts on the player's first input, not when the cave loads.
-let state = "title", t0 = 0, clearTime = 0, paused = 0;
+let state = "title", clearTime = 0, paused = 0;
 // Highest cave beaten (campaign, below) and whether the player chose a cave on the title card.
 let beaten = DEMO ? 0 : parseInt(store.get("beaten") || "0", 10) || 0, picked = false;
-const runTime = () => (t0 ? simMs - t0 : 0);
 // Clear grade: time vs par 40 pts, kills 30, secrets 20, items 10 → S 90+ · A 75+ · B 55+ · C 35+ · D.
 function grade(ms, par, kills, secs, items) {
   const t = !par ? 25 : ms <= par ? 40 : ms <= par * 1.5 ? 25 : ms <= par * 2 ? 10 : 0;
@@ -639,19 +526,15 @@ function liveInput(dt) {
 }
 
 // ── Recording: one run of one cave, from startCave to the clear. A death or restart drops it. ──
-const REPLAY_FORMAT = 1, SUM_EVERY = 60;
 let rec = null, replay = null, lastRun = null;
 function startRecording(carry) {
   rec = ROYALE ? null : { v: CAVES_VERSION, cave: levelIx + 1, n: OWN_MONKE ? n : 0, carry, inputs: [], sums: [] };
 }
-// Player position and health once a second, so a replay that drifts says so.
-const stateSum = () => [Math.round(player.x * 1000), Math.round(player.y * 1000), Math.round(player.hp)];
 function recordTick(inp) {
   rec.inputs.push(inp);
   if (rec.inputs.length % SUM_EVERY === 0) rec.sums.push(stateSum());
 }
 const b64 = (i16) => { let bin = ""; const u8 = new Uint8Array(i16.buffer); for (let i = 0; i < u8.length; i += 8192) bin += String.fromCharCode(...u8.subarray(i, i + 8192)); return btoa(bin); };
-const unb64 = (str) => { const bin = atob(str), u8 = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i); return new Int16Array(u8.buffer); };
 // Runs of identical ticks: [count, fwd, side, turn, flags] … (a straight run or a held button is one row).
 function encodeReplay(r, ms = 0) {
   if (!r) return null;
@@ -671,29 +554,18 @@ const isBestRun = (ms) => { const best = parseInt(store.get(`best:${CAVES_VERSIO
 function startReplay(json, from = "clear", label = "YOUR RUN") {
   let r; try { r = typeof json === "string" ? JSON.parse(json) : json; } catch { return false; }
   if (!r || r.f !== REPLAY_FORMAT || r.v !== CAVES_VERSION || !LEVELS[r.cave - 1]) { say("REPLAY", "This replay is from another version of the game"); return false; }
-  const rows = unb64(r.data), sums = unb64(r.sums);
-  let row = 0, left = rows[0] || 0, tick = 0, drift = 0;
   // What the real clear left you with, put back when the replay ends (a stopped replay
   // mustn't hand its half-way health and ammo to the next cave).
   const back = { level: levelIx, hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills };
   levelIx = r.cave - 1;
-  if (r.carry) Object.assign(player, r.carry);
-  loadLevel(!!r.carry);
-  state = "play"; t0 = 0; rec = null; paused = 0;
+  const carry = cleanCarry(r.carry);
+  if (carry) Object.assign(player, carry);
+  loadLevel(!!carry);
+  state = "play"; setT0(0); rec = null; paused = 0;
+  const rd = replayReader(r);
   replay = {
     r, ms: r.ms, back, from, label, src: json,
-    next() {
-      if (tick >= r.ticks) return null;
-      while (left <= 0) { row += 5; if (row >= rows.length) return null; left = rows[row]; }
-      left--; tick++;
-      return [rows[row + 1], rows[row + 2], rows[row + 3], rows[row + 4]];
-    },
-    check() {
-      if (tick % SUM_EVERY || drift) return;
-      const k = (tick / SUM_EVERY - 1) * 3, now = stateSum();
-      if (k + 2 < sums.length && (sums[k] !== Math.max(-32768, Math.min(32767, now[0])) || sums[k + 1] !== Math.max(-32768, Math.min(32767, now[1])) || sums[k + 2] !== now[2])) drift = tick;
-    },
-    get drift() { return drift; },
+    next: () => rd.next(), check: () => rd.check(), get drift() { return rd.drift; },
   };
   say(`REPLAY · ${esc(label)}`, `${LEVELS[levelIx].name} · ${fmtRun(r.ms)} · ${isTouch ? "tap FIRE" : "Space"} to stop`);
   setTimeout(() => { if (replay && state === "play") say(""); }, 2200);
@@ -734,7 +606,6 @@ function update(dt) {
     }
     return;
   }
-  simMs += TICK_MS;
   let inp;
   if (replay) {
     // Any button during a replay ends it.
@@ -744,144 +615,18 @@ function update(dt) {
     replay.check(); // same point in the tick as recordTick's checkpoint
   } else inp = liveInput(dt);
   if (rec) recordTick(inp);
-  tickDoors(dt);
-  if (ROYALE && me?.dead) { royaleTick(dt); return; }
-  // move
-  let fwd = inp[0] / 256, side = inp[1] / 256;
-  const turned = inp[2] / 16384, firing = !!(inp[3] & 1), assist = !!(inp[3] & 2);
-  if (!t0 && (fwd || side || turned || firing)) t0 = simMs;
-  if (turned) turn(turned);
-  const len = Math.hypot(fwd, side); if (len > 1) { fwd /= len; side /= len; }
-  const speed = 3.2 * dt, R = 0.22;
-  const mx = (p.dx * fwd - p.dy * side) * speed, my = (p.dy * fwd + p.dx * side) * speed;
-  if (!solidAt(p.x + mx + Math.sign(mx) * R, p.y)) p.x += mx; else if (mx) bump(p.x + mx + Math.sign(mx) * R, p.y);
-  if (!solidAt(p.x, p.y + my + Math.sign(my) * R)) p.y += my; else if (my) bump(p.x, p.y + my + Math.sign(my) * R);
-
-  if (ROYALE) { royaleTick(dt); return; }
-  // throw
-  p.cool -= dt; p.kick = Math.max(0, p.kick - dt * 5); p.hurt = Math.max(0, p.hurt - dt);
-  // Every weapon plays the same: 1 damage, one shot per 0.32 s, speed 9, 1 ammo per shot.
-  p.flash = Math.max(0, p.flash - dt);
-  if (firing && p.cool <= 0 && p.ammo <= 0) {
-    p.cool = 0.45; sfx.empty();
-    if (performance.now() - (p.emptySaid || 0) > 2500) { p.emptySaid = performance.now(); say("OUT OF AMMO", "Find Seeker batteries"); setTimeout(() => { if (state === "play") say(""); }, 1200); }
+  if (ROYALE) {
+    simPre(dt);
+    if (me?.dead) { royaleTick(dt); return; }
+    const fwd = inp[0] / 256, side = inp[1] / 256, turned = inp[2] / 16384, firing = !!(inp[3] & 1);
+    if (!t0 && (fwd || side || turned || firing)) setT0(simMs);
+    if (turned) turn(turned);
+    movePlayer(fwd, side, dt);
+    royaleTick(dt); return;
   }
-  if (firing && p.cool <= 0 && p.ammo > 0) {
-    p.cool = 0.32; p.kick = 1; p.flash = 0.06; p.ammo--;
-    // Phones: aim assist bends the shot onto an enemy within ~6° of the crosshair
-    // (DOOM's auto-aim checks a few degrees either side the same way).
-    let vx = p.dx, vy = p.dy;
-    if (assist) {
-      const t = assistTarget(0.105, 14);
-      if (t) { const d = Math.hypot(t.x - p.x, t.y - p.y); vx = (t.x - p.x) / d; vy = (t.y - p.y) / d; }
-    }
-    shots.push({ x: p.x + vx * 0.3, y: p.y + vy * 0.3, vx: vx * 9, vy: vy * 9, life: 1.4, born: performance.now() });
-    sfx.throw();
-    // Gunfire carries through open floor and open doors (a shut door muffles it),
-    // like DOOM's sound flood, and wakes whatever hears it.
-    const heard = hearing(Math.floor(p.x), Math.floor(p.y), 16);
-    for (const e of things) if (isFoe(e) && !e.seen && e.hp > 0 && heard.has(Math.floor(e.y) * MW + Math.floor(e.x))) e.seen = true;
-  }
-  for (let i = shots.length - 1; i >= 0; i--) {
-    const s = shots[i];
-    s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
-    let dead = s.life <= 0 || !!wallAt(s.x, s.y);
-    for (const e of things) {
-      if (dead || !isFoe(e) || e.hp <= 0) continue;
-      if (Math.hypot(e.x - s.x, e.y - s.y) < (e.kind === "bear" ? 0.8 : FOES[e.kind]?.r ?? 0.42)) {
-        dead = true; e.seen = true;
-        // The Gatekeeper's padlock shield stops anything that hits it from the front, until
-        // KEEPER_LOCK hits break the padlock (flanking is quicker, but shooting it works).
-        if (e.kind === "keeper" && !e.broken && Math.cos(e.face) * s.vx + Math.sin(e.face) * s.vy < -0.5 * Math.hypot(s.vx, s.vy)) {
-          e.lock = (e.lock || 0) + 1; e.flash = 0.06;
-          if (e.lock >= KEEPER_LOCK) { e.broken = true; sfx.crack(); } else sfx.clink();
-          continue;
-        }
-        e.hp--; e.flash = 0.12;
-        if (e.kind === "phone" && e.armour > 0 && --e.armour === 0) {
-          sfx.crack(); say("CASE CRACKED", "SALE! UPGRADE NOW"); setTimeout(() => { if (state === "play") say(""); }, 1300);
-        }
-        if (e.hp <= 0 && e.kind === "phone") {
-          for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; const bx = e.x + Math.cos(a) * 0.9, by = e.y + Math.sin(a) * 0.9; if (!wallAt(bx, by)) things.push({ kind: "banana", x: bx, y: by }); }
-          say("PERMISSIONLESS", "The Banana Phone is down. The exit is open."); setTimeout(() => { if (state === "play") say(""); }, 2000);
-        }
-        if (e.hp <= 0) {
-          if (!e.summoned) p.kills++;
-          e.dieAt = simMs || 1; sfx.die();
-          const r = grnd();
-          if (r < 0.4) things.push({ kind: "ammo", x: e.x, y: e.y }); else if (r < 0.7) things.push({ kind: "banana", x: e.x, y: e.y, dropped: true });
-        } else sfx.hit();
-      }
-    }
-    if (dead) shots.splice(i, 1);
-  }
-
-  // enemies
-  for (const e of things) {
-    if (!isFoe(e) || e.hp <= 0) continue;
-    e.flash = Math.max(0, (e.flash || 0) - dt); e.cool -= dt; e.phase += dt * 8;
-    const dx = p.x - e.x, dy = p.y - e.y, d = Math.hypot(dx, dy);
-    if (!e.seen && d < 9 && lineOfSight(e.x, e.y, p.x, p.y)) { e.seen = true; if (e.kind === "bat") sfx.ping(); }
-    if (!e.seen) continue;
-    if (e.kind === "phone") { phoneAI(e, dx, dy, d, dt); continue; }
-    if (FOES[e.kind]) { foeAI(e, dx, dy, d, dt); continue; }
-    // Paper hands: a jeet down to its last hit runs away instead of fighting.
-    const flee = e.kind === "jeet" && e.hp === 1;
-    // The bear charges in bursts: slow, then a rush every few seconds.
-    const rush = e.kind === "bear" && Math.sin(simMs / 700) > 0.6;
-    const sp = (e.kind === "goblin" ? 2.3 : e.kind === "bear" ? (rush ? 3.4 : 0.9) : 1.5) * dt * (flee ? -1.3 : 1);
-    if (d > (e.kind === "bear" ? 1.1 : 0.6) || flee) {
-      const [ux, uy] = chase(e, dx, dy, d);
-      if (!wallAt(e.x + ux * sp * 1.5, e.y)) e.x += ux * sp;
-      if (!wallAt(e.x, e.y + uy * sp * 1.5)) e.y += uy * sp;
-    }
-    if (d < (e.kind === "bear" ? 1.3 : 0.75) && e.cool <= 0 && !flee) {
-      if (e.kind === "jeet") { hurtPlayer(dmg(10), e); e.cool = 0.7; }
-      else if (e.kind === "bear") { hurtPlayer(dmg(22), e, 0.5); e.cool = 1.2; sfx.roar(); }
-      else {
-        // The rug pull: grabs bananas and vanishes somewhere else in the cave.
-        const took = Math.min(p.bananas, 4); p.bananas -= took; e.cool = 1.5; sfx.steal();
-        for (let k = 0; k < 40; k++) {
-          const nx = 1.5 + Math.floor(grnd() * (MW - 2)), ny = 1.5 + Math.floor(grnd() * (MH - 2));
-          if (!wallAt(nx, ny) && Math.hypot(nx - p.x, ny - p.y) > 6) { e.x = nx; e.y = ny; e.seen = false; break; }
-        }
-      }
-    }
-  }
-
-  // pickups
-  for (let i = things.length - 1; i >= 0; i--) {
-    const t = things[i];
-    if (t.kind !== "banana" && t.kind !== "health" && t.kind !== "badge" && t.kind !== "ammo" && t.kind !== "idol") continue;
-    if (Math.hypot(t.x - p.x, t.y - p.y) < 0.5) {
-      if (t.kind === "badge") {
-        p.badges.add(t.b); p.grin = 1.5; things.splice(i, 1); sfx.badge();
-        say(`${BADGES[t.b].name} BADGE`, `Opens the ${BADGES[t.b].name.toLowerCase()} doors.`); setTimeout(() => { if (state === "play") say(""); }, 1500);
-        continue;
-      }
-      // Health and ammo stay on the floor when you're already full.
-      if (t.kind === "banana") { p.bananas += 5; if (!t.dropped) p.items++; }
-      else if (t.kind === "idol") { p.bananas += 25; p.items++; p.grin = 1.5; say("MONKE IDOL", "+25 bananas"); setTimeout(() => { if (state === "play") say(""); }, 1100); }
-      else if (t.kind === "ammo") { if (p.ammo >= AMMO_MAX) continue; p.ammo = Math.min(AMMO_MAX, p.ammo + (t.big ? 40 : 10)); }
-      else if (p.hp < 100) p.hp = Math.min(100, p.hp + (t.big ? 25 : 10)); else continue;
-      things.splice(i, 1); sfx.pick();
-    }
-  }
-  // Banana Phone slime
-  p.slime = Math.max(0, p.slime - dt); p.popup = Math.max(0, p.popup - dt); p.ouch = Math.max(0, p.ouch - dt); p.grin = Math.max(0, p.grin - dt);
-  for (let i = spits.length - 1; i >= 0; i--) {
-    const s = spits[i];
-    s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
-    if (Math.hypot(s.x - p.x, s.y - p.y) < 0.35) { hurtPlayer(s.dmg ?? dmg(8), { x: s.x - s.vx, y: s.y - s.vy }, 0.25); if (!s.spr) p.slime = 1.4; spits.splice(i, 1); continue; }
-    if (s.life <= 0 || wallAt(s.x, s.y)) spits.splice(i, 1);
-  }
-  // drop corpses after a moment
-  for (let i = things.length - 1; i >= 0; i--) if (things[i].dieAt && simMs - things[i].dieAt > 700) things.splice(i, 1);
-
-  if (p.hp <= 0) { p.hp = 0; rec = null; if (replay) { endReplay(); return; } state = "dead"; say("REKT", `${isTouch ? "Tap FIRE" : "Space"} to try ${LEVELS[levelIx].name} again`); }
-  else if (door && Math.hypot(door.x - p.x, door.y - p.y) < 1.05) {
-    if (boss && boss.hp > 0) { if (!p.lockedSaid) { say("LOCKED", boss.kind === "phone" ? "The Banana Phone holds the exit. Take it down." : "The bear holds the exit. Take it down."); p.lockedSaid = true; setTimeout(() => { say(""); p.lockedSaid = false; }, 1600); } }
-    else {
+  const out = (simPre(dt), simPlay(inp, dt));
+  if (out === "dead") { rec = null; if (replay) { endReplay(); return; } state = "dead"; say("REKT", `${isTouch ? "Tap FIRE" : "Space"} to try ${LEVELS[levelIx].name} again`); }
+  else if (out === "clear") {
       if (replay) { endReplay(true); return; }
       clearTime = runTime(); sfx.clear(); noteBeaten(levelIx + 1);
       lastRun = rec && t0 ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null;
@@ -909,39 +654,7 @@ function update(dt) {
       document.getElementById("sharebtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastClear) post({ event: "share", n, ...lastClear }); });
       document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun, "clear", "YOUR RUN"); });
       if (t0) post({ event: "clear", v: CAVES_VERSION, level: levelIx + 1, timeMs: Math.round(clearTime), kills: p.kills, secrets: secretsFound, bananas: p.bananas, replay: lastRun || undefined });
-    }
   }
-}
-
-// Open cells within `depth` steps of (sx, sy) through floor and open doors.
-function hearing(sx, sy, depth) {
-  const start = sy * MW + sx, dist = new Map([[start, 0]]), q = [start];
-  for (let h = 0; h < q.length; h++) {
-    const i = q[h], v = dist.get(i) + 1;
-    if (v > depth) continue;
-    for (const j of [i + 1, i - 1, i + MW, i - MW]) {
-      if (dist.has(j)) continue;
-      const c = map[(j / MW) | 0][j % MW];
-      if (c === "." || (DOOR_CHARS.has(c) && (doors.get(j)?.open ?? 0) > 0.5)) { dist.set(j, v); q.push(j); }
-    }
-  }
-  return dist;
-}
-
-// The nearest live enemy within `cone` radians of the crosshair, in sight, within `range`.
-function assistTarget(cone, range) {
-  const p = player, face = Math.atan2(p.dy, p.dx);
-  let best = null, bestD = range;
-  for (const e of things) {
-    if (!isFoe(e) || e.hp <= 0 || e.dieAt) continue;
-    const d = Math.hypot(e.x - p.x, e.y - p.y);
-    if (d >= bestD) continue;
-    const a = Math.atan2(e.y - p.y, e.x - p.x) - face;
-    if (Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) > cone + 0.25 / Math.max(1, d)) continue;
-    if (!lineOfSight(p.x, p.y, e.x, e.y)) continue;
-    best = e; bestD = d;
-  }
-  return best;
 }
 
 // Tilt to aim (phones, off by default): fine aim on top of the thumb drag, the way
@@ -965,109 +678,6 @@ addEventListener("devicemotion", (e) => {
   const sticky = settings.assist && assistTarget(0.07, 14) ? 0.55 : 1;
   pendTurn += Math.sign(tiltRate) * mag * Math.PI / 180 * dt * TILT_GAIN * settings.sens * sticky;
 });
-
-// Chasing around walls: a distance-to-player field over the open floor, rebuilt
-// when the player changes cell. An awake enemy that can't see you walks downhill on it.
-let flow = new Int16Array(1), flowCell = -1;
-function buildFlow() {
-  const sx = Math.floor(player.x), sy = Math.floor(player.y), cell = sy * MW + sx;
-  if (cell === flowCell && flow.length === MW * MH) return;
-  flowCell = cell; flow = new Int16Array(MW * MH).fill(32767); flow[cell] = 0;
-  const q = [cell];
-  for (let h = 0; h < q.length; h++) {
-    const i = q[h], v = flow[i] + 1;
-    if (v > 40) continue;
-    for (const j of [i + 1, i - 1, i + MW, i - MW]) { const c = map[(j / MW) | 0][j % MW]; if (flow[j] > v && (c === "." || c === "d")) { flow[j] = v; q.push(j); } }
-  }
-}
-const flowAt = (x, y) => { buildFlow(); return flow[Math.floor(y) * MW + Math.floor(x)]; };
-function chase(e, dx, dy, d) {
-  if (d < 1.5 || lineOfSight(e.x, e.y, player.x, player.y)) return [dx / d, dy / d];
-  buildFlow();
-  const cx = Math.floor(e.x), cy = Math.floor(e.y);
-  let best = flow[cy * MW + cx], tx = null, ty = null;
-  for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const v = flow[(cy + oy) * MW + cx + ox]; if (v < best) { best = v; tx = cx + ox + 0.5; ty = cy + oy + 0.5; } }
-  if (tx === null) return [dx / d, dy / d];
-  const nd = doors.get(Math.floor(ty) * MW + Math.floor(tx));
-  if (nd && map[nd.y][nd.x] === "d" && nd.open < 1) openDoor(nd);
-  const vx = tx - e.x, vy = ty - e.y, n = Math.hypot(vx, vy) || 1;
-  return [vx / n, vy / n];
-}
-
-// The Big Tech crowd (caves-foes.js).
-function move(e, mx, my) {
-  if (!solidAt(e.x + mx * 2, e.y)) e.x += mx;
-  if (!solidAt(e.x, e.y + my * 2)) e.y += my;
-}
-function bite(e, f) { hurtPlayer(dmg(f.hit), e); e.cool = f.cool; }
-function foeAI(e, dx, dy, d, dt) {
-  const f = FOES[e.kind], sp = f.speed * dt, [ux, uy] = e.kind === "eye" ? [dx / d, dy / d] : chase(e, dx, dy, d);
-  if (e.kind === "cookie") {
-    // Swarms straight at you and nibbles.
-    if (d > 0.45) move(e, ux * sp, uy * sp);
-    else if (e.cool <= 0) { bite(e, f); sfx.munch(); }
-  } else if (e.kind === "bat") {
-    // Zigzags in, faster once it's close.
-    const zig = Math.sin(e.phase * 0.55) * 1.2, k = d < 3 ? 1.6 : 1;
-    if (d > 0.55) move(e, (ux - uy * zig) * sp * k, (uy + ux * zig) * sp * k);
-    else if (e.cool <= 0) bite(e, f);
-  } else if (e.kind === "ad") {
-    // Hangs back at range and fires X's; drifts in close enough to pop over your screen.
-    const sees = lineOfSight(e.x, e.y, player.x, player.y);
-    const want = d > 6 ? 1 : d < 3.5 ? -0.6 : 0, side = Math.sin(e.phase * 0.25);
-    move(e, (ux * want - uy * side) * sp, (uy * want + ux * side) * sp);
-    if (sees && d < f.range && e.cool <= 0) { e.cool = f.cool; sfx.pop(); spits.push({ x: e.x, y: e.y, vx: ux * 4.5, vy: uy * 4.5, life: 3, dmg: dmg(f.hit), spr: "xshot" }); }
-    if (d < 1.8 && player.popup <= 0) { player.popup = 1.2; player.popupX = grnd(); sfx.pop(); }
-  } else if (e.kind === "keeper") {
-    // Turns slowly to keep its shield on you; walk around it and hit it from behind.
-    const want = Math.atan2(dy, dx); let diff = want - e.face;
-    diff = Math.atan2(Math.sin(diff), Math.cos(diff));
-    e.face += Math.max(-f.turn * dt, Math.min(f.turn * dt, diff));
-    // After a bite it stands still a moment (room to get round it).
-    if (d > 0.8 && Math.abs(diff) < 0.6 && e.cool < f.cool - 0.6) move(e, Math.cos(e.face) * sp, Math.sin(e.face) * sp);
-    if (d < 1 && e.cool <= 0) bite(e, f);
-  } else if (e.kind === "eye") {
-    if (d < f.range && e.cool <= 0 && lineOfSight(e.x, e.y, player.x, player.y)) {
-      e.cool = f.cool; sfx.beam(); spits.push({ x: e.x, y: e.y, vx: ux * 3.2, vy: uy * 3.2, life: 5, dmg: dmg(f.hit), spr: "beam" });
-    }
-  }
-}
-
-// The Banana Phone keeps its distance, side-steps, slings propaganda slime,
-// whips you with its cable up close and taxes 30% of your bananas now and then.
-function phoneAI(e, dx, dy, d, dt) {
-  const p = player, bare = e.armour <= 0, ux = dx / d, uy = dy / d;
-  const want = d > 4.5 ? 1 : d < 2.6 ? -1 : 0;
-  const strafe = Math.sin(simMs / (bare ? 380 : 620));
-  const sp = (bare ? 2.6 : 1.7) * dt;
-  const mx = (ux * want - uy * strafe) * sp, my = (uy * want + ux * strafe) * sp;
-  if (!wallAt(e.x + mx * 2, e.y)) e.x += mx;
-  if (!wallAt(e.x, e.y + my * 2)) e.y += my;
-  const sees = lineOfSight(e.x, e.y, p.x, p.y);
-  e.spit -= dt; e.tax -= dt;
-  if (sees && e.spit <= 0) {
-    // Out of its case: two blobs either side with a gap to stand in (the finale's phone used to fire
-    // three, which a thumb couldn't dodge with the bats also coming).
-    e.spit = bare ? (e.minions ? 1.05 : 0.85) : 1.4; sfx.spit();
-    const spread = bare ? (e.minions ? [-0.16, 0.16] : [-0.18, 0, 0.18]) : [0];
-    for (const a of spread) { const c = Math.cos(a), s2 = Math.sin(a); spits.push({ x: e.x, y: e.y, vx: (ux * c - uy * s2) * 5, vy: (uy * c + ux * s2) * 5, life: 3 }); }
-  }
-  if (d < 1.2 && e.cool <= 0) { hurtPlayer(dmg(14), e, 0.4); e.cool = 1.2; }
-  // Out of its case it pings for help: notification bats, never more than 2 alive.
-  if (e.minions && bare && sees && (e.call -= dt) <= 0) {
-    e.call = 12;
-    const alive = things.filter((t) => t.kind === "bat" && t.hp > 0 && t.summoned).length;
-    for (let k = alive; k < 2; k++) {
-      const a = grnd() * Math.PI * 2, bx = e.x + Math.cos(a) * 1.2, by = e.y + Math.sin(a) * 1.2;
-      if (!wallAt(bx, by)) things.push({ kind: "bat", x: bx, y: by, hp: FOES.bat.hp, cool: 1, seen: true, phase: grnd() * 6, face: a, summoned: true });
-    }
-    say("NEW NOTIFICATIONS", "The Banana Phone pinged for backup"); setTimeout(() => { if (state === "play") say(""); }, 1200);
-  }
-  if (sees && e.tax <= 0) {
-    e.tax = 9; const took = Math.floor(p.bananas * 0.3);
-    if (took > 0) { p.bananas -= took; sfx.tax(); say("30% TAX", `The Banana Phone took ${took} bananas`); setTimeout(() => { if (state === "play") say(""); }, 1300); }
-  }
-}
 
 const fmt = (ms) => { const s = Math.floor(ms / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`; };
 const fmtRun = (ms) => `${fmt(ms)}.${Math.floor((ms % 1000) / 100)}`;
@@ -1383,7 +993,7 @@ addEventListener("keydown", (e) => {
 function startCave(keepLoadout) {
   if (ROYALE) { startMatch(); return; }
   const carry = keepLoadout ? { hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills } : null;
-  loadLevel(keepLoadout); state = "play"; t0 = 0; replay = null; startRecording(carry);
+  loadLevel(keepLoadout); state = "play"; setT0(0); replay = null; startRecording(carry);
   say(LEVELS[levelIx].name, `${DEMO ? "Demo" : `Cave ${levelIx + 1} of ${LEVELS.length}`} · the clock starts when you move`);
   setTimeout(() => { if (state === "play") say(""); }, 2200);
 }
@@ -1465,7 +1075,7 @@ function startMatch() {
 function begin() {
   for (const f of royale.fighters) if (f !== me) monkeSprite(f.n);
   takeSpawn();
-  state = "play"; t0 = simMs || TICK_MS;
+  state = "play"; setT0(simMs || TICK_MS);
   scoreEl.hidden = false; showScore();
   say(ARENAS[0].name, `First to ${VS.KILLS_TO_WIN} kills`);
   setTimeout(() => { if (state === "play" && !me.dead) say(""); }, 1800);
@@ -1675,7 +1285,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; t0 = TICK_MS; say(""); }, TICK, get rec() { return rec; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
+if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
 let acc = 0;
 function loop(now) {
   acc += Math.min(0.25, (now - last) / 1000); last = now;
