@@ -11,7 +11,10 @@ import { themeFor } from "/viewer/racer-themes.js";
 import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, cupTracks, cupMonday, CUP_TRACKS, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
 const params = new URLSearchParams(location.search);
-const inApp = (() => { if (window.ReactNativeWebView) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
+// Only our own app counts (its WebView sets __ONLYMONKES_APP; wallet in-app browsers also have a
+// ReactNativeWebView) or our web app's same-origin frame. Anything else is the demo: demo track,
+// no board, no bananas, no cup times.
+const inApp = (() => { if (window.ReactNativeWebView && window.__ONLYMONKES_APP === 1) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
 const DEMO = !inApp || params.get("mode") === "demo";
 const GET_APP = `<a href="https://onlymonkes.app/get" target="_blank" rel="noopener">Get OnlyMonkes</a>`;
 const isTouch = matchMedia("(pointer: coarse)").matches;
@@ -25,10 +28,12 @@ const HULL = looks.held.body, TRIM = looks.held.accent;
 const GLOW = looks.shot.color === "rainbow" ? "#ff4fd8" : looks.shot.color;
 
 // ── Course ──
-// ?track=YYYY-MM-DD previews another day's track — demo mode only (no board, no bananas).
-const PREVIEW = DEMO && /^\d{4}-\d{2}-\d{2}$/.test(params.get("track") || "") ? params.get("track") : null;
+// ?track=YYYY-MM-DD previews another day's track — local test server only (the demo is the demo
+// track and nothing else, owner 2026-11-23).
+const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const PREVIEW = DEMO && LOCAL && /^\d{4}-\d{2}-\d{2}$/.test(params.get("track") || "") ? params.get("track") : null;
 // Weekly cup: ?cup=1&leg=1..3 — this week's three cup tracks back to back, one combined time.
-const CUP = params.get("cup") === "1" ? cupWeek(todayId()) : null;
+const CUP = params.get("cup") === "1" && (!DEMO || LOCAL) ? cupWeek(todayId()) : null;
 const LEG = CUP ? Math.max(1, Math.min(CUP_TRACKS, parseInt(params.get("leg") || "1", 10) || 1)) : 0;
 const COURSE = CUP ? cupTracks(CUP)[LEG - 1] : PREVIEW || (DEMO ? "demo" : todayId());
 const TH = themeFor(CUP ? cupMonday(CUP) : COURSE);
@@ -909,6 +914,8 @@ function showDelta(sec) {
 }
 function countPop(text) { const el = $("count"); el.textContent = text; el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop"); }
 function post(m) {
+  // A demo race never reaches a board (owner 2026-11-23: demos don't count); the garage may still ask.
+  if (DEMO && (m.event === "clear" || m.event === "cup")) return;
   const s = JSON.stringify({ type: "racer", v: RV, ...m });
   if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
   else if (parent !== window) parent.postMessage(s, location.origin);
@@ -1103,7 +1110,7 @@ function title() {
     ${CUP ? cupLine() : ""}
     ${!DEMO && !CUP ? `<div class="dim">Finish today's track for bananas · fastest time tops the daily board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
     ${DEMO && !CUP ? `<div class="dim">The daily track, leaderboard and bananas are for Saga Monke holders · ${GET_APP}</div>` : ""}
-    <div class="row"><button class="go" data-act="go">RACE</button>${CUP ? `<button data-act="cupboard">CUP BOARD</button><button data-act="daily">DAILY</button>` : `<button data-act="board">BOARD</button><button data-act="cup">CUP</button>`}<button data-act="garage">GARAGE</button></div>
+    <div class="row"><button class="go" data-act="go">RACE</button>${CUP ? `<button data-act="cupboard">CUP BOARD</button><button data-act="daily">DAILY</button>` : `<button data-act="board">BOARD</button>${DEMO ? "" : `<button data-act="cup">CUP</button>`}`}<button data-act="garage">GARAGE</button></div>
   `, (act) => {
     if (newDay()) location.reload();
     else if (act === "go") { if (CUP && LEG === 1) saveCup({ week: CUP, legs: [] }); countdown(); }
