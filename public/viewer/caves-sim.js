@@ -10,7 +10,7 @@ import { GARDEN_DECOR_LETTERS } from "./caves-garden.js";
 import { HQ_DECOR_LETTERS } from "./caves-hq.js";
 import { TECH_DECOR_LETTERS } from "./caves-tech.js";
 
-export const CAVES_VERSION = 8; // 8: floor heights — pits, platforms, stairs (2026-11-23); 7: rules moved here with fixed math
+export const CAVES_VERSION = 9; // 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };

@@ -106,6 +106,23 @@ class Cave:
         assert n == 0 or abs(to - frm) / n <= 2, f"{self.name}: stairs at {(x, y)} too steep"
         return self
 
+    def lift(self, x, y, w, h, ht):
+        """Set the floor height of a rectangle without carving: walls, crates and things stay."""
+        for j in range(y, y + h):
+            for i in range(x, x + w):
+                self.ht[j][i] = ht
+        return self
+
+    def ramp(self, x, y, w, h, frm, to, along="x"):
+        """Steps over a rectangle without carving (see stairs)."""
+        n = (w if along == "x" else h) - 1
+        assert n == 0 or abs(to - frm) / n <= 2, f"{self.name}: ramp at {(x, y)} too steep"
+        for j in range(y, y + h):
+            for i in range(x, x + w):
+                k = (i - x) if along == "x" else (j - y)
+                self.ht[j][i] = round(frm + (to - frm) * k / n) if n else to
+        return self
+
     def put(self, ch, *cells):
         for x, y in cells:
             self.g[y][x] = ch
@@ -392,6 +409,13 @@ def paper_hands_alley():
     # Den: the bear and its jeets. Health and phones round the edge.
     c.put("X", (37, 51)).put("J", (33, 47), (50, 47), (44, 54)).put("c", (52, 49), (53, 50))
     c.put("h", (54, 46), (31, 54)).put("Q", (54, 54)).put("q", (32, 46), (48, 50))
+    # Heights (2026-11-23): stalls on a raised square, a sunken trading floor, the rug pit half a
+    # wall down (the island a step up from the water), the canyon below the ridges, the bear's dais.
+    c.lift(22, 6, 14, 7, 2)
+    c.lift(21, 23, 16, 6, -2)
+    c.lift(4, 47, 12, 7, -4).lift(8, 49, 3, 3, -2).ramp(10, 45, 2, 2, -1, -2, along="y")
+    c.lift(42, 21, 14, 20, -2)
+    c.lift(35, 48, 9, 6, 2)
     return c
 
 
@@ -501,6 +525,12 @@ def data_center():
     c.put("c", (20, 45), (21, 46), (45, 45), (44, 46)).put("J", (26, 44), (40, 44), (25, 53))
     c.put("n", (33, 44)).put("H", (20, 50)).put("G", (46, 50))
     c.put("H", (19, 43)).put("h", (46, 54)).put("q", (19, 54), (46, 43), (19, 47), (46, 47)).put("Q", (33, 45)).put("b", (27, 50))
+    # Heights (2026-11-23): server hall A on a raised floor, the coolant pool sunk with the catwalk
+    # island a step up, the cable vault down a step, the core on a raised ring.
+    c.lift(14, 20, 18, 14, 2)
+    c.lift(48, 7, 8, 8, -2).lift(51, 9, 2, 4, 0)
+    c.lift(43, 25, 14, 13, -2).lift(57, 30, 2, 3, -2)
+    c.lift(27, 44, 13, 11, 2)
     return c
 
 
@@ -606,6 +636,13 @@ def walled_garden():
     c.put("K", (46, 51), (52, 51)).put("E", (44, 55), (55, 55)).put("c", (45, 49), (46, 49), (53, 49), (54, 49))
     c.put("J", (43, 50), (55, 50), (49, 54)).put("n", (49, 50)).put("G", (50, 55))
     c.put("H", (43, 49)).put("q", (56, 49), (47, 49)).put("h", (50, 49)).put("Q", (43, 54))
+    # Heights (2026-11-23): raised lawns and a sunken fountain in the plaza, a sunken mall atrium,
+    # the Featured stage, and the T&C corridor climbing over the archive and back down.
+    c.lift(22, 32, 5, 4, 2).lift(33, 32, 5, 4, 2).lift(22, 40, 5, 4, 2).lift(33, 40, 5, 4, 2)
+    c.lift(27, 36, 6, 4, -2)
+    c.lift(22, 13, 16, 7, -2)
+    c.lift(22, 3, 6, 2, 2)
+    c.ramp(50, 6, 2, 11, 3, 0, along="y").lift(50, 4, 8, 2, 3).ramp(56, 6, 2, 7, 3, 0, along="y")
     return c
 
 
@@ -712,6 +749,12 @@ def big_tech_hq():
     # The roof: the Banana Phone, its entourage, supplies round the edge.
     c.put("X", (15, 3)).put("H", (8, 17))
     c.put("H", (3, 3), (16, 10)).put("Q", (16, 3), (3, 10), (8, 15)).put("q", (8, 11), (12, 2), (2, 6), (17, 7)).put("h", (8, 13), (2, 9))
+    # Heights (2026-11-23): a sunken atrium in the lobby, The Algorithm upstairs from Ad Sales,
+    # the Boardroom up a flight from Legal, a helipad on the roof.
+    c.lift(24, 36, 12, 7, -2)
+    c.ramp(49, 28, 5, 4, 3, 0, along="y").lift(51, 27, 1, 1, 3).lift(47, 22, 10, 5, 3)
+    c.ramp(30, 12, 1, 3, 2, 0, along="y").lift(22, 4, 16, 8, 2).lift(38, 5, 3, 3, 2)
+    c.lift(6, 4, 6, 4, 2)
     return c
 
 
