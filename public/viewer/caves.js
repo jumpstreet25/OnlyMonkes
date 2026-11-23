@@ -474,6 +474,8 @@ const settings = {
   // Jungle Royale starts with tilt on (owner 2026-11-14: thumbs alone can't keep up there);
   // turning it off in the pause menu stores "0", which wins everywhere.
   tilt: ROYALE ? store.get("tilt2") !== "0" : store.get("tilt2") === "1",
+  // Head bob, recoil kick, landing dip and hit shake (off for anyone who gets motion sick).
+  motion: store.get("motion") !== "0",
 };
 function unlockAudio() { if (!audio) try { audio = new AudioContext(); } catch { /* no audio */ } }
 function blip(freq, dur, type = "square", vol = 0.08, slide = 0) {
@@ -505,6 +507,9 @@ const sfx = {
   munch: () => blip(260, 0.05, "square", 0.05, -100),
   door: () => { blip(110, 0.35, "sawtooth", 0.07, 60); setTimeout(() => blip(660, 0.12, "triangle", 0.07), 250); },
   badge: () => [659, 880, 1175].forEach((f, i) => setTimeout(() => blip(f, 0.12, "triangle", 0.09), i * 90)),
+  step: () => blip(62 + Math.random() * 14, 0.05, "triangle", 0.035, -20),
+  splash: () => blip(500 + Math.random() * 200, 0.09, "sine", 0.03, -380),
+  heart: () => { blip(52, 0.09, "sine", 0.12, -10); setTimeout(() => blip(46, 0.11, "sine", 0.09, -10), 150); },
 };
 
 // ── HUD ──
@@ -534,7 +539,18 @@ function drawFace() {
 const msg = document.getElementById("msg");
 // The rules (caves-sim.js) make sounds and show lines through these.
 Object.assign(fx, {
-  sfx: (name) => sfx[name]?.(),
+  sfx: (name) => { sfx[name]?.(); if (name === "hit" || name === "crack" || name === "clink") feel.mark = { t: performance.now(), kill: false }; else if (name === "die") feel.mark = { t: performance.now(), kill: true }; },
+  hurt: (amount, from) => {
+    feel.shake = Math.max(feel.shake, Math.min(0.35, amount / 60)); feel.shakeMag = amount >= 20 ? 3 : 1.5;
+    if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx); feel.hurtDir = { ang: Math.atan2(Math.sin(a), Math.cos(a)), t: performance.now(), big: amount >= 20 }; }
+  },
+  impact: (s, onFoe) => { const c = s.c || [255, 255, 255]; for (let i = 0; i < (onFoe ? 7 : 5); i++) spark(s.x - s.vx * 0.012, s.y - s.vy * 0.012, (s.z ?? floorH(s.x, s.y)) + 0.3, i % 3 ? rgb(c[0], c[1], c[2]) : rgb(255, 255, 255), 1.6, 0.25 + Math.random() * 0.2); },
+  death: (e) => {
+    const set = e.kind === "phone" ? SPR.phone : SPR[e.kind], spr = set?.[0] || set; const cols = [];
+    if (spr?.data) for (let i = 0; i < spr.data.length && cols.length < 48; i += 3) if (spr.data[i]) cols.push(spr.data[i]);
+    const n = e.kind === "phone" || e.kind === "bear" ? 30 : 14;
+    for (let i = 0; i < n; i++) spark(e.x, e.y, floorH(e.x, e.y) + 0.15 + Math.random() * 0.35, cols.length ? cols[(Math.random() * cols.length) | 0] : rgb(200, 120, 60), 2.4, 0.6 + Math.random() * 0.5);
+  },
   say: (title, line, ms) => { say(title, line); if (ms) setTimeout(() => { if (state === "play") say(""); }, ms); },
   rumble: (ms, strength) => rumble(ms, strength),
   now: () => performance.now(),
@@ -806,6 +822,49 @@ function drawShot(s, x0, y0, size, tY) {
   }
 }
 const clockLabel = document.querySelector("#clock span");
+// ── Feel (2026-11-23): drawing and sound only — none of this touches the game rules. ──
+const feel = { last: 0, bob: 0, bobZ: 0, dip: 0, falling: 0, shake: 0, shakeMag: 0, sx: 0, sy: 0, stepAcc: 0, px: 0, py: 0, heartAt: 0, hp: -1, ammo: 0, bananas: 0, flash: null, mark: null, hurtDir: null };
+const parts = [];
+function spark(x, y, z, c, speed, life) {
+  if (parts.length > 220) parts.shift();
+  const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random() * 0.6);
+  parts.push({ x, y, z, vx: Math.cos(a) * v, vy: Math.sin(a) * v, vz: 0.6 + Math.random() * 1.6, c, life, max: life });
+}
+function feelTick(dt, now) {
+  const p = player, moved = Math.hypot(p.x - feel.px, p.y - feel.py);
+  feel.px = p.x; feel.py = p.y;
+  if (state === "play" && moved < 0.5) {
+    feel.bob += moved * 5.2; feel.bobZ = Math.sin(feel.bob) * 0.014 * Math.min(1, moved / dt / 2.5 || 0);
+    feel.stepAcc += moved;
+    if (feel.stepAcc > 1.15) { feel.stepAcc = 0; FLOWING.has(floorAt[Math.floor(p.y) * MW + Math.floor(p.x)]) ? sfx.splash() : sfx.step(); }
+  } else feel.bobZ *= 0.8;
+  feel.dip *= Math.pow(0.02, dt);
+  if (feel.shake > 0) { feel.shake -= dt; feel.sx = Math.round((Math.random() * 2 - 1) * feel.shakeMag); feel.sy = Math.round((Math.random() * 2 - 1) * feel.shakeMag); } else feel.sx = feel.sy = 0;
+  if (state === "play" && p.hp > 0 && p.hp < 30 && now > feel.heartAt) { sfx.heart(); feel.heartAt = now + 600 + p.hp * 14; }
+  // Pickup flash: health green, ammo cyan, bananas gold.
+  if (state === "play" && feel.hp >= 0) {
+    if (p.hp > feel.hp) feel.flash = { c: [60, 255, 120], t: now };
+    else if (p.ammo > feel.ammo) feel.flash = { c: [80, 210, 255], t: now };
+    else if (p.bananas > feel.bananas) feel.flash = { c: [255, 210, 63], t: now };
+  }
+  feel.hp = state === "play" ? p.hp : -1; feel.ammo = p.ammo; feel.bananas = p.bananas;
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const q = parts[i]; q.life -= dt; if (q.life <= 0) { parts.splice(i, 1); continue; }
+    const nx = q.x + q.vx * dt, ny = q.y + q.vy * dt;
+    if (wallAt(nx, q.y)) q.vx *= -0.4; else q.x = nx;
+    if (wallAt(q.x, ny)) q.vy *= -0.4; else q.y = ny;
+    q.z += q.vz * dt; q.vz -= 4.5 * dt;
+    const fz = floorH(q.x, q.y); if (q.z < fz) { q.z = fz; q.vz *= -0.35; q.vx *= 0.6; q.vy *= 0.6; }
+  }
+}
+// Screen-edge glow on one side (dir: 0 top, 1 right, 2 bottom, 3 left).
+function edgeGlow(dir, r, g, b, k, depth = 18) {
+  for (let i = 0; i < depth; i++) {
+    const kk = k * (1 - i / depth) ** 1.5;
+    if (dir === 0 || dir === 2) { const y = dir === 0 ? i : H - 1 - i; for (let x = 0; x < W; x++) buf[y * W + x] = addLight(buf[y * W + x], r * kk, g * kk, b * kk); }
+    else { const x = dir === 3 ? i : W - 1 - i; for (let y = 0; y < H; y++) buf[y * W + x] = addLight(buf[y * W + x], r * kk, g * kk, b * kk); }
+  }
+}
 // Ledges (floor height changes) per column, near to far, so sprites behind a ledge are cut off.
 const CLIPS = 12;
 let clipD = new Float32Array(1), clipY = new Int16Array(1), clipN = new Uint8Array(1), camZ = null;
@@ -813,11 +872,17 @@ const LEDGE = makeTex((x, y) => { const n = 0.55 + rnd() * 0.35, lip = y < 3 ? 1
 function render() {
   // Whole pixels: on an odd-height canvas H / 2 lands between rows, and the floor rows
   // were then written half a row (= half the screen) to the side.
-  const p = player, half = H >> 1, now = performance.now(), flowY = Math.floor(now / 90) & (TEX - 1);
+  const p = player, now = performance.now(), flowY = Math.floor(now / 90) & (TEX - 1);
+  feelTick(Math.min(0.1, (now - (feel.last || now)) / 1000), now); feel.last = now;
+  const mo = settings.motion && state === "play";
+  // The horizon moves for the recoil kick and a hit's shake (a look up/down by shearing).
+  const half = (H >> 1) + (mo ? Math.round(-p.kick * 5) + feel.sy : 0);
   // Eye height follows the floor (smoothly, so a step reads as a step, not a jump cut).
   const fz = floorH(p.x, p.y);
+  if (camZ !== null && fz < camZ - 0.1) feel.falling = Math.max(feel.falling, camZ - fz);
+  else if (feel.falling > 0) { feel.dip = Math.min(0.1, feel.falling * 0.3); feel.falling = 0; } // landed
   if (camZ === null || Math.abs(fz - camZ) > 1.2) camZ = fz; else camZ += (fz - camZ) * 0.22;
-  const eye = camZ + 0.5;
+  const eye = camZ + 0.5 + (mo ? feel.bobZ - feel.dip : 0);
   updateLight(now);
   // ceiling (always at height 1), row by row
   const r0x = p.dx - p.px, r0y = p.dy - p.py, r1x = p.dx + p.px, r1y = p.dy + p.py;
@@ -930,7 +995,7 @@ function render() {
     else if (t.kind === "idol") { spr = SPR.idol; scale = 0.42; lift = 0.06 + Math.sin(now / 350) * 0.03; }
     else if (t.kind === "health" && t.big) { spr = SPR.healthBig; scale = 0.42; }
     else { spr = SPR[t.kind]; scale = 0.4; }
-    sprites.push({ x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
+    sprites.push({ age: t.dieAt ? simMs - t.dieAt : 0, x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
   }
   for (const s of shots) sprites.push({ x: s.x, y: s.y, z: s.z ?? floorH(s.x, s.y), mask: s.mask || SHOT, c: s.c, scale: 0.14, lift: 0.24 });
   if (ROYALE && royale) royaleSprites(sprites, now);
@@ -943,9 +1008,11 @@ function render() {
     const tX = inv * (p.dy * sx - p.dx * sy), tY = inv * (-p.py * sx + p.px * sy);
     if (tY <= 0.1) continue;
     const scrX = Math.floor((W / 2) * (1 + tX / tY));
-    const size = Math.floor((H / tY) * s.scale * (s.dying ? 0.6 : 1));
-    const floorY = Math.floor(half + (eye - (s.z || 0)) * H / tY - (s.lift || 0) * (H / tY));
-    const y0 = floorY - size, x0 = scrX - (size >> 1), f = fog(tY);
+    // A dying enemy squashes flat over a third of a second.
+    const sq = s.dying ? Math.min(1, s.age / 350) : 0, base = (H / tY) * s.scale;
+    const size = Math.floor(base * (1 + 0.3 * sq)), sizeY = Math.max(1, Math.floor(base * (1 - 0.72 * sq)));
+    const floorY = Math.floor(half + (eye - (s.z || 0)) * H / tY - (s.lift || 0) * (1 - sq) * (H / tY));
+    const y0 = floorY - (s.mask ? size : sizeY), x0 = scrX - (size >> 1), f = fog(tY);
     lightAt(s.x, s.y, s.dying ? f * 0.5 : f); const sr = lr, sg = lg, sb = lb;
     if (s.mask) { drawShot(s, x0, y0, size, tY); continue; }
     for (let x = Math.max(0, x0); x < Math.min(W, x0 + size); x++) {
@@ -954,10 +1021,18 @@ function render() {
       let yEnd = Math.min(H, floorY);
       for (let k = clipN[x] - 1; k >= 0; k--) if (clipD[x * CLIPS + k] < tY) { yEnd = Math.min(yEnd, clipY[x * CLIPS + k]); break; }
       for (let y = Math.max(0, y0); y < yEnd; y++) {
-        const c = s.spr.data[Math.floor((y - y0) * s.spr.h / size) * s.spr.w + tx];
+        const c = s.spr.data[Math.floor((y - y0) * s.spr.h / sizeY) * s.spr.w + tx];
         if (c) buf[y * W + x] = s.flash ? rgb(255, 255, 255) : shade3(c, sr, sg, sb);
       }
     }
+  }
+  // sparks and bits
+  for (const q of parts) {
+    const sx = q.x - p.x, sy = q.y - p.y, tX = inv * (p.dy * sx - p.dx * sy), tY = inv * (-p.py * sx + p.px * sy);
+    if (tY <= 0.15) continue;
+    const x = Math.floor((W / 2) * (1 + tX / tY)), y = Math.floor(half + (eye - q.z) * H / tY), r = Math.max(1, Math.round(H / tY * 0.035));
+    const k = Math.min(1, q.life / q.max * 2), c = shade(q.c, Math.max(0.3, fog(tY)) * k + (1 - k) * 0.3);
+    for (let yy = y - r; yy < y; yy++) for (let xx = x - (r >> 1); xx < x - (r >> 1) + r; xx++) if (xx >= 0 && xx < W && yy >= 0 && yy < H && tY < zbuf[xx]) buf[yy * W + xx] = c;
   }
   // launcher
   const bob = Math.sin(performance.now() / 160) * (Math.abs(touch.mx) + Math.abs(touch.my) + Math.abs(gpad.mx) + Math.abs(gpad.my) + (keys.size ? 1 : 0) > 0 ? 2 : 0);
@@ -994,12 +1069,23 @@ function render() {
   if (showMap) drawMap(now);
   // Crosshair in the shot colour, dimmed.
   if (state === "play") { const c = shotColour(WEAPON.shot.color, now), cx = W >> 1, cy = H >> 1; for (const [x, y] of [[-3, 0], [-2, 0], [2, 0], [3, 0], [0, -3], [0, -2], [0, 2], [0, 3]]) buf[(cy + y) * W + cx + x] = addLight(buf[(cy + y) * W + cx + x], c[0] * 0.7, c[1] * 0.7, c[2] * 0.7); }
+  // Hit marker: the crosshair ticks white on a hit, red on a kill.
+  if (state === "play" && feel.mark && now - feel.mark.t < (feel.mark.kill ? 220 : 120)) {
+    const cx = W >> 1, cy = H >> 1, c = feel.mark.kill ? rgb(255, 70, 70) : rgb(255, 255, 255);
+    for (const [ax, ay] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) for (let i = 4; i <= (feel.mark.kill ? 7 : 6); i++) { const x = cx + ax * i, y = cy + ay * i; if (x >= 0 && x < W && y >= 0 && y < H) buf[y * W + x] = c; }
+  }
+  // Where the hit came from: a red glow on that side (front = top, behind = bottom).
+  if (state === "play" && feel.hurtDir && now - feel.hurtDir.t < 700) {
+    const a = feel.hurtDir.ang, k = (1 - (now - feel.hurtDir.t) / 700) * (feel.hurtDir.big ? 0.9 : 0.6);
+    edgeGlow(Math.abs(a) < 0.7 ? 0 : Math.abs(a) > 2.4 ? 2 : a > 0 ? 1 : 3, 255, 30, 20, k);
+  }
+  if (state === "play" && feel.flash && now - feel.flash.t < 220) { const k = 0.35 * (1 - (now - feel.flash.t) / 220), [r, g, b] = feel.flash.c; for (let d = 0; d < 4; d++) edgeGlow(d, r, g, b, k, 10); }
   // Low health: a red pulse at the edges.
   if (state === "play" && player.hp > 0 && player.hp < 30) {
     const k = 0.35 + 0.25 * Math.sin(now / 180);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const e = Math.min(x, W - 1 - x, y, H - 1 - y); if (e < 14) { const kk = k * (1 - e / 14); buf[y * W + x] = addLight(buf[y * W + x], 255 * kk, 0, 0); } }
   }
-  ctx.putImageData(frame, 0, 0);
+  ctx.putImageData(frame, mo ? feel.sx : 0, 0);
 
   $("hp").textContent = Math.max(0, Math.round(player.hp));
   $("ammo").textContent = player.ammo;
@@ -1404,6 +1490,7 @@ const toggle = (id, key, label, storeKey = key, onHint = "") => {
 };
 toggle("m-assist", "assist", "Aim assist");
 toggle("m-tilt", "tilt", "Tilt to aim", "tilt2", "Tilts while your right thumb is down");
+toggle("m-motion", "motion", "Screen motion");
 if (!isTouch) for (const id of ["m-assist", "m-tilt", "m-sensrow"]) document.getElementById(id).hidden = true;
 const soundBtn = document.getElementById("m-sound");
 const showSound = () => { soundBtn.textContent = muted ? "Sound: off" : "Sound: on"; };

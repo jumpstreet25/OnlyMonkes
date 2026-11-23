@@ -44,7 +44,8 @@ export function datan2(y, x) {
 export const dhypot = (x, y) => Math.sqrt(x * x + y * y);
 
 // Hooks the page fills in (sound, the message line, rumble, clock for the face's glance).
-export const fx = { sfx() {}, say() {}, rumble() {}, now: () => 0 };
+// Effect hooks (impact sparks, death bits, the hurt indicator) only draw; they never change the game.
+export const fx = { sfx() {}, say() {}, rumble() {}, now: () => 0, impact() {}, death() {}, hurt() {} };
 
 // ── State of the current cave ──
 export let cave = 0, MW = 0, MH = 0, secrets = 0, secretsFound = 0, boss = null, door = null;
@@ -118,7 +119,7 @@ export function lineOfSight(ax, ay, bx, by) {
 // (DOOM's status face does the same) and pulls an "ouch" on a big hit.
 export function hurtPlayer(amount, from, flash = 0.3) {
   const p = player;
-  p.hp -= amount; p.hurt = flash; fx.sfx("hurt"); fx.rumble(amount >= 20 ? 260 : 120, amount >= 20 ? 0.9 : 0.45);
+  p.hp -= amount; p.hurt = flash; fx.sfx("hurt"); fx.hurt(amount, from); fx.rumble(amount >= 20 ? 260 : 120, amount >= 20 ? 0.9 : 0.45);
   if (amount >= 20) p.ouch = 0.6;
   if (from) {
     const a = datan2(from.y - p.y, from.x - p.x) - datan2(p.dy, p.dx), d = datan2(dsin(a), dcos(a));
@@ -239,11 +240,11 @@ export function simPlay(inp, dt = TICK) {
   for (let i = shots.length - 1; i >= 0; i--) {
     const s = shots[i];
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
-    let dead = s.life <= 0 || !!wallAt(s.x, s.y);
+    let dead = s.life <= 0 || !!wallAt(s.x, s.y), onFoe = false;
     for (const e of things) {
       if (dead || !isFoe(e) || e.hp <= 0) continue;
       if (dhypot(e.x - s.x, e.y - s.y) < (e.kind === "bear" ? 0.8 : FOES[e.kind]?.r ?? 0.42)) {
-        dead = true; e.seen = true;
+        dead = true; onFoe = true; e.seen = true;
         // The Gatekeeper's padlock shield stops anything that hits it from the front, until
         // KEEPER_LOCK hits break the padlock (flanking is quicker, but shooting it works).
         if (e.kind === "keeper" && !e.broken && dcos(e.face) * s.vx + dsin(e.face) * s.vy < -0.5 * dhypot(s.vx, s.vy)) {
@@ -261,13 +262,13 @@ export function simPlay(inp, dt = TICK) {
         }
         if (e.hp <= 0) {
           if (!e.summoned) p.kills++;
-          e.dieAt = simMs || 1; fx.sfx("die");
+          e.dieAt = simMs || 1; fx.sfx("die"); fx.death(e);
           const r = grnd();
           if (r < 0.4) things.push({ kind: "ammo", x: e.x, y: e.y }); else if (r < 0.7) things.push({ kind: "banana", x: e.x, y: e.y, dropped: true });
         } else fx.sfx("hit");
       }
     }
-    if (dead) shots.splice(i, 1);
+    if (dead) { if (s.life > 0) fx.impact(s, onFoe); shots.splice(i, 1); }
   }
 
   // enemies
