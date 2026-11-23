@@ -6,6 +6,7 @@
  * Purchases are one-time, permanent. Users can own multiple, equip one per category.
  */
 
+import { isKartItem } from '@/lib/racer/kartItems';
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { safeStorageSet } from "@/lib/storageRescue";
 import { remoteSeasonalItems } from "@/lib/shopSeasonal";
@@ -778,8 +779,8 @@ export async function mergeOwnedItems(
 ): Promise<boolean> {
   const state = await loadShopState();
   let changed = false;
-  // Catalog items only — a merge never adds an id the shop doesn't sell.
-  const known = (id: unknown): id is string => typeof id === 'string' && !!findShopItem(id);
+  // Catalog items (and MonkeKart garage items) only — a merge never adds an id nobody sells.
+  const known = (id: unknown): id is string => typeof id === 'string' && (!!findShopItem(id) || isKartItem(id));
   for (const itemId of Array.isArray(remoteOwned) ? remoteOwned : []) {
     if (!known(itemId)) continue;
     if (!state.owned.includes(itemId)) {

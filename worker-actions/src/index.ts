@@ -185,7 +185,7 @@ export interface Env {
   CAVES_BOARD?: string;
   /** Comma-separated sha256 hex of tester wallets (CAVES_BOARD=testers). */
   CAVES_TESTERS?: string;
-  /** Monke RC daily board, leader ghost + bananas (racer.ts): "off" (default) | "testers" | "on". */
+  /** MonkeKart daily board, weekly cup + bananas (racer.ts): "off" (default) | "testers" | "on". */
   RACER_BOARD?: string;
   /** Comma-separated sha256 hex of tester wallets (RACER_BOARD=testers). */
   RACER_TESTERS?: string;

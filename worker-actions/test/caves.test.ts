@@ -3,7 +3,7 @@ import { createHash } from "crypto";
 
 jest.mock("../src/index", () => ({}));
 jest.mock("../src/webAuth", () => ({
-  holderClaimsFromToken: jest.fn(async (_env: unknown, token: string) => (token === "good" ? { wallet: HOLDER, tier: "monke" } : token === "other" ? { wallet: OTHER, tier: "monke" } : null)),
+  holderClaimsFromToken: jest.fn(async (_env: unknown, token: string) => (token === "good" ? { wallet: HOLDER, tier: "monke" } : token === "other" ? { wallet: OTHER, tier: "monke" } : token === "genesis" ? { wallet: OTHER, tier: "genesis" } : null)),
 }));
 jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn(async () => ({ error: "bad proof", status: 401 })) }));
 jest.mock("../src/referrals", () => ({ cleanName: (s: unknown) => String(s ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 16) }));
@@ -96,6 +96,7 @@ describe("submit", () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
     expect((await __test.submit(env, run({ proof: null }), T)).status).toBe(401);
     expect((await __test.submit(env, run({ proof: { kind: "holder", token: "bad" } }), T)).status).toBe(401);
+    expect((await __test.submit(env, run({ proof: { kind: "holder", token: "genesis" } }), T)).status).toBe(403); // Saga Monke holders only
   });
   test("keeps the best time, rate-limits, ranks the board", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };

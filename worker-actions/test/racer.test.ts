@@ -3,13 +3,13 @@ import { createHash } from "crypto";
 
 jest.mock("../src/index", () => ({}));
 jest.mock("../src/webAuth", () => ({
-  holderClaimsFromToken: jest.fn(async (_env: unknown, token: string) => (token === "good" ? { wallet: HOLDER, tier: "monke" } : token === "other" ? { wallet: OTHER, tier: "monke" } : null)),
+  holderClaimsFromToken: jest.fn(async (_env: unknown, token: string) => (token === "good" ? { wallet: HOLDER, tier: "monke" } : token === "other" ? { wallet: OTHER, tier: "monke" } : token === "genesis" ? { wallet: OTHER, tier: "genesis" } : null)),
 }));
 jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn(async () => ({ error: "bad proof", status: 401 })) }));
 jest.mock("../src/referrals", () => ({ cleanName: (s: unknown) => String(s ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 16) }));
 jest.mock("../src/shareCard", () => ({ monkeImageForNumber: (n: number) => (Number.isInteger(n) && n >= 1 && n <= 9999 ? "x" : null) }));
 
-import { __test, dayId, ghostOk, handleRacer, runProblem, RACER_VERSION, DAILY_BANANAS } from "../src/racer";
+import { __test, cupProblem, cupWeek, dayId, handleRacer, runProblem, RACER_VERSION, DAILY_BANANAS, CUP_PRIZES } from "../src/racer";
 import { publicLimitName } from "../src/publicLimits";
 
 if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
@@ -22,11 +22,12 @@ function kv() {
   return { m, get: async (k: string) => m.get(k) ?? null, put: async (k: string, v: string) => { m.set(k, v); } };
 }
 const T = Date.UTC(2026, 10, 25, 15);
-const ghostFor = (ms: number) => Array.from({ length: Math.round((ms / 1000) * 40) }, (_, i) => [i * 0.5, -i * 0.25, 0.1]);
 const run = (over: Record<string, unknown> = {}) => {
   const ms = (over.ms as number) ?? 90_000;
   return { proof: { kind: "holder", token: "good" }, v: RACER_VERSION, course: "2026-11-25", ms, laps: [ms / 3, ms / 3, ms - 2 * (ms / 3)], n: 8982, pay: true, ...over };
 };
+const leg = (course: string, ms = 90_000) => ({ course, ms, laps: [ms / 3, ms / 3, ms - 2 * (ms / 3)] });
+const cup = (over: Record<string, unknown> = {}) => ({ proof: { kind: "holder", token: "good" }, v: RACER_VERSION, week: "2026-W48", legs: [1, 2, 3].map((k) => leg(`2026-W48-${k}`)), n: 8982, pay: true, ...over });
 const on = () => ({ COMMUNITY_DATA: kv(), RACER_BOARD: "on" }) as any;
 const body = async (r: Response) => r.json() as Promise<any>;
 
@@ -61,14 +62,19 @@ describe("runProblem", () => {
     expect(runProblem(run({ course: "2026-11-21" }), Date.UTC(2026, 10, 21, 2))).toBeNull();
     expect(runProblem(run({ course: "2026-11-20" }), Date.UTC(2026, 10, 21, 2))).toBe("not today's track");
   });
-  test("ghost shape", () => {
-    expect(ghostOk(ghostFor(90_000), 90_000)).toBe(true);
-    expect(ghostOk(ghostFor(60_000), 90_000)).toBe(false);
-    expect(ghostOk([[1, 2]], 25)).toBe(false);
-    // RV 4 frames carry the height too (jumps)
-    expect(ghostOk(ghostFor(90_000).map((f: number[]) => [...f, 4.5]), 90_000)).toBe(true);
-    expect(ghostOk(ghostFor(90_000).map((f: number[]) => [...f, 1, 2]), 90_000)).toBe(false);
-    expect(ghostOk("x", 90_000)).toBe(false);
+  test("cup week = racer-sim cupWeek (ISO)", () => {
+    expect(cupWeek("2026-11-23")).toBe("2026-W48");
+    expect(cupWeek("2026-11-29")).toBe("2026-W48");
+    expect(cupWeek("2027-01-01")).toBe("2026-W53");
+    expect(cupWeek("2027-01-04")).toBe("2027-W01");
+  });
+  test("cup runs", () => {
+    expect(cupProblem(cup(), T)).toBeNull();
+    expect(cupProblem(cup({ week: "2026-W47" }), T)).toBe("not this week's cup");
+    expect(cupProblem(cup({ legs: cup().legs.slice(0, 2) }), T)).toBe("bad legs");
+    const swapped = cup().legs; [swapped[0], swapped[1]] = [swapped[1], swapped[0]];
+    expect(cupProblem(cup({ legs: swapped }), T)).toBe("wrong cup track");
+    expect(cupProblem(cup({ legs: cup().legs.map((l: any, i: number) => (i === 2 ? leg("2026-W48-3", 27_000) : l)) }), T)).toBe("faster than possible");
   });
 });
 
@@ -82,36 +88,63 @@ describe("submit", () => {
   test("no proof, bad proof", async () => {
     expect((await __test.submit(on(), run({ proof: undefined }), T)).status).toBe(401);
     expect((await __test.submit(on(), run({ proof: { kind: "holder", token: "bad" } }), T)).status).toBe(401);
+    // a Genesis Token alone never reaches the board
+    expect((await __test.submit(on(), run({ proof: { kind: "holder", token: "genesis" } }), T)).status).toBe(403);
+    expect((await __test.submitCup(on(), cup({ proof: { kind: "holder", token: "genesis" } }), T)).status).toBe(403);
   });
-  test("bananas once per day when asked; best, rank, leader ghost", async () => {
+  test("bananas once per day when asked; best, rank", async () => {
     const env = on();
-    let r = await body(await __test.submit(env, run({ pay: false, ghost: ghostFor(90_000) }), T));
+    let r = await body(await __test.submit(env, run({ pay: false }), T));
     expect(r).toMatchObject({ paid: 0, rank: 1 });
     r = await body(await __test.submit(env, run({ ms: 80_000 }), T + 11_000));
     expect(r).toMatchObject({ paid: DAILY_BANANAS, best: 80_000, improved: true, rank: 1 });
     r = await body(await __test.submit(env, run({ ms: 95_000 }), T + 22_000));
     expect(r).toMatchObject({ paid: 0, best: 80_000, improved: false });
     expect((await __test.submit(env, run(), T + 25_000)).status).toBe(429);
-    // a faster holder with a ghost takes #1 and the leader ghost
-    r = await body(await __test.submit(env, run({ proof: { kind: "holder", token: "other" }, ms: 75_000, n: 1, ghost: ghostFor(75_000) }), T + 40_000));
+    // a faster holder takes #1
+    r = await body(await __test.submit(env, run({ proof: { kind: "holder", token: "other" }, ms: 75_000, n: 1 }), T + 40_000));
     expect(r).toMatchObject({ rank: 1, paid: DAILY_BANANAS });
     expect(r.top.map((x: any) => x.t)).toEqual([75_000, 80_000]);
     expect(JSON.stringify(r)).not.toContain(HOLDER);
-    const g = await handleRacer(new Request("https://x/api/racer/ghost?day=2026-11-25"), env, "/api/racer/ghost");
-    const gj = await body(g);
-    expect(gj).toMatchObject({ day: "2026-11-25", name: "Monke #1", t: 75_000 });
-    expect(gj.ghost.length).toBe(3000);
-    // board and ghost are kept per game version (each version has its own track); bananas are not
+    // the board is kept per game version; bananas are not
     expect([...env.COMMUNITY_DATA.m.keys()].filter((k: string) => k.startsWith("racer:top:"))).toEqual([`racer:top:v${RACER_VERSION}:2026-11-25`]);
-    expect(env.COMMUNITY_DATA.m.has(`racer:ghost:v${RACER_VERSION}:2026-11-25`)).toBe(true);
     expect([...env.COMMUNITY_DATA.m.keys()].some((k: string) => /^racer:paid:2026-11-25:/.test(k))).toBe(true);
-    expect(gj.id).toBeUndefined();
+    expect([...env.COMMUNITY_DATA.m.keys()].some((k: string) => k.startsWith("racer:ghost"))).toBe(false);
   });
-  test("board hidden until on; ghost hidden when off", async () => {
+  test("board hidden until on", async () => {
     const req = new Request("https://x/api/racer/board?day=2026-11-25");
     expect((await handleRacer(req, { COMMUNITY_DATA: kv(), RACER_BOARD: "testers" } as any, "/api/racer/board")).status).toBe(404);
     expect((await handleRacer(req, on(), "/api/racer/board")).status).toBe(200);
-    expect((await handleRacer(new Request("https://x/api/racer/ghost"), { COMMUNITY_DATA: kv() } as any, "/api/racer/ghost")).status).toBe(404);
   });
-  test("ghost route is rate limited", () => expect(publicLimitName("/api/racer/ghost")).toBe("racerghost"));
+  test("cup route is rate limited", () => expect(publicLimitName("/api/racer/cup")).toBe("racercup"));
+});
+
+describe("weekly cup", () => {
+  test("combined time, best per holder, board", async () => {
+    const env = on();
+    let r = await body(await __test.submitCup(env, cup(), T));
+    expect(r).toMatchObject({ ok: true, week: "2026-W48", best: 270_000, improved: true, rank: 1, prize: null });
+    r = await body(await __test.submitCup(env, cup(), T + 11_000));
+    expect(r).toMatchObject({ best: 270_000, improved: false });
+    r = await body(await __test.submitCup(env, cup({ proof: { kind: "holder", token: "other" }, legs: [1, 2, 3].map((k) => leg(`2026-W48-${k}`, 80_000)), n: 1 }), T + 22_000));
+    expect(r).toMatchObject({ rank: 1, best: 240_000 });
+    const b = await body(await handleRacer(new Request("https://x/api/racer/cup?week=2026-W48"), env, "/api/racer/cup"));
+    expect(b.top.map((x: any) => x.t)).toEqual([240_000, 270_000]);
+    expect(JSON.stringify(b)).not.toContain(HOLDER);
+    expect((await __test.submitCup(env, cup({ proof: undefined }), T + 40_000)).status).toBe(401);
+  });
+  test("top 3 of a finished week are paid once, on their next phone race", async () => {
+    const env = on();
+    await __test.submitCup(env, cup({ proof: { kind: "holder", token: "other" }, legs: [1, 2, 3].map((k) => leg(`2026-W48-${k}`, 80_000)) }), T);
+    await __test.submitCup(env, cup(), T + 11_000);
+    const next = Date.UTC(2026, 11, 3, 15); // Thu of W49
+    let r = await body(await __test.submit(env, run({ course: "2026-12-03", pay: false }), next));
+    expect(r.prize).toBeNull(); // the web never collects
+    r = await body(await __test.submit(env, run({ course: "2026-12-03" }), next + 11_000));
+    expect(r.prize).toEqual({ week: "2026-W48", rank: 2, bananas: CUP_PRIZES[1] });
+    r = await body(await __test.submit(env, run({ course: "2026-12-03", ms: 85_000 }), next + 22_000));
+    expect(r.prize).toBeNull();
+    // still inside the week: no prize yet
+    expect((await body(await __test.submit(on(), run(), T))).prize).toBeNull();
+  });
 });

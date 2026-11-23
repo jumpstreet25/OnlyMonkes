@@ -24,7 +24,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/monkememe\/generate$/, "meme"],
   [/^\/api\/community\/events\/[^/]+\/rsvps$/, "rsvps"], // KV list
   [/^\/api\/referral\/leaderboard$/, "refboard"], // KV list + N gets
-  [/^\/api\/racer\/ghost$/, "racerghost"], // KV get of a ~100 KB ghost
+  [/^\/api\/racer\/cup$/, "racercup"], // KV reads: cup board GET, cup submit
   [/^\/api\/caves\/replay$/, "cavesreplay"], // KV get of a replay (top list + up to ~200 KB)
   [/^\/api\/floor$/, "floor"], // edge-cached; a miss asks the bot
 ];
