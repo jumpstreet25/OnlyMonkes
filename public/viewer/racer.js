@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { imageFor, loadImage, readGrid, buildMonke } from "/viewer/monkeModel.js";
 import { weaponFor } from "/viewer/caves-weapons.js";
 import { themeFor } from "/viewer/racer-themes.js";
-import { RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, ghostAt, autopilot, todayId, nextTrackAt, rng, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
+import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, ghostAt, autopilot, todayId, nextTrackAt, rng, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
 const params = new URLSearchParams(location.search);
 const inApp = (() => { if (window.ReactNativeWebView) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
@@ -464,6 +464,35 @@ for (const pad of T.pads) {
   scene.add(new THREE.Mesh(g, padMat));
 }
 
+// Kicker ramps (RV 4): yellow and black stripes across the road up the ramp, a red lip line.
+const kickTex = canvasTex(64, 64, (g, w, h) => {
+  g.fillStyle = "#1a1a1a"; g.fillRect(0, 0, w, h); g.fillStyle = "#ffd23f";
+  for (let k = -2; k < 4; k++) { g.beginPath(); g.moveTo(k * 32, 0); g.lineTo(k * 32 + 16, 0); g.lineTo(k * 32 + 16 + 64, h); g.lineTo(k * 32 + 64, h); g.fill(); }
+});
+const kickMat = new THREE.MeshBasicMaterial({ map: kickTex, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const lipMat = new THREE.MeshBasicMaterial({ color: "#e0312b", polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 });
+for (const jmp of T.jumps || []) {
+  const pos = [], uv = [], idx = [], half = ROAD_W / 2;
+  for (let k = 0; k <= KICK; k++) {
+    const i = (jmp.i - KICK + k + T.N) % T.N, p = T.pts[i], nn = T.nor[i];
+    for (const sg of [-1, 1]) { pos.push(p[0] + nn[0] * sg * half, T.y[i] + 0.1, p[1] + nn[1] * sg * half); uv.push(sg < 0 ? 0 : ROAD_W / 8, k / 2); }
+    if (k) { const b = (k - 1) * 2; idx.push(b, b + 2, b + 1, b + 1, b + 2, b + 3); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx); g.computeVertexNormals(); scene.add(new THREE.Mesh(g, kickMat));
+  const p = T.pts[jmp.i], nn = T.nor[jmp.i], t = T.tan[jmp.i], lip = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.5, ROAD_W), lipMat);
+  lip.position.set(p[0], T.y[jmp.i] + 0.15, p[1]); lip.rotation.y = -Math.atan2(t[1], t[0]); scene.add(lip);
+  // a sign on each side of the kicker
+  for (const sg of [-1, 1]) {
+    const q = T.pts[(jmp.i - KICK - 4 + T.N) % T.N], qn = T.nor[(jmp.i - KICK - 4 + T.N) % T.N];
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.5, 6, 0.5), new THREE.MeshLambertMaterial({ color: "#333" }));
+    post.position.set(q[0] + qn[0] * sg * (half + 4), T.y[(jmp.i - KICK - 4 + T.N) % T.N] + 3, q[1] + qn[1] * sg * (half + 4)); scene.add(post);
+    const board = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.4, 4), kickMat);
+    board.position.set(post.position.x, post.position.y + 3.4, post.position.z); board.rotation.y = -Math.atan2(t[1], t[0]); scene.add(board);
+  }
+}
+
 // Scenery: palm-ish trees and giant bananas, never on the track.
 function offTrack(x, z, clear) {
   for (let i = 0; i < T.N; i += 3) { const p = T.pts[i]; if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < clear * clear) return false; }
@@ -799,6 +828,8 @@ const sfx = {
   boost: (s) => { tone(200, 900 + s * 400, 0.3, "triangle", 0.08); },
   lap: () => [660, 880].forEach((f, i) => tone(f, f, 0.14, "square", 0.06, i * 0.1)),
   finish: () => [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, f, 0.2, "square", 0.06, i * 0.1)),
+  air: () => { tone(500, 900, 0.25, "sine", 0.04); },
+  land: (k) => { tone(90, 40, 0.16 + k * 0.1, "triangle", 0.1 + k * 0.06); },
 };
 const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
 
@@ -1126,6 +1157,13 @@ function updateHud() {
 function handle(events) {
   for (const e of events) {
     if (e.type === "wall") { sfx.wall(); buzz(25); wallFx = Math.min(1.6, e.speed / 25); sparks(10); sus.heave[1] += Math.min(4, e.speed / 12); sus.roll[1] += (Math.random() - 0.5) * 1.5; }
+    if (e.type === "air") sfx.air();
+    if (e.type === "land") {
+      const k = Math.min(1, e.impact / 50); sfx.land(k); buzz(10 + Math.round(k * 30)); sus.heave[1] -= 1.5 + k * 3; sus.pitch[1] += 0.3 + k * 0.5;
+      for (let i = 0; i < 6 + k * 10; i++) puff(run.x + (Math.random() - 0.5) * 4, carY + 0.4, run.z + (Math.random() - 0.5) * 4, "#d9c7a0", 1 + Math.random(), 0.6, (Math.random() - 0.5) * 10, 2 + Math.random() * 3, (Math.random() - 0.5) * 10);
+      if (e.boost) { sfx.pad(); toast("AIR BOOST", `${e.air.toFixed(1)}s`); }
+      else if (e.air > 1) toast("BIG AIR", `${e.air.toFixed(1)}s`);
+    }
     if (e.type === "pad") { sfx.pad(); buzz(15); toast("BOOST"); sus.pitch[1] += 0.9; sus.heave[1] += 1.2; }
     if (e.type === "driftBoost") { sfx.boost(e.s); buzz(8 + e.tier * 6); toast(["BOOST", "SUPER BOOST", "ULTRA BOOST"][e.tier - 1]); sus.pitch[1] += 0.4 + e.tier * 0.25; }
     if (e.type === "checkpoint" && ghost && ghostOn) {
@@ -1181,9 +1219,11 @@ function sparks(nSp) {
   for (let i = 0; i < nSp; i++) puff(x, carY + 1 + Math.random(), z, Math.random() < 0.5 ? "#ffd23f" : "#ff8a1a", 0.6 + Math.random() * 0.5, 0.3, -ca * 14 + (Math.random() - 0.5) * 16, 3 + Math.random() * 7, -sa * 14 + (Math.random() - 0.5) * 16);
 }
 function drawCar(dt) {
-  carY = heightAt(T, run.idx, run.x, run.z);
+  carY = run.y ?? heightAt(T, run.idx, run.x, run.z);
   const along = Math.cos(run.a) * T.tan[run.idx][0] + Math.sin(run.a) * T.tan[run.idx][1];
-  carPitch += (Math.atan(slopeAt(T, run.idx) * along) - carPitch) * Math.min(1, dt * 8);
+  // In the air the nose follows the flight path (up off the lip, down into the landing).
+  const wantPitch = run.air ? Math.max(-0.45, Math.min(0.45, Math.atan2(run.vy, Math.max(10, run.vf)))) : Math.atan(slopeAt(T, run.idx) * along);
+  carPitch += (wantPitch - carPitch) * Math.min(1, dt * (run.air ? 5 : 8));
   car.root.position.set(run.x, carY, run.z);
   car.root.rotation.set(0, -run.a, carPitch, "YZX");
   // Suspension: the body rolls out of the turn, squats on throttle, dives on the brake,
@@ -1241,10 +1281,10 @@ function drawCar(dt) {
   const gp = ghostOn && ghost && run.started && state !== "title" ? ghostAt(ghost, run.t) : null;
   ghostCar.root.visible = !!gp && !gp.done;
   if (!run.started) gIdx = lIdx = run.idx;
-  if (gp) { const [gy, gi] = poseY(gp.x, gp.z, gIdx); gIdx = gi; ghostCar.root.position.set(gp.x, gy, gp.z); ghostCar.root.rotation.y = -gp.a; }
+  if (gp) { const [gy, gi] = poseY(gp.x, gp.z, gIdx); gIdx = gi; ghostCar.root.position.set(gp.x, gp.y ?? gy, gp.z); ghostCar.root.rotation.y = -gp.a; }
   const lp = ghostOn && leader && run.started && state !== "title" ? ghostAt(leader.ghost, run.t) : null;
   leaderCar.root.visible = !!lp && !lp.done;
-  if (lp) { const [ly, li] = poseY(lp.x, lp.z, lIdx); lIdx = li; leaderCar.root.position.set(lp.x, ly, lp.z); leaderCar.root.rotation.y = -lp.a; }
+  if (lp) { const [ly, li] = poseY(lp.x, lp.z, lIdx); lIdx = li; leaderCar.root.position.set(lp.x, lp.y ?? ly, lp.z); leaderCar.root.rotation.y = -lp.a; }
   wallFx = Math.max(0, wallFx - dt * 4);
   placeCamera(false);
 }
