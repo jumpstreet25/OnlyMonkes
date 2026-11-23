@@ -46,18 +46,20 @@ import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
-export const CAVES_VERSION = 7;
+export const CAVES_VERSION = 8;
 /** Older game versions still accepted for the caves they didn't change (v2 → v3 rebuilt cave 2 only;
  *  v3 → v4 added Data Center as cave 3 and moved Big Tech HQ to cave 4), so a page cached through
  *  the deploy doesn't lose a run. A v3 "cave 3" run was Big Tech HQ, so it isn't accepted as cave 3;
  *  likewise v4 → v5 added Walled Garden as cave 4 (Big Tech HQ → cave 5), so v4 counts for caves 1–3;
  *  v5 → v6 rebuilt cave 5 (Big Tech HQ full size), so v5 counts for caves 1–4. v6 → v7 moved the rules
- *  into caves-sim.js with fixed math (same levels; only v6 replays stop playing), so v6 counts for all. */
-const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 6: [1, 2, 3, 4, 5] };
+ *  into caves-sim.js with fixed math (same levels; only v6 replays stop playing), so v6 counts for all.
+ *  v7 → v8 added floor heights to cave 1 (the great-hall pit can only be climbed out by its east steps),
+ *  so v6 and v7 count for caves 2–5. */
+const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 6: [2, 3, 4, 5], 7: [2, 3, 4, 5] };
 /**
  * Fastest possible clear per cave (ms), a little under the shortest walkable route at full
  * speed (3.2 cells/s, secret walls and doors counted open) plus the boss kill. v2 (Lost Temple
- * cave 1): 140 cells ≈ 44 s. v3 (Paper Hands Alley cave 2, 2026-11-13): 222 cells ≈ 70 s + the
+ * cave 1): 140 cells ≈ 44 s (v8's pit only makes the route longer). v3 (Paper Hands Alley cave 2, 2026-11-13): 222 cells ≈ 70 s + the
  * bear (18 hits × 0.32 s); 62 s since the bear can be shot from range. v4 (Data Center cave 3,
  * 2026-11-14): ~170 cells through three badge rooms ≈ 53 s → 48 s. v5 (Walled Garden cave 4,
  * 2026-11-14): ~330 cells (maze, mall, the long T&C corridor) ≈ 103 s → 92 s. v6 (Big Tech HQ cave 5
