@@ -14,6 +14,7 @@
  * one submit per 10 s per holder. Wallets are stored only as hashes.
  *   POST /api/caves/run   { proof, v, cave, timeMs, kills?, secrets?, n?, name? } → { ok, week, best, improved, rank, top }
  *   GET  /api/caves/board ?week=2026-W45                                     → { week, caves: { 1: [...], …, 5: [...] } }
+ *   GET  /api/caves/replay ?week=2026-W45&cave=1&rank=1                      → that board row's replay (JSON text)
  *   POST /api/caves/progress { proof }                                       → { max, today, cap }
  *   POST /api/caves/collect  { proof }                                       → { bananas }   (phone only, everything owed, once)
  *
@@ -30,6 +31,12 @@
  *                      caves:day:<id>:<YYYY-MM-DD> { caves, total }   paid clears that day
  *                      caves:earned:<id> / caves:paid:<id>  running totals; only submit writes
  *                      earned and only collect writes paid, so the two never overwrite each other
+ *                      caves:rp:<week>:c<cave>:<id>  the replay of each holder's best (2026-11-23)
+ *
+ * Replays (2026-11-23): the game runs in fixed 60 Hz ticks and records its inputs, so a run is
+ * its replay (caves.js startReplay). A clear sends its replay; the holder's best keeps it and the
+ * board row gets rp: true so the game can show ▶. Optional for now (phones on an older page send
+ * none); the worker doesn't re-run it yet, so it's checked for shape and timing only.
  */
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
@@ -58,13 +65,16 @@ const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3],
  */
 export const MIN_MS: Record<number, number> = { 1: 40_000, 2: 62_000, 3: 48_000, 4: 92_000, 5: 80_000 };
 const MAX_MS = 60 * 60_000;
+/** Biggest replay kept (an hour-long run with constant turning is ~150 KB; 2 minutes is ~5 KB). */
+export const REPLAY_MAX_CHARS = 200_000;
+const TICK_MS = 1000 / 60;
 const TOP = 10;
 
 export function cavesProofMessage(action: string, nonce: string): string {
   return `OnlyMonkes Caves\naction:${action}\nnonce:${nonce}`;
 }
 
-export const isCavesPath = (path: string) => path === "/api/caves/run" || path === "/api/caves/board" || path === "/api/caves/progress" || path === "/api/caves/collect";
+export const isCavesPath = (path: string) => path === "/api/caves/run" || path === "/api/caves/board" || path === "/api/caves/replay" || path === "/api/caves/progress" || path === "/api/caves/collect";
 
 /** Bananas for a clear: deeper caves pay more. Once per cave per UTC day, DAILY_BANANAS a day. */
 export const CLEAR_BANANAS = (cave: number) => 15 + 10 * cave;
@@ -142,6 +152,18 @@ export function runProblem(r: { v?: unknown; cave?: unknown; timeMs?: unknown; k
   return null;
 }
 
+/** A replay worth keeping for this run, or null: right format, same version/cave/time, and enough
+ *  recorded ticks to cover the time (the clock starts on the first input, so ticks ≥ time + 1 tick). */
+export function replayFor(r: { v?: unknown; cave?: unknown; timeMs?: unknown; replay?: unknown }): string | null {
+  if (typeof r.replay !== "string" || r.replay.length > REPLAY_MAX_CHARS) return null;
+  let p: any;
+  try { p = JSON.parse(r.replay); } catch { return null; }
+  if (!p || p.f !== 1 || p.v !== r.v || p.cave !== r.cave || p.ms !== Math.round(r.timeMs as number)) return null;
+  if (!Number.isInteger(p.ticks) || p.ticks <= 0 || p.ticks * TICK_MS + 1 < p.ms) return null;
+  if (typeof p.data !== "string" || typeof p.sums !== "string" || !/^[A-Za-z0-9+/=]*$/.test(p.data + p.sums)) return null;
+  return r.replay;
+}
+
 async function who(env: Env, proof: any, action: string): Promise<{ wallet: string } | { error: string; status: number }> {
   if (proof?.kind === "holder") {
     const c = await holderClaimsFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
@@ -154,14 +176,15 @@ async function who(env: Env, proof: any, action: string): Promise<{ wallet: stri
   return { error: "proof required", status: 401 };
 }
 
-type Entry = { t: number; n: number | null; name: string; at: number };
+type Entry = { t: number; n: number | null; name: string; at: number; rp?: true };
 type TopRow = Entry & { id: string };
 /** A rebuilt cave gets fresh board slots so times on the old map don't outrank it (cave 2 rebuilt in v3,
  *  cave 3 became Data Center in v4, cave 4 became Walled Garden in v5, cave 5 rebuilt full size in v6). */
 const EDITION: Record<number, string> = { 2: "v3", 3: "v4", 4: "v5", 5: "v6" };
 const caveSlot = (cave: number) => `c${cave}${EDITION[cave] ?? ""}`;
 const topKey = (week: string, cave: number) => `caves:top:${week}:${caveSlot(cave)}`;
-const shown = (r: Entry) => ({ name: r.name || (r.n ? `Monke #${r.n}` : "A Saga Monke holder"), n: r.n, t: r.t });
+const shown = (r: Entry) => ({ name: r.name || (r.n ? `Monke #${r.n}` : "A Saga Monke holder"), n: r.n, t: r.t, ...(r.rp ? { rp: true as const } : {}) });
+const replayKey = (week: string, cave: number, holder: string) => `caves:rp:${week}:${caveSlot(cave)}:${holder}`;
 
 async function readTop(env: Env, week: string, cave: number): Promise<TopRow[]> {
   try { return JSON.parse((await env.COMMUNITY_DATA.get(topKey(week, cave))) ?? "[]") as TopRow[]; } catch { return []; }
@@ -197,8 +220,10 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
     return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, bananas: cleared.bananas, today: cleared.today, cap: DAILY_BANANAS });
   };
   if (prev && prev.t <= t) return reply(prev.t, false);
-  const entry: Entry = { t, n, name: cleanName(body.name), at: now };
-  // Weeks expire on their own after ~5 weeks.
+  const replay = replayFor(body);
+  const entry: Entry = { t, n, name: cleanName(body.name), at: now, ...(replay ? { rp: true as const } : {}) };
+  // Weeks expire on their own after ~5 weeks. The replay goes first so a board row never points at a missing one.
+  if (replay) await kv.put(replayKey(week, cave, holder), replay, { expirationTtl: 35 * 86_400 });
   await kv.put(key, JSON.stringify(entry), { expirationTtl: 35 * 86_400 });
   // Two holders improving in the same instant can drop one from the top list until their next run.
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
@@ -206,8 +231,8 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   return reply(t, true);
 }
 
-export async function board(env: Env, week: string): Promise<Record<number, { name: string; n: number | null; t: number }[]>> {
-  const out: Record<number, { name: string; n: number | null; t: number }[]> = {};
+export async function board(env: Env, week: string): Promise<Record<number, ReturnType<typeof shown>[]>> {
+  const out: Record<number, ReturnType<typeof shown>[]> = {};
   for (const cave of Object.keys(MIN_MS).map(Number)) out[cave] = (await readTop(env, week, cave)).map(shown);
   return out;
 }
@@ -231,6 +256,16 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
     return new Response(JSON.stringify({ week, caves: await board(env, week) }), {
       headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
     });
+  }
+  if (path === "/api/caves/replay" && request.method === "GET") {
+    if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
+    const q = new URL(request.url).searchParams;
+    const week = q.get("week") ?? "", cave = Number(q.get("cave")), rank = Number(q.get("rank") ?? "1");
+    if (!/^\d{4}-W\d{2}$/.test(week) || !MIN_MS[cave] || !Number.isInteger(rank) || rank < 1 || rank > TOP) return json({ error: "bad request" }, 400);
+    const row = (await readTop(env, week, cave))[rank - 1];
+    const replay = row?.rp ? await env.COMMUNITY_DATA.get(replayKey(week, cave, row.id)) : null;
+    if (!replay) return json({ error: "no replay" }, 404);
+    return new Response(replay, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" } });
   }
   return json({ error: "not found" }, 404);
 }
