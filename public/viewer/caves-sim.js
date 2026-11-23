@@ -10,7 +10,7 @@ import { GARDEN_DECOR_LETTERS } from "./caves-garden.js";
 import { HQ_DECOR_LETTERS } from "./caves-hq.js";
 import { TECH_DECOR_LETTERS } from "./caves-tech.js";
 
-export const CAVES_VERSION = 9; // 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
+export const CAVES_VERSION = 10; // 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
@@ -138,9 +138,10 @@ export function movePlayer(fwd, side, dt) {
   const len = dhypot(fwd, side); if (len > 1) { fwd /= len; side /= len; }
   const speed = 3.2 * dt, R = 0.22;
   const mx = (p.dx * fwd - p.dy * side) * speed, my = (p.dy * fwd + p.dx * side) * speed;
-  const ex = p.x + mx + Math.sign(mx) * R, ey = p.y + my + Math.sign(my) * R;
+  const ex = p.x + mx + Math.sign(mx) * R, ey = p.y + my + Math.sign(my) * R, ox = p.x, oy = p.y;
   if (!solidAt(ex, p.y) && !tooHigh(p.x, p.y, ex, p.y)) p.x += mx; else if (mx) bump(ex, p.y);
   if (!solidAt(p.x, ey) && !tooHigh(p.x, p.y, p.x, ey)) p.y += my; else if (my) bump(p.x, ey);
+  p.vx = dt ? (p.x - ox) / dt : 0; p.vy = dt ? (p.y - oy) / dt : 0;
 }
 
 export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
@@ -233,7 +234,7 @@ export function simPlay(inp, dt = TICK) {
     // Gunfire carries through open floor and open doors (a shut door muffles it),
     // like DOOM's sound flood, and wakes whatever hears it.
     const heard = hearing(Math.floor(p.x), Math.floor(p.y), 16);
-    for (const e of things) if (isFoe(e) && !e.seen && e.hp > 0 && heard.has(Math.floor(e.y) * MW + Math.floor(e.x))) e.seen = true;
+    for (const e of things) if (isFoe(e) && e.hp > 0 && heard.has(Math.floor(e.y) * MW + Math.floor(e.x))) { e.seen = true; spot(e); }
   }
   for (let i = shots.length - 1; i >= 0; i--) {
     const s = shots[i];
@@ -274,8 +275,17 @@ export function simPlay(inp, dt = TICK) {
     if (!isFoe(e) || e.hp <= 0) continue;
     e.flash = Math.max(0, (e.flash || 0) - dt); e.cool -= dt; e.phase += dt * 8;
     const dx = p.x - e.x, dy = p.y - e.y, d = dhypot(dx, dy);
-    if (!e.seen && d < 9 && lineOfSight(e.x, e.y, p.x, p.y)) { e.seen = true; if (e.kind === "bat") fx.sfx("ping"); }
+    e.los = d < 16 && lineOfSight(e.x, e.y, p.x, p.y);
+    if (!e.seen && d < 9 && e.los) { e.seen = true; if (e.kind === "bat") fx.sfx("ping"); alertNear(e); }
     if (!e.seen) continue;
+    if (e.los || e.lastAt === undefined) spot(e); // woken by a hit or a summons: it knows where you are now
+    e.dodgeT = Math.max(0, (e.dodgeT || 0) - dt); e.dodgeCool = Math.max(0, (e.dodgeCool || 0) - dt);
+    // Out of sight and out of earshot: walk to where it last saw you, look around, give up.
+    if (!e.los && d > 1.5 && flowAt(e.x, e.y) > HEAR_STEPS && e.kind !== "eye" && e.kind !== "phone") {
+      const since = simMs - (e.lastAt ?? simMs);
+      if (since > GIVE_UP_MS) { e.seen = false; e.lastAt = undefined; continue; }
+      if (since > TRACK_MS) { searchMove(e, dt); continue; }
+    }
     if (e.kind === "phone") { phoneAI(e, dx, dy, d, dt); continue; }
     if (FOES[e.kind]) { foeAI(e, dx, dy, d, dt); continue; }
     // Paper hands: a jeet down to its last hit runs away instead of fighting.
@@ -283,6 +293,7 @@ export function simPlay(inp, dt = TICK) {
     // The bear charges in bursts: slow, then a rush every few seconds.
     const rush = e.kind === "bear" && dsin(simMs / 700) > 0.6;
     const sp = (e.kind === "goblin" ? 2.3 : e.kind === "bear" ? (rush ? 3.4 : 0.9) : 1.5) * dt * (flee ? -1.3 : 1);
+    if (e.kind === "jeet" && !flee && dodge(e, dx, dy, d, Math.abs(sp), 0.6)) continue;
     if (d > (e.kind === "bear" ? 1.1 : 0.6) || flee) {
       const [ux, uy] = chase(e, dx, dy, d);
       if (!wallAt(e.x + ux * sp * 1.5, e.y) && !tooHigh(e.x, e.y, e.x + ux * sp * 1.5, e.y)) e.x += ux * sp;
@@ -387,8 +398,20 @@ export function buildFlow() {
   }
 }
 export const flowAt = (x, y) => { buildFlow(); return flow[Math.floor(y) * MW + Math.floor(x)]; };
+const FLANKERS = new Set(["cookie", "jeet", "goblin"]);
 export function chase(e, dx, dy, d) {
-  if (d < 1.5 || lineOfSight(e.x, e.y, player.x, player.y)) return [dx / d, dy / d];
+  const los = e.los ?? lineOfSight(e.x, e.y, player.x, player.y);
+  // Straight at you when it can see you and the step ahead isn't a wall or too high a ledge.
+  if ((d < 1.5 || los) && !tooHigh(e.x, e.y, e.x + dx / d * 0.5, e.y + dy / d * 0.5)) {
+    let ux = dx / d, uy = dy / d;
+    if (FLANKERS.has(e.kind) && d > 1 && d < 5) {
+      if (e.flank === undefined) e.flank = grnd() < 0.34 ? -1 : grnd() < 0.5 ? 0 : 1;
+      const k = Math.min(1.2, (d - 0.8) * 0.45) * e.flank, tx = dx - dy / d * k, ty = dy + dx / d * k, n = dhypot(tx, ty) || 1;
+      ux = tx / n; uy = ty / n;
+    }
+    const [sx, sy] = apart(e), n2 = dhypot(ux + sx * 2, uy + sy * 2) || 1;
+    return [(ux + sx * 2) / n2, (uy + sy * 2) / n2];
+  }
   buildFlow();
   const cx = Math.floor(e.x), cy = Math.floor(e.y);
   let best = flow[cy * MW + cx], tx = null, ty = null;
@@ -398,6 +421,43 @@ export function chase(e, dx, dy, d) {
   if (nd && map[nd.y][nd.x] === "d" && nd.open < 1) openDoor(nd);
   const vx = tx - e.x, vy = ty - e.y, n = dhypot(vx, vy) || 1;
   return [vx / n, vy / n];
+}
+
+// ── Awareness (v10): enemies remember where they last saw you. Within HEAR_STEPS walking cells
+// they still hear you (the chase map); further off they track you TRACK_MS, then walk to the
+// last place they saw you and give up after GIVE_UP_MS. The one that spots you calls the others
+// within earshot. Melee foes fan out to your sides and keep a little room between them.
+const HEAR_STEPS = 10, TRACK_MS = 3000, GIVE_UP_MS = 12000, ALERT_STEPS = 8;
+export function spot(e) { e.lastX = player.x; e.lastY = player.y; e.lastAt = simMs; }
+export function alertNear(e) {
+  const heard = hearing(Math.floor(e.x), Math.floor(e.y), ALERT_STEPS);
+  for (const o of things) if (o !== e && isFoe(o) && o.hp > 0 && !o.seen && heard.has(Math.floor(o.y) * MW + Math.floor(o.x))) { o.seen = true; spot(o); }
+}
+function searchMove(e, dt) {
+  const vx = e.lastX - e.x, vy = e.lastY - e.y, n = dhypot(vx, vy);
+  if (n < 0.5) { e.lastAt = Math.min(e.lastAt, simMs - GIVE_UP_MS + 1500); return; } // got there: look around a moment
+  const sp = (FOES[e.kind]?.speed ?? (e.kind === "goblin" ? 2.3 : e.kind === "bear" ? 0.9 : 1.5)) * 0.7 * dt;
+  move(e, vx / n * sp, vy / n * sp);
+}
+// Push apart from foes that are too close (keeps a crowd from stacking into one sprite).
+function apart(e) {
+  let sx = 0, sy = 0;
+  for (const o of things) {
+    if (o === e || !o.seen || o.hp <= 0 || !isFoe(o)) continue;
+    const ox = e.x - o.x, oy = e.y - o.y; if (ox > 0.7 || ox < -0.7 || oy > 0.7 || oy < -0.7) continue;
+    const q = dhypot(ox, oy); if (q < 0.7 && q > 1e-6) { sx += ox / q * (0.7 - q); sy += oy / q * (0.7 - q); }
+  }
+  return [sx, sy];
+}
+// Jeets and ads side-step when you aim at them right after a shot.
+function dodge(e, dx, dy, d, sp, chance = 1) {
+  const p = player;
+  if (!e.dodgeT && !e.dodgeCool && p.cool > 0.12 && d < 9 && (p.dx * -dx + p.dy * -dy) / d > 0.994 && grnd() < chance) {
+    e.dodgeT = 0.35; e.dodgeDir = grnd() < 0.5 ? -1 : 1; e.dodgeCool = 1.8;
+  }
+  if (!e.dodgeT) return false;
+  move(e, -dy / d * e.dodgeDir * sp * 1.8, dx / d * e.dodgeDir * sp * 1.8);
+  return true;
 }
 
 // The Big Tech crowd (caves-foes.js).
@@ -422,7 +482,7 @@ export function foeAI(e, dx, dy, d, dt) {
     // Hangs back at range and fires X's; drifts in close enough to pop over your screen.
     const sees = lineOfSight(e.x, e.y, player.x, player.y);
     const want = d > 6 ? 1 : d < 3.5 ? -0.6 : 0, side = dsin(e.phase * 0.25);
-    move(e, (ux * want - uy * side) * sp, (uy * want + ux * side) * sp);
+    if (!dodge(e, dx, dy, d, sp)) move(e, (ux * want - uy * side) * sp, (uy * want + ux * side) * sp);
     if (sees && d < f.range && e.cool <= 0) { e.cool = f.cool; fx.sfx("pop"); spits.push({ x: e.x, y: e.y, vx: ux * 4.5, vy: uy * 4.5, life: 3, dmg: dmg(f.hit), spr: "xshot" }); }
     if (d < 1.8 && player.popup <= 0) { player.popup = 1.2; player.popupX = grnd(); fx.sfx("pop"); }
   } else if (e.kind === "keeper") {
@@ -435,7 +495,9 @@ export function foeAI(e, dx, dy, d, dt) {
     if (d < 1 && e.cool <= 0) bite(e, f);
   } else if (e.kind === "eye") {
     if (d < f.range && e.cool <= 0 && lineOfSight(e.x, e.y, player.x, player.y)) {
-      e.cool = f.cool; fx.sfx("beam"); spits.push({ x: e.x, y: e.y, vx: ux * 3.2, vy: uy * 3.2, life: 5, dmg: dmg(f.hit), spr: "beam" });
+      // Aims where you're heading: half the lead a perfect shot would take.
+      const t = d / 3.2 * 0.5, ax = dx + (player.vx || 0) * t, ay = dy + (player.vy || 0) * t, an = dhypot(ax, ay) || 1;
+      e.cool = f.cool; fx.sfx("beam"); spits.push({ x: e.x, y: e.y, vx: ax / an * 3.2, vy: ay / an * 3.2, life: 5, dmg: dmg(f.hit), spr: "beam" });
     }
   }
 }
