@@ -65,6 +65,9 @@ describe("runProblem", () => {
     expect(ghostOk(ghostFor(90_000), 90_000)).toBe(true);
     expect(ghostOk(ghostFor(60_000), 90_000)).toBe(false);
     expect(ghostOk([[1, 2]], 25)).toBe(false);
+    // RV 4 frames carry the height too (jumps)
+    expect(ghostOk(ghostFor(90_000).map((f: number[]) => [...f, 4.5]), 90_000)).toBe(true);
+    expect(ghostOk(ghostFor(90_000).map((f: number[]) => [...f, 1, 2]), 90_000)).toBe(false);
     expect(ghostOk("x", 90_000)).toBe(false);
   });
 });
