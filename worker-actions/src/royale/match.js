@@ -1,7 +1,7 @@
 // Jungle Royale: MonkeCaves versus.
 // The match server (worker-actions/src/royale/) runs a copy of this file: change
 // both together and bump ROYALE_VERSION (old pages are told to reload).
-export const ROYALE_VERSION = 2;
+export const ROYALE_VERSION = 3;
 // The match itself (fighters, shots, kills,
 // respawns, pickups, bots) with no DOM, so the page runs it offline today and the
 // match server can run the same code later. Every weapon plays the same (damage,
@@ -17,6 +17,12 @@ export const VS = {
 // Skill 0..1 sets reaction time, aim wobble and how well they keep moving.
 // v2 (2026-11-14, owner: "way too good with movement based on what a touchscreen phone can
 // accomplish"): skills capped at 0.7 and the brain plays like one thumb + one aim drag.
+// v3 (2026-11-23, owner: "they play like Call of Duty bots, very hard on phone, keyboard and
+// still hard on a controller"): aim like a thumb — a miss that starts wide and settles over
+// about a second, worse while you strafe; short bursts with gaps; no leading; a hit from out of
+// view makes them turn toward where it came from after a moment instead of locking on at once;
+// and they don't strafe hard while shooting. Only one bot at a time shoots at a holder, and
+// from behind a holder's back they wait half a second longer.
 export const ROSTER = [
   { n: 1308, skill: 0.45 },
   { n: 2737, skill: 0.6 },
@@ -109,7 +115,7 @@ export function createMatch(arena, { seed = 1 } = {}) {
     m.fighters.push(f);
     return f;
   };
-  const newBrain = () => ({ goal: null, seenFor: 0, strafe: 1, strafeT: 0, target: null, lastSeen: null, stuckT: 0, lastX: 0, lastY: 0, think: 0, wantA: 0 });
+  const newBrain = () => ({ goal: null, seenFor: 0, strafe: 1, strafeT: 0, target: null, lastSeen: null, stuckT: 0, lastX: 0, lastY: 0, think: 0, wantA: 0, aimErr: 0, errT: 0, burst: 0, rest: 0, heard: null, heardT: 0 });
   // A holder joining a running match takes a bot's seat (the bot's score goes with it).
   m.replaceBot = (opts) => {
     let i = m.fighters.findIndex((f) => f.bot && f.n === opts.n); // never two of the same monke
@@ -155,7 +161,9 @@ export function createMatch(arena, { seed = 1 } = {}) {
   function botThink(f, dt) {
     const b = f.brain, s = f.skill;
     // Touchscreen-human limits: slow to react, aim drifts, turning is a thumb drag.
-    const reaction = 0.8 - 0.3 * s, wobble = 0.05 + (1 - s) * 0.14, turnRate = 1.7 + 1.0 * s;
+    const reaction = 1.05 - 0.35 * s, turnRate = 1.6 + 0.8 * s;
+    // Aim miss: wide when it first sees you, settles toward a floor; a strafing target opens it up.
+    const errStart = 0.5 - 0.2 * s, errFloor = 0.19 + (1 - s) * 0.12;
     b.think -= dt;
     // Who can I see? Nearest live enemy in view (≈150° cone, or anyone within 3 tiles).
     if (b.think <= 0) {
@@ -166,9 +174,9 @@ export function createMatch(arena, { seed = 1 } = {}) {
         const dx = o.x - f.x, dy = o.y - f.y, d = Math.hypot(dx, dy);
         if (d > 16) continue;
         const off = Math.abs(Math.atan2(Math.sin(Math.atan2(dy, dx) - f.a), Math.cos(Math.atan2(dy, dx) - f.a)));
-        if ((off < 1.3 || d < 3 || o.id === b.attacker) && d < bd && sight(f.x, f.y, o.x, o.y)) { best = o; bd = d; }
+        if ((off < 1.05 || d < 2.5) && d < bd && sight(f.x, f.y, o.x, o.y)) { best = o; bd = d; }
       }
-      if (best !== b.target) b.seenFor = 0;
+      if (best !== b.target) { b.seenFor = 0; b.aimErr = (rnd() < 0.5 ? -1 : 1) * errStart * (0.6 + 0.4 * rnd()); }
       b.target = best;
       if (best) b.lastSeen = { x: best.x, y: best.y };
     }
@@ -177,9 +185,11 @@ export function createMatch(arena, { seed = 1 } = {}) {
     if (t) {
       b.seenFor += dt;
       const dx = t.x - f.x, dy = t.y - f.y, d = Math.hypot(dx, dy);
-      // Lead the target a little (better bots lead better).
-      const lead = (d / VS.SHOT_SPEED) * s * 0.4;
-      b.wantA = Math.atan2(dy + (t.vy || 0) * lead, dx + (t.vx || 0) * lead);
+      // No leading. The miss settles over time, and grows with the target's sideways speed.
+      const across = Math.abs((-(t.vx || 0) * dy + (t.vy || 0) * dx) / (d || 1));
+      b.aimErr *= Math.exp(-dt * (1.1 + 0.9 * s));
+      if ((b.errT -= dt) <= 0) { b.errT = 0.3 + rnd() * 0.25; b.aimErr += (rnd() - 0.5) * 2 * errFloor + Math.sign(rnd() - 0.5) * across * 0.035; }
+      b.wantA = Math.atan2(dy, dx) + b.aimErr;
       // Keep a fighting distance and strafe, switching sides now and then.
       // On a phone you can't strafe hard and aim at once: they drift sideways a little,
       // switch rarely, and mostly stand and shoot once they're on target.
@@ -187,12 +197,17 @@ export function createMatch(arena, { seed = 1 } = {}) {
       const err = Math.abs(Math.atan2(Math.sin(b.wantA - f.a), Math.cos(b.wantA - f.a)));
       const onTarget = err < 0.25;
       fwd = d > 7 ? 1 : d < 3 ? -0.5 : 0;
-      side = b.strafe * (onTarget ? 0.2 + 0.2 * s : 0.35 + 0.3 * s);
+      // Taking turns on a player: while another bot is shooting at the same holder, this one
+      // holds fire (no two bots at once, the classic "everyone shoots you" feeling).
+      const queued = !t.bot && m.fighters.some((o) => o !== f && o.bot && !o.dead && o.brain.target === t && o.brain.firedAt > m.time - 0.9);
+      // Behind a holder's back it waits a little longer before opening up (a fair chance to turn).
+      const back = !t.bot && Math.abs(Math.atan2(Math.sin(Math.atan2(-dy, -dx) - t.a), Math.cos(Math.atan2(-dy, -dx) - t.a))) > 1.05 ? 0.5 : 0;
+      const shooting = b.seenFor > reaction + back && err < 0.14 && d < 12 && !queued;
+      side = b.strafe * (shooting ? 0.12 : 0.35 + 0.3 * s);
       if (onTarget) fwd *= 0.5;
-      if (b.seenFor > reaction && err < 0.12 && d < 13) {
-        const a = f.a + (rnd() - 0.5) * 2 * wobble;
-        fire(f, Math.cos(a), Math.sin(a));
-      }
+      // Short bursts with a gap, like lifting a thumb to fix the aim.
+      if (b.rest > 0) b.rest -= dt;
+      else if (shooting && fire(f, Math.cos(f.a), Math.sin(f.a)) && (b.firedAt = m.time) && ++b.burst >= 3 + Math.floor(rnd() * 3)) { b.burst = 0; b.rest = 0.35 + rnd() * 0.45 - 0.15 * s; }
     } else {
       // No one in sight: patch up, restock, chase the last sighting, or roam.
       const want = (kind) => {
@@ -200,6 +215,8 @@ export function createMatch(arena, { seed = 1 } = {}) {
         for (const p of pickups) if (p.kind === kind && p.back <= 0) { const d = Math.hypot(p.x - f.x, p.y - f.y); if (d < bd) { bd = d; best = p; } }
         return best;
       };
+      // Hit from out of view: a beat later, turn toward where it came from.
+      if (b.heard && (b.heardT -= dt) <= 0) { b.wantA = Math.atan2(b.heard.y - f.y, b.heard.x - f.x); if (b.heardT < -0.8) b.heard = null; }
       let goal = f.hp < 50 ? want("health") : null;
       if (!goal && f.ammo < 15) goal = want("ammo");
       if (!goal && b.lastSeen) goal = b.lastSeen;
@@ -211,7 +228,7 @@ export function createMatch(arena, { seed = 1 } = {}) {
         goal = b.goal;
       }
       if (b.lastSeen && Math.hypot(b.lastSeen.x - f.x, b.lastSeen.y - f.y) < 1) b.lastSeen = null;
-      const st = stepToward(f.x, f.y, Math.floor(goal.x), Math.floor(goal.y));
+      const st = b.heard && b.heardT <= 0 ? null : stepToward(f.x, f.y, Math.floor(goal.x), Math.floor(goal.y));
       if (st) { b.wantA = Math.atan2(st[1], st[0]); fwd = 1; }
       // Stuck (pinned on a corner or another monke): pick somewhere else.
       if ((b.stuckT += dt) > 1) {
@@ -276,7 +293,7 @@ export function createMatch(arena, { seed = 1 } = {}) {
         gone = true;
         if (f.shield > 0) continue; // just respawned
         f.hp -= VS.DMG;
-        if (f.brain) f.brain.attacker = s.by;
+        if (f.brain && !f.brain.target && !f.brain.heard) { f.brain.heard = { x: s.x - s.vx * 0.3, y: s.y - s.vy * 0.3 }; f.brain.heardT = 0.45 - 0.15 * f.skill; }
         m.events.push({ t: "hit", id: f.id, by: s.by, fx: s.x - s.vx * 0.1, fy: s.y - s.vy * 0.1 });
         if (f.hp <= 0) {
           f.hp = 0; f.dead = VS.RESPAWN; f.deaths++;
