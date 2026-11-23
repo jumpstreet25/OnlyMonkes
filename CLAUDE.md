@@ -281,3 +281,4 @@ Interactive fallback (no bot): claude.ai/code or Grok TUI from the phone browser
 - Zustand for state: `appStore` (user/wallet/NFT), `chatStore` (messages/UI)
 - Do not add unnecessary comments, docstrings, or type annotations to unchanged code.
 - Do not over-engineer — keep changes minimal and focused on the task.
+- **Solana docs (2026-11-23, owner):** the Solana Foundation developer MCP server (`solana-mcp`, `https://mcp.solana.com/mcp`, no key) is set up in Claude Code on the owner's PC (user scope, not a repo `.mcp.json`). For Solana, MWA, Seeker, dApp Store, web3.js and `@solana/kit` questions, check its docs search / expert tools before answering from memory. Docs and advice only: never send it wallets, inbox IDs, keys or user data.
