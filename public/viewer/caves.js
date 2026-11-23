@@ -24,7 +24,9 @@ import { createMatch, VS, ROYALE_VERSION } from "/viewer/caves-royale.js";
 // it plays only inside the OnlyMonkes app, which proves holder status to the match
 // server. There's no public or offline version (the public demo is cave 1 only).
 // Inside the OnlyMonkes app: the dApp WebView, or the web app framing this page from our own origin.
-const inApp = (() => { if (window.ReactNativeWebView) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
+// Our app's WebView sets window.__ONLYMONKES_APP before the page loads. A bare
+// window.ReactNativeWebView isn't enough: wallet in-app browsers are React Native WebViews too.
+const inApp = (() => { if (window.ReactNativeWebView && window.__ONLYMONKES_APP === 1) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
 const ROYALE = inApp && new URLSearchParams(location.search).get("mode") === "royale";
 // The demo: cave 1 only, any monke look. Every link opened outside the app is the demo
 // (old Jungle Royale links too); all caves and Jungle Royale are for holders in the app.
