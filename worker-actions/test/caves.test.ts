@@ -67,7 +67,8 @@ describe("runProblem", () => {
     expect(runProblem(run({ v: 6, cave: 5, timeMs: 300_000 }))).toBe("old game version"); // v9 changed caves 2–5
     expect(runProblem(run({ v: 7, cave: 1, timeMs: 300_000 }))).toBe("old game version"); // v8 changed cave 1
     expect(runProblem(run({ v: 7, cave: 2, timeMs: 300_000 }))).toBe("old game version");
-    expect(runProblem(run({ v: 8, cave: 1, timeMs: 300_000 }))).toBeNull(); // v9 kept cave 1
+    expect(runProblem(run({ v: 8, cave: 1, timeMs: 300_000 }))).toBe("old game version"); // v10 changed every cave
+    expect(runProblem(run({ v: 9, cave: 2, timeMs: 300_000 }))).toBe("old game version");
     expect(runProblem(run({ v: 8, cave: 3, timeMs: 300_000 }))).toBe("old game version");
     expect(runProblem(run({ v: 6, cave: 1, timeMs: 300_000 }))).toBe("old game version");
   });
