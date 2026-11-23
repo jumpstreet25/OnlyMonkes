@@ -657,6 +657,7 @@ const isBestRun = (ms) => { const best = parseInt(store.get(`best:${CAVES_VERSIO
 function startReplay(json, from = "clear", label = "YOUR RUN") {
   let r; try { r = typeof json === "string" ? JSON.parse(json) : json; } catch { return false; }
   if (!r || r.f !== REPLAY_FORMAT || r.v !== CAVES_VERSION || !LEVELS[r.cave - 1]) { say("REPLAY", "This replay is from another version of the game"); return false; }
+  if (DEMO && r.cave !== 1) return false; // the demo is cave 1 only, replays too
   // What the real clear left you with, put back when the replay ends (a stopped replay
   // mustn't hand its half-way health and ammo to the next cave).
   const back = { level: levelIx, hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills };
