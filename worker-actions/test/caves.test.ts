@@ -64,6 +64,7 @@ describe("runProblem", () => {
     expect(runProblem(run({ v: 5, cave: 5, timeMs: 300_000 }))).toBe("old game version");
     expect(runProblem(run({ v: 4, cave: 3, timeMs: 200_000 }))).toBeNull();
     expect(runProblem(run({ v: 4, cave: 4, timeMs: 300_000 }))).toBe("old game version");
+    expect(runProblem(run({ v: 6, cave: 5, timeMs: 300_000 }))).toBeNull(); // v7 kept the levels
   });
 });
 
