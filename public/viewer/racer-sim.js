@@ -2,7 +2,7 @@
 // on the worker. One track per local calendar day (3am→3am) built from the date; a fixed 120 Hz step so a run
 // and its ghost replay the same everywhere. World: x/z ground plane, y up, heading a
 // (forward = (cos a, sin a) in x/z). Each track point also has a height T.y[i].
-export const RV = 3;
+export const RV = 4;
 export const DT = 1 / 120;
 export const LAPS = 3;
 // RV 2 (2026-11-12, owner: "without boost the car travels slow"): RV 1's drag cancelled
@@ -13,6 +13,10 @@ export const LAPS = 3;
 // very different every 24hrs"): every point has a height (hills, grades capped) and gravity pulls
 // along slopes; each day picks a layout — classic circuit, figure-8 whose crossing is an overpass,
 // or a long stretched course — and features: a tunnel through a mountain, a river the road bridges.
+// RV 4 (2026-11-23, owner: "add hills, tunnels and such … maybe ramps too"): the car has a height of
+// its own and leaves the road — off kicker ramps (1–2 a track, on long straights with room to land)
+// and over fast crests. Steeper hills (15% grades, taller), a tunnel on almost every track and longer.
+// A clean straight landing after real airtime gives a short boost. Ghost frames carry the height.
 export const ROAD_W = 32;          // road width
 export const SHOULDER = 8;         // grass strip between road edge and barrier
 export const V_MAX = 90;           // top speed on road
@@ -31,6 +35,10 @@ export const CLEARANCE = 13;       // overpass: height between the two roads whe
 export const TUNNEL_H = 15;        // tunnel ceiling over the road
 const GRAV = 30;                   // pull along the slope (units/s² per unit of grade)
 const RAMP = 52;                   // overpass ramp half-length in points (4 units each)
+export const G = 70;               // gravity in the air (arcade: short, punchy jumps)
+export const KICK = 8, KICK_H = 4.5; // kicker ramp: 8 points (32 units) up to a 4.5-high lip
+const LAND = 48;                   // straight road needed after a lip
+const AIR_BOOST_S = 0.45, AIR_BOOST_MIN = 0.45; // clean landing after this much airtime → boost
 export const LAYOUTS = ["circuit", "eight", "long"];
 
 export function hashSeed(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
@@ -188,7 +196,7 @@ export function buildTrack(id) {
     if (cross) T.cross = { up: (cross[0] - start + N) % N, down: (cross[1] - start + N) % N, plateau: cross[2] };
     // Heights: a few periodic waves, flat at the start line and calm around the crossing, plus the overpass ramp.
     const hr = rng(seed ^ 0x4111), hk = hr();
-    const amp = id === "demo" ? 3 : hk < 0.1 ? 4 : hk < 0.4 ? 9 : hk < 0.75 ? 14 : 19;
+    const amp = id === "demo" ? 3 : hk < 0.1 ? 6 : hk < 0.4 ? 12 : hk < 0.75 ? 18 : 26;
     const waves = [1, 2, 3, 5].map((k) => ({ k, a: hr(), ph: hr() * Math.PI * 2 }));
     const wsum = waves.reduce((s, w) => s + w.a, 0);
     const raw = (i) => waves.reduce((s, w) => s + w.a * Math.sin((2 * Math.PI * w.k * i) / N + w.ph), 0) / wsum;
@@ -199,7 +207,7 @@ export function buildTrack(id) {
     };
     const hills = []; for (let i = 0; i < N; i++) hills.push((raw(i) - raw(0)) * calm(i));
     let grade = 0; for (let i = 0; i < N; i++) grade = Math.max(grade, Math.abs(hills[(i + 1) % N] - hills[i]) / 4);
-    const scale = Math.min(amp, 0.11 / Math.max(1e-6, grade));
+    const scale = Math.min(amp, 0.15 / Math.max(1e-6, grade));
     T.y = hills.map((h) => h * scale);
     if (T.cross) {
       const H = CLEARANCE + 3, P = T.cross.plateau;
@@ -213,9 +221,9 @@ export function buildTrack(id) {
     // Features: a tunnel on a gentle stretch, a river line the road bridges (renderer carves the valley).
     const fr = rng(seed ^ 0x7a11);
     const busy = (i, pad) => cyc(i, 0, N) < 40 + pad || (T.cross && (cyc(i, T.cross.up, N) < T.cross.plateau + RAMP + pad || cyc(i, T.cross.down, N) < T.cross.plateau + RAMP + pad));
-    const wantTunnel = id !== "demo" && (layout !== "eight" ? fr() < 0.7 : fr() < 0.45);
+    const wantTunnel = id !== "demo" && (layout !== "eight" ? fr() < 0.95 : fr() < 0.8);
     if (wantTunnel) {
-      const len = 30 + Math.floor(fr() * 16);
+      const len = 40 + Math.floor(fr() * 26);
       for (let tries = 0; tries < 60; tries++) {
         const a = Math.floor(fr() * N), b = a + len;
         let ok = true;
@@ -235,6 +243,22 @@ export function buildTrack(id) {
         break;
       }
     }
+    // Kicker ramps: on a long straight (kicker + LAND points of landing), clear of the start, the
+    // overpass, the tunnel, the river bridge and each other. Baked into the road heights; the lip
+    // drops back to the road, so the car flies (step() handles the air).
+    T.jumps = [];
+    const jr = rng(seed ^ 0x1ea9), want = id === "demo" ? 1 : jr() < 0.35 ? 2 : 1;
+    for (let tries = 0; tries < 300 && T.jumps.length < want; tries++) {
+      const i = 60 + Math.floor(jr() * (N - 120));
+      let ok = true;
+      for (let k = -KICK - 6; k <= LAND && ok; k++) {
+        const q = (i + k + N) % N;
+        if (busy(q, 6) || inTunnel(T, q, 8) || Math.abs(T.curv[q]) > 0.012 || (T.river && cyc(q, T.river.i, N) < 22)) ok = false;
+      }
+      if (!ok || T.jumps.some((j) => cyc(j.i, i, N) < N / 4)) continue;
+      T.jumps.push({ i });
+      for (let k = 0; k <= KICK; k++) T.y[(i - KICK + k + N) % N] += KICK_H * (k / KICK) ** 2;
+    }
     // Boost pads on the straighter parts, away from the start and out of the tunnel.
     T.pads = [];
     const pr = rng(seed ^ 0xb005);
@@ -242,7 +266,7 @@ export function buildTrack(id) {
     for (let tries = 0; tries < 400 && T.pads.length < nPads; tries++) {
       const i = 40 + Math.floor(pr() * (N - 80));
       let s = 0; for (let k = -6; k <= 6; k++) s += Math.abs(T.curv[(i + k) % N]);
-      if (s > 0.2 || inTunnel(T, i) || T.pads.some((p) => Math.abs(p.i - i) < N / 10)) continue;
+      if (s > 0.2 || inTunnel(T, i) || T.pads.some((p) => Math.abs(p.i - i) < N / 10) || T.jumps.some((j) => cyc(j.i, i, N) < KICK + LAND)) continue;
       T.pads.push({ i, off: (pr() - 0.5) * (ROAD_W * 0.45) });
     }
     T.checkpoints = [0.25, 0.5, 0.75].map((f) => Math.floor(N * f));
@@ -255,10 +279,12 @@ export function buildTrack(id) {
 export function inTunnel(T, i, pad = 0) { return !!T.tunnel && ((i - T.tunnel.a + pad + T.N) % T.N) <= T.tunnel.len + 2 * pad; }
 /** Grade at index i (rise per unit forward). */
 export function slopeAt(T, i) { const N = T.N; return (T.y[(i + 1) % N] - T.y[(i - 1 + N) % N]) / 8; }
-/** Road height under (x, z) near centreline index i (slope-interpolated along the road). */
+/** Road height under (x, z) near centreline index i: straight between neighbouring points
+ *  (RV 4 — continuous when the nearest point changes, so a car doesn't get kicked by a step). */
 export function heightAt(T, i, x, z) {
-  const p = T.pts[i], t = T.tan[i];
-  return T.y[i] + ((x - p[0]) * t[0] + (z - p[1]) * t[1]) * slopeAt(T, i);
+  const p = T.pts[i], t = T.tan[i], N = T.N, along = (x - p[0]) * t[0] + (z - p[1]) * t[1];
+  const j = along >= 0 ? (i + 1) % N : (i - 1 + N) % N, f = Math.min(1, Math.abs(along) / 4);
+  return T.y[i] + (T.y[j] - T.y[i]) * f;
 }
 
 /** Closest centreline index to (x, z), searching ±w around a hint. */
@@ -278,7 +304,7 @@ export function sideOf(T, i, x, z) { const p = T.pts[i], n = T.nor[i]; return (x
 export function createRun(T) {
   const p = T.pts[0], t = T.tan[0];
   return {
-    T, x: p[0] - t[0] * 10, z: p[1] - t[1] * 10, a: Math.atan2(t[1], t[0]),
+    T, x: p[0] - t[0] * 10, z: p[1] - t[1] * 10, a: Math.atan2(t[1], t[0]), y: T.y[T.N - 3], vy: 0, air: false, airT: 0,
     vf: 0, vl: 0, steer: 0, idx: T.N - 3, lap: 0, cp: 0, t: 0, started: false, done: false,
     lapStart: 0, laps: [], boost: 0, driftCharge: 0, drifting: false, grass: false, hitWall: 0, lastPad: -1,
     ghost: [], step: 0, cpTimes: [],
@@ -307,25 +333,26 @@ export function step(r, input) {
   // steering eases toward the input; faster cars turn a little less
   r.steer += (Math.max(-1, Math.min(1, input.steer)) - r.steer) * Math.min(1, DT * 10);
   const spd = speedOf(r);
-  const drift = !!input.drift && spd > 40 && Math.abs(r.steer) > 0.35;
+  const drift = !r.air && !!input.drift && spd > 40 && Math.abs(r.steer) > 0.35;
   const tier = driftTier(r.driftCharge);
   if (r.drifting && !drift && tier > 0) { const s = DRIFT_TIERS[tier - 1].s; r.boost = Math.max(r.boost, s); ev.push({ type: "driftBoost", s, tier }); }
   if (!drift) r.driftCharge = 0;
   r.drifting = drift;
   if (drift) r.driftCharge += DT * (0.6 + Math.abs(r.steer) * 0.6);
-  const turnK = (drift ? DRIFT_TURN : TURN) * Math.min(1, spd / 18) * (1 - Math.min(0.3, spd / 400));
+  const turnK = (drift ? DRIFT_TURN : TURN) * Math.min(1, spd / 18) * (1 - Math.min(0.3, spd / 400)) * (r.air ? 0.5 : 1);
   r.a += r.steer * turnK * DT * Math.sign(r.vf || 1);
   // forward/lateral velocity in the car's frame
   const vmax = r.boost > 0 ? V_BOOST : r.grass ? V_GRASS : V_MAX;
-  const gas = input.gas ?? 0;
+  const gas = r.air ? 0 : input.gas ?? 0;
   if (r.boost > 0) { r.vf += ACCEL * 1.6 * DT; r.boost = Math.max(0, r.boost - DT); }
-  else if (input.brake > 0) r.vf = r.vf > 0 ? Math.max(0, r.vf - BRAKE * input.brake * DT) : r.vf - BRAKE * input.brake * DT * 0.35 * (input.gas === 0 && input.reverse ? 1 : 0);
+  else if (input.brake > 0 && !r.air) r.vf = r.vf > 0 ? Math.max(0, r.vf - BRAKE * input.brake * DT) : r.vf - BRAKE * input.brake * DT * 0.35 * (input.gas === 0 && input.reverse ? 1 : 0);
   else r.vf += ACCEL * gas * (1 - Math.max(0, r.vf) / vmax) * DT * 1.6;
   // Coasting drag only on the road (throttle settles exactly at vmax); grass always drags.
-  if (r.grass) r.vf -= r.vf * GRASS_DRAG * DT;
+  if (r.air) { /* no road drag in the air */ }
+  else if (r.grass) r.vf -= r.vf * GRASS_DRAG * DT;
   else if (r.boost <= 0 && !(gas > 0)) r.vf -= r.vf * DRAG * DT;
   if (r.vf > vmax) r.vf += (vmax - r.vf) * Math.min(1, DT * 3);
-  r.vf -= GRAV * slopeAt(T, r.idx) * DT; // uphill slows, downhill speeds up
+  if (!r.air) r.vf -= GRAV * slopeAt(T, r.idx) * DT; // uphill slows, downhill speeds up
   if (r.vf < -18) r.vf = -18;
   // turning pushes velocity sideways; grip pulls it back in line
   const turnRate = r.steer * turnK * Math.sign(r.vf || 1);
@@ -338,7 +365,26 @@ export function step(r, input) {
   const prev = r.idx;
   r.idx = nearest(T, r.x, r.z, r.idx);
   const side = sideOf(T, r.idx, r.x, r.z), lim = ROAD_W / 2 + SHOULDER;
-  r.grass = Math.abs(side) > ROAD_W / 2;
+  r.grass = !r.air && Math.abs(side) > ROAD_W / 2;
+  // Height: on the road the car follows it; where the road falls away faster than gravity
+  // (a kicker lip, a fast crest) it flies until it comes back down.
+  const g = heightAt(T, r.idx, r.x, r.z);
+  if (r.air) {
+    r.vy -= G * DT; r.y += r.vy * DT; r.airT += DT;
+    if (r.y <= g) {
+      const impact = -r.vy, clean = Math.abs(r.vl) < 6 && !input.drift;
+      r.y = g; r.vy = 0; r.air = false;
+      if (impact > 34) r.vf *= 0.93;
+      const boost = clean && r.airT >= AIR_BOOST_MIN;
+      if (boost) r.boost = Math.max(r.boost, AIR_BOOST_S);
+      ev.push({ type: "land", air: +r.airT.toFixed(2), impact: Math.round(impact), boost });
+      r.airT = 0;
+    }
+  } else {
+    const ball = r.y + r.vy * DT - 0.5 * G * DT * DT;
+    if (g < ball - 0.08) { r.air = true; r.airT = 0; r.y = ball; r.vy -= G * DT; ev.push({ type: "air" }); }
+    else { const cap = speedOf(r) * 0.6 + 2; r.vy = Math.max(-cap, Math.min(cap, (g - r.y) / DT)); r.y = g; }
+  }
   if (Math.abs(side) > lim) {
     // barrier: put the car back inside, lose speed, bounce off the wall's angle
     const n = T.nor[r.idx], push = Math.abs(side) - lim, sg = Math.sign(side);
@@ -357,7 +403,7 @@ export function step(r, input) {
   // boost pads
   for (const p of T.pads) {
     const di = (r.idx - p.i + T.N) % T.N;
-    if (di <= 3 && Math.abs(side - p.off) < 6.5 && r.lastPad !== p.i) { r.lastPad = p.i; r.boost = Math.max(r.boost, BOOST_PAD_S); ev.push({ type: "pad" }); }
+    if (!r.air && di <= 3 && Math.abs(side - p.off) < 6.5 && r.lastPad !== p.i) { r.lastPad = p.i; r.boost = Math.max(r.boost, BOOST_PAD_S); ev.push({ type: "pad" }); }
   }
   // checkpoints and laps (moving forward past each in order; the line is index 0)
   const fwd = (a, b) => { const d = (b - a + T.N) % T.N; return d > 0 && d < T.N / 2; };
@@ -375,7 +421,7 @@ export function step(r, input) {
       if (r.lap >= LAPS) { r.done = true; ev.push({ type: "finish", ms: Math.round(r.t * 1000) }); }
     }
   }
-  if (r.started && r.step++ % GHOST_EVERY === 0) r.ghost.push([+r.x.toFixed(2), +r.z.toFixed(2), +r.a.toFixed(3)]);
+  if (r.started && r.step++ % GHOST_EVERY === 0) r.ghost.push([+r.x.toFixed(2), +r.z.toFixed(2), +r.a.toFixed(3), +r.y.toFixed(2)]);
   return ev;
 }
 
@@ -385,10 +431,12 @@ function passed(a, b, c, N) { return ((c - a + N) % N) <= ((b - a + N) % N) && (
 export function ghostAt(g, t) {
   if (!g?.length) return null;
   const f = t / (DT * GHOST_EVERY), i = Math.floor(f);
-  if (i >= g.length - 1) return { x: g[g.length - 1][0], z: g[g.length - 1][1], a: g[g.length - 1][2], done: true };
+  if (i >= g.length - 1) { const L = g[g.length - 1]; return { x: L[0], z: L[1], a: L[2], y: L[3], done: true }; }
   const k = f - i, A = g[Math.max(0, i)], B = g[i + 1];
   let da = B[2] - A[2]; da = Math.atan2(Math.sin(da), Math.cos(da));
-  return { x: A[0] + (B[0] - A[0]) * k, z: A[1] + (B[1] - A[1]) * k, a: A[2] + da * k };
+  // RV 4 frames carry the height (index 3) so a ghost flies off ramps too; older frames don't.
+  const y = A.length > 3 && B.length > 3 ? A[3] + (B[3] - A[3]) * k : undefined;
+  return { x: A[0] + (B[0] - A[0]) * k, z: A[1] + (B[1] - A[1]) * k, a: A[2] + da * k, y };
 }
 
 /** A simple driver used by the checks and the debug autopilot: aims a few points ahead. */
