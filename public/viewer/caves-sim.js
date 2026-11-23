@@ -10,7 +10,7 @@ import { GARDEN_DECOR_LETTERS } from "./caves-garden.js";
 import { HQ_DECOR_LETTERS } from "./caves-hq.js";
 import { TECH_DECOR_LETTERS } from "./caves-tech.js";
 
-export const CAVES_VERSION = 7; // 7: rules moved to caves-sim.js with fixed math (2026-11-23)
+export const CAVES_VERSION = 8; // 8: floor heights — pits, platforms, stairs (2026-11-23); 7: rules moved here with fixed math
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
@@ -67,6 +67,14 @@ export const wallAt = (x, y) => {
   return c;
 };
 // Walls plus the decorations you can't walk through (trees, torches).
+// Floor heights (2026-11-23): each open cell has a floor height in wall heights (the ceiling is
+// at 1, walls are 1 tall from 0). Level rows use letters, i = 0, one letter = 1/8: a = −1 … l = +3/8.
+// Walkers step up at most STEP; dropping down is always allowed. Bats fly over.
+export const STEP = 0.25;
+export let fh = new Float32Array(1);
+export const heightOf = (ch) => (ch && ch !== "." ? (ch.charCodeAt(0) - 105) / 8 : 0);
+export const floorH = (x, y) => fh[Math.floor(y) * MW + Math.floor(x)] || 0;
+export const tooHigh = (fx0, fy0, x, y) => floorH(x, y) - floorH(fx0, fy0) > STEP + 1e-9;
 export const solidAt = (x, y) => wallAt(x, y) || (blockers.has(Math.floor(y) * MW + Math.floor(x)) ? "Y" : null);
 export function openDoor(d) { if (d.want !== 1) { d.want = 1; fx.sfx("door"); } d.wait = 4; }
 export function tickDoors(dt) {
@@ -130,8 +138,9 @@ export function movePlayer(fwd, side, dt) {
   const len = dhypot(fwd, side); if (len > 1) { fwd /= len; side /= len; }
   const speed = 3.2 * dt, R = 0.22;
   const mx = (p.dx * fwd - p.dy * side) * speed, my = (p.dy * fwd + p.dx * side) * speed;
-  if (!solidAt(p.x + mx + Math.sign(mx) * R, p.y)) p.x += mx; else if (mx) bump(p.x + mx + Math.sign(mx) * R, p.y);
-  if (!solidAt(p.x, p.y + my + Math.sign(my) * R)) p.y += my; else if (my) bump(p.x, p.y + my + Math.sign(my) * R);
+  const ex = p.x + mx + Math.sign(mx) * R, ey = p.y + my + Math.sign(my) * R;
+  if (!solidAt(ex, p.y) && !tooHigh(p.x, p.y, ex, p.y)) p.x += mx; else if (mx) bump(ex, p.y);
+  if (!solidAt(p.x, ey) && !tooHigh(p.x, p.y, p.x, ey)) p.y += my; else if (my) bump(p.x, ey);
 }
 
 export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
@@ -139,6 +148,8 @@ export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
   cave = ix; simMs = 0; t0 = 0; gseed = 9001 + ix * 7919; flowCell = -1;
   MW = Math.max(...LEVEL.map((r) => r.length)); MH = LEVEL.length;
   const decorOf = DECOR_BY_THEME[theme] || DECOR_LETTERS;
+  fh = new Float32Array(MW * MH);
+  if (lv.height) for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) fh[y * MW + x] = heightOf(lv.height[y]?.[x]);
   blockers = new Set();
   map.length = 0; things.length = 0; shots.length = 0; spits.length = 0; door = null; boss = null; secrets = 0; secretsFound = 0;
   const carry = keepStats ? { hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills } : null;
@@ -217,7 +228,7 @@ export function simPlay(inp, dt = TICK) {
       const t = assistTarget(0.105, 14);
       if (t) { const d = dhypot(t.x - p.x, t.y - p.y); vx = (t.x - p.x) / d; vy = (t.y - p.y) / d; }
     }
-    shots.push({ x: p.x + vx * 0.3, y: p.y + vy * 0.3, vx: vx * 9, vy: vy * 9, life: 1.4 });
+    shots.push({ x: p.x + vx * 0.3, y: p.y + vy * 0.3, vx: vx * 9, vy: vy * 9, life: 1.4, z: floorH(p.x, p.y) });
     fx.sfx("throw");
     // Gunfire carries through open floor and open doors (a shut door muffles it),
     // like DOOM's sound flood, and wakes whatever hears it.
@@ -274,8 +285,8 @@ export function simPlay(inp, dt = TICK) {
     const sp = (e.kind === "goblin" ? 2.3 : e.kind === "bear" ? (rush ? 3.4 : 0.9) : 1.5) * dt * (flee ? -1.3 : 1);
     if (d > (e.kind === "bear" ? 1.1 : 0.6) || flee) {
       const [ux, uy] = chase(e, dx, dy, d);
-      if (!wallAt(e.x + ux * sp * 1.5, e.y)) e.x += ux * sp;
-      if (!wallAt(e.x, e.y + uy * sp * 1.5)) e.y += uy * sp;
+      if (!wallAt(e.x + ux * sp * 1.5, e.y) && !tooHigh(e.x, e.y, e.x + ux * sp * 1.5, e.y)) e.x += ux * sp;
+      if (!wallAt(e.x, e.y + uy * sp * 1.5) && !tooHigh(e.x, e.y, e.x, e.y + uy * sp * 1.5)) e.y += uy * sp;
     }
     if (d < (e.kind === "bear" ? 1.3 : 0.75) && e.cool <= 0 && !flee) {
       if (e.kind === "jeet") { hurtPlayer(dmg(10), e); e.cool = 0.7; }
@@ -372,7 +383,7 @@ export function buildFlow() {
   for (let h = 0; h < q.length; h++) {
     const i = q[h], v = flow[i] + 1;
     if (v > 40) continue;
-    for (const j of [i + 1, i - 1, i + MW, i - MW]) { const c = map[(j / MW) | 0][j % MW]; if (flow[j] > v && (c === "." || c === "d")) { flow[j] = v; q.push(j); } }
+    for (const j of [i + 1, i - 1, i + MW, i - MW]) { const c = map[(j / MW) | 0][j % MW]; if (flow[j] > v && (c === "." || c === "d") && fh[i] - fh[j] <= STEP + 1e-9) { flow[j] = v; q.push(j); } }
   }
 }
 export const flowAt = (x, y) => { buildFlow(); return flow[Math.floor(y) * MW + Math.floor(x)]; };
@@ -391,8 +402,9 @@ export function chase(e, dx, dy, d) {
 
 // The Big Tech crowd (caves-foes.js).
 export function move(e, mx, my) {
-  if (!solidAt(e.x + mx * 2, e.y)) e.x += mx;
-  if (!solidAt(e.x, e.y + my * 2)) e.y += my;
+  const fly = e.kind === "bat";
+  if (!solidAt(e.x + mx * 2, e.y) && (fly || !tooHigh(e.x, e.y, e.x + mx * 2, e.y))) e.x += mx;
+  if (!solidAt(e.x, e.y + my * 2) && (fly || !tooHigh(e.x, e.y, e.x, e.y + my * 2))) e.y += my;
 }
 export function bite(e, f) { hurtPlayer(dmg(f.hit), e); e.cool = f.cool; }
 export function foeAI(e, dx, dy, d, dt) {
@@ -436,8 +448,8 @@ export function phoneAI(e, dx, dy, d, dt) {
   const strafe = dsin(simMs / (bare ? 380 : 620));
   const sp = (bare ? 2.6 : 1.7) * dt;
   const mx = (ux * want - uy * strafe) * sp, my = (uy * want + ux * strafe) * sp;
-  if (!wallAt(e.x + mx * 2, e.y)) e.x += mx;
-  if (!wallAt(e.x, e.y + my * 2)) e.y += my;
+  if (!wallAt(e.x + mx * 2, e.y) && !tooHigh(e.x, e.y, e.x + mx * 2, e.y)) e.x += mx;
+  if (!wallAt(e.x, e.y + my * 2) && !tooHigh(e.x, e.y, e.x, e.y + my * 2)) e.y += my;
   const sees = lineOfSight(e.x, e.y, p.x, p.y);
   e.spit -= dt; e.tax -= dt;
   if (sees && e.spit <= 0) {
