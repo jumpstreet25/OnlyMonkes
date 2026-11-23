@@ -3,7 +3,7 @@ import { createHash } from "crypto";
 
 jest.mock("../src/index", () => ({}));
 jest.mock("../src/webAuth", () => ({
-  holderClaimsFromToken: jest.fn(async (_env: unknown, token: string) => (token === "good" ? { wallet: HOLDER, tier: "monke" } : token === "other" ? { wallet: OTHER, tier: "monke" } : null)),
+  holderClaimsFromToken: jest.fn(async (_env: unknown, token: string) => (token === "good" ? { wallet: HOLDER, tier: "monke" } : token === "other" ? { wallet: OTHER, tier: "monke" } : token === "genesis" ? { wallet: OTHER, tier: "genesis" } : null)),
 }));
 jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn(async () => ({ error: "bad proof", status: 401 })) }));
 jest.mock("../src/referrals", () => ({ cleanName: (s: unknown) => String(s ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 16) }));
@@ -88,6 +88,9 @@ describe("submit", () => {
   test("no proof, bad proof", async () => {
     expect((await __test.submit(on(), run({ proof: undefined }), T)).status).toBe(401);
     expect((await __test.submit(on(), run({ proof: { kind: "holder", token: "bad" } }), T)).status).toBe(401);
+    // a Genesis Token alone never reaches the board
+    expect((await __test.submit(on(), run({ proof: { kind: "holder", token: "genesis" } }), T)).status).toBe(403);
+    expect((await __test.submitCup(on(), cup({ proof: { kind: "holder", token: "genesis" } }), T)).status).toBe(403);
   });
   test("bananas once per day when asked; best, rank", async () => {
     const env = on();

@@ -171,11 +171,14 @@ export function replayFor(r: { v?: unknown; cave?: unknown; timeMs?: unknown; re
 async function who(env: Env, proof: any, action: string): Promise<{ wallet: string } | { error: string; status: number }> {
   if (proof?.kind === "holder") {
     const c = await holderClaimsFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
-    return c ? { wallet: c.wallet } : { error: "sign in again", status: 401 };
+    if (!c) return { error: "sign in again", status: 401 };
+    // Boards are for Saga Monke holders only (owner 2026-11-23) — a Genesis Token alone never posts a time.
+    return c.tier === "monke" ? { wallet: c.wallet } : { error: "the board is for Saga Monke holders", status: 403 };
   }
   if (proof?.kind === "device") {
     const r = await walletFromDeviceProof(env, proof, (nonce) => cavesProofMessage(action, nonce));
-    return "error" in r ? r : { wallet: r.wallet };
+    if ("error" in r) return r;
+    return r.tier === "sagaMonke" ? { wallet: r.wallet } : { error: "the board is for Saga Monke holders", status: 403 };
   }
   return { error: "proof required", status: 401 };
 }

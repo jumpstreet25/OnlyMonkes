@@ -65,6 +65,8 @@ export default function RacerRoute() {
           ref={web}
           source={{ uri }}
           onMessage={onMessage}
+          // marks our own WebView: the page treats anything else (wallet browsers too) as the demo
+          injectedJavaScriptBeforeContentLoaded="window.__ONLYMONKES_APP=1;true;"
           style={styles.viewer}
           bounces={false}
           overScrollMode="never"
