@@ -25,12 +25,15 @@
   #msg { position: fixed; left: 50%; top: 32%; transform: translate(-50%, -50%); text-align: center; pointer-events: none; z-index: 2; text-shadow: 0 2px 0 #000; }
   #msg h1 { margin: 0 0 6px; font-size: 28px; color: var(--banana); letter-spacing: 2px; }
   #msg p { margin: 0; color: var(--text); }
-  #pad, #turn, #fire { position: fixed; touch-action: none; }
+  #pad, #turn, #fire, #movezone { position: fixed; touch-action: none; }
   #pad { left: max(18px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%; background: rgba(255,255,255,0.06); border: 2px solid rgba(255,255,255,0.12); }
   #knob { position: absolute; left: 41px; top: 41px; width: 50px; height: 50px; border-radius: 50%; background: rgba(255,255,255,0.22); }
   #turn { right: 0; top: 0; width: 50%; height: 100%; }
+  #movezone { left: 0; top: 0; width: 50%; height: 100%; }
+  #pad { pointer-events: auto; transition: opacity .15s; opacity: .7; } #pad.live { opacity: 1; }
+  #fire.down { filter: brightness(1.25); transform: scale(0.95); }
   #fire { right: max(22px, env(safe-area-inset-right)); bottom: max(34px, env(safe-area-inset-bottom)); width: 86px; height: 86px; border-radius: 50%; background: rgba(233,22,113,0.55); border: 2px solid rgba(255,255,255,0.25); color: #fff; font-weight: 700; display: grid; place-items: center; }
-  .desktop #pad, .desktop #fire, .desktop #turn { display: none; }
+  .desktop #pad, .desktop #fire, .desktop #turn, .desktop #movezone { display: none; }
   #help { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 120px); text-align: center; color: var(--muted); font-size: 11px; pointer-events: none; transition: opacity .8s; }
   #help.gone { opacity: 0; }
   #score { position: fixed; top: 44px; left: 8px; font-size: 11px; line-height: 15px; color: var(--muted); background: rgba(12,10,18,0.6); padding: 4px 7px; pointer-events: none; white-space: pre; }
@@ -97,6 +100,7 @@
 <div id="feed"></div>
 <div id="help"></div>
 <div id="turn"></div>
+<div id="movezone"></div>
 <div id="pad"><div id="knob"></div></div>
 <div id="fire">FIRE</div>
 <button id="pause" aria-label="Pause">II</button>
