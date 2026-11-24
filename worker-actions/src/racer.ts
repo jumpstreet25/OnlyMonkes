@@ -37,8 +37,9 @@ import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
 
-/** racer-sim.js RV. Bump both together when the physics or track builder changes. */
-export const RACER_VERSION = 5;
+/** racer-sim.js RV. Bump both together when the physics or track builder changes.
+ *  RV 6 (2026-11-24): oil is a slide, taller hills, longer tunnels (new tracks, TRACK_V 5). */
+export const RACER_VERSION = 6;
 export const LAPS = 3;
 /** RV 2: shortest track is ~1,440 units; boosting the whole way (126 u/s) can't lap under ~11.4 s. */
 export const MIN_LAP_MS = 10_000;

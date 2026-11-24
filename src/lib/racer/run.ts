@@ -4,7 +4,7 @@
  * and each finished cup ({ event: "cup", v, week, legs }); they go to the worker with a holder
  * proof and the reply (best, rank, top 10, bananas paid, cup prize) goes back to the game.
  * The phone asks for bananas (pay) and adds them; the web never does. Never a wallet prompt.
- * The garage (kart looks for bananas, kartItems.ts) is bought here too.
+ * The garage (kart looks: bananas + KART_USD in SOL/USDC/SKR, kartItems.ts) is bought here too.
  */
 import { Platform } from "react-native";
 import { useAppStore } from "@/store/appStore";
@@ -12,7 +12,9 @@ import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { holderGameProof } from "@/lib/royaleProof";
 import { addBananas, getBananaBalance, spendBananas } from "@/lib/bananaRewards";
 import { addOwnedItem, loadShopState } from "@/lib/bananaShop";
-import { KART_ITEMS, isKartItem } from "@/lib/racer/kartItems";
+import { KART_ITEMS, KART_USD, isKartItem } from "@/lib/racer/kartItems";
+import { sendShopPaymentMulti, type ShopCurrency } from "@/lib/solana";
+import { DEV_ADMIN_WALLET, SKR_DISCOUNT_PCT } from "@/lib/constants";
 
 const WORKER_BASE = "https://onlymonkes.app";
 
@@ -73,15 +75,37 @@ export async function submitRacerCup(run: Record<string, unknown>): Promise<Race
 /** What the game's garage shows: owned kart looks, balance, prices; buying only on the phone. */
 export async function racerGarage(extra: { bought?: string; error?: string } = {}) {
   const [shop, balance] = await Promise.all([loadShopState(), getBananaBalance()]);
-  return { type: "racerGarage", owned: shop.owned.filter(isKartItem), balance, prices: KART_ITEMS, canBuy: Platform.OS !== "web", ...extra };
+  return { type: "racerGarage", owned: shop.owned.filter(isKartItem), balance, prices: KART_ITEMS, usd: KART_USD, skrOff: SKR_DISCOUNT_PCT, canBuy: Platform.OS !== "web", ...extra };
 }
 
-export async function buyKartItem(item: unknown) {
-  if (Platform.OS === "web" || !isKartItem(item)) return racerGarage({ error: "can't buy that here" });
+/** Can this look be bought here, and is it still missing? (Checked before the currency picker opens.) */
+export async function kartItemBuyable(item: unknown): Promise<string | null> {
+  if (Platform.OS === "web" || !isKartItem(item)) return "can't buy that here";
   const shop = await loadShopState();
-  if (shop.owned.includes(item)) return racerGarage({ bought: item });
-  if (!(await spendBananas(KART_ITEMS[item]))) return racerGarage({ error: "not enough bananas" });
-  await addOwnedItem(item);
+  if (shop.owned.includes(item)) return "already yours";
+  if ((await getBananaBalance()) < KART_ITEMS[item]) return "not enough bananas";
+  return null;
+}
+
+/** Bananas first, then the wallet payment; a failed or declined payment gives the bananas back. */
+export async function buyKartItem(item: unknown, currency: ShopCurrency) {
+  const problem = await kartItemBuyable(item);
+  if (problem === "already yours") return racerGarage({ bought: item as string });
+  if (problem) return racerGarage({ error: problem });
+  const id = item as string, cost = KART_ITEMS[id];
+  const dev = useAppStore.getState().wallet?.address === DEV_ADMIN_WALLET;
+  if (!dev) {
+    if (!(await spendBananas(cost))) return racerGarage({ error: "not enough bananas" });
+    try {
+      await sendShopPaymentMulti(KART_USD, currency);
+    } catch (e) {
+      await addBananas(cost);
+      useAppStore.getState().setBananaBalance(await getBananaBalance());
+      const msg = String((e as Error)?.message ?? e);
+      return racerGarage({ error: /cancel|declin|reject/i.test(msg) ? "payment cancelled" : `payment failed: ${msg.slice(0, 80)}` });
+    }
+  }
+  await addOwnedItem(id);
   useAppStore.getState().setBananaBalance(await getBananaBalance());
-  return racerGarage({ bought: item });
+  return racerGarage({ bought: id });
 }
