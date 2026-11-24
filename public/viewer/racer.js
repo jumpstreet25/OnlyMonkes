@@ -731,7 +731,7 @@ function buildCar(ghostCar) {
     pivot.add(wm); g.add(pivot); wheels.push({ pivot, w: wm, front: x > 0 });
   }
   if (!ghostCar) g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { root: g, chassis, wheels };
+  return { root: g, chassis, wheels, hull };
 }
 const car = buildCar(false);
 car.root.rotation.order = "YXZ";
@@ -750,8 +750,48 @@ const KART = {
   kart_horn_honk: { slot: "horn", name: "Clown honk" },
   kart_horn_monke: { slot: "horn", name: "Monke call" },
   kart_horn_air: { slot: "horn", name: "Air horn" },
+  // Garage phase 1 (2026-11-24): paint jobs on the body panels, boost flame colours, underglow.
+  kart_paint_flames: { slot: "paint", name: "Hot flames", paint: "flames" },
+  kart_paint_checker: { slot: "paint", name: "Checker", paint: "checker" },
+  kart_paint_camo: { slot: "paint", name: "Jungle camo", paint: "camo" },
+  kart_paint_solana: { slot: "paint", name: "Solana fade", paint: "solana" },
+  kart_paint_banana: { slot: "paint", name: "Banana stripes", paint: "banana" },
+  kart_paint_holo: { slot: "paint", name: "Holo", paint: "holo" },
+  kart_flame_blue: { slot: "flame", name: "Blue flame", c: ["#3ab8ff", "#bfe9ff"] },
+  kart_flame_purple: { slot: "flame", name: "Purple flame", c: ["#9945ff", "#e0c4ff"] },
+  kart_flame_green: { slot: "flame", name: "Toxic flame", c: ["#39ff6a", "#d4ffb0"] },
+  kart_flame_gold: { slot: "flame", name: "Gold flame", c: ["#ffc531", "#fff1b8"] },
+  kart_glow_lime: { slot: "glow", name: "Lime glow", c: "#7dff3a" },
+  kart_glow_pink: { slot: "glow", name: "Pink glow", c: "#ff4fd8" },
+  kart_glow_cyan: { slot: "glow", name: "Cyan glow", c: "#2ee6ff" },
+  kart_glow_solana: { slot: "glow", name: "Solana glow", c: "solana" },
 };
-const SLOTS = ["wheels", "trail", "horn"];
+const SLOTS = ["paint", "wheels", "flame", "glow", "trail", "horn"];
+// Paint jobs: one small canvas pattern each, laid over the body panels (the hull material).
+const PAINT_TEX = {};
+function paintTex(kind) {
+  if (PAINT_TEX[kind]) return PAINT_TEX[kind];
+  const t = canvasTex(64, 64, (g, w, h) => {
+    if (kind === "flames") {
+      g.fillStyle = "#16161a"; g.fillRect(0, 0, w, h);
+      for (let i = 0; i < 6; i++) { const x = i * 11; const gr = g.createLinearGradient(0, h, 0, 0); gr.addColorStop(0, "#ffd23f"); gr.addColorStop(0.5, "#ff6a1a"); gr.addColorStop(1, "#d81e1e");
+        g.fillStyle = gr; g.beginPath(); g.moveTo(x, h); g.quadraticCurveTo(x + 2, h * 0.4, x + 6, h * (0.1 + (i % 3) * 0.1)); g.quadraticCurveTo(x + 9, h * 0.5, x + 12, h); g.fill(); }
+    } else if (kind === "checker") {
+      for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) { g.fillStyle = (x + y) % 2 ? "#f4f4f4" : "#141414"; g.fillRect(x * 8, y * 8, 8, 8); }
+    } else if (kind === "camo") {
+      g.fillStyle = "#4f6b2a"; g.fillRect(0, 0, w, h); const cr = rng(77);
+      for (const c of ["#2f4419", "#7a8a3a", "#1d2a10", "#5d7d30"]) for (let i = 0; i < 9; i++) { g.fillStyle = c; g.beginPath(); g.ellipse(cr() * w, cr() * h, 4 + cr() * 9, 3 + cr() * 6, cr() * 3, 0, 6.3); g.fill(); }
+    } else if (kind === "solana") {
+      const gr = g.createLinearGradient(0, 0, w, h); gr.addColorStop(0, "#9945ff"); gr.addColorStop(0.5, "#5a8dff"); gr.addColorStop(1, "#14f195"); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    } else if (kind === "banana") {
+      g.fillStyle = "#ffd23f"; g.fillRect(0, 0, w, h); g.fillStyle = "#6b4a12"; for (let i = -1; i < 5; i++) { g.beginPath(); g.moveTo(i * 16, h); g.lineTo(i * 16 + 6, h); g.lineTo(i * 16 + 22, 0); g.lineTo(i * 16 + 16, 0); g.fill(); }
+    } else if (kind === "holo") {
+      const gr = g.createLinearGradient(0, 0, w, h); ["#ff7ad9", "#7afcff", "#fff27a", "#b47aff", "#7affa1"].forEach((c, i) => gr.addColorStop(i / 4, c)); g.fillStyle = gr; g.fillRect(0, 0, w, h);
+    }
+  }, false);
+  return (PAINT_TEX[kind] = t);
+}
+const solanaHue = (t) => { const k = (Math.sin(t * 1.6) + 1) / 2; return new THREE.Color("#9945ff").lerp(new THREE.Color("#14f195"), k); };
 let garage = { owned: [], balance: null, prices: {}, usd: 0, skrOff: 0, canBuy: false };
 let kit = (() => { try { return JSON.parse(store.get("rc:kit") || "{}") || {}; } catch { return {}; } })();
 const worn = (slot) => { const id = kit[slot]; return id && KART[id]?.slot === slot && garage.owned.includes(id) ? id : null; };
@@ -763,7 +803,11 @@ function applyKit() {
     hub.material = w ? (w.glow ? new THREE.MeshBasicMaterial({ color: w.hub }) : new THREE.MeshLambertMaterial({ color: w.hub, flatShading: true })) : wh.hub0;
   }
   const hornBtn = document.getElementById("horn"); if (hornBtn) hornBtn.hidden = !worn("horn");
+  const pj = KART[worn("paint")];
+  car.hull.map = pj ? paintTex(pj.paint) : null; car.hull.color.set(pj ? 0xffffff : HULL); car.hull.needsUpdate = true;
 }
+/** Boost flame colours: [normal boost, super boost] — the worn flame, else the stock orange + the monke's shot colour. */
+const flameCols = () => { const f = KART[worn("flame")]; return f ? f.c : ["#ffb030", GLOW]; };
 for (const wh of car.wheels) wh.hub0 = wh.w.children[0].material;
 // blob shadow
 const blob = new THREE.Mesh(new THREE.PlaneGeometry(11, 7), new THREE.MeshBasicMaterial({ map: canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2); gr.addColorStop(0, "rgba(0,0,0,0.55)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, false), transparent: true, depthWrite: false }));
@@ -1151,22 +1195,24 @@ function cupBoardCard() {
   }).catch(() => { const rows = document.getElementById("boardrows"); if (rows) rows.innerHTML = `<span>Couldn't load the board</span><b></b>`; });
 }
 // Garage: pick a look per slot from what you own; buying happens in the app (bananas live there).
-function garageCard() {
-  state = "garage";
-  const rows = SLOTS.map((slot) => {
-    const items = Object.entries(KART).filter(([, v]) => v.slot === slot);
-    return `<div class="tag">${slot.toUpperCase()}</div><div class="row" style="flex-wrap:wrap">${[[null, { name: "Stock" }], ...items].map(([id, v]) => {
-      const own = !id || garage.owned.includes(id), on = (id ? worn(slot) === id : !worn(slot));
-      const price = id && garage.prices[id] ? ` · ${garage.prices[id]} 🍌${garage.usd ? ` + $${garage.usd}` : ""}` : "";
-      return `<button data-act="${own ? "wear" : "buy"}:${slot}:${id || ""}" ${on ? 'class="go"' : ""}>${esc(v.name)}${own ? (on ? " ✓" : "") : price}</button>`;
-    }).join("")}</div>`;
-  }).join("");
+// One slot per tab (phase 1 made six slots — the old all-in-one card ran off a phone screen).
+let garageTab = "paint";
+function garageCard(tab = garageTab) {
+  state = "garage"; garageTab = SLOTS.includes(tab) ? tab : "paint";
+  const tabs = `<div class="row" style="flex-wrap:wrap;gap:4px">${SLOTS.map((sl) => `<button data-act="tab:${sl}" ${sl === garageTab ? 'class="go"' : ""} style="padding:6px 9px;font-size:12px">${sl.toUpperCase()}</button>`).join("")}</div>`;
+  const items = Object.entries(KART).filter(([, v]) => v.slot === garageTab);
+  const grid = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0">${[[null, { name: "Stock" }], ...items].map(([id, v]) => {
+    const own = !id || garage.owned.includes(id), on = (id ? worn(garageTab) === id : !worn(garageTab));
+    const price = id && garage.prices[id] ? `<br><span class="dim" style="font-size:11px">${garage.prices[id]} 🍌${garage.usd ? ` + $${garage.usd}` : ""}</span>` : "";
+    return `<button data-act="${own ? "wear" : "buy"}:${garageTab}:${id || ""}" ${on ? 'class="go"' : ""} style="margin:0;padding:8px 6px;font-size:13px;line-height:1.25">${esc(v.name)}${own ? (on ? " ✓" : "") : price}</button>`;
+  }).join("")}</div>`;
   const note = !inApp ? `<div class="dim">The garage opens in the OnlyMonkes app · ${GET_APP}</div>`
     : !garage.canBuy ? `<div class="dim">Buy looks on your phone · looks only, never faster</div>`
     : `<div class="dim">${garage.balance != null ? `You have ${garage.balance} 🍌 · ` : ""}${garage.usd ? `pay the $ in SOL, USDC or SKR${garage.skrOff ? ` (SKR ${Math.round(garage.skrOff * 100)}% off)` : ""} · ` : ""}looks only, never faster</div>`;
-  showCard(`<h1>GARAGE</h1>${rows}${note}<div class="row"><button class="go" data-act="back">BACK</button></div>`, (act) => {
+  showCard(`<h1>GARAGE</h1>${tabs}${grid}${note}<div class="row"><button class="go" data-act="back">BACK</button></div>`, (act) => {
     const [what, slot, id] = String(act).split(":");
-    if (what === "wear") { if (id) kit[slot] = id; else delete kit[slot]; store.set("rc:kit", JSON.stringify(kit)); applyKit(); if (slot === "horn" && id) sfx.horn(id); garageCard(); }
+    if (what === "tab") garageCard(slot);
+    else if (what === "wear") { if (id) kit[slot] = id; else delete kit[slot]; store.set("rc:kit", JSON.stringify(kit)); applyKit(); if (slot === "horn" && id) sfx.horn(id); garageCard(); }
     else if (what === "buy") { if (garage.canBuy) { post({ event: "buy", item: id, name: KART[id]?.name }); toast(garage.usd ? "PICK A CURRENCY" : "BUYING…"); } else toast("Buy on your phone"); }
     else title();
   });
@@ -1424,12 +1470,16 @@ function drawCar(dt) {
   for (const w of car.wheels) { w.w.rotation.z = -spin; if (w.front) w.pivot.rotation.y = -run.steer * 0.45; }
   if (HIGH) { sun.position.set(run.x + SUN_DIR.x * 120, carY + SUN_DIR.y * 120, run.z + SUN_DIR.z * 120); sun.target.position.set(run.x, carY, run.z); }
   underglow.position.set(run.x, carY + 0.14, run.z); underglow.rotation.z = -run.a;
-  underglow.material.opacity += ((run.boost > 0 ? (HIGH ? 0.55 : 0.35) : 0) - underglow.material.opacity) * Math.min(1, dt * 10);
+  // a worn underglow is always on (brighter on boost) in its own colour; stock: the shot colour, boost only
+  const ug = KART[worn("glow")];
+  if (ug) underglow.material.color.copy(ug.c === "solana" ? solanaHue(performance.now() / 1000) : new THREE.Color(ug.c)); else underglow.material.color.set(GLOW);
+  const ugOn = run.boost > 0 ? (HIGH ? 0.55 : 0.35) : ug ? (HIGH ? 0.32 : 0.22) : 0;
+  underglow.material.opacity += (ugOn - underglow.material.opacity) * Math.min(1, dt * 10);
   underglow.visible = underglow.material.opacity > 0.02;
   // Auto quality: average fps over the first 4 s of racing; under 40 drops to low for good.
   if (HIGH && !QP && state === "race" && fpsT < 4) { fpsT += dt; fpsN++; if (fpsT >= 4 && fpsN / fpsT < 40) setLow(); }
   blob.position.set(run.x, carY + 0.15, run.z); blob.rotation.z = -run.a;
-  flame.visible = run.boost > 0; if (flame.visible) { flame.scale.set(0.55, 0.45 + Math.random() * 0.35, 0.55); flame.material.color.set(run.boost > 1 ? GLOW : "#ffb030"); }
+  flame.visible = run.boost > 0; if (flame.visible) { flame.scale.set(0.55, 0.45 + Math.random() * 0.35, 0.55); flame.material.color.set(flameCols()[run.boost > 1 ? 1 : 0]); }
   // drift smoke and spark colour by charge (blue → yellow → pink)
   const spd = speedOf(run), ca = Math.cos(run.a), sa = Math.sin(run.a);
   if (state === "race" && (run.drifting || (run.grass && spd > 20)) && Math.random() < 0.7) {
@@ -1450,7 +1500,7 @@ function drawCar(dt) {
   if (state === "race" && !run.grass && (run.drifting || Math.abs(run.vl) > 9)) {
     for (const k of [0, 1]) { const side = k ? 1 : -1; skid(k, run.x - ca * 2.9 - sa * side * 2.8, run.z - sa * 2.9 + ca * side * 2.8, run.a, carY); }
   } else skidLast[0] = skidLast[1] = null;
-  if (run.boost > 0 && Math.random() < 0.6) puff(run.x - ca * 6.5, carY + 2, run.z - sa * 6.5, run.boost > 1 ? GLOW : "#ffb030", 1.6, 0.25, -ca * 8, 1, -sa * 8, true);
+  if (run.boost > 0 && Math.random() < 0.6) puff(run.x - ca * 6.5, carY + 2, run.z - sa * 6.5, flameCols()[run.boost > 1 ? 1 : 0], 1.6, 0.25, -ca * 8, 1, -sa * 8, true);
   for (const p of puffs) {
     if (p.life <= 0) continue;
     p.t += dt; if (p.t >= p.life) { p.life = 0; p.s.visible = false; continue; }
