@@ -117,7 +117,13 @@ export const QUICKNODE_DAS_URL: string = '';
 // 2026-11-06: off — the key was the bot's and readable in the app (H6).
 export const ALCHEMY_DAS_URL: string = '';
 export const HELIUS_RPC_URL = RPC_PROXY_URL;
-export const SOLANA_RPC_URL = 'https://api.mainnet-beta.solana.com';
+// 2026-11-24: plain reads (portfolio, currency picker, transfer-hook check) go through the proxy too.
+// The public endpoint took 0.4–1.2 s a call (proxy ~0.2 s), rate-limits per IP (carrier NAT shares
+// IPs), and answers 403 to any request with a browser Origin — every one of these calls failed on
+// onlymonkes.app. PUBLIC_RPC_URL stays for the deep on-chain cNFT fallback (thousands of calls the
+// proxy's 120/min limit can't take, and a quota that's independent of Helius).
+export const SOLANA_RPC_URL = RPC_PROXY_URL;
+export const PUBLIC_RPC_URL = 'https://api.mainnet-beta.solana.com';
 
 // MonkeLedger — self-hosted Saga Monkes cNFT Merkle-proof indexer (own VPS process, own
 // Helius key, isolated from the trading bot — see MonkeLedger repo for why). Primary source
