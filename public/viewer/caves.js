@@ -394,7 +394,7 @@ const keys = new Set();
 const touch = { mx: 0, my: 0, turn: 0, fire: false };
 const isTouch = matchMedia("(pointer: coarse)").matches;
 if (!isTouch) document.body.classList.add("desktop");
-document.getElementById("help").textContent = isTouch ? "Left stick: move · drag right side: turn · FIRE · MAP" : "WASD move · mouse / ← → turn · click or space: fire · M map · click to lock the mouse · or use a controller";
+document.getElementById("help").textContent = isTouch ? "Left thumb anywhere: move · drag right side or FIRE: turn · hold FIRE to shoot · MAP" : "WASD move · mouse / ← → turn · click or space: fire · M map · click to lock the mouse · or use a controller";
 addEventListener("keydown", (e) => { keys.add(e.code); if (e.code === "Space") e.preventDefault(); unlockAudio(); });
 addEventListener("keyup", (e) => keys.delete(e.code));
 view.addEventListener("click", () => { unlockAudio(); if (!isTouch && document.pointerLockElement !== view) view.requestPointerLock?.(); });
@@ -432,35 +432,69 @@ function rumble(ms, strength) {
 addEventListener("gamepadconnected", () => { if (state === "play") { say("Controller connected"); setTimeout(() => { if (state === "play") say(""); }, 1400); } });
 addEventListener("mouseup", () => { if (!isTouch) touch.fire = false; });
 
-const pad = document.getElementById("pad"), knob = document.getElementById("knob");
-let padId = null;
-pad.addEventListener("pointerdown", (e) => { padId = e.pointerId; pad.setPointerCapture(e.pointerId); movePad(e); unlockAudio(); });
-pad.addEventListener("pointermove", (e) => { if (e.pointerId === padId) movePad(e); });
-const endPad = () => { padId = null; touch.mx = touch.my = 0; knob.style.transform = ""; };
-pad.addEventListener("pointerup", endPad); pad.addEventListener("pointercancel", endPad);
+// ── Phone controls (2026-11-24 rework, owner: "touch aiming and turning is tough") ──
+// Input-side only: the game still gets the same [forward, strafe, turn] per tick, so
+// replays and the rules are untouched.
+// Move: a floating stick. Put the left thumb down anywhere on the left half and the
+// stick centres under it (no hunting for a fixed circle); a small dead zone stops a
+// resting thumb creeping, and it springs home when the thumb lifts.
+const pad = document.getElementById("pad"), knob = document.getElementById("knob"), moveZone = document.getElementById("movezone");
+const STICK_DEAD = 0.14;
+let padId = null, padCx = 0, padCy = 0;
+function startPad(e, float) {
+  padId = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); unlockAudio();
+  const r = pad.getBoundingClientRect();
+  if (float) {
+    const R = r.width / 2;
+    const x = Math.max(R + 6, Math.min(innerWidth / 2 - R, e.clientX)), y = Math.max(R + 60, Math.min(innerHeight - R - 6, e.clientY));
+    pad.style.left = `${x - R}px`; pad.style.top = `${y - R}px`; pad.style.bottom = "auto"; pad.classList.add("live");
+    padCx = x; padCy = y;
+  } else { padCx = r.left + r.width / 2; padCy = r.top + r.height / 2; }
+  movePad(e);
+}
+for (const [el, float] of [[pad, false], [moveZone, true]]) {
+  el.addEventListener("pointerdown", (e) => { if (padId === null) startPad(e, float); });
+  el.addEventListener("pointermove", (e) => { if (e.pointerId === padId) movePad(e); });
+  el.addEventListener("pointerup", (e) => { if (e.pointerId === padId) endPad(); });
+  el.addEventListener("pointercancel", (e) => { if (e.pointerId === padId) endPad(); });
+}
+function endPad() { padId = null; touch.mx = touch.my = 0; knob.style.transform = ""; pad.style.left = pad.style.top = pad.style.bottom = ""; pad.classList.remove("live"); }
 function movePad(e) {
-  const r = pad.getBoundingClientRect(), R = r.width / 2;
-  let x = e.clientX - r.left - R, y = e.clientY - r.top - R;
+  const R = pad.offsetWidth / 2;
+  let x = e.clientX - padCx, y = e.clientY - padCy;
   const m = Math.hypot(x, y); if (m > R) { x *= R / m; y *= R / m; }
   knob.style.transform = `translate(${x}px, ${y}px)`;
-  touch.mx = x / R; touch.my = y / R;
+  const n = Math.min(1, m / R), k = n < STICK_DEAD ? 0 : (n - STICK_DEAD) / (1 - STICK_DEAD) / (n || 1);
+  touch.mx = (x / R) * k; touch.my = (y / R) * k;
+}
+// Turn: drag on the right half OR on FIRE itself (so the right thumb can shoot and aim
+// at once). Slow drags are fine aim; fast flicks turn further (an acceleration curve,
+// like mobile shooters), so a small careful drag no longer overshoots and a quick
+// swipe can still spin round. Slower while the crosshair is on an enemy (aim assist).
+const TURN_BASE = 0.0052, TURN_ACCEL = 1.4, TURN_MAXK = 2.4; // rad/px, extra per px/ms, cap
+const drags = new Map(); // pointerId → { x, t }
+function startDrag(e) { drags.set(e.pointerId, { x: e.clientX, t: e.timeStamp }); }
+function dragTurn(e) {
+  const d = drags.get(e.pointerId); if (!d) return;
+  const dx = e.clientX - d.x, ms = Math.max(4, e.timeStamp - d.t);
+  d.x = e.clientX; d.t = e.timeStamp;
+  if (!dx) return;
+  const speed = Math.abs(dx) / ms, k = Math.min(TURN_MAXK, 1 + Math.max(0, speed - 0.25) * TURN_ACCEL);
+  const sticky = settings.assist && assistTarget(0.07, 14) ? 0.55 : 1;
+  pendTurn += dx * TURN_BASE * k * settings.sens * sticky;
 }
 const turnEl = document.getElementById("turn");
-let turnId = null, turnX = 0;
-turnEl.addEventListener("pointerdown", (e) => { turnId = e.pointerId; turnX = e.clientX; turnEl.setPointerCapture(e.pointerId); });
-// Drag to turn, scaled by the turn-speed setting; slower while the crosshair is on an
-// enemy (aim assist) so a swipe doesn't skate past it.
-turnEl.addEventListener("pointermove", (e) => {
-  if (e.pointerId !== turnId) return;
-  const sticky = settings.assist && assistTarget(0.07, 14) ? 0.55 : 1;
-  pendTurn += (e.clientX - turnX) * 0.008 * settings.sens * sticky; turnX = e.clientX;
-});
-const endTurn = () => { turnId = null; };
+let turnId = null;
+turnEl.addEventListener("pointerdown", (e) => { turnId = e.pointerId; turnEl.setPointerCapture(e.pointerId); startDrag(e); });
+turnEl.addEventListener("pointermove", (e) => { if (e.pointerId === turnId) dragTurn(e); });
+const endTurn = (e) => { drags.delete(e.pointerId); if (e.pointerId === turnId) turnId = null; };
 turnEl.addEventListener("pointerup", endTurn); turnEl.addEventListener("pointercancel", endTurn);
 const fireEl = document.getElementById("fire");
-fireEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); touch.fire = true; unlockAudio(); });
-fireEl.addEventListener("pointerup", () => { touch.fire = false; });
-fireEl.addEventListener("pointercancel", () => { touch.fire = false; });
+let fireId = null;
+fireEl.addEventListener("pointerdown", (e) => { e.stopPropagation(); fireId = e.pointerId; fireEl.setPointerCapture(e.pointerId); startDrag(e); touch.fire = true; fireEl.classList.add("down"); unlockAudio(); });
+fireEl.addEventListener("pointermove", (e) => { if (e.pointerId === fireId) dragTurn(e); });
+const endFire = (e) => { drags.delete(e.pointerId); if (e.pointerId === fireId) { fireId = null; touch.fire = false; fireEl.classList.remove("down"); } };
+fireEl.addEventListener("pointerup", endFire); fireEl.addEventListener("pointercancel", endFire);
 
 
 // ── Sound: tiny synth, no files ──
