@@ -776,8 +776,13 @@ const KART = {
   kart_gear_goggles: { slot: "gear", name: "Aviator goggles", gear: "goggles" },
   kart_gear_crown: { slot: "gear", name: "Gold crown", gear: "crown" },
   kart_gear_cowboy: { slot: "gear", name: "Cowboy hat", gear: "cowboy" },
+  // Garage phase 3 (2026-11-24): finish moves — played when you cross the line.
+  kart_finish_confetti: { slot: "finish", name: "Confetti pop", fin: "confetti" },
+  kart_finish_fireworks: { slot: "finish", name: "Fireworks", fin: "fireworks" },
+  kart_finish_bananas: { slot: "finish", name: "Banana rain", fin: "bananas" },
+  kart_finish_donut: { slot: "finish", name: "Victory donut", fin: "donut" },
 };
-const SLOTS = ["paint", "body", "wheels", "gear", "flame", "glow", "trail", "horn"];
+const SLOTS = ["paint", "body", "wheels", "gear", "flame", "glow", "trail", "horn", "finish", "sets"];
 // Paint jobs: one small canvas pattern each, laid over the body panels (the hull material).
 const PAINT_TEX = {};
 function paintTex(kind) {
@@ -1284,11 +1289,22 @@ function cupBoardCard() {
 // Garage: pick a look per slot from what you own; buying happens in the app (bananas live there).
 // One slot per tab (phase 1 made six slots — the old all-in-one card ran off a phone screen).
 let garageTab = "paint";
+function setsGrid() {
+  const sets = garage.sets || [];
+  if (!sets.length) return `<div class="dim" style="margin:10px 0">Sets open in the OnlyMonkes app</div>`;
+  return `<div style="display:grid;gap:6px;margin:8px 0">${sets.map((st) => {
+    const miss = st.pieces.filter((id) => !garage.owned.includes(id));
+    const names = st.pieces.map((id) => `${garage.owned.includes(id) ? "✓ " : ""}${esc(KART[id].name)}`).join(" · ");
+    const price = !miss.length ? "all yours" : miss.length < 2 ? "buy the last piece on its tab" : `${st.bananas} 🍌${st.usd ? ` + $${st.usd}` : ""} <span class="tag" style="font-size:10px;padding:0 4px">${Math.round((garage.setOff || 0) * 100)}% OFF</span>`;
+    const act = miss.length >= 2 ? `buyset::${st.id}` : `wearset::${st.id}`;
+    return `<button data-act="${act}" style="margin:0;padding:8px 6px;font-size:13px;line-height:1.3;text-align:left"><b>${esc(st.name)}</b>${!miss.length ? " — tap to wear all" : ""}<br><span class="dim" style="font-size:11px">${names}</span><br><span style="font-size:11px">${price}</span></button>`;
+  }).join("")}</div>`;
+}
 function garageCard(tab = garageTab) {
   state = "garage"; garageTab = SLOTS.includes(tab) ? tab : "paint";
   const tabs = `<div class="row" style="flex-wrap:wrap;gap:4px">${SLOTS.map((sl) => `<button data-act="tab:${sl}" ${sl === garageTab ? 'class="go"' : ""} style="padding:6px 9px;font-size:12px">${sl.toUpperCase()}</button>`).join("")}</div>`;
   const items = Object.entries(KART).filter(([, v]) => v.slot === garageTab);
-  const grid = `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0">${[[null, { name: "Stock" }], ...items].map(([id, v]) => {
+  const grid = garageTab === "sets" ? setsGrid() : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0">${[[null, { name: "Stock" }], ...items].map(([id, v]) => {
     const own = !id || garage.owned.includes(id), on = (id ? worn(garageTab) === id : !worn(garageTab));
     const price = id && garage.prices[id] ? `<br><span class="dim" style="font-size:11px">${garage.prices[id]} 🍌${garage.usd ? ` + $${garage.usd}` : ""}</span>` : "";
     return `<button data-act="${own ? "wear" : "buy"}:${garageTab}:${id || ""}" ${on ? 'class="go"' : ""} style="margin:0;padding:8px 6px;font-size:13px;line-height:1.25">${esc(v.name)}${own ? (on ? " ✓" : "") : price}</button>`;
@@ -1301,6 +1317,8 @@ function garageCard(tab = garageTab) {
     if (what === "tab") garageCard(slot);
     else if (what === "wear") { if (id) kit[slot] = id; else delete kit[slot]; store.set("rc:kit", JSON.stringify(kit)); applyKit(); if (slot === "horn" && id) sfx.horn(id); garageCard(); }
     else if (what === "buy") { if (garage.canBuy) { post({ event: "buy", item: id, name: KART[id]?.name }); toast(garage.usd ? "PICK A CURRENCY" : "BUYING…"); } else toast("Buy on your phone"); }
+    else if (what === "buyset") { if (garage.canBuy) { post({ event: "buySet", set: id }); toast("PICK A CURRENCY"); } else toast("Buy on your phone"); }
+    else if (what === "wearset") { const st = (garage.sets || []).find((x) => x.id === id); if (st && st.pieces.every((p) => garage.owned.includes(p))) { for (const p of st.pieces) kit[KART[p].slot] = p; store.set("rc:kit", JSON.stringify(kit)); applyKit(); toast("WEARING", st.name); } garageCard(); }
     else title();
   });
 }
@@ -1354,8 +1372,37 @@ function countdown() {
   }, GO_MS);
 }
 
+// ── Finish moves (garage phase 3): drawing only, after the race is over. ──
+let finFx = null;
+function startFinishMove() { const k = KART[worn("finish")]?.fin; finFx = k ? { k, t: 0, next: 0 } : null; }
+function tickFinishMove(dt) {
+  if (!finFx || !run) return;
+  const f = finFx; f.t += dt; if (f.t > 4.5) { finFx = null; donutYaw = 0; return; }
+  const x = run.x, z = run.z, y = carY, rnd = Math.random;
+  if (f.k === "confetti") {
+    if (f.t < 0.15) for (let i = 0; i < 40; i++) puff(x, y + 3, z, `hsl(${(rnd() * 360) | 0},95%,60%)`, 0.5 + rnd() * 0.4, 1.6 + rnd(), (rnd() - 0.5) * 22, 8 + rnd() * 12, (rnd() - 0.5) * 22, true);
+  } else if (f.k === "fireworks") {
+    if (f.t >= f.next && f.t < 3.2) {
+      f.next = f.t + 0.55;
+      // in front of the kart, where the chase camera looks
+      const ca = Math.cos(run.a), sa = Math.sin(run.a), ahead = 18 + rnd() * 14, side = (rnd() - 0.5) * 16;
+      const bx = x + ca * ahead - sa * side, bz = z + sa * ahead + ca * side, by = y + 9 + rnd() * 6, hue = (rnd() * 360) | 0;
+      for (let i = 0; i < 26; i++) { const a = (i / 26) * Math.PI * 2, e = (rnd() - 0.3) * 1.4; puff(bx, by, bz, `hsl(${hue},100%,${48 + rnd() * 12}%)`, 1.2, 1.4, Math.cos(a) * 11, e * 9, Math.sin(a) * 11, true); }
+      sfx.beep(false);
+    }
+  } else if (f.k === "bananas") {
+    if (f.t < 3) for (let i = 0; i < 3; i++) {
+      const ca = Math.cos(run.a), sa = Math.sin(run.a), ahead = rnd() * 22 - 2, side = (rnd() - 0.5) * 20;
+      puff(x + ca * ahead - sa * side, y + 11 + rnd() * 4, z + sa * ahead + ca * side, rnd() < 0.85 ? "#ffcc00" : "#7a5410", 1.5 + rnd() * 0.6, 1.1, 0, -11 - rnd() * 4, 0, false);
+    }
+  } else if (f.k === "donut") {
+    donutYaw = f.t < 2.6 ? f.t * 7 : donutYaw;
+    if (f.t < 2.6 && rnd() < 0.8) puff(x + (rnd() - 0.5) * 4, y + 0.8, z + (rnd() - 0.5) * 4, "#e8e8e8", 2 + rnd() * 1.5, 0.9, (rnd() - 0.5) * 4, 2.5, (rnd() - 0.5) * 4);
+  }
+}
+let donutYaw = 0;
 function finish(ms) {
-  state = "done"; showPads();
+  state = "done"; showPads(); startFinishMove();
   const lapBest = Math.min(...run.laps), isBest = !best || ms < best;
   if (isBest) { best = ms; store.set(K.best, String(ms)); splits = run.cpTimes.slice(); store.set(K.splits, JSON.stringify(splits)); }
   if (!bestLap || lapBest < bestLap) { bestLap = lapBest; store.set(K.lap, String(lapBest)); }
@@ -1370,7 +1417,7 @@ function finish(ms) {
     <div id="board"></div>
     ${DEMO ? `<div class="dim">Daily track, leaderboard and bananas for Saga Monke holders<br>${GET_APP}</div>` : ""}
     <div class="row"><button class="go" data-act="again">RACE AGAIN</button></div>
-  `, (act) => { if (act === "again") countdown(); }); if (lastReply) showBoard(lastReply); }, 1400);
+  `, (act) => { if (act === "again") countdown(); }); if (lastReply) showBoard(lastReply); }, finFx ? 2400 : 1400);
 }
 
 function finishCupLeg(ms, isBest, lapBest) {
@@ -1390,7 +1437,7 @@ function finishCupLeg(ms, isBest, lapBest) {
     <div id="board"></div>
     ${DEMO && last ? `<div class="dim">The cup board and prizes are for Saga Monke holders<br>${GET_APP}</div>` : ""}
     <div class="row">${last ? `<button class="go" data-act="again">NEW CUP RUN</button><button data-act="daily">DAILY</button>` : `<button class="go" data-act="next">NEXT TRACK</button><button data-act="again">RESTART CUP</button>`}</div>
-  `, (act) => { if (act === "next") location.href = cupUrl(LEG + 1); else if (act === "daily") location.href = dailyUrl(); else location.href = cupUrl(1); }); if (lastReply) showBoard(lastReply); }, 1400);
+  `, (act) => { if (act === "next") location.href = cupUrl(LEG + 1); else if (act === "daily") location.href = dailyUrl(); else location.href = cupUrl(1); }); if (lastReply) showBoard(lastReply); }, finFx ? 2400 : 1400);
 }
 
 // Daily board: the app sends the race (worker racer.ts) and hands back
@@ -1419,8 +1466,12 @@ if (inApp) {
     if (d?.type === "racerRun" && d.ok && Array.isArray(d.top) && d.day === COURSE) showBoard(d);
     if (d?.type === "racerCup" && d.ok && Array.isArray(d.top) && d.week === CUP && LEG === CUP_TRACKS) showBoard(d);
     if (d?.type === "racerGarage" && Array.isArray(d.owned)) {
-      garage = { owned: d.owned.filter((id) => typeof id === "string" && KART[id]), balance: Number.isFinite(d.balance) ? d.balance : null, prices: d.prices && typeof d.prices === "object" ? d.prices : {}, usd: Number.isFinite(d.usd) && d.usd > 0 ? d.usd : 0, skrOff: Number.isFinite(d.skrOff) ? Math.max(0, Math.min(0.5, d.skrOff)) : 0, canBuy: !!d.canBuy };
+      garage = { owned: d.owned.filter((id) => typeof id === "string" && KART[id]), balance: Number.isFinite(d.balance) ? d.balance : null, prices: d.prices && typeof d.prices === "object" ? d.prices : {}, usd: Number.isFinite(d.usd) && d.usd > 0 ? d.usd : 0, skrOff: Number.isFinite(d.skrOff) ? Math.max(0, Math.min(0.5, d.skrOff)) : 0, canBuy: !!d.canBuy,
+        setOff: Number.isFinite(d.setOff) ? Math.max(0, Math.min(0.5, d.setOff)) : 0,
+        sets: Array.isArray(d.sets) ? d.sets.filter((st) => st && typeof st.id === "string" && typeof st.name === "string" && Array.isArray(st.pieces) && st.pieces.length && st.pieces.every((id) => KART[id]))
+          .map((st) => ({ id: st.id.slice(0, 40), name: st.name.slice(0, 40), pieces: st.pieces, bananas: Number.isFinite(st.bananas) ? st.bananas : 0, usd: Number.isFinite(st.usd) ? st.usd : 0 })) : [] };
       if (d.bought && KART[d.bought]) { kit[KART[d.bought].slot] = d.bought; store.set("rc:kit", JSON.stringify(kit)); toast("BOUGHT", KART[d.bought].name); }
+      if (d.boughtSet) { const st = garage.sets.find((x) => x.id === d.boughtSet); if (st) { for (const p of st.pieces) if (garage.owned.includes(p)) kit[KART[p].slot] = p; store.set("rc:kit", JSON.stringify(kit)); toast("BOUGHT", st.name); } }
       if (d.error) toast(String(d.error).slice(0, 40));
       applyKit(); if (state === "garage") garageCard();
     }
@@ -1549,7 +1600,7 @@ function drawCar(dt) {
     const pt = spring("pitch", Math.max(-0.07, Math.min(0.07, lonA * 0.0007)), dt, 110, 13);
     if (run.grass && speedOf(run) > 15 && Math.random() < 0.25) sus.heave[1] += (Math.random() - 0.3) * 3;
     const hv = spring("heave", 0, dt, 160, 11);
-    car.chassis.rotation.set(r, 0, pt, "YXZ");
+    car.chassis.rotation.set(r, donutYaw, pt, "YXZ");
     // body kits: monster/hover sit higher; the hover kit bobs and its pads pulse; rocket flames show on boost
     hoverT += dt;
     car.chassis.position.y = hv + chassisLift + (bodyKind === "hover" ? Math.sin(hoverT * 3) * 0.15 : 0);
@@ -1595,6 +1646,7 @@ function drawCar(dt) {
     for (const k of [0, 1]) { const side = k ? 1 : -1; skid(k, run.x - ca * 2.9 - sa * side * 2.8, run.z - sa * 2.9 + ca * side * 2.8, run.a, carY); }
   } else skidLast[0] = skidLast[1] = null;
   if (run.boost > 0 && Math.random() < 0.6) puff(run.x - ca * 6.5, carY + 2, run.z - sa * 6.5, flameCols()[run.boost > 1 ? 1 : 0], 1.6, 0.25, -ca * 8, 1, -sa * 8, true);
+  if (state === "done") tickFinishMove(dt); else if (finFx) { finFx = null; donutYaw = 0; }
   for (const p of puffs) {
     if (p.life <= 0) continue;
     p.t += dt; if (p.t >= p.life) { p.life = 0; p.s.visible = false; continue; }
@@ -1617,4 +1669,4 @@ $("loading").remove();
 title();
 requestAnimationFrame(frame);
 if (AUTO) setTimeout(() => card.querySelector("button.go")?.click(), 600);
-if (params.has("debug")) window.__rc = { get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river };
+if (params.has("debug")) window.__rc = { get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; } };
