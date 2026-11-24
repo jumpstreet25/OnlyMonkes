@@ -765,8 +765,19 @@ const KART = {
   kart_glow_pink: { slot: "glow", name: "Pink glow", c: "#ff4fd8" },
   kart_glow_cyan: { slot: "glow", name: "Cyan glow", c: "#2ee6ff" },
   kart_glow_solana: { slot: "glow", name: "Solana glow", c: "solana" },
+  // Garage phase 2 (2026-11-24): body kits on the frame and gear on the driver's head. Looks only —
+  // the physics footprint never changes (hover/monster only move the drawing).
+  kart_body_wings: { slot: "body", name: "Race wings", kit: "wings" },
+  kart_body_cage: { slot: "body", name: "Roll cage", kit: "cage" },
+  kart_body_rocket: { slot: "body", name: "Banana rockets", kit: "rocket" },
+  kart_body_monster: { slot: "body", name: "Monster tires", kit: "monster" },
+  kart_body_hover: { slot: "body", name: "Hover kit", kit: "hover" },
+  kart_gear_helmet: { slot: "gear", name: "Race helmet", gear: "helmet" },
+  kart_gear_goggles: { slot: "gear", name: "Aviator goggles", gear: "goggles" },
+  kart_gear_crown: { slot: "gear", name: "Gold crown", gear: "crown" },
+  kart_gear_cowboy: { slot: "gear", name: "Cowboy hat", gear: "cowboy" },
 };
-const SLOTS = ["paint", "wheels", "flame", "glow", "trail", "horn"];
+const SLOTS = ["paint", "body", "wheels", "gear", "flame", "glow", "trail", "horn"];
 // Paint jobs: one small canvas pattern each, laid over the body panels (the hull material).
 const PAINT_TEX = {};
 function paintTex(kind) {
@@ -805,6 +816,81 @@ function applyKit() {
   const hornBtn = document.getElementById("horn"); if (hornBtn) hornBtn.hidden = !worn("horn");
   const pj = KART[worn("paint")];
   car.hull.map = pj ? paintTex(pj.paint) : null; car.hull.color.set(pj ? 0xffffff : HULL); car.hull.needsUpdate = true;
+  applyBody(); applyGear();
+}
+// ── Body kits (phase 2) ── chassis-local: x forward, y up, z sideways.
+let bodyGroup = null, bodyKind = null, chassisLift = 0, hoverT = 0;
+function applyBody() {
+  const k = KART[worn("body")]?.kit ?? null;
+  if (k === bodyKind) return;
+  bodyKind = k;
+  if (bodyGroup) { car.chassis.remove(bodyGroup); bodyGroup = null; }
+  chassisLift = 0;
+  for (const wh of car.wheels) { wh.pivot.visible = true; wh.pivot.scale.setScalar(1); wh.pivot.position.y = wh.r0 ?? (wh.r0 = wh.pivot.position.y); }
+  if (!k) return;
+  const g = new THREE.Group(), lam = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+  const steel = lam(0x9aa0a8), dark = lam(0x18181c), box = (w, h, d, m, x, y, z, rz = 0) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.rotation.z = rz; o.castShadow = true; g.add(o); return o; };
+  const tube = (len, m, x, y, z, rx = 0, rz = 0) => { const o = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.14, len, 6), m); o.position.set(x, y, z); o.rotation.set(rx, 0, rz); o.castShadow = true; g.add(o); return o; };
+  if (k === "wings") {
+    box(0.9, 0.14, 5.6, car.hull, 4.95, 0.75, 0); for (const z of [-2.7, 2.7]) box(1.1, 0.6, 0.12, dark, 4.95, 0.95, z);
+    for (const z of [-1.3, 1.3]) box(0.25, 1.9, 0.25, dark, -4.4, 2.0, z);
+    box(1.5, 0.16, 5.2, car.hull, -4.5, 3.0, 0, 0.12); for (const z of [-2.6, 2.6]) box(1.7, 0.9, 0.12, dark, -4.5, 3.0, z);
+  } else if (k === "cage") {
+    for (const z of [-1.3, 1.3]) { tube(3.6, steel, -1.95, 2.8, z); tube(3.4, steel, -0.4, 3.35, z, 0, -1.0); }
+    tube(2.6, steel, -1.95, 4.6, 0, Math.PI / 2); tube(2.6, steel, 1.0, 2.05, 0, Math.PI / 2);
+  } else if (k === "rocket") {
+    const ban = lam(0xffd23f), tip = lam(0x6b4a12), fire = new THREE.MeshBasicMaterial({ color: 0xff8a1a });
+    for (const sg of [-1, 1]) {
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.45, 4.2, 10), ban); body.rotation.z = Math.PI / 2 + 0.06 * sg; body.position.set(-0.2, 1.7, sg * 2.2); body.castShadow = true; g.add(body);
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.1, 10), tip); nose.rotation.z = -Math.PI / 2; nose.position.set(2.4, 1.72, sg * 2.2); g.add(nose);
+      const nz = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.5, 0.5, 10), dark); nz.rotation.z = Math.PI / 2; nz.position.set(-2.5, 1.7, sg * 2.2); g.add(nz);
+      const fl = new THREE.Mesh(new THREE.ConeGeometry(0.32, 1.4, 8), fire); fl.rotation.z = Math.PI / 2; fl.position.set(-3.3, 1.7, sg * 2.2); fl.userData.rocketFlame = true; g.add(fl);
+    }
+  } else if (k === "monster") {
+    chassisLift = 0.9;
+    for (const wh of car.wheels) { wh.pivot.scale.setScalar(1.45); wh.pivot.position.y = wh.r0 * 1.45; }
+    for (const z of [-1.9, 1.9]) for (const x of [3.0, -2.85]) tube(1.4, steel, x, 1.2, z);
+  } else if (k === "hover") {
+    chassisLift = 0.7;
+    for (const wh of car.wheels) wh.pivot.visible = false;
+    const pad = new THREE.MeshBasicMaterial({ color: GLOW }), ring = lam(0x2a2a30);
+    for (const wh of car.wheels) {
+      const p = wh.pivot.position, r = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.05, 0.4, 14), ring); r.position.set(p.x, 0.6, p.z); g.add(r);
+      const d = new THREE.Mesh(new THREE.CylinderGeometry(1.08, 0.8, 0.28, 14), pad); d.position.set(p.x, 0.28, p.z); d.userData.hoverPad = true; g.add(d);
+    }
+  }
+  bodyGroup = g; car.chassis.add(g);
+}
+// ── Driver gear (phase 2) ── seat-local: +z is the monke's face, y up from the seat; sized from the head.
+let gearGroup = null, gearKind = null;
+function applyGear() {
+  if (!driver?.seat || !driver.dims) return;
+  const k = KART[worn("gear")]?.gear ?? null;
+  if (k === gearKind && (k === null || gearGroup)) return;
+  gearKind = k;
+  if (gearGroup) { driver.seat.remove(gearGroup); gearGroup = null; }
+  if (!k) return;
+  const { W, H, D } = driver.dims, g = new THREE.Group(), lam = (c) => new THREE.MeshLambertMaterial({ color: c, flatShading: true });
+  const box = (w, h, d, m, x, y, z) => { const o = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); o.position.set(x, y, z); o.castShadow = true; g.add(o); return o; };
+  if (k === "helmet") {
+    box(W * 1.08, H * 0.32, D * 1.08, lam(HULL), 0, H * 0.86, 0);
+    box(W * 0.9, H * 0.1, 0.12, new THREE.MeshBasicMaterial({ color: GLOW }), 0, H * 0.74, D * 0.55);
+    box(W * 1.1, H * 0.05, D * 1.1, lam(TRIM), 0, H * 0.71, 0);
+  } else if (k === "goggles") {
+    box(W * 1.04, H * 0.07, D * 1.04, lam(0x3a2a1a), 0, H * 0.7, 0);
+    for (const sx of [-1, 1]) { box(W * 0.3, H * 0.16, 0.18, lam(0x7a5a2a), sx * W * 0.22, H * 0.7, D * 0.53); box(W * 0.22, H * 0.11, 0.06, new THREE.MeshBasicMaterial({ color: 0x9be7ff }), sx * W * 0.22, H * 0.7, D * 0.62); }
+  } else if (k === "crown") {
+    const gold = lam(0xffc531), gem = new THREE.MeshBasicMaterial({ color: 0xff3a5a });
+    box(W * 0.62, H * 0.1, D * 0.62, gold, 0, H + H * 0.03, 0);
+    for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 1]]) box(W * 0.12, H * 0.14, W * 0.12, gold, x * W * 0.25, H + H * 0.14, z * D * 0.25);
+    box(W * 0.1, W * 0.1, 0.06, gem, 0, H + H * 0.03, D * 0.32);
+  } else if (k === "cowboy") {
+    const hat = lam(0x8a5a2b);
+    box(W * 1.7, H * 0.05, D * 1.7, hat, 0, H * 0.97, 0);
+    box(W * 0.8, H * 0.26, D * 0.8, hat, 0, H * 1.12, 0);
+    box(W * 0.82, H * 0.05, D * 0.82, lam(0x2a1a0e), 0, H * 1.02, 0);
+  }
+  gearGroup = g; driver.seat.add(g);
 }
 /** Boost flame colours: [normal boost, super boost] — the worn flame, else the stock orange + the monke's shot colour. */
 const flameCols = () => { const f = KART[worn("flame")]; return f ? f.c : ["#ffb030", GLOW]; };
@@ -831,9 +917,10 @@ loadImage(imageFor(n)).then(readGrid).then((grid) => {
   const c = box.getCenter(new THREE.Vector3());
   driver.root.position.set(-c.x * s, -box.min.y * s, -c.z * s);
   seat.rotation.y = Math.PI / 2; seat.position.set(-0.9, 1.2, 0); // sitting low in the kart's bucket seat
-  driver.seat = seat;
+  driver.seat = seat; driver.dims = { W: size.x * s, H: size.y * s, D: size.z * s };
   driver.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   car.chassis.add(seat);
+  gearKind = undefined; applyGear();
 }).catch(() => {});
 
 // ── Particles: drift smoke + sparks ──
@@ -1462,7 +1549,14 @@ function drawCar(dt) {
     const pt = spring("pitch", Math.max(-0.07, Math.min(0.07, lonA * 0.0007)), dt, 110, 13);
     if (run.grass && speedOf(run) > 15 && Math.random() < 0.25) sus.heave[1] += (Math.random() - 0.3) * 3;
     const hv = spring("heave", 0, dt, 160, 11);
-    car.chassis.rotation.set(r, 0, pt, "YXZ"); car.chassis.position.y = hv;
+    car.chassis.rotation.set(r, 0, pt, "YXZ");
+    // body kits: monster/hover sit higher; the hover kit bobs and its pads pulse; rocket flames show on boost
+    hoverT += dt;
+    car.chassis.position.y = hv + chassisLift + (bodyKind === "hover" ? Math.sin(hoverT * 3) * 0.15 : 0);
+    if (bodyGroup) for (const o of bodyGroup.children) {
+      if (o.userData.rocketFlame) { o.visible = run.boost > 0; if (o.visible) o.scale.set(1, 0.7 + Math.random() * 0.6, 1); }
+      if (o.userData.hoverPad) o.material.color.set(GLOW).multiplyScalar(0.75 + 0.25 * Math.sin(hoverT * 8));
+    }
     lean += (Math.max(-0.25, Math.min(0.25, latA * 0.004)) - lean) * Math.min(1, dt * 6);
     if (driver?.seat) driver.seat.rotation.z = -lean * 0.6;
   }
