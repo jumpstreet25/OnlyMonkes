@@ -5,6 +5,8 @@
  * Hidden unless config/racer.json lets this user in. A finished daily race
  * ({ type: "racer", event: "clear" }) goes to the daily board + bananas
  * (src/lib/racer/run.ts); the reply comes back to the page as { type: "racerRun", ... }.
+ * A finished weekly cup ({ event: "cup" }) → { type: "racerCup" }; the garage asks
+ * ({ event: "garage" | "buy" }) → { type: "racerGarage", owned, balance, prices }.
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -16,7 +18,7 @@ import { FONTS, THEME } from "@/lib/constants";
 import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { getRacerConfig, racerVisible } from "@/lib/racer/config";
-import { submitRacerRun } from "@/lib/racer/run";
+import { buyKartItem, racerGarage, submitRacerCup, submitRacerRun } from "@/lib/racer/run";
 
 const GAME_URL = Platform.OS === "web" ? "/viewer/racer" : "https://onlymonkes.app/viewer/racer";
 
@@ -42,8 +44,12 @@ export default function RacerRoute() {
   const onMessage = useCallback((e: { nativeEvent: { data: string } }) => {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
-    if (d?.type !== "racer" || d.event !== "clear") return;
-    void submitRacerRun(d).then((r) => { if (r) web.current?.postMessage(JSON.stringify({ type: "racerRun", ...r })); });
+    if (d?.type !== "racer") return;
+    const reply = (m: unknown) => web.current?.postMessage(JSON.stringify(m));
+    if (d.event === "clear") void submitRacerRun(d).then((r) => { if (r) reply({ type: "racerRun", ...r }); });
+    else if (d.event === "cup") void submitRacerCup(d).then((r) => { if (r) reply({ type: "racerCup", ...r }); });
+    else if (d.event === "garage") void racerGarage().then(reply).catch(() => {});
+    else if (d.event === "buy") void buyKartItem(d.item).then(reply).catch(() => {});
   }, []);
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
@@ -59,6 +65,8 @@ export default function RacerRoute() {
           ref={web}
           source={{ uri }}
           onMessage={onMessage}
+          // marks our own WebView: the page treats anything else (wallet browsers too) as the demo
+          injectedJavaScriptBeforeContentLoaded="window.__ONLYMONKES_APP=1;true;"
           style={styles.viewer}
           bounces={false}
           overScrollMode="never"
