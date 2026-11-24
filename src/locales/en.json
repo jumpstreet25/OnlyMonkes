@@ -438,6 +438,11 @@
     "sendingEllipsis": "Sending…",
     "sendSkr": "Send {{amount}} $SKR  🐒",
     "monkeMeme": "MonkeMeme",
+    "monke3d": "3D Monke",
+    "monke3dBack": "Back",
+    "monkeCaves": "MonkeCaves",
+    "monkeRC": "MonkeKart",
+    "monkeCavesBack": "Back",
     "invite": "Invite",
     "linkedDevices": "Linked devices",
     "linkedDevicesDesc": "Phones and browsers signed in to your chat. Remove old ones."
@@ -603,6 +608,8 @@
     "join": "JOIN",
     "tapToOpen": "Tap to open",
     "editedLabel": "(edited)",
+    "showMore": "Show more",
+    "showLess": "Show less",
     "translatedFromSpanish": "🌐 Translated from Spanish — tap to see original",
     "translatedFromEnglish": "🌐 Translated from English — tap to see original",
     "showTranslation": "🌐 Show translation"
@@ -1003,7 +1010,7 @@
     "shareX": "Share to X",
     "shareMore": "More…",
     "shareText": "Made my MonkeMeme on @xOnlyMonkes 🐒 #SagaMonkes #OnlyMonkes",
-    "footnote": "Drawn by FLUX.2 [klein] on free GPUs — Hugging Face first, Cloudflare as backup.",
+    "footnote": "Your monke in Monke3D, drawn into the scene by FLUX.2 [klein] on free GPUs — Hugging Face first, Cloudflare as backup.",
     "err": {
       "empty": "Tell us what your monke is doing first.",
       "too_long": "Keep it to 140 characters.",
@@ -1014,7 +1021,9 @@
       "failed": "Couldn't draw that one. Try again.",
       "captureFailed": "Couldn't save the meme image. Try again.",
       "badNumber": "That's not a Saga Monke number (1–10014, burned monkes excluded).",
-      "pfpFailed": "Couldn't load that monke's art. Try again."
+      "pfpFailed": "Couldn't load that monke's art. Try again.",
+      "no3d": "This monke can't be shown in 3D yet. Pick it by number above.",
+      "snapFailed": "Couldn't build your 3D monke. Check your connection and reopen MonkeMeme."
     },
     "numberPlaceholder": "Any Monke # (e.g. 8930)",
     "loadNumber": "Load",
@@ -1022,6 +1031,11 @@
     "artOnly": "This monke is drawn straight from its own art — no trait board needed."
   },
   "invite": {
+    "liveTitle": "🎙️ MONKE LIVE INVITE",
+    "liveBody": "Live Avatar Room hangout, {{when}} your time. Share your card: it has your invite QR, and new holders who join with it count for your referrals.",
+    "liveShareText": "🎙️ Monke Live: Avatar Room hangout for Saga Monke holders, {{when}}. Join with my invite 🐒🍌",
+    "liveVoteClosed": "The Monke Live vote is closed",
+    "liveVoteNone": "No Monke Live vote right now",
     "title": "Invite friends",
     "intro": "Invite new Saga Monke holders. When one joins with your link, you get {{referrer}} bananas and they get {{newHolder}}.",
     "loading": "Getting your invite…",
@@ -1115,5 +1129,24 @@
       "NEEDS_WALLET": "Reconnect your wallet, then try again.",
       "NOT_RECOVERY_KEY": "Devices on this chat identity can only be removed with the wallet key that first set it up. Reconnect the wallet you first used OnlyMonkes with."
     }
+  },
+  "workspace": {
+    "closeTab": "Close {{name}}",
+    "resizeChat": "Drag to resize Main Chat",
+    "resizeMenu": "Drag to resize the menu"
+  },
+  "miniChat": {
+    "title": "Main Chat",
+    "open": "Open Main Chat, {{count}} new",
+    "close": "Minimise chat",
+    "move": "Move chat to another corner",
+    "placeholder": "Say something…",
+    "send": "Send",
+    "commandsInMain": "Commands work in the full Main Chat"
+  },
+  "pollBar": {
+    "open": "POLL OPEN",
+    "openMany": "{{count}} POLLS OPEN",
+    "vote": "Vote"
   }
 }

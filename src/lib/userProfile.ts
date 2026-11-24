@@ -241,8 +241,18 @@ export function getPersistedLocation(inboxId: string): string | undefined {
  * without waiting for each monke's original PROFILE_UPDATE broadcast.
  */
 export function applyLocationSync(
-  locs: Record<string, { u?: string; loc?: string; ni?: string }>,
+  locs: Record<string, { u?: string; loc?: string; ni?: string; x?: string; dn?: string; d?: number }>,
 ): number {
+  // 2026-11-13: the bot now sends one pin per holder wallet (d: 1). That list is the roster for
+  // MonkeGlobe and the 🌍 count, so every device shows the same holders: before, each device
+  // dropped duplicate inboxes only where it had seen that holder's own PROFILE_UPDATE, and a
+  // fresh browser counted 21 while a phone counted 19.
+  const ids = Object.entries(locs).filter(([id, v]) => id && v?.d === 1 && v.loc?.trim()).map(([id]) => id);
+  if (ids.length) {
+    _globeRoster = ids;
+    _syncDomains = new Map(Object.entries(locs).filter(([, v]) => v?.dn).map(([id, v]) => [id, String(v.dn)]));
+    AsyncStorage.setItem(AK_GLOBE_ROSTER, JSON.stringify(ids)).catch(() => {});
+  }
   let n = 0;
   for (const [inboxId, data] of Object.entries(locs)) {
     if (!inboxId || !data?.loc?.trim()) continue;
@@ -250,11 +260,67 @@ export function applyLocationSync(
       username: data.u || undefined,
       location: data.loc.trim(),
       nftImage: data.ni || undefined,
+      xAccount: getCachedProfile(inboxId)?.xAccount ? undefined : xHandle(data.x) || undefined,
     });
     trackUser(inboxId, data.u || undefined);
     n++;
   }
   return n;
+}
+
+// ─── MonkeGlobe roster (bot LOCATION_SYNC, one inbox per holder) ──────────────
+const AK_GLOBE_ROSTER = 'globe_roster_v1';
+let _globeRoster: string[] | null = null;
+// inboxId → on-chain name (.skr / .sol / .monke …) the bot found for that holder's wallet.
+let _syncDomains = new Map<string, string>();
+
+/** The on-chain name the bot found for this holder, if any (from the last LOCATION_SYNC). */
+export function getSyncDomain(inboxId: string): string | undefined {
+  return _syncDomains.get(inboxId);
+}
+
+/** Load the last one-per-holder roster the bot sent (call once on app start). */
+export async function loadGlobeRoster(): Promise<void> {
+  try {
+    const raw = await AsyncStorage.getItem(AK_GLOBE_ROSTER);
+    const ids = raw ? (JSON.parse(raw) as unknown) : null;
+    if (Array.isArray(ids) && ids.every((x) => typeof x === 'string')) _globeRoster = ids as string[];
+  } catch { /* ignore */ }
+}
+
+/**
+ * Other holders' located inboxes from the bot's roster, without any inbox of this wallet (the
+ * Globe adds the local user itself). Null until a one-per-holder LOCATION_SYNC has arrived;
+ * callers then fall back to the local profile cache.
+ */
+export function getGlobeRoster(myInboxId: string | null): string[] | null {
+  if (!_globeRoster) return null;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { isMineInbox } = require('@/lib/inboxLinking') as { isMineInbox: (a: string, b: string) => boolean };
+  return _globeRoster.filter((id) => !(myInboxId && isMineInbox(id, myInboxId)));
+}
+
+/** An X handle from a profile's bio field: "@name", "name" or an x.com / twitter.com link → "name" ("" if it isn't one). */
+export function xHandle(raw: string | null | undefined): string {
+  const t = String(raw ?? '').trim().replace(/^(https?:\/\/)?(www\.)?(x|twitter)\.com\//i, '').replace(/^@/, '').split(/[/?#]/)[0];
+  return /^[A-Za-z0-9_]{1,15}$/.test(t) ? t : '';
+}
+
+/**
+ * A holder's MonkeGlobe name: username, else the X handle linked in their bio, else an on-chain name
+ * for their wallet (AllDomains main, .sol primary, .skr, .monke — looked up by the bot), else their
+ * monke number from the PFP.
+ */
+export function globeName(username: string | null | undefined, nftImage: string | null | undefined, xAccount?: string | null, domain?: string | null): string {
+  if (username?.trim()) return username.trim();
+  const x = xHandle(xAccount);
+  if (x) return `@${x}`;
+  const d = String(domain ?? '').trim().toLowerCase();
+  if (/^[a-z0-9_.-]{1,40}\.[a-z0-9]{1,12}$/.test(d)) return d;
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { monkeNumberFromImage } = require('@/lib/monkeMeme/monkeNumbers') as { monkeNumberFromImage: (u: string | null | undefined) => number | null };
+  const n = monkeNumberFromImage(nftImage);
+  return n ? `Monke #${n}` : 'Saga Monke holder';
 }
 
 // ─── All-time user registry ───────────────────────────────────────────────────
@@ -383,6 +449,15 @@ export function getLocatedUserCount(): number {
   // Lazy require to avoid a circular import at module load (constants ↔ profile).
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const { BOT_INBOX_IDS } = require('@/lib/constants') as { BOT_INBOX_IDS: string[] };
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { useAppStore } = require('@/store/appStore') as typeof import('@/store/appStore');
+  const { myInboxId, location: myLocation } = useAppStore.getState();
+  const roster = getGlobeRoster(myInboxId ?? null);
+  if (roster) {
+    // Same set the Globe draws: the bot's one-per-holder roster + me + the bot pin(s).
+    const ids = new Set(roster.filter((id) => !BOT_INBOX_IDS.includes(id)));
+    return ids.size + (myInboxId && myLocation ? 1 : 0) + BOT_INBOX_IDS.length;
+  }
   const deduped = getDeduplicatedUsers();
   const counted = new Set<string>();
   for (const inboxId of deduped.keys()) {

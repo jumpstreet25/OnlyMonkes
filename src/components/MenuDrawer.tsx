@@ -55,6 +55,8 @@ import { useThemeColor } from "@/lib/shopTheme";
 import { useChatStore } from "@/store/chatStore";
 import { useAppStore, type CalendarEvent } from "@/store/appStore";
 import { getMonkeMemeConfig, monkeMemeVisible, type MonkeMemeConfig } from "@/lib/monkeMeme/config";
+import { getMonkeCavesConfig, monkeCavesVisible, type MonkeCavesConfig } from "@/lib/monkeCaves/config";
+import { getRacerConfig, racerVisible, type RacerConfig } from "@/lib/racer/config";
 import { getCachedProfile, useProfileVersion } from "@/lib/userProfile";
 import { fetchSolanaEvents, type LumaEvent } from "@/lib/lumaEvents";
 import { ProfileScorecard } from "@/components/ProfileScorecard";
@@ -364,6 +366,18 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
     getMonkeMemeConfig().then(setMemeCfg).catch(() => {});
   }, []);
   const showMonkeMeme = monkeMemeVisible(memeCfg, isGroupAdminForMeme, walletForMeme);
+  // MonkeCaves tile: same dark launch, config/monkecaves.json.
+  const [cavesCfg, setCavesCfg] = useState<MonkeCavesConfig | null>(null);
+  useEffect(() => {
+    getMonkeCavesConfig().then(setCavesCfg).catch(() => {});
+  }, []);
+  const showMonkeCaves = monkeCavesVisible(cavesCfg, isGroupAdminForMeme, walletForMeme);
+  // MonkeKart tile: same dark launch, config/racer.json.
+  const [racerCfg, setRacerCfg] = useState<RacerConfig | null>(null);
+  useEffect(() => {
+    getRacerConfig().then(setRacerCfg).catch(() => {});
+  }, []);
+  const showRacer = racerVisible(racerCfg, isGroupAdminForMeme, walletForMeme);
 
   function GridButton({
     iconName, label, badge, onPress,
@@ -690,6 +704,20 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                     iconName="monkeface"
                     label="3D Monke"
                     onPress={() => { onClose(); openFromMenu('/monke3d' as any); }}
+                  />
+                )}
+                {showMonkeCaves && (
+                  <GridButton
+                    iconName="target"
+                    label={t("menuDrawer.monkeCaves")}
+                    onPress={() => { onClose(); openFromMenu('/monkecaves' as any); }}
+                  />
+                )}
+                {showRacer && (
+                  <GridButton
+                    iconName="bolt"
+                    label={t("menuDrawer.monkeRC")}
+                    onPress={() => { onClose(); openFromMenu('/racer' as any); }}
                   />
                 )}
                 <GridButton
