@@ -1,6 +1,6 @@
 // Builds many daily tracks and drives each with the sim's autopilot: every track must be
 // finishable (3 laps, no stuck car) in a sane time. Also reports the mix of layouts and features
-// (RV 3: circuit / figure-8 overpass / long, tunnels, river bridges, hills; RV 4: jumps + airtime; RV 5: hazards, air tricks, weekly cup tracks).
+// (RV 3: circuit / figure-8 overpass / long, tunnels, river bridges, hills; RV 4: jumps + airtime; RV 5: hazards, air tricks, weekly cup tracks; RV 6: oil before bends, taller hills, longer tunnels).
 // node --no-warnings scripts/racer/check-tracks.mjs [days]
 import { buildTrack, createRun, step, autopilot, cupTracks, DT, CLEARANCE } from "../../public/viewer/racer-sim.js";
 const days = Number(process.argv[2] || 60), ids = ["demo"];

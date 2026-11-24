@@ -197,7 +197,7 @@ let river = null;
 if (T.river) {
   let lo = Infinity;
   for (let i = 0; i < T.N; i++) { const p = T.pts[i]; if (Math.abs((p[0] - T.river.x) * T.river.dz - (p[1] - T.river.z) * T.river.dx) < 40) lo = Math.min(lo, T.y[i]); }
-  river = { ...T.river, water: lo - 9 };
+  river = { ...T.river, water: lo - 20 }; // RV 6: a deep gorge, so the bridge reads as a bridge
 }
 const smoothstep = (e0, e1, x) => { const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
 function farHeight(x, z, dTrack) {
@@ -208,7 +208,7 @@ function farHeight(x, z, dTrack) {
   h += Math.max(0, m);
   if (tun.length) {
     let dt = Infinity; for (let k = 0; k < tun.length; k += 2) { const p = T.pts[tun[k]]; dt = Math.min(dt, Math.hypot(p[0] - x, p[1] - z)); }
-    const top = tunTop(tun[tun.length >> 1]) + 26;
+    const top = tunTop(tun[tun.length >> 1]) + 48; // RV 6: a real mountain over the (longer) tunnel
     h = Math.max(h, top * (1 - smoothstep(T.tunnel.len * 2 + 40, T.tunnel.len * 2 + 260, dt)) + h * smoothstep(T.tunnel.len * 2 + 40, T.tunnel.len * 2 + 260, dt));
   }
   return h;
@@ -220,15 +220,21 @@ function ground(x, z) {
   const hf = farHeight(x, z, n.i < 0 ? trackDist(x, z) : n.d);
   let y = hf, hole = false;
   if (n.i >= 0) {
-    let ref = T.y[n.i] - 0.7, d = n.d;
+    let ref = T.y[n.i] - 0.7, d = n.d, c0 = CORR, bl = BLEND;
     if (n.low >= 0 && T.y[n.low] < T.y[n.i] - 3) { ref = T.y[n.low] - 0.7; d = 0; }
     else if (inTunnel(T, n.i, -1)) { ref = Math.max(tunTop(n.i), hf); hole = n.d < CORR - 2; d = 0; }
-    y = ref + (hf - ref) * smoothstep(CORR, CORR + BLEND, d);
+    else {
+      // RV 6 viaducts: where the road runs well above the land the ground falls away right past the
+      // road edge (the bridge pass below adds the deck, girders and pillars) instead of a wide flat shelf
+      const v = smoothstep(8, 18, ref - hf);
+      c0 = CORR + (ROAD_W / 2 - 4 - CORR) * v; bl = BLEND + (34 - BLEND) * v;
+    }
+    y = ref + (hf - ref) * smoothstep(c0, c0 + bl, d);
   }
   if (river) {
     const dr = Math.abs((x - river.x) * river.dz - (z - river.z) * river.dx), bank = river.water + 1.6;
-    if (dr < 18) y = river.water - 5 + (bank - river.water + 5) * smoothstep(0, 18, dr);
-    else if (dr < 80) y = bank + (y - bank) * smoothstep(18, 80, dr);
+    if (dr < 26) y = river.water - 5 + (bank - river.water + 5) * smoothstep(0, 26, dr);
+    else if (dr < 120) y = bank + (y - bank) * smoothstep(26, 120, dr);
   }
   // fade to a flat rim at the edge of the terrain so the mountains don't end in a cliff
   const rim = smoothstep(EXT * 0.9, EXT, Math.max(Math.abs(x), Math.abs(z)));
@@ -731,8 +737,9 @@ const car = buildCar(false);
 car.root.rotation.order = "YXZ";
 scene.add(car.root);
 
-// ── Garage (RV 5): looks bought with bananas in the app (src/lib/racer/kartItems.ts has the ids and
-// prices; the app sends what this holder owns). The pick is per device. Looks only, never speed.
+// ── Garage (RV 5): looks bought in the app (src/lib/racer/kartItems.ts has the ids and prices; the app
+// sends what this holder owns). Since 2026-11-24 each look is bananas + $usd in SOL/USDC/SKR, paid in the
+// app's own currency picker (SKR gets skrOff). The pick is per device. Looks only, never speed.
 const KART = {
   kart_wheels_gold: { slot: "wheels", name: "Gold rims", hub: 0xffc531, tire: 0x3a2a10 },
   kart_wheels_neon: { slot: "wheels", name: "Neon rims", hub: 0x39ff88, tire: 0x111114, glow: true },
@@ -745,7 +752,7 @@ const KART = {
   kart_horn_air: { slot: "horn", name: "Air horn" },
 };
 const SLOTS = ["wheels", "trail", "horn"];
-let garage = { owned: [], balance: null, prices: {}, canBuy: false };
+let garage = { owned: [], balance: null, prices: {}, usd: 0, skrOff: 0, canBuy: false };
 let kit = (() => { try { return JSON.parse(store.get("rc:kit") || "{}") || {}; } catch { return {}; } })();
 const worn = (slot) => { const id = kit[slot]; return id && KART[id]?.slot === slot && garage.owned.includes(id) ? id : null; };
 function applyKit() {
@@ -1045,24 +1052,32 @@ function readInput() {
 
 // ── Flow ──
 let state = "title", paused = false, run = null, countT = 0, acc = 0, lastT = performance.now(), wallFx = 0;
+const prevS = { x: 0, z: 0, y: 0, a: 0, ok: false };
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 
 // Phase 2 camera (2026-11-12): lower and closer than before (was 21 back / 10 up in portrait)
 // and aimed far ahead so the car sits low on screen and the road rushes under it; eases with real frame time; widens with speed, more on boost;
 // a slight shake near top speed.
-let lastCamT = 0;
+// RV 6 (2026-11-24, owner: "needs smoothing out"): the car is drawn between physics steps (see frame),
+// the camera turns on its own eased heading (half way toward where the kart is travelling, so a drift
+// doesn't swing it), sits further back and higher in portrait (the kart filled half the screen and hid
+// the road ahead), and no longer shakes all the time near top speed — only wall hits and a boost kick.
+let lastCamT = 0, camYaw = null;
 function placeCamera(snap) {
   if (window.__rcFreeCam) return; // ?debug test shots aim the camera themselves
   const now = performance.now(), dt = Math.min(0.05, (now - (lastCamT || now)) / 1000); lastCamT = now;
-  const a = run.a, fx = Math.cos(a), fz = Math.sin(a), spd = speedOf(run), kv = Math.min(1.3, spd / V_MAX);
+  const travel = run.a + 0.5 * Math.atan2(run.vl, Math.max(8, Math.abs(run.vf)));
+  if (snap || camYaw == null) camYaw = travel;
+  else camYaw += Math.atan2(Math.sin(travel - camYaw), Math.cos(travel - camYaw)) * (1 - Math.exp(-dt * 6));
+  const a = camYaw, fx = Math.cos(a), fz = Math.sin(a), spd = speedOf(run), kv = Math.min(1.3, spd / V_MAX);
   const portrait = innerHeight > innerWidth;
-  const back = (portrait ? 16 : 13) + kv * 2, up = portrait ? 9 : 7;
+  const back = (portrait ? 21 : 14) + kv * 2, up = portrait ? 11 : 7.5;
   const want = new THREE.Vector3(run.x - fx * back, carY + up, run.z - fz * back);
-  const look = new THREE.Vector3(run.x + fx * 20, T.y[(run.idx + 5) % T.N], run.z + fz * 20);
+  const look = new THREE.Vector3(run.x + fx * (portrait ? 30 : 24), (carY + T.y[(run.idx + 8) % T.N]) / 2 + 1, run.z + fz * (portrait ? 30 : 24));
   if (snap) { camPos.copy(want); camLook.copy(look); }
   else { camPos.lerp(want, 1 - Math.exp(-dt * 7)); camLook.lerp(look, 1 - Math.exp(-dt * 12)); }
   camera.position.copy(camPos);
-  const shake = wallFx + Math.max(0, kv - 0.9) * 0.6 + (run.boost > 0 ? 0.12 : 0);
+  const shake = wallFx + (run.boost > 0 ? 0.05 : 0);
   if (shake > 0 && state === "race") camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6, (Math.random() - 0.5) * shake));
   camera.lookAt(camLook);
   // Portrait screens are narrow: a wider vertical view keeps the road and corners in sight.
@@ -1072,7 +1087,7 @@ function placeCamera(snap) {
 
 function newRace() {
   run = createRun(T);
-  acc = 0; countT = 0;
+  acc = 0; countT = 0; prevS.ok = false;
   for (const p of puffs) { p.s.visible = false; p.life = 0; }
   clearSkids(); lastTier = 0; lastA = null; lastVf = 0; lean = 0;
   for (const k in sus) sus[k][0] = sus[k][1] = 0;
@@ -1106,7 +1121,7 @@ function title() {
     <div>MONKE #${n} <span class="dim">· <span class="swatch" style="background:${HULL}"></span>body <span class="swatch" style="background:${TRIM}"></span>trim</span></div>
     <div class="how">${isTouch ? HOW[ctrl] : "← → steer · Shift drift (let go to boost)<br>↓ brake · Esc pause<br>🎮 stick steer · A / RB / RT drift · B / LT brake · Start pause"}</div>
     <div class="dim">${LAPS} laps${best ? ` · your best ${fmt(best)}` : ""}</div>
-    <div class="dim">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels and oil</div>
+    <div class="dim">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels (spin) and oil (no steering) before bends</div>
     ${CUP ? cupLine() : ""}
     ${!DEMO && !CUP ? `<div class="dim">Finish today's track for bananas · fastest time tops the daily board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
     ${DEMO && !CUP ? `<div class="dim">The daily track, leaderboard and bananas are for Saga Monke holders · ${GET_APP}</div>` : ""}
@@ -1142,17 +1157,17 @@ function garageCard() {
     const items = Object.entries(KART).filter(([, v]) => v.slot === slot);
     return `<div class="tag">${slot.toUpperCase()}</div><div class="row" style="flex-wrap:wrap">${[[null, { name: "Stock" }], ...items].map(([id, v]) => {
       const own = !id || garage.owned.includes(id), on = (id ? worn(slot) === id : !worn(slot));
-      const price = id && garage.prices[id] ? ` · ${garage.prices[id]} 🍌` : "";
+      const price = id && garage.prices[id] ? ` · ${garage.prices[id]} 🍌${garage.usd ? ` + $${garage.usd}` : ""}` : "";
       return `<button data-act="${own ? "wear" : "buy"}:${slot}:${id || ""}" ${on ? 'class="go"' : ""}>${esc(v.name)}${own ? (on ? " ✓" : "") : price}</button>`;
     }).join("")}</div>`;
   }).join("");
   const note = !inApp ? `<div class="dim">The garage opens in the OnlyMonkes app · ${GET_APP}</div>`
     : !garage.canBuy ? `<div class="dim">Buy looks on your phone · looks only, never faster</div>`
-    : `<div class="dim">${garage.balance != null ? `You have ${garage.balance} 🍌 · ` : ""}looks only, never faster</div>`;
+    : `<div class="dim">${garage.balance != null ? `You have ${garage.balance} 🍌 · ` : ""}${garage.usd ? `pay the $ in SOL, USDC or SKR${garage.skrOff ? ` (SKR ${Math.round(garage.skrOff * 100)}% off)` : ""} · ` : ""}looks only, never faster</div>`;
   showCard(`<h1>GARAGE</h1>${rows}${note}<div class="row"><button class="go" data-act="back">BACK</button></div>`, (act) => {
     const [what, slot, id] = String(act).split(":");
     if (what === "wear") { if (id) kit[slot] = id; else delete kit[slot]; store.set("rc:kit", JSON.stringify(kit)); applyKit(); if (slot === "horn" && id) sfx.horn(id); garageCard(); }
-    else if (what === "buy") { if (garage.canBuy) { post({ event: "buy", item: id }); toast("BUYING…"); } else toast("Buy on your phone"); }
+    else if (what === "buy") { if (garage.canBuy) { post({ event: "buy", item: id, name: KART[id]?.name }); toast(garage.usd ? "PICK A CURRENCY" : "BUYING…"); } else toast("Buy on your phone"); }
     else title();
   });
 }
@@ -1271,7 +1286,7 @@ if (inApp) {
     if (d?.type === "racerRun" && d.ok && Array.isArray(d.top) && d.day === COURSE) showBoard(d);
     if (d?.type === "racerCup" && d.ok && Array.isArray(d.top) && d.week === CUP && LEG === CUP_TRACKS) showBoard(d);
     if (d?.type === "racerGarage" && Array.isArray(d.owned)) {
-      garage = { owned: d.owned.filter((id) => typeof id === "string" && KART[id]), balance: Number.isFinite(d.balance) ? d.balance : null, prices: d.prices && typeof d.prices === "object" ? d.prices : {}, canBuy: !!d.canBuy };
+      garage = { owned: d.owned.filter((id) => typeof id === "string" && KART[id]), balance: Number.isFinite(d.balance) ? d.balance : null, prices: d.prices && typeof d.prices === "object" ? d.prices : {}, usd: Number.isFinite(d.usd) && d.usd > 0 ? d.usd : 0, skrOff: Number.isFinite(d.skrOff) ? Math.max(0, Math.min(0.5, d.skrOff)) : 0, canBuy: !!d.canBuy };
       if (d.bought && KART[d.bought]) { kit[KART[d.bought].slot] = d.bought; store.set("rc:kit", JSON.stringify(kit)); toast("BOUGHT", KART[d.bought].name); }
       if (d.error) toast(String(d.error).slice(0, 40));
       applyKit(); if (state === "garage") garageCard();
@@ -1316,7 +1331,7 @@ function handle(events) {
     if (e.type === "driftBoost") { sfx.boost(e.s); buzz(8 + e.tier * 6); toast(["BOOST", "SUPER BOOST", "ULTRA BOOST"][e.tier - 1]); sus.pitch[1] += 0.4 + e.tier * 0.25; }
     if (e.type === "spin") { sfx.spin(); buzz(8); }
     if (e.type === "slip") { sfx.slip(); buzz(50); toast("SLIPPED!", "🍌"); sus.heave[1] += 2; }
-    if (e.type === "oil") { sfx.oil(); buzz(30); toast("OIL!", "no grip"); }
+    if (e.type === "oil") { sfx.oil(); buzz(30); toast("OIL!", "sliding"); }
     // ± against the best race on this track at the same checkpoint
     if (e.type === "checkpoint" && splits && Number.isFinite(splits[e.n - 1])) showDelta(run.t - splits[e.n - 1]);
     if (e.type === "lap") {
@@ -1333,10 +1348,20 @@ function frame(now) {
     acc += dt;
     while (acc >= DT) {
       acc -= DT;
+      prevS.x = run.x; prevS.z = run.z; prevS.y = run.y; prevS.a = run.a; prevS.ok = true;
       const inp = state === "race" ? (AUTO ? autopilot(run) : readInput()) : state === "done" ? { steer: 0, gas: 0, brake: 0.3, drift: false } : { steer: 0, gas: 0, brake: 0, drift: false };
       handle(step(run, inp));
     }
     updateHud();
+  }
+  // RV 6: draw the kart between the last two physics steps (120 Hz sim, 60/90/120 Hz screens judder otherwise)
+  let real = null;
+  if (run && prevS.ok && state !== "title") {
+    const al = Math.max(0, Math.min(1, acc / DT)), da = Math.atan2(Math.sin(run.a - prevS.a), Math.cos(run.a - prevS.a));
+    real = { x: run.x, z: run.z, y: run.y, a: run.a };
+    run.x = prevS.x + (real.x - prevS.x) * al; run.z = prevS.z + (real.z - prevS.z) * al;
+    if (Number.isFinite(real.y) && Number.isFinite(prevS.y)) run.y = prevS.y + (real.y - prevS.y) * al;
+    run.a = prevS.a + da * al;
   }
   if (run) drawCar(dt);
   setEngine(run ? speedOf(run) : 0, run?.drifting, run?.boost > 0, !!run && run.hitWall > 0.1, run ? Math.min(1, run.driftCharge / DRIFT_TIERS[DRIFT_TIERS.length - 1].charge) : 0);
@@ -1345,6 +1370,7 @@ function frame(now) {
   if (river) river.tex.offset.y -= dt * 0.25;
   if (snowFx) snowFx(dt);
   renderer.render(scene, camera);
+  if (real) Object.assign(run, real);
   requestAnimationFrame(frame);
 }
 
@@ -1378,7 +1404,7 @@ function drawCar(dt) {
   const wantPitch = run.air ? Math.max(-0.45, Math.min(0.45, Math.atan2(run.vy, Math.max(10, run.vf)))) : Math.atan(slopeAt(T, run.idx) * along);
   carPitch += (wantPitch - carPitch) * Math.min(1, dt * (run.air ? 5 : 8));
   car.root.position.set(run.x, carY, run.z);
-  car.root.rotation.set(0, -(run.a + (run.spin || 0) * (run.spinA || 0) + (run.slipA || 0)), carPitch, "YZX");
+  car.root.rotation.set(0, -(run.a + (run.spin || 0) * (run.spinA || 0) + (run.slipA || 0) + (run.slideA || 0)), carPitch, "YZX");
   trailTick(dt);
   // Suspension: the body rolls out of the turn, squats on throttle, dives on the brake,
   // bounces on grass, wall hits and boost kicks. The driver leans into the turn.

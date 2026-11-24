@@ -2,9 +2,9 @@
 // on the worker. One track per local calendar day (3am→3am) built from the date; a fixed 120 Hz step so a run
 // plays the same everywhere. World: x/z ground plane, y up, heading a
 // (forward = (cos a, sin a) in x/z). Each track point also has a height T.y[i].
-export const RV = 5;
+export const RV = 6;
 /** Track shapes are seeded with this, not RV, so a physics-only bump keeps the day's track (RV 5). */
-export const TRACK_V = 4;
+export const TRACK_V = 5;
 export const DT = 1 / 120;
 export const LAPS = 3;
 // RV 2 (2026-11-12, owner: "without boost the car travels slow"): RV 1's drag cancelled
@@ -23,6 +23,11 @@ export const LAPS = 3;
 // the air to spin; every full spin landed adds boost, landing mid-spin is a bail. Banana peels (spin
 // out) and oil slicks (no grip) lie on the road. Weekly cup: three tracks in a row (cupTracks). No
 // ghost recording any more.
+// RV 6 (2026-11-24, owner: "needs smoothing out", "bananas and oil both causing the same effect", "we
+// need hills, depth, tunnels, bridges"): oil is now a SLIDE, not a slip — no speed lost, no spin, but
+// the steering locks for OIL_S and the kart carries on the way it was pointing; harmless on a straight,
+// into the wall on a bend, so oil lies just before corners. Taller hills (grade cap 18%), longer tunnels
+// (TRACK_V 5, new tracks), and the renderer stands high road on viaducts.
 export const ROAD_W = 32;          // road width
 export const SHOULDER = 8;         // grass strip between road edge and barrier
 export const V_MAX = 90;           // top speed on road
@@ -48,7 +53,7 @@ export const SPIN_S = 0.42;        // one air spin takes this long
 export const TRICK_BOOST_S = 0.4, TRICK_BOOST_MAX = 1.4; // per full spin landed, capped
 const BAIL_KEEP = 0.55;            // landing mid-spin keeps this much speed
 export const PEEL_R = 2.4, OIL_R = 5;  // hazard radius
-const SLIP_S = 0.7, SLIP_KEEP = 0.6, OIL_S = 0.9;
+const SLIP_S = 0.7, SLIP_KEEP = 0.6, OIL_S = 0.55;
 export const LAYOUTS = ["circuit", "eight", "long"];
 
 export function hashSeed(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
@@ -221,8 +226,9 @@ export function buildTrack(id) {
     if (cross) T.cross = { up: (cross[0] - start + N) % N, down: (cross[1] - start + N) % N, plateau: cross[2] };
     // Heights: a few periodic waves, flat at the start line and calm around the crossing, plus the overpass ramp.
     const hr = rng(seed ^ 0x4111), hk = hr();
-    const amp = id === "demo" ? 3 : hk < 0.1 ? 6 : hk < 0.4 ? 12 : hk < 0.75 ? 18 : 26;
-    const waves = [1, 2, 3, 5].map((k) => ({ k, a: hr(), ph: hr() * Math.PI * 2 }));
+    const amp = id === "demo" ? 3 : hk < 0.1 ? 14 : hk < 0.4 ? 24 : hk < 0.75 ? 36 : 48;
+    // RV 6: long rolling hills, not short bumps — the short waves used up the grade cap before the hills got tall
+    const waves = [1, 2, 3, 5].map((k) => ({ k, a: hr() / (k > 2 ? k : 1), ph: hr() * Math.PI * 2 }));
     const wsum = waves.reduce((s, w) => s + w.a, 0);
     const raw = (i) => waves.reduce((s, w) => s + w.a * Math.sin((2 * Math.PI * w.k * i) / N + w.ph), 0) / wsum;
     const calm = (i) => {
@@ -232,7 +238,7 @@ export function buildTrack(id) {
     };
     const hills = []; for (let i = 0; i < N; i++) hills.push((raw(i) - raw(0)) * calm(i));
     let grade = 0; for (let i = 0; i < N; i++) grade = Math.max(grade, Math.abs(hills[(i + 1) % N] - hills[i]) / 4);
-    const scale = Math.min(amp, 0.15 / Math.max(1e-6, grade));
+    const scale = Math.min(amp, 0.18 / Math.max(1e-6, grade));
     T.y = hills.map((h) => h * scale);
     if (T.cross) {
       const H = CLEARANCE + 3, P = T.cross.plateau;
@@ -248,12 +254,15 @@ export function buildTrack(id) {
     const busy = (i, pad) => cyc(i, 0, N) < 40 + pad || (T.cross && (cyc(i, T.cross.up, N) < T.cross.plateau + RAMP + pad || cyc(i, T.cross.down, N) < T.cross.plateau + RAMP + pad));
     const wantTunnel = id !== "demo" && (layout !== "eight" ? fr() < 0.95 : fr() < 0.8);
     if (wantTunnel) {
-      const len = 40 + Math.floor(fr() * 26);
-      for (let tries = 0; tries < 60; tries++) {
-        const a = Math.floor(fr() * N), b = a + len;
-        let ok = true;
-        for (let i = a - 6; i <= b + 6 && ok; i++) { const k = ((i % N) + N) % N; if (busy(k, 10) || Math.abs(T.curv[k]) > 0.022) ok = false; }
-        if (ok) { T.tunnel = { a: a % N, len }; break; }
+      // RV 6: 70–110 points (4–6 s at cruise); a shorter one if the long one doesn't fit
+      for (const len of [70 + Math.floor(fr() * 41), 55, 40]) {
+        for (let tries = 0; tries < 80 && !T.tunnel; tries++) {
+          const a = Math.floor(fr() * N), b = a + len;
+          let ok = true;
+          for (let i = a - 6; i <= b + 6 && ok; i++) { const k = ((i % N) + N) % N; if (busy(k, 10) || Math.abs(T.curv[k]) > 0.026) ok = false; }
+          if (ok) T.tunnel = { a: a % N, len };
+        }
+        if (T.tunnel) break;
       }
     }
     const wantRiver = id !== "demo" && (!T.tunnel || fr() < 0.5);
@@ -294,16 +303,20 @@ export function buildTrack(id) {
       if (s > 0.2 || inTunnel(T, i) || T.pads.some((p) => Math.abs(p.i - i) < N / 10) || T.jumps.some((j) => cyc(j.i, i, N) < KICK + LAND)) continue;
       T.pads.push({ i, off: (pr() - 0.5) * (ROAD_W * 0.45) });
     }
-    // Hazards: banana peels and oil slicks on straighter road, one side of the road (there is
-    // always a clear lane), away from the start, pads, jumps and their landings, and each other.
+    // Hazards: banana peels on straighter road, oil slicks just before a bend (RV 6: oil is a slide,
+    // so it matters where the road turns), one side of the road (there is always a clear lane), away
+    // from the start, pads, jumps and their landings, the tunnel, and each other.
     T.hazards = [];
     const zr = rng(seed ^ 0xba7a), nHaz = id === "demo" ? 2 : 3 + Math.floor(zr() * 3);
-    for (let tries = 0; tries < 400 && T.hazards.length < nHaz; tries++) {
-      const i = 50 + Math.floor(zr() * (N - 100));
+    const bendAhead = (i) => { let s = 0; for (let k = 8; k <= 30; k++) s += Math.abs(T.curv[(i + k) % N]); return s; };
+    const nOil = id === "demo" ? 1 : Math.max(1, Math.round(nHaz * 0.4));
+    for (let tries = 0; tries < 1200 && T.hazards.length < nHaz; tries++) {
+      const i = 50 + Math.floor(zr() * (N - 100)), kind = T.hazards.filter((h) => h.kind === "oil").length < nOil && tries < 800 ? "oil" : "peel";
       let s = 0; for (let k = -10; k <= 10; k++) s += Math.abs(T.curv[(i + k) % N]);
-      if (s > 0.3 || busy(i, 4) || T.pads.some((p) => cyc(p.i, i, N) < 14) || T.jumps.some((j) => cyc(j.i, i, N) < 16 || ((i - j.i + N) % N) < LAND + 6)) continue;
+      if (s > (kind === "oil" ? 0.45 : 0.3) || busy(i, 4) || inTunnel(T, i, 6) || T.pads.some((p) => cyc(p.i, i, N) < 14) || T.jumps.some((j) => cyc(j.i, i, N) < 16 || ((i - j.i + N) % N) < LAND + 6)) continue;
+      if (kind === "oil" && bendAhead(i) < 0.25) continue;
       if (T.hazards.some((h) => cyc(h.i, i, N) < N / 12)) continue;
-      const kind = zr() < 0.6 ? "peel" : "oil", sgn = zr() < 0.5 ? -1 : 1;
+      const sgn = zr() < 0.5 ? -1 : 1;
       T.hazards.push({ i, kind, off: sgn * (kind === "oil" ? 5 + zr() * 5 : 3 + zr() * 9) });
     }
     T.checkpoints = [0.25, 0.5, 0.75].map((f) => Math.floor(N * f));
@@ -346,7 +359,7 @@ export function createRun(T) {
     T, x: p[0] - t[0] * 10, z: p[1] - t[1] * 10, a: Math.atan2(t[1], t[0]), y: T.y[T.N - 3], vy: 0, air: false, airT: 0,
     vf: 0, vl: 0, steer: 0, idx: T.N - 3, lap: 0, cp: 0, t: 0, started: false, done: false,
     lapStart: 0, laps: [], boost: 0, driftCharge: 0, drifting: false, grass: false, hitWall: 0, lastPad: -1,
-    cpTimes: [], spin: 0, spinA: 0, spins: 0, trickHeld: false, slip: 0, oil: 0, hazCd: 0, slipA: 0,
+    cpTimes: [], spin: 0, spinA: 0, spins: 0, trickHeld: false, slip: 0, oil: 0, hazCd: 0, slipA: 0, slideA: 0,
   };
 }
 
@@ -369,8 +382,8 @@ export function step(r, input) {
   if (r.done) return ev;
   if (r.started) r.t += DT;
   const T = r.T;
-  // steering eases toward the input; faster cars turn a little less. Spun out on a peel: no steering.
-  const steerIn = r.slip > 0 ? 0 : Math.max(-1, Math.min(1, input.steer)) * (r.oil > 0 ? 0.5 : 1);
+  // steering eases toward the input; faster cars turn a little less. Spun out on a peel or sliding on oil: no steering.
+  const steerIn = r.slip > 0 || r.oil > 0 ? 0 : Math.max(-1, Math.min(1, input.steer));
   r.steer += (steerIn - r.steer) * Math.min(1, DT * 10);
   // Air tricks: a fresh DRIFT press in the air starts a spin (toward the steer, right if none).
   const press = !!input.drift && !r.trickHeld; r.trickHeld = !!input.drift;
@@ -380,7 +393,7 @@ export function step(r, input) {
     if (r.spinA >= Math.PI * 2) { r.spins++; ev.push({ type: "spin", n: r.spins }); r.spin = 0; r.spinA = 0; }
   }
   if (r.slip > 0) { r.slip -= DT; r.slipA += 14 * DT; } else r.slipA = 0;
-  if (r.oil > 0) r.oil -= DT;
+  if (r.oil > 0) { r.oil -= DT; r.slideA = Math.sin(r.oil * 22) * 0.16 * (r.oil / OIL_S); } else r.slideA = 0;
   if (r.hazCd > 0) r.hazCd -= DT;
   const spd = speedOf(r);
   const drift = !r.air && !!input.drift && spd > 40 && Math.abs(r.steer) > 0.35;
@@ -407,7 +420,7 @@ export function step(r, input) {
   // turning pushes velocity sideways; grip pulls it back in line
   const turnRate = r.steer * turnK * Math.sign(r.vf || 1);
   r.vl += -turnRate * r.vf * DT * (drift ? 0.55 : 0.18);
-  r.vl *= Math.exp(-(drift ? DRIFT_GRIP : GRIP) * DT * (r.oil > 0 ? 0.2 : 1));
+  r.vl *= Math.exp(-(drift ? DRIFT_GRIP : GRIP) * DT * (r.oil > 0 ? 0.15 : 1));
   const ca = Math.cos(r.a), sa = Math.sin(r.a);
   r.x += (ca * r.vf - sa * r.vl) * DT;
   r.z += (sa * r.vf + ca * r.vl) * DT;
@@ -456,12 +469,12 @@ export function step(r, input) {
     const di = (r.idx - p.i + T.N) % T.N;
     if (!r.air && di <= 3 && Math.abs(side - p.off) < 6.5 && r.lastPad !== p.i) { r.lastPad = p.i; r.boost = Math.max(r.boost, BOOST_PAD_S); ev.push({ type: "pad" }); }
   }
-  // hazards (on the ground only): a peel spins the kart out, oil takes the grip away
+  // hazards (on the ground only): a peel spins the kart out; oil locks the steering (a slide, full speed)
   if (!r.air && r.hazCd <= 0) for (const h of T.hazards || []) {
     if (cyc(r.idx, h.i, T.N) > 3) continue;
     const [hx, hz] = hazardXZ(T, h), d = Math.hypot(r.x - hx, r.z - hz);
     if (h.kind === "peel" && d < PEEL_R + 1.4) { r.slip = SLIP_S; r.vf *= SLIP_KEEP; r.hazCd = 1; r.drifting = false; r.driftCharge = 0; ev.push({ type: "slip" }); }
-    else if (h.kind === "oil" && d < OIL_R + 1) { r.oil = OIL_S; r.hazCd = 1; ev.push({ type: "oil" }); }
+    else if (h.kind === "oil" && d < OIL_R + 1) { r.oil = OIL_S; r.steer *= 0.25; r.hazCd = 1; r.drifting = false; r.driftCharge = 0; ev.push({ type: "oil" }); }
   }
   // checkpoints and laps (moving forward past each in order; the line is index 0)
   const fwd = (a, b) => { const d = (b - a + T.N) % T.N; return d > 0 && d < T.N / 2; };
