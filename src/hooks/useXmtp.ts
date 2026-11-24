@@ -102,7 +102,8 @@ import { showLocalNotification, showLocalNotificationWithJoinAction, showLocalNo
 import { loadCachedMessages, saveCachedMessages, appendCachedMessage, getLastReadTimestamp } from "@/lib/messageCache";
 import type { ChatMessage, ReactionEmoji } from "@/types";
 import type { XmtpClient, XmtpGroup } from "@/lib/xmtp";
-import { lastXmtpCredentialFailure, allowXmtpCredentialPrompt } from "@/lib/xmtpCredential";
+import { lastXmtpCredentialFailure, allowXmtpCredentialPrompt, isUserAnswerFailure } from "@/lib/xmtpCredential";
+import { shouldReport, reportKey } from "@/lib/reportLimit";
 
 // ─── Timeout helper (prevents XMTP sync from hanging on poor network) ────────
 function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
@@ -2501,8 +2502,13 @@ export function useXmtp() {
       const message = /credential ?callback/i.test(raw) ? (lastXmtpCredentialFailure() ?? raw) : raw;
       if (__DEV__) console.error("[XMTP] initialize() failed:", message, err);
       // Needing a fresh wallet signature is expected (the chat shows "Sign and retry"), not a bug.
-      if (message !== XMTP_SIGNATURE_REQUIRED_ERROR) {
-        Sentry.captureException(err instanceof Error ? err : new Error(message), { extra: { ...marks, area: "xmtpInit" } });
+      // A declined/wrong-account wallet prompt is the user's answer, already reported once by
+      // xmtpCredential — only real init failures go to Sentry, once per reason per hour (ONLYMONKES-1B).
+      if (message !== XMTP_SIGNATURE_REQUIRED_ERROR && !isUserAnswerFailure(message)) {
+        const report = err instanceof Error ? err : new Error(message);
+        void shouldReport(reportKey("xmtpInit", message), 3600_000).then((ok) => {
+          if (ok) Sentry.captureException(report, { extra: { ...marks, area: "xmtpInit", reason: message.slice(0, 200) } });
+        }).catch(() => {});
       }
       setError(message);
       toast.error(t(message === XMTP_SIGNATURE_REQUIRED_ERROR ? "useXmtp.signNeeded" : "useXmtp.connectionLost"));

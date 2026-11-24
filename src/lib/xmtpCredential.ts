@@ -9,7 +9,8 @@
 
 import * as SecureStore from "expo-secure-store";
 import { useAppStore } from "@/store/appStore";
-import { captureError } from "@/lib/sentry";
+import { captureError, addBreadcrumb } from "@/lib/sentry";
+import { shouldReport, reportKey } from "@/lib/reportLimit";
 
 const WORKER_BASE = "https://onlymonkes.app";
 const SK_TOKEN = "om_xmtp_holder_v1";
@@ -114,8 +115,14 @@ export async function getXmtpCredential(): Promise<{ value: string; expiresAtSec
     const first = !_block || _block.wallet !== wallet;
     _block = nextBlock(_block, wallet, _lastFailure, Date.now());
     console.warn("[XMTP] credential failed:", reason, isUserAnswerFailure(reason) ? "(waiting for Retry)" : `(next try in ${Math.round((_block.until - Date.now()) / 1000)}s)`);
-    // One report per failure streak, not one per SDK retry.
-    if (first) { try { captureError(new Error(`xmtp credential: ${reason}`), { where: "xmtpCredential" }); } catch { /* reporting only */ } }
+    // One report per failure streak, and per reason at most once a day (wallet "no") or hour (else), across restarts.
+    if (first) {
+      const userAnswer = isUserAnswerFailure(reason);
+      try { addBreadcrumb("xmtp", `credential failed: ${reason}`); } catch { /* reporting only */ }
+      void shouldReport(reportKey("xmtpCredential", reason), userAnswer ? 24 * 3600_000 : 3600_000).then((ok) => {
+        if (ok) captureError(new Error(`xmtp credential: ${reason}`), { where: "xmtpCredential", userAnswer });
+      }).catch(() => {});
+    }
     throw e;
   }
 }
