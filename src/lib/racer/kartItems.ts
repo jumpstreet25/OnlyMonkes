@@ -1,6 +1,6 @@
 /**
  * MonkeKart garage (2026-11-23): kart looks — wheels, trails, horns; phase 1 (2026-11-24) adds paint
- * jobs, boost flame colours and underglow. Looks only, never speed.
+ * jobs, boost flame colours and underglow; phase 2 adds body kits and driver gear. Looks only, never speed.
  * 2026-11-24 (owner): each look costs its bananas + KART_USD in SOL / USDC / SKR (SKR gets the shop's
  * SKR_DISCOUNT_PCT), paid with the Banana Shop's sendShopPaymentMulti. Looks bought for bananas only
  * on 2026-11-23 stay owned. The game page (racer.js KART) draws them; this file owns the ids and
@@ -32,6 +32,16 @@ export const KART_ITEMS: Record<string, number> = {
   kart_glow_pink: 120,
   kart_glow_cyan: 120,
   kart_glow_solana: 150,
+  // Garage phase 2 (2026-11-24): body kits and driver gear (racer.js applyBody / applyGear).
+  kart_body_wings: 300,
+  kart_body_cage: 250,
+  kart_body_rocket: 400,
+  kart_body_monster: 350,
+  kart_body_hover: 400,
+  kart_gear_helmet: 150,
+  kart_gear_goggles: 150,
+  kart_gear_crown: 250,
+  kart_gear_cowboy: 200,
 };
 
 export const isKartItem = (id: unknown): id is string => typeof id === "string" && Object.prototype.hasOwnProperty.call(KART_ITEMS, id);
