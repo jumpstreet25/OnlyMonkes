@@ -6,7 +6,8 @@
  * ({ type: "racer", event: "clear" }) goes to the daily board + bananas
  * (src/lib/racer/run.ts); the reply comes back to the page as { type: "racerRun", ... }.
  * A finished weekly cup ({ event: "cup" }) → { type: "racerCup" }; the garage asks
- * ({ event: "garage" | "buy" }) → { type: "racerGarage", owned, balance, prices }.
+ * ({ event: "garage" | "buy" }) → { type: "racerGarage", owned, balance, prices, usd }. A buy opens the
+ * shop's currency picker here (bananas + $2 in SOL / USDC / SKR); closing it tells the page "cancelled".
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -18,7 +19,10 @@ import { FONTS, THEME } from "@/lib/constants";
 import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { getRacerConfig, racerVisible } from "@/lib/racer/config";
-import { buyKartItem, racerGarage, submitRacerCup, submitRacerRun } from "@/lib/racer/run";
+import { buyKartItem, kartItemBuyable, racerGarage, submitRacerCup, submitRacerRun } from "@/lib/racer/run";
+import { KART_USD } from "@/lib/racer/kartItems";
+import { CurrencyPickerSheet } from "@/components/CurrencyPickerSheet";
+import type { ShopCurrency } from "@/lib/solana";
 
 const GAME_URL = Platform.OS === "web" ? "/viewer/racer" : "https://onlymonkes.app/viewer/racer";
 
@@ -41,16 +45,23 @@ export default function RacerRoute() {
     return n ? `${GAME_URL}?n=${n}` : GAME_URL;
   }, [verifiedNft, allNfts]);
   const web = useRef<WebView<{}>>(null);
+  const [buying, setBuying] = useState<{ id: string; name: string } | null>(null);
+  const reply = useCallback((m: unknown) => web.current?.postMessage(JSON.stringify(m)), []);
   const onMessage = useCallback((e: { nativeEvent: { data: string } }) => {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (d?.type !== "racer") return;
-    const reply = (m: unknown) => web.current?.postMessage(JSON.stringify(m));
     if (d.event === "clear") void submitRacerRun(d).then((r) => { if (r) reply({ type: "racerRun", ...r }); });
     else if (d.event === "cup") void submitRacerCup(d).then((r) => { if (r) reply({ type: "racerCup", ...r }); });
     else if (d.event === "garage") void racerGarage().then(reply).catch(() => {});
-    else if (d.event === "buy") void buyKartItem(d.item).then(reply).catch(() => {});
-  }, []);
+    else if (d.event === "buy") {
+      const id = d.item, name = typeof d.name === "string" ? d.name.slice(0, 40) : "Kart look";
+      void kartItemBuyable(id).then((problem) => {
+        if (problem) void racerGarage(problem === "already yours" ? { bought: id } : { error: problem }).then(reply);
+        else setBuying({ id, name });
+      }).catch(() => {});
+    }
+  }, [reply]);
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <View style={styles.header}>
@@ -74,6 +85,17 @@ export default function RacerRoute() {
           mediaPlaybackRequiresUserAction={false}
         />
       )}
+      <CurrencyPickerSheet
+        visible={!!buying}
+        usdCost={KART_USD}
+        itemName={buying ? `MonkeKart · ${buying.name}` : ""}
+        onClose={() => { setBuying(null); void racerGarage({ error: "cancelled" }).then(reply).catch(() => {}); }}
+        onChoose={(currency: ShopCurrency) => {
+          const b = buying;
+          setBuying(null);
+          if (b) void buyKartItem(b.id, currency).then(reply).catch(() => {});
+        }}
+      />
     </View>
   );
 }
