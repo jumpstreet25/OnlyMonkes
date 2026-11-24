@@ -47,7 +47,7 @@
  */
 
 import { Connection, PublicKey } from "@solana/web3.js";
-import { HELIUS_RPC_URL, QUICKNODE_DAS_URL, SOLANA_RPC_URL } from "./constants";
+import { HELIUS_RPC_URL, QUICKNODE_DAS_URL, PUBLIC_RPC_URL } from "./constants";
 
 const BUBBLEGUM_PROGRAM = "BGUMAp9Gq7iTEuizy4pqaxsTyUCBK68MDfK752saRPUY";
 
@@ -187,7 +187,7 @@ const SAGA_MONKES_TREES = new Set(["2uH9TkmYkAKGrK7EPnd4Y7JVYswpQ2aED9deMn8QoYVy
 // (see verifyNFTOwnership() in nftVerification.ts) Helius DAS has usually
 // already failed for this same request. withRetry() below rotates to the
 // next URL on every failed attempt rather than hammering one dead endpoint.
-const RPC_URLS: string[] = [SOLANA_RPC_URL, QUICKNODE_DAS_URL, HELIUS_RPC_URL].filter(
+const RPC_URLS: string[] = [PUBLIC_RPC_URL, QUICKNODE_DAS_URL, HELIUS_RPC_URL].filter(
   (u): u is string => !!u,
 );
 const MAX_SIGNATURE_PAGES = 20; // 20 * 100 = 2000 signatures deep, bounds worst-case latency
