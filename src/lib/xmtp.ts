@@ -608,7 +608,8 @@ function decodeStringMessage(raw: any, rawContent: string, myInboxId: string): C
       }
       continue;
     }
-    if (rawContent.startsWith(p) || innerPreview.startsWith(p)) return null;
+    if (rawContent.startsWith(p)) return null;
+    if (innerPreview.startsWith(p)) return rawContent.startsWith("MSG:") ? logDrop(raw, `chat text starts with ${p}`) : null;
   }
 
   // /shout <tweet-url> and /announce <message> are admin/dev-only Main Chat
@@ -678,9 +679,25 @@ function decodeStringMessage(raw: any, rawContent: string, myInboxId: string): C
   };
 }
 
+// 2026-11-24 diag: one member's Main Chat message reached the phone's XMTP store but never showed.
+// Logs (type + ids only, never text) each time a message is dropped for an unexpected reason.
+const _dropLogged = new Set<string>();
+function logDrop(raw: any, why: string): null {
+  try {
+    const id = String(raw?.id ?? "");
+    if (!id || _dropLogged.has(id) || _dropLogged.size > 200) return null;
+    _dropLogged.add(id);
+    let type = "";
+    try { type = String(raw?.contentTypeId ?? raw?.contentType?.typeId ?? ""); } catch { /* none */ }
+    console.warn(`[XMTP] drop ${why} id=${id.slice(0, 12)} from=${String(raw?.senderInboxId ?? "").slice(0, 8)} type=${type}`);
+  } catch { /* never break decoding */ }
+  return null;
+}
+
 export function decodeMessage(raw: any, myInboxId: string): ChatMessage | null {
   try {
-    const rawContent: unknown = raw.content();
+    let rawContent: unknown;
+    try { rawContent = raw.content(); } catch (e) { return logDrop(raw, `content() threw ${String((e as Error)?.message ?? e).slice(0, 80)}`); }
 
     // ── Native codecs (object content) ──────────────────────────────────
     if (rawContent && typeof rawContent === "object") {
@@ -698,7 +715,7 @@ export function decodeMessage(raw: any, myInboxId: string): ChatMessage | null {
           : typeof rc?.text === "string" ? rc.text
           : typeof rc?.content === "string" ? rc.content
           : "";
-        if (!replyText) return null;
+        if (!replyText) return logDrop(raw, `reply without text keys=${Object.keys(rc ?? {}).join(",").slice(0, 60)}`);
         const { username, inner } = parseContent(replyText);
         return {
           id: raw.id,
@@ -740,14 +757,14 @@ export function decodeMessage(raw: any, myInboxId: string): ChatMessage | null {
         return decodeStringMessage(raw, textContent, myInboxId);
       }
 
-      return null;
+      return logDrop(raw, `object keys=${Object.keys(obj).join(",").slice(0, 60)}`);
     }
 
-    if (!rawContent || typeof rawContent !== "string") return null;
+    if (!rawContent || typeof rawContent !== "string") return logDrop(raw, `content ${typeof rawContent}`);
 
     return decodeStringMessage(raw, rawContent, myInboxId);
-  } catch {
-    return null;
+  } catch (e) {
+    return logDrop(raw, `threw ${String((e as Error)?.message ?? e).slice(0, 80)}`);
   }
 }
 
