@@ -708,8 +708,12 @@ export function decodeMessage(raw: any, myInboxId: string): ChatMessage | null {
 
       // Native ReplyCodec → decode the reply
       // On history reload, content shape can vary: { text: "..." } or just a string
-      if (obj.reply) {
-        const rc = obj.reply.content;
+      // 2026-11-24: the RN SDK hands some replies over flat — { reference, content, contentType } —
+      // instead of { reply: { reference, content } }. Those were dropped, so a member's reply never
+      // showed in Main Chat on the phones (the web decodes both).
+      const rep = obj.reply ?? (typeof obj.reference === "string" && "content" in obj ? obj : null);
+      if (rep) {
+        const rc = rep.content;
         const replyText: string =
           typeof rc === "string" ? rc
           : typeof rc?.text === "string" ? rc.text
@@ -725,7 +729,7 @@ export function decodeMessage(raw: any, myInboxId: string): ChatMessage | null {
           sentAt: new Date(raw.sentNs / 1_000_000),
           reactions: buildEmptyReactions(),
           replyTo: {
-            id: obj.reply.reference ?? "",
+            id: rep.reference ?? "",
             senderAddress: "",
             content: "",
           },
