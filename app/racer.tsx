@@ -6,7 +6,7 @@
  * ({ type: "racer", event: "clear" }) goes to the daily board + bananas
  * (src/lib/racer/run.ts); the reply comes back to the page as { type: "racerRun", ... }.
  * A finished weekly cup ({ event: "cup" }) → { type: "racerCup" }; the garage asks
- * ({ event: "garage" | "buy" }) → { type: "racerGarage", owned, balance, prices, usd }. A buy opens the
+ * ({ event: "garage" | "buy" | "buySet" }) → { type: "racerGarage", owned, balance, prices, usd }. A buy opens the
  * shop's currency picker here (bananas + $2 in SOL / USDC / SKR); closing it tells the page "cancelled".
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -19,7 +19,7 @@ import { FONTS, THEME } from "@/lib/constants";
 import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { getRacerConfig, racerVisible } from "@/lib/racer/config";
-import { buyKartItem, kartItemBuyable, racerGarage, submitRacerCup, submitRacerRun } from "@/lib/racer/run";
+import { buyKartItem, buyKartSet, kartItemBuyable, kartSetBuyable, racerGarage, submitRacerCup, submitRacerRun } from "@/lib/racer/run";
 import { KART_USD } from "@/lib/racer/kartItems";
 import { CurrencyPickerSheet } from "@/components/CurrencyPickerSheet";
 import type { ShopCurrency } from "@/lib/solana";
@@ -45,7 +45,7 @@ export default function RacerRoute() {
     return n ? `${GAME_URL}?n=${n}` : GAME_URL;
   }, [verifiedNft, allNfts]);
   const web = useRef<WebView<{}>>(null);
-  const [buying, setBuying] = useState<{ id: string; name: string } | null>(null);
+  const [buying, setBuying] = useState<{ id: string; name: string; usd: number; set?: boolean } | null>(null);
   const reply = useCallback((m: unknown) => web.current?.postMessage(JSON.stringify(m)), []);
   const onMessage = useCallback((e: { nativeEvent: { data: string } }) => {
     let d: any;
@@ -58,7 +58,13 @@ export default function RacerRoute() {
       const id = d.item, name = typeof d.name === "string" ? d.name.slice(0, 40) : "Kart look";
       void kartItemBuyable(id).then((problem) => {
         if (problem) void racerGarage(problem === "already yours" ? { bought: id } : { error: problem }).then(reply);
-        else setBuying({ id, name });
+        else setBuying({ id, name, usd: KART_USD });
+      }).catch(() => {});
+    }
+    else if (d.event === "buySet") {
+      void kartSetBuyable(d.set).then((r) => {
+        if ("problem" in r) void racerGarage({ error: r.problem }).then(reply);
+        else setBuying({ id: r.quote.id, name: `${r.quote.name} (${r.quote.missing.length} pieces)`, usd: r.quote.usd, set: true });
       }).catch(() => {});
     }
   }, [reply]);
@@ -87,13 +93,13 @@ export default function RacerRoute() {
       )}
       <CurrencyPickerSheet
         visible={!!buying}
-        usdCost={KART_USD}
+        usdCost={buying?.usd ?? KART_USD}
         itemName={buying ? `MonkeKart · ${buying.name}` : ""}
         onClose={() => { setBuying(null); void racerGarage({ error: "cancelled" }).then(reply).catch(() => {}); }}
         onChoose={(currency: ShopCurrency) => {
           const b = buying;
           setBuying(null);
-          if (b) void buyKartItem(b.id, currency).then(reply).catch(() => {});
+          if (b) void (b.set ? buyKartSet(b.id, currency) : buyKartItem(b.id, currency)).then(reply).catch(() => {});
         }}
       />
     </View>

@@ -12,7 +12,7 @@ import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { holderGameProof } from "@/lib/royaleProof";
 import { addBananas, getBananaBalance, spendBananas } from "@/lib/bananaRewards";
 import { addOwnedItem, loadShopState } from "@/lib/bananaShop";
-import { KART_ITEMS, KART_USD, isKartItem } from "@/lib/racer/kartItems";
+import { KART_ITEMS, KART_SETS, KART_SET_OFF, KART_USD, isKartItem, kartSetQuote } from "@/lib/racer/kartItems";
 import { sendShopPaymentMulti, type ShopCurrency } from "@/lib/solana";
 import { DEV_ADMIN_WALLET, SKR_DISCOUNT_PCT } from "@/lib/constants";
 
@@ -73,9 +73,45 @@ export async function submitRacerCup(run: Record<string, unknown>): Promise<Race
 }
 
 /** What the game's garage shows: owned kart looks, balance, prices; buying only on the phone. */
-export async function racerGarage(extra: { bought?: string; error?: string } = {}) {
+export async function racerGarage(extra: { bought?: string; boughtSet?: string; error?: string } = {}) {
   const [shop, balance] = await Promise.all([loadShopState(), getBananaBalance()]);
-  return { type: "racerGarage", owned: shop.owned.filter(isKartItem), balance, prices: KART_ITEMS, usd: KART_USD, skrOff: SKR_DISCOUNT_PCT, canBuy: Platform.OS !== "web", ...extra };
+  const owned = shop.owned.filter(isKartItem);
+  const sets = KART_SETS.map((s) => {
+    const q = kartSetQuote(s.id, owned);
+    return { id: s.id, name: s.name, pieces: s.pieces, bananas: q?.bananas ?? 0, usd: q?.usd ?? 0 };
+  });
+  return { type: "racerGarage", owned, balance, prices: KART_ITEMS, usd: KART_USD, skrOff: SKR_DISCOUNT_PCT, sets, setOff: KART_SET_OFF, canBuy: Platform.OS !== "web", ...extra };
+}
+
+/** The set's price for the missing pieces, or why it can't be bought (checked before the picker opens). */
+export async function kartSetBuyable(setId: unknown): Promise<{ quote: NonNullable<ReturnType<typeof kartSetQuote>> } | { problem: string }> {
+  if (Platform.OS === "web") return { problem: "can't buy that here" };
+  const quote = kartSetQuote(setId, (await loadShopState()).owned);
+  if (!quote) return { problem: "buy the last piece on its own" };
+  if ((await getBananaBalance()) < quote.bananas) return { problem: "not enough bananas" };
+  return { quote };
+}
+
+/** One payment for every missing piece of a set; same refund rule as a single look. */
+export async function buyKartSet(setId: unknown, currency: ShopCurrency) {
+  const r = await kartSetBuyable(setId);
+  if ("problem" in r) return racerGarage({ error: r.problem });
+  const { quote } = r;
+  const dev = useAppStore.getState().wallet?.address === DEV_ADMIN_WALLET;
+  if (!dev) {
+    if (!(await spendBananas(quote.bananas))) return racerGarage({ error: "not enough bananas" });
+    try {
+      await sendShopPaymentMulti(quote.usd, currency);
+    } catch (e) {
+      await addBananas(quote.bananas);
+      useAppStore.getState().setBananaBalance(await getBananaBalance());
+      const msg = String((e as Error)?.message ?? e);
+      return racerGarage({ error: /cancel|declin|reject/i.test(msg) ? "payment cancelled" : `payment failed: ${msg.slice(0, 80)}` });
+    }
+  }
+  for (const id of quote.missing) await addOwnedItem(id);
+  useAppStore.getState().setBananaBalance(await getBananaBalance());
+  return racerGarage({ boughtSet: quote.id });
 }
 
 /** Can this look be bought here, and is it still missing? (Checked before the currency picker opens.) */
