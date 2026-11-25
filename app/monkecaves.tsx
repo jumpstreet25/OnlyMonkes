@@ -1,5 +1,5 @@
 /**
- * MonkeCaves (preview) — the retro shooter page (public/viewer/caves.html on
+ * MonkeCaves — the retro shooter page (public/viewer/caves.html on
  * the web-app branch) inside the app, played as the holder's own monke. Web:
  * same-site iframe. Phone: the WebView already in the binary, loading the page
  * from onlymonkes.app, so it ships without a new APK. Hidden unless
@@ -89,7 +89,6 @@ export default function MonkeCavesRoute() {
           <Text style={styles.backText}>← {t("menuDrawer.monkeCavesBack")}</Text>
         </Pressable>
         <Text style={styles.title}>{t("menuDrawer.monkeCaves")}</Text>
-        <Text style={styles.beta}>preview</Text>
         <Pressable onPress={() => setRoyale((v) => !v)} hitSlop={8} style={[styles.mode, royale && styles.modeOn]} accessibilityRole="button">
           <Text style={[styles.modeText, royale && styles.modeTextOn]}>{royale ? "CAVES" : "ROYALE"}</Text>
         </Pressable>
@@ -120,7 +119,6 @@ const styles = StyleSheet.create({
   back: { paddingVertical: 4, paddingRight: 8 },
   backText: { fontFamily: FONTS.bodySemi, fontSize: 15, color: THEME.accent },
   title: { fontFamily: FONTS.display, fontSize: 18, color: THEME.text },
-  beta: { fontFamily: FONTS.bodyMed, fontSize: 11, color: THEME.textMuted, borderWidth: 1, borderColor: THEME.border, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 1 },
   viewer: { flex: 1, backgroundColor: "#07070b" },
   mode: { marginLeft: "auto", borderWidth: 1, borderColor: THEME.accent, borderRadius: 6, paddingHorizontal: 8, paddingVertical: 3 },
   modeOn: { backgroundColor: THEME.accent },
