@@ -4,6 +4,8 @@ import { isDailyTrack } from "@/lib/racer/run";
 jest.mock("@/lib/royaleProof", () => ({ holderGameProof: jest.fn() }));
 jest.mock("@/lib/bananaRewards", () => ({ addBananas: jest.fn() }));
 jest.mock("@/store/appStore", () => ({ useAppStore: { getState: () => ({}) } }));
+jest.mock("@/lib/solana", () => ({ sendShopPaymentMulti: jest.fn() }));
+jest.mock("@/lib/constants", () => ({ DEV_ADMIN_WALLET: "dev-wallet", SKR_DISCOUNT_PCT: 0.1 }));
 
 describe("Monke RC", () => {
   test("the shipped config is open to every holder (2026-11-11)", () => {
