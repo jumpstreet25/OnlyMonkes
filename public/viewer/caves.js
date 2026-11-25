@@ -3,7 +3,7 @@
 // against a per-column depth buffer. Textures and enemies are drawn here as
 // pixel maps; the player's face is their Saga Monke PFP (monkeModel.js).
 import { imageFor, loadImage, readGrid } from "/viewer/monkeModel.js";
-import { weaponFor, heldSprite, shotMask, shotColour } from "/viewer/caves-weapons.js";
+import { weaponFor, heldSprite, shotMask, shotColour, gunFx, shotStyle } from "/viewer/caves-weapons.js";
 import { LEVELS } from "/viewer/caves-levels.js";
 import {
   CAVES_VERSION, TICK, TICK_MS, AMMO_START, BADGES, DOOR_BADGE, DOOR_CHARS, BLOCKING_DECOR, REPLAY_FORMAT, SUM_EVERY, KEEPER_LOCK, fx,
@@ -220,6 +220,8 @@ function updateLight(now) {
     for (let k = 0; k < L.cells.length; k++) { const i = L.cells[k], v = L.w[k] * f; LR[i] += r * v; LG[i] += g * v; LB[i] += b * v; }
   }
   for (const s of shots) if (s.c) addLamp(s.x, s.y, 2.6, s.c[0] / 255, s.c[1] / 255, s.c[2] / 255, 0.9);
+  // Impact flashes light the walls for a moment (bigger for the heavy shots).
+  for (let i = bursts.length - 1; i >= 0; i--) { const b = bursts[i], a = (now - b.t) / 140; if (a >= 1 || a < 0) { bursts.splice(i, 1); continue; } addLamp(b.x, b.y, 2.2 * b.r, b.c[0] / 255, b.c[1] / 255, b.c[2] / 255, 1.3 * (1 - a)); }
   for (const s of spits) addLamp(s.x, s.y, 1.8, 0.3, 0.9, 0.35, 0.5, false);
   if (player.flash > 0 && WEAPON) { const c = shotColour(WEAPON.shot.color, now); addLamp(player.x + player.dx * 0.6, player.y + player.dy * 0.6, 3.6, c[0] / 255, c[1] / 255, c[2] / 255, 1.2 * player.flash / 0.06); }
   for (const t of things) {
@@ -358,9 +360,9 @@ const SPR = {
 };
 
 // The held weapon comes from the player's monke (caves-weapons.js), set at start.
-let WEAPON = null, GUN = null, SHOT = null;
+let WEAPON = null, GUN = null, SHOT = null, GFX = gunFx(null), SST = shotStyle("bolt");
 function equip(n) {
-  WEAPON = weaponFor(n); GUN = heldSprite(WEAPON);
+  WEAPON = weaponFor(n); GUN = heldSprite(WEAPON); GFX = gunFx(WEAPON); SST = shotStyle(WEAPON.shot.shape);
   SHOT = shotMask(WEAPON.shot.shape);
 }
 
@@ -523,7 +525,7 @@ function blip(freq, dur, type = "square", vol = 0.08, slide = 0) {
   o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur);
 }
 const sfx = {
-  throw: () => blip(520, 0.12, "square", 0.06, -300),
+  throw: () => { const [f, d, w, sl] = GFX.sound; blip(f, d, w, w === "sawtooth" ? 0.05 : 0.06, sl); if (GFX.back) blip(120, 0.18, "sawtooth", 0.03, -60); },
   hit: () => blip(180, 0.1, "sawtooth", 0.08, -80),
   die: () => { blip(300, 0.25, "sawtooth", 0.08, -250); blip(90, 0.3, "square", 0.05, -40); },
   pick: () => { blip(660, 0.08, "triangle", 0.08); setTimeout(() => blip(990, 0.1, "triangle", 0.08), 70); },
@@ -580,7 +582,14 @@ Object.assign(fx, {
     feel.shake = Math.max(feel.shake, Math.min(0.35, amount / 60)); feel.shakeMag = amount >= 20 ? 3 : 1.5;
     if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx); feel.hurtDir = { ang: Math.atan2(Math.sin(a), Math.cos(a)), t: performance.now(), big: amount >= 20 }; }
   },
-  impact: (s, onFoe) => { const c = s.c || [255, 255, 255]; for (let i = 0; i < (onFoe ? 7 : 5); i++) spark(s.x - s.vx * 0.012, s.y - s.vy * 0.012, (s.z ?? floorH(s.x, s.y)) + 0.3, i % 3 ? rgb(c[0], c[1], c[2]) : rgb(255, 255, 255), 1.6, 0.25 + Math.random() * 0.2); },
+  impact: (s, onFoe) => {
+    const c = s.c || [255, 255, 255], st = s.w ? shotStyle(s.w.shot.shape) : SST, [n, v] = st.sparks, z = (s.z ?? floorH(s.x, s.y)) + 0.3, x = s.x - (s.vx || 0) * 0.012, y = s.y - (s.vy || 0) * 0.012;
+    for (let i = 0; i < n + (onFoe ? 3 : 0); i++) {
+      const hot = st.hot && i % 2 ? (i % 4 === 1 ? rgb(255, 200, 60) : rgb(255, 110, 30)) : null;
+      spark(x, y, z, hot || (Math.random() < st.white ? rgb(255, 255, 255) : rgb(c[0], c[1], c[2])), v, (st.slow ? 0.45 : 0.25) + Math.random() * 0.2);
+    }
+    bursts.push({ x, y, c, t: performance.now(), r: st.boom || 1 });
+  },
   death: (e) => {
     const set = e.kind === "phone" ? SPR.phone : SPR[e.kind], spr = set?.[0] || set; const cols = [];
     if (spr?.data) for (let i = 0; i < spr.data.length && cols.length < 48; i += 3) if (spr.data[i]) cols.push(spr.data[i]);
@@ -848,20 +857,53 @@ function drawShot(s, x0, y0, size, tY) {
     if (tY >= zbuf[x]) continue;
     const k = 0.55 * (1 - Math.hypot(x - cx, y - cy) / R); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], r * k, g * k, b * k);
   }
-  const main = rgb(r, g, b), core = rgb(255, 255, 255), dark = rgb(r * 0.4, g * 0.4, b * 0.4);
+  const main = rgb(r, g, b), core = rgb(255, 255, 255), dark = rgb(r * 0.4, g * 0.4, b * 0.4), rot = s.spin ? Math.floor(performance.now() / 60) % 4 : 0;
   for (let x = Math.max(0, x0); x < Math.min(W, x0 + size); x++) {
     if (tY >= zbuf[x]) continue;
     const mx = Math.floor((x - x0) * 8 / size);
     for (let y = Math.max(0, y0); y < Math.min(H, y0 + size); y++) {
-      const m = s.mask[Math.floor((y - y0) * 8 / size)][mx];
+      const my = Math.floor((y - y0) * 8 / size), m = rot === 0 ? s.mask[my][mx] : rot === 1 ? s.mask[7 - mx][my] : rot === 2 ? s.mask[7 - my][7 - mx] : s.mask[mx][7 - my];
       if (m === "1") buf[y * W + x] = main; else if (m === "2") buf[y * W + x] = core; else if (m === "3") buf[y * W + x] = dark;
     }
   }
 }
+// A trail glow: soft additive light, with a bright pixel at the centre near the shot.
+function glowAt(cx, cy, R, c, k0) {
+  for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(H, cy + R); y++) for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(W, cx + R); x++) {
+    const k = k0 * (1 - Math.hypot(x - cx, y - cy) / R); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k);
+  }
+}
+// The held weapon's lit parts (staff orb, power cell, scope) pulse; then the muzzle flash.
+function gunGlow(gx, gy, G, now) {
+  const c = shotColour(WEAPON.shot.color, now), kk = player.kick;
+  for (const [x, y, r] of GUN.glows) glowAt(gx + x * G, gy + y * G, r * G * 0.8, c, 0.22 + 0.1 * Math.sin(now / 180) + 0.5 * kk);
+  if (kk < 0.5) return;
+  const a = (kk - 0.5) / 0.5, mx = gx + GUN.muzzle[0] * G, my = gy + GUN.muzzle[1] * G, R = GFX.flashR * (0.7 + 0.5 * a), hot = [255, 240, 200];
+  const plot = (x, y, k, col = hot) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && x < W && y >= 0 && y < H) buf[y * W + x] = addLight(buf[y * W + x], col[0] * k, col[1] * k, col[2] * k); };
+  if (GFX.flash === "slash") {
+    // A white arc across the swing.
+    for (let i = 0; i <= 60; i++) { const t = i / 60, ang = Math.PI * (1.05 + 0.6 * t), rr = R * 2.2; for (let w = -2; w <= 2; w++) plot(W / 2 + 30 + Math.cos(ang) * (rr + w), H - 20 + Math.sin(ang) * (rr + w) * 0.7, a * (1 - Math.abs(w) / 3) * (0.4 + 0.6 * Math.sin(t * Math.PI)), w ? c : hot); }
+    return;
+  }
+  glowAt(mx, my, R, c, 0.9 * a); glowAt(mx, my, R * 0.45, hot, a);
+  if (GFX.flash === "star") for (let i = -R; i <= R; i++) { const k = a * (1 - Math.abs(i) / R); plot(mx + i, my, k); plot(mx, my + i * 0.8, k); }
+  else if (GFX.flash === "spike") for (let i = 0; i < R * 1.6; i++) { const k = a * (1 - i / (R * 1.6)); plot(mx, my - i, k); plot(mx - 1, my - i * 0.9, k * 0.6, c); plot(mx + 1, my - i * 0.9, k * 0.6, c); }
+  else if (GFX.flash === "burst") { for (let j = 0; j < 10; j++) { const ang = j / 10 * Math.PI * 2 + kk, l = R * (0.8 + 0.5 * ((j * 7) % 3) / 2); for (let i = R * 0.3; i < l; i++) plot(mx + Math.cos(ang) * i, my + Math.sin(ang) * i * 0.6, a * (1 - i / l), j % 2 ? c : hot); } }
+  else if (GFX.flash === "ring") { const rr = R * (1.4 - a * 0.6); for (let j = 0; j < 72; j++) { const ang = j / 72 * Math.PI * 2; for (let w = 0; w < 2; w++) plot(mx + Math.cos(ang) * (rr + w), my + Math.sin(ang) * (rr + w) * 0.7, a, c); } }
+  if (GFX.back) { glowAt(gx + 6, H - 4, 22, [200, 200, 200], 0.35 * a); glowAt(gx + GUN.w * G - 6, H - 4, 22, [200, 200, 200], 0.35 * a); }
+}
+function drawGlow(s, cx, cy, size, tY) {
+  const [r, g, b] = s.c, R = Math.max(1.6, size * 0.9);
+  for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(H, cy + R); y++) for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(W, cx + R); x++) {
+    if (tY >= zbuf[x]) continue;
+    const k = s.k * (1 - Math.hypot(x - cx, y - cy) / R); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], r * k, g * k, b * k);
+  }
+  if (s.core) { const x = Math.round(cx), y = Math.round(cy); if (x >= 0 && x < W && y >= 0 && y < H && tY < zbuf[x]) buf[y * W + x] = addLight(buf[y * W + x], 160, 160, 160); }
+}
 const clockLabel = document.querySelector("#clock span");
 // ── Feel (2026-11-23): drawing and sound only — none of this touches the game rules. ──
 const feel = { last: 0, bob: 0, bobZ: 0, dip: 0, falling: 0, shake: 0, shakeMag: 0, sx: 0, sy: 0, stepAcc: 0, px: 0, py: 0, heartAt: 0, hp: -1, ammo: 0, bananas: 0, flash: null, mark: null, hurtDir: null };
-const parts = [];
+const parts = [], bursts = [];
 function spark(x, y, z, c, speed, life) {
   if (parts.length > 220) parts.shift();
   const a = Math.random() * Math.PI * 2, v = speed * (0.4 + Math.random() * 0.6);
@@ -913,7 +955,7 @@ function render() {
   feelTick(Math.min(0.1, (now - (feel.last || now)) / 1000), now); feel.last = now;
   const mo = settings.motion && state === "play";
   // The horizon moves for the recoil kick and a hit's shake (a look up/down by shearing).
-  const half = (H >> 1) + (mo ? Math.round(-p.kick * 5) + feel.sy : 0);
+  const half = (H >> 1) + (mo ? Math.round(-p.kick * GFX.horizon) + feel.sy : 0);
   // Eye height follows the floor (smoothly, so a step reads as a step, not a jump cut).
   const fz = floorH(p.x, p.y);
   if (camZ !== null && fz < camZ - 0.1) feel.falling = Math.max(feel.falling, camZ - fz);
@@ -1034,7 +1076,22 @@ function render() {
     else { spr = SPR[t.kind]; scale = 0.4; }
     sprites.push({ age: t.dieAt ? simMs - t.dieAt : 0, x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
   }
-  for (const s of shots) sprites.push({ x: s.x, y: s.y, z: s.z ?? floorH(s.x, s.y), mask: s.mask || SHOT, c: s.c, scale: 0.14, lift: 0.24 });
+  for (const s of shots) {
+    const st = s.w ? shotStyle(s.w.shot.shape) : SST, z = s.z ?? floorH(s.x, s.y), mid = 0.31;
+    sprites.push({ x: s.x, y: s.y, z, mask: s.mask || SHOT, c: s.c, scale: st.scale, lift: mid - st.scale / 2, spin: st.spin });
+    // Trail (2026-11-25): glows drawn back along the flight path — a tracer for bolts/rails,
+    // smoke behind the heavy shots, a wobbling sparkle for magic, embers for fire.
+    if (s.vx == null || !s.c) continue;
+    const age = 1.4 - (s.life ?? 1.4), sp = Math.hypot(s.vx, s.vy) || 1, nx = -s.vy / sp, ny = s.vx / sp;
+    for (let i = 1; i <= st.n; i++) {
+      const tt = i * st.len / st.n; if (tt > age) break;
+      const f = i / (st.n + 1); let x = s.x - s.vx * tt, y = s.y - s.vy * tt, c = s.c, k = 0.95 * (1 - f), sc = st.scale * (1.15 - 0.6 * f);
+      if (st.wiggle) { const o = Math.sin(now / 40 + i * 1.3) * st.wiggle * f; x += nx * o; y += ny * o; k *= 0.5 + 0.5 * Math.abs(Math.sin(now / 60 + i)); }
+      if (st.smoke) { const g = 70 + 40 * f; c = [c[0] * (1 - f) + g * f, c[1] * (1 - f) + g * f, c[2] * (1 - f) + g * f]; sc = st.scale * (0.7 + 0.5 * f); k *= 0.6; }
+      if (st.embers) { x += (Math.random() - 0.5) * 0.06; y += (Math.random() - 0.5) * 0.06; c = f < 0.4 ? [255, 210, 80] : [255, 110 - 60 * f, 30]; }
+      sprites.push({ glow: true, x, y, z, c, k, scale: sc, lift: mid - sc / 2, core: !st.smoke && i < 3 });
+    }
+  }
   if (ROYALE && royale) royaleSprites(sprites, now);
   for (const s of spits) sprites.push({ x: s.x, y: s.y, z: floorH(s.x, s.y), spr: s.spr ? SPR[s.spr] : SLIME, scale: s.spr ? 0.32 : 0.4, lift: s.spr ? 0.22 : 0.1 });
   for (const s of sprites) s.d = (p.x - s.x) ** 2 + (p.y - s.y) ** 2;
@@ -1051,6 +1108,7 @@ function render() {
     const floorY = Math.floor(half + (eye - (s.z || 0)) * H / tY - (s.lift || 0) * (1 - sq) * (H / tY));
     const y0 = floorY - (s.mask ? size : sizeY), x0 = scrX - (size >> 1), f = fog(tY);
     lightAt(s.x, s.y, s.dying ? f * 0.5 : f); const sr = lr, sg = lg, sb = lb;
+    if (s.glow) { drawGlow(s, scrX, floorY - size / 2, size, tY); continue; }
     if (s.mask) { drawShot(s, x0, y0, size, tY); continue; }
     for (let x = Math.max(0, x0); x < Math.min(W, x0 + size); x++) {
       if (tY >= zbuf[x]) continue;
@@ -1075,7 +1133,12 @@ function render() {
   const bob = Math.sin(performance.now() / 160) * (Math.abs(touch.mx) + Math.abs(touch.my) + Math.abs(gpad.mx) + Math.abs(gpad.my) + (keys.size ? 1 : 0) > 0 ? 2 : 0);
   if (player.flash > 0) { const c = shotColour(WEAPON.shot.color, now); for (let y = H - 70; y < H; y++) for (let x = (W >> 1) - 40; x < (W >> 1) + 50; x++) { const k = 0.5 * (1 - Math.hypot(x - W / 2 - 6, y - H + 40) / 60); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k); } }
   lightAt(p.x, p.y, 1); const gr = Math.max(0.55, lr), gg = Math.max(0.55, lg), gb = Math.max(0.55, lb);
-  const G = 3, gx = Math.round(W / 2 - GUN.w * G / 2 + 8), gy = H - GUN.h * G + 8 + Math.round(player.kick * 10 + bob);
+  // Each type kicks its own way (GUN_FX): the cannon slams down, the staff thrusts, the blade swings.
+  const kk = player.kick, G = 2;
+  let kx = (GFX.kick?.[0] || 0) * kk, ky = (GFX.kick?.[1] || 0) * kk;
+  if (GFX.jitter && kk > 0) { kx += (Math.random() * 2 - 1) * GFX.jitter * kk; ky += (Math.random() * 2 - 1) * GFX.jitter * kk; }
+  if (GFX.swing) { const sw = Math.sin(kk * Math.PI); kx = -38 * sw; ky = -8 * sw; }
+  const gx = Math.round(W / 2 - GUN.w * G / 2 + 12 + kx), gy = H - GUN.h * G + 12 + Math.round(ky + bob);
   for (let y = 0; y < GUN.h; y++) for (let x = 0; x < GUN.w; x++) {
     const c0 = GUN.data[y * GUN.w + x]; if (!c0) continue;
     const c = shade3(c0, gr, gg, gb);
@@ -1084,6 +1147,7 @@ function render() {
       if (px >= 0 && px < W && py >= 0 && py < H) buf[py * W + px] = c;
     }
   }
+  gunGlow(gx, gy, G, now);
   if (player.slime > 0) {
     const k = Math.min(1, player.slime) * 0.55;
     for (let i = 0; i < buf.length; i++) { const c = buf[i], x = i % W, y = (i / W) | 0; const drip = ((x * 7 + (y >> 2) * 13) % 23 === 0) || ((x >> 3) % 5 === 2 && y < (40 + ((x * 37) % 50)) * Math.min(1, player.slime)); const kk = drip ? Math.min(0.9, k * 1.8) : k;

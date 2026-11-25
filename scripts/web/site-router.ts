@@ -97,9 +97,10 @@ function withSecurityHeaders(res: Response, path: string): Response {
   // "Requiring unknown module" and a black page (three times, 2026-10-29).
   // Images/fonts under /assets/ and canvaskit-<version>.wasm really are
   // versioned by name and stay immutable; the legacy canvaskit.wasm keeps an hour.
+  // /viewer/build/ holds the bundled games, named by content hash (build-games.mjs).
   if (path.startsWith("/_expo/static/")) {
     out.headers.set("Cache-Control", "no-cache");
-  } else if (path.startsWith("/assets/") || /^\/canvaskit-[0-9][\w.-]*\.wasm$/.test(path)) {
+  } else if (path.startsWith("/assets/") || path.startsWith("/viewer/build/") || /^\/canvaskit-[0-9][\w.-]*\.wasm$/.test(path)) {
     out.headers.set("Cache-Control", "public, max-age=31536000, immutable");
   } else if (path === "/canvaskit.wasm") {
     out.headers.set("Cache-Control", "public, max-age=3600");

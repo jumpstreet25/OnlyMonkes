@@ -104,6 +104,24 @@ export function blockFaces(px, solid, shape = BLOCK_SHAPE) {
   const skin = mostCommon(headKeys, furSet) ?? fur;
   const leftX = (r) => solid[r].findIndex(Boolean);
   const isEar = (x, r) => r < NECK_ROW && x === leftX(r) && !furSet.has(key(px[r][x])) && diff(key(px[r][x]), skin) <= 30;
+  // 2026-11-25: the back (and the sides behind the cheek wrap) of each row take the colour of
+  // that row's back-of-head edge. The art faces three-quarters right, so its LEFT edge is the
+  // back of the head: the first pixel there that isn't the ear or skin (hair, hat, fur) wraps
+  // round; eyes, lights, logos and face skin stay on the front. Before, any head colour also on
+  // the body was painted all round — #8982's eyes showed on the back in MonkeKart's chase cam.
+  const edgeColour = (r) => {
+    const L = leftX(r);
+    if (L < 0) return fur;
+    for (let x = L; x < Math.min(16, L + 3); x++) {
+      if (!solid[r][x]) break;
+      const c = key(px[r][x]);
+      if (isEar(x, r) || diff(c, skin) <= 30) continue;
+      // The art's outline is a darker shade of the fur: that's still fur.
+      return furSet.has(c) || diff(c, fur) <= 90 ? fur : c;
+    }
+    return fur;
+  };
+  const backOf = Array.from({ length: 16 }, (_, r) => edgeColour(r));
 
   const cubes = { head: [], body: [] }, faces = { head: [], body: [] }, zFront = {};
   for (const [part, r0, r1, depth] of [["head", 0, NECK_ROW, shape.headD], ["body", NECK_ROW, 16, shape.bodyD]]) {
@@ -118,8 +136,8 @@ export function blockFaces(px, solid, shape = BLOCK_SHAPE) {
       if (dir === FRONT) return c;
       const z = (k + 0.5) * V;
       if (isEar(x, r)) return dir === 1 && Math.abs(z) <= shape.ear / 2 ? c : fur;
+      if (dir === BACK || zFront[part] - z > shape.wrap) return backOf[r];
       if (furSet.has(c)) return c;
-      if (dir === BACK || zFront[part] - z > shape.wrap) return fur;
       return diff(c, skin) > 30 ? skin : c;
     };
     for (let j = r0 * 2; j < r1 * 2; j++) for (let i = 0; i < RES; i++) {
