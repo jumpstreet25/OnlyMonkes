@@ -116,7 +116,8 @@ export function blockFaces(px, solid, shape = BLOCK_SHAPE) {
       if (!solid[r][x]) break;
       const c = key(px[r][x]);
       if (isEar(x, r) || diff(c, skin) <= 30) continue;
-      return c;
+      // The art's outline is a darker shade of the fur: that's still fur.
+      return furSet.has(c) || diff(c, fur) <= 90 ? fur : c;
     }
     return fur;
   };
