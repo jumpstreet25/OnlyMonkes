@@ -2,7 +2,8 @@
 # Builds and deploys the OnlyMonkes web app to Cloudflare (onlymonkes-web).
 #  1. XMTP browser SDK bundle (7.1, production network) into public/xmtp/.
 #  2. Expo web export into dist-web/.
-#  3. wrangler deploy (scripts/web/wrangler.toml).
+#  3. Game bundles (scripts/web/build-games.mjs) into dist-web/viewer/build/.
+#  4. wrangler deploy (scripts/web/wrangler.toml).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # The site is public: app.config.ts `extra` and @env would copy every key in a
@@ -40,4 +41,7 @@ if grep -rlq "_expo/static/js/web/" dist-web --include='*.html' --include='*.js'
   echo "deploy-site: some JS paths still point at _expo/static/js/web/" >&2; exit 1
 fi
 grep -q "_expo/static/js/${BUILD_ID}/" dist-web/index.html || { echo "deploy-site: index.html not moved to the build folder" >&2; exit 1; }
+# The games (MonkeCaves, MonkeKart): one hashed bundle each with three.js inside (immutable cache).
+node scripts/web/build-games.mjs dist-web
+rm -f dist-web/viewer/zz-*.html
 npx wrangler deploy --config scripts/web/wrangler.toml
