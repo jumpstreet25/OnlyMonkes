@@ -12,6 +12,8 @@ import {
   lineOfSight, hearing, assistTarget, flowAt, chase, stateSum, replayReader, cleanCarry,
 } from "/viewer/caves-sim.js";
 import { paintFace } from "/viewer/caves-face.js";
+import { makeAutopilot } from "/viewer/caves-auto.js";
+import { perfMeter } from "/viewer/perf.js";
 import { WALL_PAINT, FLOOR_PAINT, SKY_PAINT, DECOR_PAL, DECOR_ROWS, DECOR_LETTERS, DECOR_BLOCKS } from "/viewer/caves-world.js";
 import { GARDEN_WALL_PAINT, GARDEN_WALL_FRAMES, GARDEN_FLOOR_PAINT, GARDEN_SKY_PAINT, GARDEN_CEIL_PAINT, GARDEN_LIGHT, GARDEN_DECOR_PAL, GARDEN_DECOR_ROWS, GARDEN_DECOR_LETTERS } from "/viewer/caves-garden.js";
 import { HQ_WALL_PAINT, HQ_WALL_FRAMES, HQ_FLOOR_PAINT, HQ_SKY_PAINT, HQ_CEIL_PAINT, HQ_LIGHT, HQ_DECOR_PAL, HQ_DECOR_ROWS, HQ_DECOR_LETTERS } from "/viewer/caves-hq.js";
@@ -662,6 +664,12 @@ function post(m) {
 // [forward ×256, strafe ×256, turn (radians) ×16384, flags: 1 fire, 2 aim assist].
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const q16 = (v) => Math.max(-32767, Math.min(32767, Math.round(v)));
+// Play-test autopilot (debug pages with ?auto, caves-auto.js): same input shape as a player.
+let AUTO = null;
+function autoInput(dt) {
+  const a = AUTO(dt);
+  return [q16(a.fwd * 256), q16(a.side * 256), q16(a.turn * 16384), a.fire ? 1 : 0];
+}
 function liveInput(dt) {
   const fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - touch.my - gpad.my;
   const side = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0) + touch.mx + gpad.mx;
@@ -742,7 +750,7 @@ function update(dt) {
   if (state !== "play") {
     pendTurn = 0;
     if (ROYALE && state === "wait") return;
-    if (keys.has("Space") || keys.has("Enter") || touch.fire || gpad.tap) {
+    if (keys.has("Space") || keys.has("Enter") || touch.fire || gpad.tap || (AUTO && state === "title")) {
       touch.fire = false; gpad.tap = false; keys.clear();
       // A clear goes on to the next cave; dying restarts the same cave; beating the last cave
       // goes back to the cave select (the demo replays its one cave).
@@ -760,7 +768,7 @@ function update(dt) {
     inp = replay.next();
     if (!inp) { endReplay(); return; }
     replay.check(); // same point in the tick as recordTick's checkpoint
-  } else inp = liveInput(dt);
+  } else inp = AUTO ? autoInput(dt) : liveInput(dt);
   if (rec) recordTick(inp);
   if (ROYALE) {
     simPre(dt);
@@ -1221,6 +1229,7 @@ fit();
 
 // ── Start ──
 const params = new URLSearchParams(location.search);
+if (params.has("debug") && params.has("auto")) AUTO = makeAutopilot();
 let n = parseInt(params.get("n") || "", 10);
 // Only a monke the app handed us (?n=) gets a share card, never the random stand-in.
 const OWN_MONKE = !!imageFor(n);
@@ -1602,16 +1611,32 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
-let acc = 0;
+if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
+let acc = 0, camPrev = null;
+const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
+const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;
+function camSet(a, b, t) {
+  const d = Math.atan2(Math.sin(b.a - a.a), Math.cos(b.a - a.a)), ang = a.a + d * t, c = Math.cos(ang), sn = Math.sin(ang);
+  player.x = a.x + (b.x - a.x) * t; player.y = a.y + (b.y - a.y) * t;
+  // Same plane length as the level start (0.66): plane = (-dy, dx) · 0.66.
+  player.dx = c; player.dy = sn; player.px = -sn * 0.66; player.py = c * 0.66;
+}
+const perf = perfMeter("caves");
 function loop(now) {
+  perf.frame(now, state === "play" && !paused);
   acc += Math.min(0.25, (now - last) / 1000); last = now;
   pollPad();
   // Fixed 60 Hz game ticks whatever the screen's refresh rate (replays depend on it).
   let steps = 0;
-  if (!window.__caves?.hold) while (acc >= TICK && steps < 8) { update(TICK); acc -= TICK; steps++; }
+  if (!window.__caves?.hold) while (acc >= TICK && steps < 8) { camPrev = camNow(); update(TICK); acc -= TICK; steps++; }
   if (steps === 8 || window.__caves?.hold) acc = 0;
+  // 2026-11-25: draw the camera between the last two ticks (acc / TICK of the way), so 90/120 Hz
+  // screens get a new view every frame instead of repeated or uneven ones. Drawing only: the
+  // player is put back right after, so the rules and replays never see the in-between view.
+  const real = smooth() ? camNow() : null;
+  if (real) camSet(camPrev, real, acc / TICK);
   render(); if (window.__caves) window.__caves.frames++;
+  if (real) Object.assign(player, real.exact); // the exact values back, bit for bit
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);

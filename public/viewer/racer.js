@@ -7,6 +7,7 @@
 import * as THREE from "three";
 import { imageFor, loadImage, readGrid, buildMonke } from "/viewer/monkeModel.js";
 import { weaponFor } from "/viewer/caves-weapons.js";
+import { perfMeter } from "/viewer/perf.js";
 import { themeFor } from "/viewer/racer-themes.js";
 import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, cupTracks, cupMonday, CUP_TRACKS, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
@@ -1529,7 +1530,9 @@ function handle(events) {
   }
 }
 
+const perf = perfMeter("racer", () => (HIGH ? "high" : "low"));
 function frame(now) {
+  perf.frame(now, state === "race" && !paused);
   pollPadButtons();
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (run && !paused && (state === "race" || state === "count" || state === "done")) {

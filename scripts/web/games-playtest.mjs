@@ -4,8 +4,8 @@
 //   node scripts/web/games-playtest.mjs            (CHROMIUM=/path/to/chrome to pick a browser)
 //
 // 1. Builds public/viewer into a temp folder with build-games.mjs and serves it locally.
-// 2. MonkeCaves: plays ~8 s of cave 1 with scripted keys (move, turn, shoot), then replays that
-//    run in a fresh page — any drift (the sim no longer reproduces its own inputs tick for tick)
+// 2. MonkeCaves: the autopilot (caves-auto.js) clears cave 1, then that run is replayed in a
+//    fresh page and must reach the exit again — any drift (the sim no longer reproduces its own inputs tick for tick)
 //    fails, since leaderboard replays depend on it. The second page also shows each weapon
 //    type once, so a broken sprite or effect throws here.
 // 3. MonkeKart: the autopilot must get round a good part of the track.
@@ -60,16 +60,19 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   if (!(await until(page, () => window.__caves.state === "play", 5000))) fail(`caves: not playing after start (${await page.evaluate(() => window.__caves.state)})`);
   const rate = await fps(page, 3000);
   (rate >= 15 ? ok : fail)(`caves: ${rate.toFixed(1)} fps (floor 15)`);
-  // Scripted run: forward, turn, strafe, shooting all the way.
-  const script = [["KeyW", 1500], ["ArrowLeft", 500], ["KeyW", 1200], ["ArrowRight", 900], ["KeyD", 700], ["KeyW", 1500], ["KeyA", 600], ["ArrowLeft", 700]];
-  await page.keyboard.down("Space");
-  for (const [k, ms] of script) { await page.keyboard.down(k); await page.waitForTimeout(ms); await page.keyboard.up(k); }
-  await page.keyboard.up("Space");
-  const rec = await page.evaluate(() => window.__caves.encodeRec());
-  const ticks = rec ? JSON.parse(rec).ticks : 0;
-  (ticks > 200 ? ok : fail)(`caves: recorded ${ticks} ticks`);
-  if (errors.length) fail("caves errors: " + errors.slice(0, 3).join(" | ")); else ok("caves: no page errors while playing");
   await page.close();
+  // The autopilot (caves-auto.js) plays cave 1 to the exit through the normal input path.
+  const run = await open("/viewer/caves.html?debug=1&auto&n=8982");
+  await until(run.page, () => !!window.__caves, 15000);
+  const cleared = await until(run.page, () => ["clear", "won", "dead"].includes(window.__caves.state), 240000);
+  const end = await run.page.evaluate(() => ({ st: window.__caves.state, kills: window.__caves.player.kills, hp: window.__caves.player.hp }));
+  (cleared && end.st !== "dead" ? ok : fail)(`caves: autopilot ${end.st === "dead" ? "died in" : cleared ? "cleared" : "timed out in"} cave 1 (${end.kills} kills, ${end.hp} hp)`);
+  const rec = await run.page.evaluate(() => window.__caves.lastRun);
+  const ticks = rec ? JSON.parse(rec).ticks : 0;
+  (ticks > 600 ? ok : fail)(`caves: recorded ${ticks} ticks`);
+  errors.push(...run.errors);
+  await run.page.close();
+  if (errors.length) fail("caves errors: " + errors.slice(0, 3).join(" | ")); else ok("caves: no page errors while playing");
 
   if (rec) {
     const r2 = await open("/viewer/caves.html?debug=1&n=8982");
@@ -79,10 +82,10 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
     if (!started) fail("caves: replay refused");
     let drift = 0;
     const t = Date.now();
-    while (Date.now() - t < 40000) {
+    while (Date.now() - t < 240000) {
       const s = await r2.page.evaluate(() => ({ on: !!window.__caves.replay, d: window.__caves.replay?.drift || 0, msg: document.getElementById("msg")?.textContent || "" }));
       drift = Math.max(drift, s.d);
-      if (!s.on) { if (/Out of sync/.test(s.msg)) drift = Math.max(drift, 1); break; }
+      if (!s.on) { if (/Out of sync/.test(s.msg)) drift = Math.max(drift, 1); else if (!/SAME RUN/.test(s.msg)) fail("caves: replay ended without reaching the exit"); break; }
       await r2.page.waitForTimeout(250);
     }
     (drift === 0 ? ok : fail)(`caves: replay ${drift === 0 ? "matches tick for tick" : `drifted at tick ~${drift}`}`);
