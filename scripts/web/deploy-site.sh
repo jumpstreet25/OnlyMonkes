@@ -42,6 +42,8 @@ if grep -rlq "_expo/static/js/web/" dist-web --include='*.html' --include='*.js'
 fi
 grep -q "_expo/static/js/${BUILD_ID}/" dist-web/index.html || { echo "deploy-site: index.html not moved to the build folder" >&2; exit 1; }
 # The games (MonkeCaves, MonkeKart): one hashed bundle each with three.js inside (immutable cache).
+# Refuse when the games and the leaderboard worker (master) disagree on the rules version.
+git fetch -q origin master && node scripts/web/check-game-versions.mjs origin/master
 node scripts/web/build-games.mjs dist-web
 rm -f dist-web/viewer/zz-*.html
 npx wrangler deploy --config scripts/web/wrangler.toml
