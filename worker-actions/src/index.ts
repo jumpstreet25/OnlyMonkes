@@ -107,6 +107,7 @@ import { handleReferral, isReferralPath } from "./referrals";
 import { handleLive, isLivePath } from "./liveEvent";
 import { handleCaves, isCavesPath } from "./caves";
 import { handleRacer, isRacerPath } from "./racer";
+import { handleGamePerf, isGamePerfPath } from "./gamePerf";
 import { liveFloor } from "./floor";
 import { handleLivekitAuthorize, INTERNAL_HOST } from "./livekitAuth";
 import { handleApkDownload, isApkDownloadPath } from "./apkDownloads";
@@ -3847,6 +3848,7 @@ export default {
     if (isReferralPath(path)) return handleReferral(path, request, env, ctx);
     if (isCavesPath(path)) return handleCaves(request, env, path);
     if (isRacerPath(path)) return handleRacer(request, env, path);
+    if (isGamePerfPath(path)) return handleGamePerf(request, env, ctx, CORS_HEADERS);
     if (isJupProxyPath(path)) return handleJupProxy(request, env, CORS_HEADERS, path);
     // /monke/<number>[/card.png]: share page + pixel card (shareCard.ts); /monke/<mint> below.
     if (isShareCardPath(path)) return handleShareCard(path, request, ctx);
