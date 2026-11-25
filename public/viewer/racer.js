@@ -895,7 +895,9 @@ function applyGear() {
     box(W * 0.8, H * 0.26, D * 0.8, hat, 0, H * 1.12, 0);
     box(W * 0.82, H * 0.05, D * 0.82, lam(0x2a1a0e), 0, H * 1.02, 0);
   }
-  gearGroup = g; driver.seat.add(g);
+  // Mounted on the neck pivot so a hat turns with the head (driver look, 2026-11-25).
+  const gp = new THREE.Group(); gp.position.copy(driver.pivot); g.position.copy(driver.pivot).negate(); gp.add(g);
+  gearGroup = gp; driver.seat.add(gp);
 }
 /** Boost flame colours: [normal boost, super boost] — the worn flame, else the stock orange + the monke's shot colour. */
 const flameCols = () => { const f = KART[worn("flame")]; return f ? f.c : ["#ffb030", GLOW]; };
@@ -923,6 +925,8 @@ loadImage(imageFor(n)).then(readGrid).then((grid) => {
   driver.root.position.set(-c.x * s, -box.min.y * s, -c.z * s);
   seat.rotation.y = Math.PI / 2; seat.position.set(-0.9, 1.2, 0); // sitting low in the kart's bucket seat
   driver.seat = seat; driver.dims = { W: size.x * s, H: size.y * s, D: size.z * s };
+  // Neck pivot in seat space: the head turns about it, and head gear turns with it.
+  driver.pivot = driver.headGroup.position.clone().multiplyScalar(s).add(driver.root.position);
   driver.root.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   car.chassis.add(seat);
   gearKind = undefined; applyGear();
@@ -1558,7 +1562,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 
-let spin = 0, lastTier = 0, lastA = null, lastVf = 0, lean = 0;
+let spin = 0, lastTier = 0, lastA = null, lastVf = 0, lean = 0, headYaw = 0, headNod = 0;
 // Chassis springs: x = current, v = rate. Slightly under-damped so it settles with a little bounce.
 const sus = { roll: [0, 0], pitch: [0, 0], heave: [0, 0] };
 function spring(k, target, dt, K = 130, C = 15) { const s = sus[k]; s[1] += ((target - s[0]) * K - s[1] * C) * dt; s[0] += s[1] * dt; return s[0]; }
@@ -1610,6 +1614,17 @@ function drawCar(dt) {
     }
     lean += (Math.max(-0.25, Math.min(0.25, latA * 0.004)) - lean) * Math.min(1, dt * 6);
     if (driver?.seat) driver.seat.rotation.z = -lean * 0.6;
+    // 2026-11-25: the driver looks into the corner (more in a drift) and nods over bumps, so a
+    // turn shows a glimpse of the face instead of the head swinging round stiff. At the finish
+    // he looks back toward the camera.
+    if (driver?.headGroup) {
+      const st = Math.max(-1, Math.min(1, run.steer || 0));
+      const want = state === "done" ? 0.7 * Math.sign(Math.sin(performance.now() / 900) || 1) : -st * (run.drifting ? 0.55 : 0.4);
+      headYaw += (want - headYaw) * Math.min(1, dt * (state === "done" ? 3 : 7));
+      headNod += (Math.max(-0.12, Math.min(0.12, -hv * 0.05 - pt * 0.8)) - headNod) * Math.min(1, dt * 10);
+      driver.headGroup.rotation.set(headNod, headYaw, 0, "YXZ");
+      if (gearGroup) gearGroup.rotation.set(headNod, headYaw, 0, "YXZ");
+    }
   }
   spin += run.vf * dt / 1.35;
   for (const w of car.wheels) { w.w.rotation.z = -spin; if (w.front) w.pivot.rotation.y = -run.steer * 0.45; }
