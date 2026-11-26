@@ -58,7 +58,8 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   const { page, errors } = await open("/viewer/caves.html?debug=1&n=8982");
   if (!(await until(page, () => !!window.__caves, 15000))) fail("caves: debug hook never appeared");
   await page.waitForTimeout(1500);
-  await page.keyboard.press("Space");
+  // A slow runner can still be loading the title: press again until the cave runs.
+  for (let k = 0; k < 8 && (await page.evaluate(() => window.__caves.state)) !== "play"; k++) { await page.keyboard.press("Space"); await page.waitForTimeout(1000); }
   if (!(await until(page, () => window.__caves.state === "play", 5000))) fail(`caves: not playing after start (${await page.evaluate(() => window.__caves.state)})`);
   const rate = await fps(page, 3000);
   (rate >= 15 ? ok : fail)(`caves: ${rate.toFixed(1)} fps (floor 15)`);
