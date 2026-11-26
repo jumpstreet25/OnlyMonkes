@@ -117,9 +117,11 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
       await w.page.waitForTimeout(1000);
       await w.page.keyboard.press("Space");
       await until(w.page, () => window.__caves.state === "play", 5000);
-      await w.page.keyboard.down("Space"); await w.page.waitForTimeout(900); await w.page.keyboard.up("Space");
-      const shots = await w.page.evaluate(() => window.__caves.player.ammo);
-      (w.errors.length ? fail : ok)(`caves: ${t} (#${n}) fires${w.errors.length ? ": " + w.errors[0] : ""} (ammo ${shots})`);
+      // Hold fire through the game's own key set (a key press right after the start is swallowed).
+      const a0 = await w.page.evaluate(() => window.__caves.player.ammo);
+      await w.page.evaluate(() => window.__caves.keys.add("Space")); await w.page.waitForTimeout(1200); await w.page.evaluate(() => window.__caves.keys.delete("Space"));
+      const a1 = await w.page.evaluate(() => window.__caves.player.ammo);
+      (!w.errors.length && a1 < a0 ? ok : fail)(`caves: ${t} (#${n}) fires${w.errors.length ? ": " + w.errors[0] : ""} (ammo ${a0} → ${a1})`);
       await w.page.close();
     }
   }
@@ -132,10 +134,13 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   const rate = await fps(page, 3000);
   // Software GL runs three.js at ~3–4 fps on a PC; this floor only catches a hang.
   (rate >= 2 ? ok : fail)(`kart: ${rate.toFixed(1)} fps (floor 2, software GL)`);
-  const i0 = await page.evaluate(() => window.__rc.run.idx);
-  await page.waitForTimeout(12000);
-  const s = await page.evaluate(() => ({ idx: window.__rc.run.idx, n: window.__rc.run.T?.pts?.length || window.__rc.run.T?.tan?.length || 0, lap: window.__rc.run.lap }));
-  const moved = s.idx - i0 + (s.lap ? s.n : 0);
+  // Sampled every half second: forward steps add up; crossing the line wraps the index back to 0.
+  let moved = 0, prev = await page.evaluate(() => window.__rc.run.idx);
+  for (let i = 0; i < 24; i++) {
+    await page.waitForTimeout(500);
+    const idx = await page.evaluate(() => window.__rc.run.idx);
+    const d = idx - prev; moved += d >= 0 ? d : d < -20 ? idx : 0; prev = idx;
+  }
   (moved > 20 ? ok : fail)(`kart: autopilot moved ${moved} track points in 12 s`);
   if (errors.length) fail("kart errors: " + errors.slice(0, 3).join(" | ")); else ok("kart: no page errors");
   await page.close();
