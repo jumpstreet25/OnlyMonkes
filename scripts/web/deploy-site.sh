@@ -44,6 +44,7 @@ grep -q "_expo/static/js/${BUILD_ID}/" dist-web/index.html || { echo "deploy-sit
 # The games (MonkeCaves, MonkeKart): one hashed bundle each with three.js inside (immutable cache).
 # Refuse when the games and the leaderboard worker (master) disagree on the rules version.
 git fetch -q origin master && node scripts/web/check-game-versions.mjs origin/master
+node --no-warnings scripts/web/check-kart-replay.mjs
 node scripts/web/build-games.mjs dist-web
 rm -f dist-web/viewer/zz-*.html
 npx wrangler deploy --config scripts/web/wrangler.toml

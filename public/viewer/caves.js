@@ -221,7 +221,8 @@ function updateLight(now) {
     const [r, g, b] = L.c;
     for (let k = 0; k < L.cells.length; k++) { const i = L.cells[k], v = L.w[k] * f; LR[i] += r * v; LG[i] += g * v; LB[i] += b * v; }
   }
-  for (const s of shots) if (s.c) addLamp(s.x, s.y, 2.6, s.c[0] / 255, s.c[1] / 255, s.c[2] / 255, 0.9);
+  // A shot lights the cave around it; its light ramps up over its first 2 tiles so it doesn't flood the floor at your feet.
+  for (const s of shots) if (s.c) addLamp(s.x, s.y, 2.6, s.c[0] / 255, s.c[1] / 255, s.c[2] / 255, 0.9 * Math.min(1, Math.hypot(s.x - player.x, s.y - player.y) / 2));
   // Impact flashes light the walls for a moment (bigger for the heavy shots).
   for (let i = bursts.length - 1; i >= 0; i--) { const b = bursts[i], a = (now - b.t) / 140; if (a >= 1 || a < 0) { bursts.splice(i, 1); continue; } addLamp(b.x, b.y, 2.2 * b.r, b.c[0] / 255, b.c[1] / 255, b.c[2] / 255, 1.3 * (1 - a)); }
   for (const s of spits) addLamp(s.x, s.y, 1.8, 0.3, 0.9, 0.35, 0.5, false);
@@ -902,13 +903,15 @@ function gunGlow(gx, gy, G, now) {
   else if (GFX.flash === "ring") { const rr = R * (1.4 - a * 0.6); for (let j = 0; j < 72; j++) { const ang = j / 72 * Math.PI * 2; for (let w = 0; w < 2; w++) plot(mx + Math.cos(ang) * (rr + w), my + Math.sin(ang) * (rr + w) * 0.7, a, c); } }
   if (GFX.back) { glowAt(gx + 6, H - 4, 22, [200, 200, 200], 0.35 * a); glowAt(gx + GUN.w * G - 6, H - 4, 22, [200, 200, 200], 0.35 * a); }
 }
-function drawGlow(s, cx, cy, size, tY) {
-  const [r, g, b] = s.c, R = Math.max(1.6, size * 0.9);
+const SHOT_NEAR = 0.9;
+function drawGlow(s, cx, cy, size, tY, fade = 1) {
+  // Halo capped at 12% of the screen height: close up it used to wash out half the view.
+  const [r, g, b] = s.c, R = Math.max(1.6, Math.min(size * 0.9, H * 0.12));
   for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(H, cy + R); y++) for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(W, cx + R); x++) {
     if (tY >= zbuf[x]) continue;
-    const k = s.k * (1 - Math.hypot(x - cx, y - cy) / R); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], r * k, g * k, b * k);
+    const k = s.k * fade * (1 - Math.hypot(x - cx, y - cy) / R); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], r * k, g * k, b * k);
   }
-  if (s.core) { const x = Math.round(cx), y = Math.round(cy); if (x >= 0 && x < W && y >= 0 && y < H && tY < zbuf[x]) buf[y * W + x] = addLight(buf[y * W + x], 160, 160, 160); }
+  if (s.core && fade > 0.5) { const x = Math.round(cx), y = Math.round(cy); if (x >= 0 && x < W && y >= 0 && y < H && tY < zbuf[x]) buf[y * W + x] = addLight(buf[y * W + x], 160, 160, 160); }
 }
 const clockLabel = document.querySelector("#clock span");
 // ── Feel (2026-11-23): drawing and sound only — none of this touches the game rules. ──
@@ -1088,7 +1091,7 @@ function render() {
   }
   for (const s of shots) {
     const st = s.w ? shotStyle(s.w.shot.shape) : SST, z = s.z ?? floorH(s.x, s.y), mid = 0.31;
-    sprites.push({ x: s.x, y: s.y, z, mask: s.mask || SHOT, c: s.c, scale: st.scale, lift: mid - st.scale / 2, spin: st.spin });
+    sprites.push({ x: s.x, y: s.y, z, mask: s.mask || SHOT, c: s.c, scale: st.scale, lift: mid - st.scale / 2, spin: st.spin, mine: !s.w });
     // Trail (2026-11-25): glows drawn back along the flight path — a tracer for bolts/rails,
     // smoke behind the heavy shots, a wobbling sparkle for magic, embers for fire.
     if (s.vx == null || !s.c) continue;
@@ -1099,7 +1102,7 @@ function render() {
       if (st.wiggle) { const o = Math.sin(now / 40 + i * 1.3) * st.wiggle * f; x += nx * o; y += ny * o; k *= 0.5 + 0.5 * Math.abs(Math.sin(now / 60 + i)); }
       if (st.smoke) { const g = 70 + 40 * f; c = [c[0] * (1 - f) + g * f, c[1] * (1 - f) + g * f, c[2] * (1 - f) + g * f]; sc = st.scale * (0.7 + 0.5 * f); k *= 0.6; }
       if (st.embers) { x += (Math.random() - 0.5) * 0.06; y += (Math.random() - 0.5) * 0.06; c = f < 0.4 ? [255, 210, 80] : [255, 110 - 60 * f, 30]; }
-      sprites.push({ glow: true, x, y, z, c, k, scale: sc, lift: mid - sc / 2, core: !st.smoke && i < 3 });
+      sprites.push({ glow: true, x, y, z, c, k, scale: sc, lift: mid - sc / 2, core: !st.smoke && i < 3, mine: !s.w });
     }
   }
   if (ROYALE && royale) royaleSprites(sprites, now);
@@ -1111,6 +1114,9 @@ function render() {
     const sx = s.x - p.x, sy = s.y - p.y;
     const tX = inv * (p.dy * sx - p.dx * sy), tY = inv * (-p.py * sx + p.px * sy);
     if (tY <= 0.1) continue;
+    // 2026-11-26: your own shot starts 0.3 tiles from the camera, where H / tY made it a screen-sized
+    // block over the gun. Hidden until 0.9 tiles out (the muzzle flash covers it), then fades in.
+    if (s.mine && tY < SHOT_NEAR) continue;
     const scrX = Math.floor((W / 2) * (1 + tX / tY));
     // A dying enemy squashes flat over a third of a second.
     const sq = s.dying ? Math.min(1, s.age / 350) : 0, base = (H / tY) * s.scale;
@@ -1118,7 +1124,7 @@ function render() {
     const floorY = Math.floor(half + (eye - (s.z || 0)) * H / tY - (s.lift || 0) * (1 - sq) * (H / tY));
     const y0 = floorY - (s.mask ? size : sizeY), x0 = scrX - (size >> 1), f = fog(tY);
     lightAt(s.x, s.y, s.dying ? f * 0.5 : f); const sr = lr, sg = lg, sb = lb;
-    if (s.glow) { drawGlow(s, scrX, floorY - size / 2, size, tY); continue; }
+    if (s.glow) { drawGlow(s, scrX, floorY - size / 2, size, tY, s.mine ? Math.min(1, (tY - SHOT_NEAR) / 0.4) : 1); continue; }
     if (s.mask) { drawShot(s, x0, y0, size, tY); continue; }
     for (let x = Math.max(0, x0); x < Math.min(W, x0 + size); x++) {
       if (tY >= zbuf[x]) continue;
@@ -1613,7 +1619,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
+if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;

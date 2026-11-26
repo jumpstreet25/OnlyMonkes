@@ -6,9 +6,9 @@ name: Games
 on:
   push:
     branches: [web-app]
-    paths: ["public/viewer/**", "scripts/web/build-games.mjs", "scripts/web/games-playtest.mjs", "scripts/web/check-game-versions.mjs", ".github/workflows/games.yml"]
+    paths: ["public/viewer/**", "scripts/web/build-games.mjs", "scripts/web/games-playtest.mjs", "scripts/web/check-game-versions.mjs", "scripts/web/check-kart-replay.mjs", "scripts/web/kart-golden.json", ".github/workflows/games.yml"]
   pull_request:
-    paths: ["public/viewer/**", "scripts/web/build-games.mjs", "scripts/web/games-playtest.mjs", "scripts/web/check-game-versions.mjs", ".github/workflows/games.yml"]
+    paths: ["public/viewer/**", "scripts/web/build-games.mjs", "scripts/web/games-playtest.mjs", "scripts/web/check-game-versions.mjs", "scripts/web/check-kart-replay.mjs", "scripts/web/kart-golden.json", ".github/workflows/games.yml"]
 
 permissions:
   contents: read
@@ -28,6 +28,7 @@ jobs:
       - run: npm install --no-save --no-package-lock --ignore-scripts --prefix "$RUNNER_TEMP/gt" esbuild@0.25.10 playwright-core@1.49.1
       - run: '"$RUNNER_TEMP/gt/node_modules/.bin/playwright-core" install --with-deps chromium'
       - run: git fetch -q origin master && node scripts/web/check-game-versions.mjs origin/master
+      - run: node --no-warnings scripts/web/check-kart-replay.mjs
       - run: node scripts/web/games-playtest.mjs
         env:
           NODE_PATH: ${{ runner.temp }}/gt/node_modules
