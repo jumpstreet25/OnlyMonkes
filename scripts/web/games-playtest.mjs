@@ -152,6 +152,22 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   await page.close();
 }
 
+// MonkeKart results screen, as a holder in the app: medal, laps and the board with your row.
+{
+  const { page, errors } = await open("/viewer/racer.html?debug=1&n=8982", true);
+  await until(page, () => !!window.__rc?.par, 30000);
+  const top = Array.from({ length: 10 }, (_, i) => ({ name: `Racer ${i + 1}`, n: 1000 + i, t: 90000 + i * 2000 }));
+  await page.evaluate((top) => { const p = window.__rc.par; window.__rc.fakeFinish(Math.round(p * 1.05), [30000, 29000, 31000], { top, rank: 4, best: 96000, improved: true, paid: 20 }); }, top);
+  await page.waitForTimeout(3500);
+  const r = await page.evaluate(() => ({
+    medal: document.querySelector(".res .medal")?.className, rows: document.querySelectorAll("#lbrows .lbrow").length,
+    me: document.querySelector("#lbrows .lbrow.me .rk")?.textContent, earn: document.getElementById("earn")?.textContent, share: !!document.querySelector("[data-act=share]"),
+  }));
+  (r.medal === "medal s" && r.rows === 10 && r.me === "4" && /20/.test(r.earn || "") && r.share ? ok : fail)(`kart: results screen (${r.medal}, ${r.rows} board rows, you #${r.me}, earn "${r.earn}", share ${r.share})`);
+  if (errors.length) fail("kart results errors: " + errors.slice(0, 3).join(" | "));
+  await page.close();
+}
+
 await browser.close();
 server.close();
 fs.rmSync(OUT, { recursive: true, force: true });

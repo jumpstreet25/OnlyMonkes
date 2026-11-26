@@ -23,6 +23,8 @@ const AUTO = params.has("auto");
 
 // ── Pilot ──
 let n = parseInt(params.get("n") || "", 10);
+// Only a monke the app handed us (?n=) gets a share card, never the random stand-in.
+const OWN_MONKE = !!imageFor(n);
 if (!imageFor(n)) { do n = 1 + Math.floor(Math.random() * 8888); while (!imageFor(n)); }
 const looks = weaponFor(n);
 const HULL = looks.held.body, TRIM = looks.held.accent;
@@ -48,6 +50,22 @@ const store = {
 };
 const K = { best: `rc:best:${RV}:${COURSE}`, splits: `rc:splits:${RV}:${COURSE}`, lap: `rc:lap:${RV}:${COURSE}`, cupBest: `rc:cupbest:${RV}:${CUP}` };
 let best = Number(store.get(K.best)) || null, bestLap = Number(store.get(K.lap)) || null;
+// Medals (2026-11-26): par = the autopilot's time on this track (racer-sim.js is deterministic, so
+// it's the same on every device; check-kart-replay.mjs pins it per RV). Gold beats it, silver is
+// within 10%, bronze within 25%. Worked out once per track (~0.1 s) and kept on the device.
+const PAR_KEY = `rc:par:${RV}:${COURSE}`, MEDAL_KEY = `rc:medal:${RV}:${COURSE}`;
+let par = Number(store.get(PAR_KEY)) || null;
+function computePar() {
+  if (par) return par;
+  const r = createRun(T); launch(r, 0.8);
+  for (let k = 0; k < Math.round(600 / DT) && !par; k++) for (const e of step(r, autopilot(r))) if (e.type === "finish") par = e.ms;
+  if (par) store.set(PAR_KEY, String(par));
+  return par;
+}
+const MEDALS = { g: "GOLD", s: "SILVER", b: "BRONZE" };
+const medalCut = (m) => Math.round(par * (m === "g" ? 1 : m === "s" ? 1.1 : 1.25));
+const medalFor = (ms) => !par ? "x" : ms <= medalCut("g") ? "g" : ms <= medalCut("s") ? "s" : ms <= medalCut("b") ? "b" : "x";
+const medalRank = (m) => ({ g: 3, s: 2, b: 1 })[m] || 0;
 // Checkpoint splits of the best race on this track (the ± at each checkpoint).
 let splits = null; try { splits = JSON.parse(store.get(K.splits) || "null"); } catch { splits = null; }
 let soundOn = store.get("rc:sound") !== "0";
@@ -1081,7 +1099,7 @@ const HINT = {
 };
 function setHint() { if (isTouch) $("hint").textContent = HINT[ctrl]; }
 function showCard(html, onAct) {
-  card.innerHTML = html; card.hidden = false;
+  card.innerHTML = html; card.hidden = false; card.classList.remove("res");
   card.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); onAct(b.dataset.act); }));
 }
 
@@ -1262,6 +1280,7 @@ function title() {
     <div>MONKE #${n} <span class="dim">· <span class="swatch" style="background:${HULL}"></span>body <span class="swatch" style="background:${TRIM}"></span>trim</span></div>
     <div class="how">${isTouch ? HOW[ctrl] : "← → steer · Shift drift (let go to boost)<br>↓ brake · Esc pause<br>🎮 stick steer · A / RB / RT drift · B / LT brake · Start pause"}</div>
     <div class="dim">${LAPS} laps${best ? ` · your best ${fmt(best)}` : ""}</div>
+    <div class="dim" id="medaltargets">${medalLine()}</div>
     <div class="dim">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels (spin) and oil (no steering) before bends</div>
     ${CUP ? cupLine() : ""}
     ${!DEMO && !CUP ? `<div class="dim">Finish today's track for bananas · fastest time tops the daily board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
@@ -1276,6 +1295,11 @@ function title() {
     else if (act === "cupboard") cupBoardCard();
     else if (act === "garage") garageCard();
   });
+}
+function medalLine() {
+  if (!par) return "";
+  const got = store.get(MEDAL_KEY);
+  return `Medals: gold ${fmt(medalCut("g"))} · silver ${fmt(medalCut("s"))} · bronze ${fmt(medalCut("b"))}${MEDALS[got] ? ` · yours: ${MEDALS[got].toLowerCase()}` : ""}`;
 }
 function cupLine() {
   const c = cupState(), so = c.legs.reduce((a, l) => a + l.ms, 0), cb = Number(store.get(K.cupBest)) || null;
@@ -1332,14 +1356,21 @@ if (inApp) post({ event: "garage" });
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function boardCard() {
   const day = todayId();
-  showCard(`<h1>DAILY BOARD</h1><div class="tag">${esc(day)} · UTC</div><div class="stats" id="boardrows"><span>Loading…</span><b></b></div><div class="row"><button class="go" data-act="back">BACK</button></div>`, () => title());
+  showCard(`
+    <div class="hd"><span>${esc(COURSE_NAME)}</span><span class="pill">BOARD</span></div>
+    <div class="lb" style="border-top:0"><div class="lbh"><span>TODAY'S TOP 10</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+    ${par ? `<div class="foot">${medalLine()}</div>` : ""}
+    <div class="acts"><button class="go" data-act="back">BACK</button></div>`, () => (state === "done" && result ? resultsBack() : title()));
+  card.classList.add("res");
   fetch(`/api/racer/board?day=${day}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
-    const rows = document.getElementById("boardrows"); if (!rows) return;
     const top = Array.isArray(d?.top) ? d.top : null;
-    rows.innerHTML = !top ? `<span>Board not open yet</span><b></b>` : !top.length ? `<span>No times yet today — be first</span><b></b>`
-      : top.slice(0, 10).map((r, i) => `<span>${i + 1}. ${esc(r.name || "Monke")}${r.n === n ? " (you)" : ""}</span><b>${fmt(r.t)}</b>`).join("");
-  }).catch(() => { const rows = document.getElementById("boardrows"); if (rows) rows.innerHTML = `<span>Couldn't load the board</span><b></b>`; });
+    if (!top && document.getElementById("lbrows")) { document.getElementById("lbrows").innerHTML = `<div class="lbmsg">Board not open yet</div>`; return; }
+    const mine = OWN_MONKE ? top.findIndex((r) => r.n === n) + 1 : 0;
+    renderBoard(top, mine, null);
+  }).catch(() => renderBoard(null, 0, null));
 }
+// Back from the full board to the results of the race just run.
+let resultsBack = () => title();
 
 // Start boost: press in the last beat before GO (best within 0.35 s of it), or just after.
 const GO_MS = 2100;
@@ -1409,20 +1440,70 @@ let donutYaw = 0;
 function finish(ms) {
   state = "done"; showPads(); startFinishMove();
   const lapBest = Math.min(...run.laps), isBest = !best || ms < best;
+  prevBestMs = best;
   if (isBest) { best = ms; store.set(K.best, String(ms)); splits = run.cpTimes.slice(); store.set(K.splits, JSON.stringify(splits)); }
   if (!bestLap || lapBest < bestLap) { bestLap = lapBest; store.set(K.lap, String(lapBest)); }
   if (CUP) return finishCupLeg(ms, isBest, lapBest);
   post({ event: "clear", course: COURSE, ms, laps: run.laps, n });
-  setTimeout(() => { showCard(`
-    <h1>FINISH</h1>
-    <div class="dim">${COURSE_NAME}</div>
-    <div class="big">${fmt(ms)}</div>
-    ${isBest ? `<div class="tag">NEW BEST</div>` : `<div class="dim">Best ${fmt(best)}</div>`}
-    <div class="stats">${run.laps.map((l, i) => `<span>Lap ${i + 1}</span><b>${fmt(l)}${l === lapBest ? " ★" : ""}</b>`).join("")}</div>
-    <div id="board"></div>
-    ${DEMO ? `<div class="dim">Daily track, leaderboard and bananas for Saga Monke holders<br>${GET_APP}</div>` : ""}
-    <div class="row"><button class="go" data-act="again">RACE AGAIN</button></div>
-  `, (act) => { if (act === "again") countdown(); }); if (lastReply) showBoard(lastReply); }, finFx ? 2400 : 1400);
+  computePar();
+  const medal = medalFor(ms), prevBest = isBest ? prevBestMs : best;
+  if (medalRank(medal) > medalRank(store.get(MEDAL_KEY))) store.set(MEDAL_KEY, medal);
+  result = { ms, medal, rank: 0 };
+  resultsBack = () => { resultsCard(ms, medal, isBest, prevBest, lapBest); if (result.reply) showBoard(result.reply); };
+  setTimeout(() => resultsCard(ms, medal, isBest, prevBest, lapBest), finFx ? 2400 : 1400);
+}
+
+// ── Results screen (2026-11-26) ──
+let result = null, prevBestMs = null;
+function resultsCard(ms, medal, isBest, prevBest, lapBest) {
+  const delta = prevBest && !isBest ? ms - prevBest : isBest && prevBest ? ms - prevBest : null;
+  const tiers = par ? ["g", "s", "b"].map((m) => `<div class="tier ${m}${medalRank(medal) >= medalRank(m) ? " got" : ""}">${MEDALS[m]}<b>${fmt(medalCut(m))}</b></div>`).join("") : "";
+  const canShare = inApp && !DEMO && OWN_MONKE && !PREVIEW;
+  showCard(`
+    <div class="hd"><span>${esc(COURSE_NAME)}</span><span class="pill">FINISH</span></div>
+    <div class="hero">
+      <div class="medal ${medal}">${medal === "x" ? "—" : MEDALS[medal][0]}</div>
+      <div>
+        <div class="time">${fmt(ms)}</div>
+        <div class="sub">${isBest ? `<span class="chip best">NEW BEST</span>` : ""}${delta != null ? `<span class="chip ${delta <= 0 ? "up" : "down"}">${delta <= 0 ? "−" : "+"}${(Math.abs(delta) / 1000).toFixed(2)}s</span>` : ""}${medal !== "x" ? `<span>${MEDALS[medal].toLowerCase()} medal</span>` : par ? `<span>bronze at ${fmt(medalCut("b"))}</span>` : ""}</div>
+      </div>
+    </div>
+    ${tiers ? `<div class="tiers">${tiers}</div>` : ""}
+    <div class="laps">${run.laps.map((l, i) => `<div class="lap${l === lapBest ? " top" : ""}">LAP ${i + 1}<b>${fmt(l)}${l === lapBest ? " ★" : ""}</b></div>`).join("")}</div>
+    <div class="lb" id="lb">${DEMO
+      ? `<div class="lbmsg">The daily leaderboard and bananas are for Saga Monke holders<br>${GET_APP}</div>`
+      : `<div class="lbh"><span>TODAY'S BOARD</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>`}</div>
+    <div class="earn" id="earn"></div>
+    <div class="acts"><button class="go" data-act="again">RACE AGAIN</button>${canShare ? `<button data-act="share">SHARE</button>` : ""}<button data-act="board" ${canShare ? "" : 'style="grid-column:1/-1"'}>FULL BOARD</button></div>
+  `, (act) => {
+    if (act === "again") countdown();
+    else if (act === "board") boardCard();
+    else if (act === "share" && result) { post({ event: "share", day: COURSE, ms: result.ms, medal: result.medal, rank: result.rank }); toast("SHARING…"); }
+  });
+  card.classList.add("res");
+  if (DEMO) return;
+  if (lastReply) showBoard(lastReply);
+  else setTimeout(() => { if (document.getElementById("lbrows")?.querySelector(".skel")) fallbackBoard(); }, 7000);
+}
+// No reply from the app (offline, board closed): show the public board without our rank.
+function fallbackBoard() {
+  fetch(`/api/racer/board?day=${todayId()}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (!document.getElementById("lbrows")?.querySelector(".skel")) return;
+    renderBoard(Array.isArray(d?.top) ? d.top : [], 0, null);
+  }).catch(() => renderBoard(null, 0, null));
+}
+function renderBoard(top, rank, best) {
+  const rows = document.getElementById("lbrows"); if (!rows) return;
+  if (!top) { rows.innerHTML = `<div class="lbmsg">Couldn't load the board</div>`; return; }
+  if (!top.length) { rows.innerHTML = `<div class="lbmsg">No times yet today — you're the first</div>`; return; }
+  const row = (r, i, me) => {
+    const img = imageFor(r.n);
+    return `<div class="lbrow p${i + 1}${me ? " me" : ""}" style="animation-delay:${Math.min(i, 10) * 40}ms"><span class="rk">${i + 1}</span>${img ? `<img src="${img}" alt="" loading="lazy">` : `<span class="av"></span>`}<span class="nm">${esc(r.name || `Monke #${r.n || "?"}`)}</span><span class="tm">${fmt(r.t)}</span></div>`;
+  };
+  let html = top.slice(0, 10).map((r, i) => row(r, i, rank === i + 1)).join("");
+  if (!rank && best) html += `<div class="lbgap">···</div><div class="lbrow me"><span class="rk">—</span>${imageFor(n) ? `<img src="${imageFor(n)}" alt="">` : `<span class="av"></span>`}<span class="nm">Your best today</span><span class="tm">${fmt(best)}</span></div>`;
+  rows.innerHTML = html;
+  const me = document.getElementById("lbme"); if (me) me.textContent = rank ? `YOU #${rank}` : best ? "TOP 10 MAKE IT" : "";
 }
 
 function finishCupLeg(ms, isBest, lapBest) {
@@ -1449,6 +1530,14 @@ function finishCupLeg(ms, isBest, lapBest) {
 // { type: "racerRun", best, improved, rank, top, paid }; shown on the finish card.
 let lastReply = null;
 function showBoard(d) {
+  if (state === "done" && !card.hidden && document.getElementById("lbrows")) {
+    lastReply = null;
+    if (result) { result.reply = d; if (d.rank) result.rank = d.rank; }
+    renderBoard(Array.isArray(d.top) ? d.top : [], d.rank || 0, d.best);
+    const earn = document.getElementById("earn");
+    if (earn) earn.innerHTML = `${d.paid > 0 ? `<span>+${d.paid} 🍌 daily bananas</span>` : ""}${d.prize?.bananas > 0 ? `<span>+${d.prize.bananas} 🍌 cup prize · #${d.prize.rank}</span>` : ""}`;
+    return;
+  }
   const slot = document.getElementById("board");
   if (state !== "done" || !slot || card.hidden) { lastReply = d; return; }
   lastReply = null;
@@ -1686,5 +1775,7 @@ newRace();
 $("loading").remove();
 title();
 requestAnimationFrame(frame);
+// Par for the medals, once the title is up (about 0.1 s of CPU; cached per track after that).
+if (!par) setTimeout(() => { computePar(); const el = document.getElementById("medaltargets"); if (el) el.innerHTML = medalLine(); }, 500);
 if (AUTO) setTimeout(() => card.querySelector("button.go")?.click(), 600);
-if (params.has("debug")) window.__rc = { get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; } };
+if (params.has("debug")) window.__rc = { fakeFinish(ms, laps, reply) { run.laps = laps; state = "done"; finish(ms); if (reply) setTimeout(() => showBoard(reply), 2600); }, get par() { return par; }, get result() { return result; }, get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; } };
