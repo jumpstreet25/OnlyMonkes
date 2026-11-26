@@ -665,10 +665,10 @@ function post(m) {
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const q16 = (v) => Math.max(-32767, Math.min(32767, Math.round(v)));
 // Play-test autopilot (debug pages with ?auto, caves-auto.js): same input shape as a player.
-let AUTO = null;
+let AUTO = null, AUTO_CAVE = 0;
 function autoInput(dt) {
   const a = AUTO(dt);
-  return [q16(a.fwd * 256), q16(a.side * 256), q16(a.turn * 16384), a.fire ? 1 : 0];
+  return [q16(a.fwd * 256), q16(a.side * 256), q16(a.turn * 16384), (a.fire ? 1 : 0) | 2]; // 2 = aim assist on, as on phones
 }
 function liveInput(dt) {
   const fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - touch.my - gpad.my;
@@ -757,6 +757,8 @@ function update(dt) {
       if (state === "won" && !DEMO && !ROYALE) { state = "title"; picked = false; levelIx = unlocked() - 1; loadLevel(); titleCard(); return; }
       const next = state === "clear";
       levelIx = next ? levelIx + 1 : state === "won" ? 0 : levelIx;
+      // Play-tests: ?debug=1&auto&cave=N starts the autopilot in cave N (fresh loadout).
+      if (AUTO && AUTO_CAVE && state === "title") levelIx = AUTO_CAVE - 1;
       startCave(next);
     }
     return;
@@ -1229,7 +1231,7 @@ fit();
 
 // ── Start ──
 const params = new URLSearchParams(location.search);
-if (params.has("debug") && params.has("auto")) AUTO = makeAutopilot();
+if (params.has("debug") && params.has("auto")) { AUTO = makeAutopilot(); AUTO_CAVE = Math.max(0, Math.min(LEVELS.length, parseInt(params.get("cave") || "0", 10) || 0)); }
 let n = parseInt(params.get("n") || "", 10);
 // Only a monke the app handed us (?n=) gets a share card, never the random stand-in.
 const OWN_MONKE = !!imageFor(n);
@@ -1611,7 +1613,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
+if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;

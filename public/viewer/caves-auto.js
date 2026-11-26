@@ -39,28 +39,40 @@ function path(goal, keys = player.badges, limit = 1e9) {
 }
 
 const near = (tx, ty, r) => (x, y) => dhypot(x + 0.5 - tx, y + 0.5 - ty) <= r;
+// Close to the target AND able to see it (the boss one cell behind a wall isn't "reached").
+const facing = (tx, ty, r) => (x, y) => dhypot(x + 0.5 - tx, y + 0.5 - ty) <= r && lineOfSight(x + 0.5, y + 0.5, tx, ty);
+const go = (p, x, y) => (p ? { p, x, y } : null);
+const finishing = () => boss && boss.hp > 0 && boss.hp <= (boss.max || boss.hp) * 0.6;
 
 function goalPath() {
-  // Low on health or ammo: a short detour to the nearest pickup.
-  const want = player.hp < 45 ? "health" : player.ammo < 8 ? "ammo" : null;
-  if (want) {
-    const ps = things.filter((t) => t.kind === want);
-    const p = path((x, y) => ps.some((t) => Math.floor(t.x) === x && Math.floor(t.y) === y), player.badges, 18);
-    if (p) return p;
+  // Supplies: a short detour when lowish, any distance when it's urgent, and stock up before the boss.
+  const bossUp = boss && boss.hp > 0;
+  // Finishing the boss: no detours once it's below 60% (backing off into a corridor lost the fight).
+  if (finishing() && player.ammo > 0) { const p = path(facing(boss.x, boss.y, 4)); if (p) return go(p, boss.x, boss.y); }
+  const needs = [
+    ["health", player.hp < 35 || (bossUp && player.hp < 80) ? 1e9 : player.hp < 70 ? 25 : 0],
+    ["ammo", player.ammo < 10 || (bossUp && player.ammo < 70) ? 1e9 : player.ammo < 30 ? 25 : 0],
+  ].sort((a, b) => b[1] - a[1]);
+  for (const [kind, reach] of needs) {
+    if (!reach) continue;
+    const ps = things.filter((t) => t.kind === kind);
+    const p = path((x, y) => ps.some((t) => Math.floor(t.x) === x && Math.floor(t.y) === y), player.badges, reach);
+    if (p) { const last = p[p.length - 1], t = ps.find((t) => Math.floor(t.x) === last % MW && Math.floor(t.y) === ((last / MW) | 0)); return go(p, t.x, t.y); }
   }
-  // The boss holds the exit: go to it (the fight happens when it's in sight).
-  if (boss && boss.hp > 0) { const p = path(near(boss.x, boss.y, 1.5)); if (p) return p; }
-  if (door) {
-    const p = path(near(door.x, door.y, 1.0));
-    if (p) return p;
-    // A badge door is in the way: fetch whichever badge opens a route to the exit.
-    for (const b of Object.keys(BADGES).map(Number)) {
-      if (player.badges.has(b)) continue;
-      const keys = new Set([...player.badges, b]);
-      if (!path(near(door.x, door.y, 1.0), keys)) continue;
-      const t = things.find((t) => t.kind === "badge" && t.b === b);
-      if (t) { const p2 = path(near(t.x, t.y, 0.5)); if (p2) return p2; }
+  // The boss holds the exit: go to it (the fight happens when it's in sight). Otherwise the exit.
+  const at = bossUp ? boss : door, goal = bossUp ? facing(boss.x, boss.y, 4) : door ? near(door.x, door.y, 1.0) : null;
+  if (goal) {
+    const p = path(goal);
+    if (p) return go(p, at.x, at.y);
+    // Out of reach: badge doors in the way (caves 2–5 chain two). Fetch the nearest missing
+    // badge that can be reached now; repeat until the goal opens up.
+    let best = null;
+    for (const t of things) {
+      if (t.kind !== "badge" || player.badges.has(t.b)) continue;
+      const p2 = path(near(t.x, t.y, 0.5));
+      if (p2 && (!best || p2.length < best.p.length)) best = go(p2, t.x, t.y);
     }
+    if (best) return best;
   }
   return null;
 }
@@ -77,7 +89,7 @@ function target() {
 
 export function makeAutopilot() {
   let route = null, routeAt = -1, tick = 0, lastX = 0, lastY = 0, stuckFor = 0, wiggle = 0;
-  return function step(dt) {
+  const step = function (dt) {
     tick++;
     const p = player, face = Math.atan2(p.dy, p.dx);
     const aimAt = (x, y) => wrap(Math.atan2(y - p.y, x - p.x) - face);
@@ -86,26 +98,26 @@ export function makeAutopilot() {
     const foe = target();
     if (foe) {
       const err = aimAt(foe.x, foe.y), d = dhypot(foe.x - p.x, foe.y - p.y);
-      turn = err; fire = Math.abs(err) < 0.07 && p.ammo > 0;
-      fwd = d > 4 ? 0.6 : d < 2 ? -0.7 : 0;
+      // Aim assist (the phones' setting) bends a shot within ~6° onto the enemy.
+      turn = err; fire = Math.abs(err) < 0.09 && p.ammo > 0 && d < 11;
+      fwd = p.hp < 35 && !finishing() ? -0.8 : d > 5 ? 0.5 : d < 2.5 ? -0.7 : 0;
       side = Math.sin(tick / 25) * 0.6; // strafe while shooting
+      // The boss: keep out of cable reach (5–7 tiles) and strafe hard across its spit spreads.
+      if (foe === boss) { fwd = d < 5 ? -0.9 : d > 7 ? 0.5 : 0; side = Math.sin(tick / 18) > 0 ? 1 : -1; }
     } else {
       if (!route || tick - routeAt > 30) { route = goalPath(); routeAt = tick; }
       if (route) {
         // Aim at the furthest path cell still in plain sight (cuts corners, avoids zigzags).
-        const here = Math.floor(p.y) * MW + Math.floor(p.x);
-        let k = Math.max(0, route.indexOf(here));
+        const here = Math.floor(p.y) * MW + Math.floor(p.x), cells = route.p;
+        let k = Math.max(0, cells.indexOf(here));
         let tx = null, ty = null;
-        for (let j = k + 1; j < Math.min(route.length, k + 7); j++) {
-          const cx = (route[j] % MW) + 0.5, cy = ((route[j] / MW) | 0) + 0.5;
+        for (let j = k + 1; j < Math.min(cells.length, k + 7); j++) {
+          const cx = (cells[j] % MW) + 0.5, cy = ((cells[j] / MW) | 0) + 0.5;
           if (j > k + 1 && !lineOfSight(p.x, p.y, cx, cy)) break;
           tx = cx; ty = cy;
         }
-        if (tx === null) {
-          // On the last cell (or the route ended at a door): face the exit/door and push in.
-          const last = route[route.length - 1], dt2 = door && boss?.hp > 0 ? null : door;
-          tx = dt2 ? dt2.x : (last % MW) + 0.5; ty = dt2 ? dt2.y : ((last / MW) | 0) + 0.5;
-        }
+        // On the last cell: step onto the item / into the exit itself.
+        if (tx === null) { tx = route.x; ty = route.y; }
         const err = aimAt(tx, ty);
         turn = err; fwd = Math.abs(err) < 0.5 ? 1 : 0.15;
       } else { turn = 0.04; fwd = 0.3; } // no route (yet): look around
@@ -118,6 +130,8 @@ export function makeAutopilot() {
     if (wiggle > 0) { wiggle--; fwd = wiggle > 20 ? -0.6 : 0.8; side = (tick >> 6) & 1 ? 1 : -1; }
 
     turn = Math.max(-TURN_MAX * dt, Math.min(TURN_MAX * dt, turn));
+    step.info = { foe: foe ? [foe.kind, +foe.x.toFixed(1), +foe.y.toFixed(1)] : null, route: route ? [route.p.length, +route.x.toFixed(1), +route.y.toFixed(1)] : null, wiggle, fire };
     return { fwd, side, turn, fire };
   };
+  return step;
 }
