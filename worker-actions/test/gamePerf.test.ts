@@ -25,11 +25,16 @@ describe("game perf reports", () => {
     expect(r.g.fpsSum).toBe(240);
     expect(JSON.stringify(r)).not.toMatch(/abc|def/);
   });
-  test("POST stores nothing per request and answers 204; oversized bodies 413", async () => {
-    const put = jest.fn(), env = { COMMUNITY_DATA: { get: jest.fn(async () => null), put } } as any, ctx = { waitUntil: jest.fn() } as any;
-    const res = await handleGamePerf(new Request("https://x/api/games/perf", { method: "POST", body: JSON.stringify(good) }), env, ctx, {});
-    expect(res.status).toBe(204);
-    expect(put).not.toHaveBeenCalled();
+  test("an instance's first report is written at once, later ones wait for the 30 min flush", async () => {
+    const put = jest.fn(async () => {}), env = { COMMUNITY_DATA: { get: jest.fn(async () => null), put } } as any, ctx = { waitUntil: jest.fn() } as any;
+    const post = () => handleGamePerf(new Request("https://x/api/games/perf", { method: "POST", body: JSON.stringify(good) }), env, ctx, {});
+    expect((await post()).status).toBe(204);
+    expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
+    await ctx.waitUntil.mock.calls[0][0];
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(put.mock.calls[0][1])["caves:seeker"].n).toBe(1);
+    expect((await post()).status).toBe(204);
+    expect(ctx.waitUntil).toHaveBeenCalledTimes(1);
     const big = await handleGamePerf(new Request("https://x/api/games/perf", { method: "POST", body: "x".repeat(2000) }), env, ctx, {});
     expect(big.status).toBe(413);
   });
