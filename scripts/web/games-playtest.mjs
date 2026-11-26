@@ -114,16 +114,19 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
     for (const [t, n] of Object.entries(types || {})) {
       const w = await open(`/viewer/caves.html?debug=1&n=${n}`);
       await until(w.page, () => !!window.__caves, 15000);
-      // Start the cave; on a slow runner the title can still be loading, so press again until it runs.
-      for (let k = 0; k < 6 && (await w.page.evaluate(() => window.__caves.state)) !== "play"; k++) { await w.page.waitForTimeout(1000); await w.page.keyboard.press("Space"); }
-      await until(w.page, () => window.__caves.state === "play", 5000);
-      await w.page.waitForTimeout(300);
-      // Hold fire through the game's own key set (a key press right after the start is swallowed).
-      const a0 = await w.page.evaluate(() => window.__caves.player.ammo);
-      await w.page.evaluate(() => window.__caves.keys.add("Space")); await w.page.waitForTimeout(1200); await w.page.evaluate(() => window.__caves.keys.delete("Space"));
-      const a1 = await w.page.evaluate(() => window.__caves.player.ammo);
-      const st = await w.page.evaluate(() => window.__caves.state);
-      (!w.errors.length && a1 < a0 ? ok : fail)(`caves: ${t} (#${n}) fires${w.errors.length ? ": " + w.errors[0] : ""} (ammo ${a0} → ${a1}, ${st})`);
+      await w.page.waitForTimeout(800);
+      // Stepped directly with the frame loop held (as the cave clears are): Space starts the cave,
+      // then 1.5 s of game time with fire held. A slow or throttled runner can't skip it.
+      const r = await w.page.evaluate(() => {
+        const c = window.__caves; c.hold = true;
+        for (let i = 0; i < 120 && c.state !== "play"; i++) { c.keys.add("Space"); c.step(c.TICK); }
+        c.keys.clear();
+        const a0 = c.player.ammo;
+        for (let i = 0; i < 90; i++) { c.keys.add("Space"); c.step(c.TICK); }
+        c.keys.delete("Space");
+        return { a0, a1: c.player.ammo, st: c.state, paused: c.paused };
+      });
+      (!w.errors.length && r.a1 < r.a0 ? ok : fail)(`caves: ${t} (#${n}) fires${w.errors.length ? ": " + w.errors[0] : ""} (ammo ${r.a0} → ${r.a1}, ${r.st}${r.paused ? ", paused" : ""})`);
       await w.page.close();
     }
   }
