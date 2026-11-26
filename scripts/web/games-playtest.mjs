@@ -114,14 +114,16 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
     for (const [t, n] of Object.entries(types || {})) {
       const w = await open(`/viewer/caves.html?debug=1&n=${n}`);
       await until(w.page, () => !!window.__caves, 15000);
-      await w.page.waitForTimeout(1000);
-      await w.page.keyboard.press("Space");
+      // Start the cave; on a slow runner the title can still be loading, so press again until it runs.
+      for (let k = 0; k < 6 && (await w.page.evaluate(() => window.__caves.state)) !== "play"; k++) { await w.page.waitForTimeout(1000); await w.page.keyboard.press("Space"); }
       await until(w.page, () => window.__caves.state === "play", 5000);
+      await w.page.waitForTimeout(300);
       // Hold fire through the game's own key set (a key press right after the start is swallowed).
       const a0 = await w.page.evaluate(() => window.__caves.player.ammo);
       await w.page.evaluate(() => window.__caves.keys.add("Space")); await w.page.waitForTimeout(1200); await w.page.evaluate(() => window.__caves.keys.delete("Space"));
       const a1 = await w.page.evaluate(() => window.__caves.player.ammo);
-      (!w.errors.length && a1 < a0 ? ok : fail)(`caves: ${t} (#${n}) fires${w.errors.length ? ": " + w.errors[0] : ""} (ammo ${a0} → ${a1})`);
+      const st = await w.page.evaluate(() => window.__caves.state);
+      (!w.errors.length && a1 < a0 ? ok : fail)(`caves: ${t} (#${n}) fires${w.errors.length ? ": " + w.errors[0] : ""} (ammo ${a0} → ${a1}, ${st})`);
       await w.page.close();
     }
   }
