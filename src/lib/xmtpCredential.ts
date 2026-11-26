@@ -115,12 +115,14 @@ export async function getXmtpCredential(): Promise<{ value: string; expiresAtSec
     const first = !_block || _block.wallet !== wallet;
     _block = nextBlock(_block, wallet, _lastFailure, Date.now());
     console.warn("[XMTP] credential failed:", reason, isUserAnswerFailure(reason) ? "(waiting for Retry)" : `(next try in ${Math.round((_block.until - Date.now()) / 1000)}s)`);
-    // One report per failure streak, and per reason at most once a day (wallet "no") or hour (else), across restarts.
+    // One report per failure streak, at most once an hour per reason, across restarts. A user's own
+    // answer (cancelled, declined, not a holder…) is only a breadcrumb: it isn't a bug, and it was
+    // filling Sentry (ONLYMONKES-1G, 2026-11-26). Real failures still report.
     if (first) {
       const userAnswer = isUserAnswerFailure(reason);
       try { addBreadcrumb("xmtp", `credential failed: ${reason}`); } catch { /* reporting only */ }
-      void shouldReport(reportKey("xmtpCredential", reason), userAnswer ? 24 * 3600_000 : 3600_000).then((ok) => {
-        if (ok) captureError(new Error(`xmtp credential: ${reason}`), { where: "xmtpCredential", userAnswer });
+      if (!userAnswer) void shouldReport(reportKey("xmtpCredential", reason), 3600_000).then((ok) => {
+        if (ok) captureError(new Error(`xmtp credential: ${reason}`), { where: "xmtpCredential" });
       }).catch(() => {});
     }
     throw e;
