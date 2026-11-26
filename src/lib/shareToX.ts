@@ -165,6 +165,27 @@ ${HANDLE} ${HASHTAGS}`);
   return true;
 }
 
+/** MonkeKart finish → X, linked to the kart card page (worker shareCard.ts). Every field is checked here. */
+export function kartFinishUrl(n: number, day: string, ms: number, medal: string, rank: number): string | null {
+  if (!Number.isInteger(n) || n < 1 || n > 9999 || !/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(day)) return null;
+  if (!Number.isInteger(ms) || ms < 30_000 || ms > 600_000 || !/^[gsbx]$/.test(medal) || !Number.isInteger(rank) || rank < 0 || rank > 10) return null;
+  return `https://onlymonkes.app/monke/${n}/kart/${day}/${ms}/${medal}/${rank}`;
+}
+
+const KART_MEDAL_WORD: Record<string, string> = { g: "🥇 gold", s: "🥈 silver", b: "🥉 bronze" };
+export function shareKartFinish(n: number, day: string, ms: number, medal: string, rank: number): boolean {
+  const url = kartFinishUrl(n, day, ms, medal, rank);
+  if (!url) return false;
+  const time = `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}.${String(Math.floor((ms % 1000) / 10)).padStart(2, "0")}`;
+  const extra = [KART_MEDAL_WORD[medal] ? `${KART_MEDAL_WORD[medal]} medal` : "", rank > 0 ? `#${rank} today` : ""].filter(Boolean).join(" · ");
+  openTweet(`🏎️ MONKE #${n} raced today's MonkeKart track in ${time}${extra ? ` · ${extra}` : ""}
+
+${url}
+
+${HANDLE} ${HASHTAGS}`);
+  return true;
+}
+
 /** Generic milestone share. */
 export function shareMilestone(text: string): void {
   openTweet(`${text}\n\n${HANDLE} — Saga Monkes holders only 🐒\n${HASHTAGS}`);

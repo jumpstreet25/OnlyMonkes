@@ -22,6 +22,7 @@ import { getRacerConfig, racerVisible } from "@/lib/racer/config";
 import { buyKartItem, buyKartSet, kartItemBuyable, kartSetBuyable, racerGarage, submitRacerCup, submitRacerRun } from "@/lib/racer/run";
 import { KART_USD } from "@/lib/racer/kartItems";
 import { CurrencyPickerSheet } from "@/components/CurrencyPickerSheet";
+import { shareKartFinish } from "@/lib/shareToX";
 import type { ShopCurrency } from "@/lib/solana";
 
 const GAME_URL = Platform.OS === "web" ? "/viewer/racer" : "https://onlymonkes.app/viewer/racer";
@@ -40,10 +41,8 @@ export default function RacerRoute() {
   useEffect(() => {
     if (allowed === false) router.back();
   }, [allowed]);
-  const uri = useMemo(() => {
-    const n = parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null);
-    return n ? `${GAME_URL}?n=${n}` : GAME_URL;
-  }, [verifiedNft, allNfts]);
+  const monkeN = useMemo(() => parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null) ?? null, [verifiedNft, allNfts]);
+  const uri = monkeN ? `${GAME_URL}?n=${monkeN}` : GAME_URL;
   const web = useRef<WebView<{}>>(null);
   const [buying, setBuying] = useState<{ id: string; name: string; usd: number; set?: boolean } | null>(null);
   const reply = useCallback((m: unknown) => web.current?.postMessage(JSON.stringify(m)), []);
@@ -51,6 +50,8 @@ export default function RacerRoute() {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (d?.type !== "racer") return;
+    // Share a finish: our own monke number, never the page's (2026-11-26).
+    if (d.event === "share") { if (monkeN != null) shareKartFinish(monkeN, String(d.day), Number(d.ms), String(d.medal), Number(d.rank) || 0); return; }
     if (d.event === "clear") void submitRacerRun(d).then((r) => { if (r) reply({ type: "racerRun", ...r }); });
     else if (d.event === "cup") void submitRacerCup(d).then((r) => { if (r) reply({ type: "racerCup", ...r }); });
     else if (d.event === "garage") void racerGarage().then(reply).catch(() => {});
@@ -67,7 +68,7 @@ export default function RacerRoute() {
         else setBuying({ id: r.quote.id, name: `${r.quote.name} (${r.quote.missing.length} pieces)`, usd: r.quote.usd, set: true });
       }).catch(() => {});
     }
-  }, [reply]);
+  }, [reply, monkeN]);
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <View style={styles.header}>
