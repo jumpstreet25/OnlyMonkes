@@ -31,12 +31,23 @@ const PAGE_PATH = /^\/monke\/(\d{1,5})\/?$/;
 // path is checked (digits and a grade letter only), so the page never prints text a sharer typed.
 const CAVE_PATH = /^\/monke\/(\d{1,5})\/cave\/([1-9])\/([SABCD])\/(\d{1,5})(\/card\.png)?\/?$/;
 export const CAVE_NAMES: Record<number, string> = { 1: "LOST TEMPLE", 2: "PAPER HANDS ALLEY", 3: "DATA CENTER", 4: "WALLED GARDEN", 5: "BIG TECH HQ" };
+// MonkeKart finish: /monke/<n>/kart/<YYYY-MM-DD>/<ms>/<medal g|s|b|x>/<rank 0–99>[/card.png] (2026-11-26).
+// Like the cave card it shows what the app sends: an image of a result, not a verified record.
+const KART_PATH = /^\/monke\/(\d{1,5})\/kart\/(\d{4}-\d{2}-\d{2})\/(\d{5,6})\/([gsbx])\/(\d{1,2})(\/card\.png)?\/?$/;
+export const KART_MEDALS: Record<string, { name: string; c: RGB; dark: RGB }> = {
+  g: { name: "GOLD", c: [255, 197, 49], dark: [122, 84, 0] },
+  s: { name: "SILVER", c: [214, 222, 234], dark: [92, 102, 120] },
+  b: { name: "BRONZE", c: [222, 140, 72], dark: [105, 56, 18] },
+};
+const MONTHS = ["JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC"];
+export const fmtKart = (ms: number) => `${Math.floor(ms / 60000)}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}.${String(Math.floor((ms % 1000) / 10)).padStart(2, "0")}`;
+const kartDay = (d: string) => { const [, m, dd] = d.split("-").map(Number); return `${MONTHS[m - 1] ?? ""} ${dd}`; };
 const GRADE_COLOR: Record<string, RGB> = { S: [255, 210, 63], A: [125, 255, 154], B: [108, 204, 255], C: [233, 22, 113], D: [154, 154, 176] };
 /** 1613 tenths → "2:41.3" */
 export const fmtTenths = (t: number) => `${Math.floor(t / 600)}:${String(Math.floor((t % 600) / 10)).padStart(2, "0")}.${t % 10}`;
 
 export function isShareCardPath(path: string): boolean {
-  return CARD_PATH.test(path) || PAGE_PATH.test(path) || CAVE_PATH.test(path);
+  return CARD_PATH.test(path) || PAGE_PATH.test(path) || CAVE_PATH.test(path) || KART_PATH.test(path);
 }
 
 // ── Pixel font (5×7) ──
@@ -215,6 +226,69 @@ async function buildCaveCard(n: number, art: RGB[][] | null, cave: number, grade
   return encodePng(c.px);
 }
 
+function disc(c: Canvas, cx: number, cy: number, r: number, col: RGB) {
+  for (let y = -r; y <= r; y++) { const w = Math.round(Math.sqrt(r * r - y * y)); c.rect(cx - w, cy + y, 2 * w + 1, 1, col); }
+}
+
+async function buildKartCard(n: number, art: RGB[][] | null, day: string, ms: number, medal: string, rank: number): Promise<Uint8Array> {
+  const c = new Canvas(BG);
+  const cell = 33, ax = 51, ay = 51, md = KART_MEDALS[medal];
+  c.rect(ax - 6, ay - 6, 16 * cell + 12, 16 * cell + 12, md ? md.c : ACCENT);
+  if (art) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) c.rect(ax + x * cell, ay + y * cell, cell, cell, art[y][x]);
+  else c.rect(ax, ay, 16 * cell, 16 * cell, [30, 30, 40]);
+  const tx = 648;
+  c.text("MONKEKART", tx, 64, 6, MUTED);
+  c.text(`DAILY TRACK  ${kartDay(day)}`, tx, 122, 4, TEXT);
+  c.text(fmtKart(ms), tx, 178, 12, TEXT);
+  if (md) {
+    disc(c, tx + 50, 340, 50, md.dark); disc(c, tx + 50, 340, 42, md.c);
+    c.text(md.name[0], tx + 50 - 17, 340 - 24, 7, md.dark);
+    c.text(md.name, tx + 122, 300, 7, md.c);
+    c.text("MEDAL", tx + 122, 356, 4, MUTED);
+  }
+  if (rank > 0) c.text(`#${rank} TODAY`, tx, md ? 418 : 300, 6, ACCENT);
+  c.text(`MONKE #${n}`, tx, 486, 5, TEXT);
+  c.rect(tx, 540, textWidth("ONLYMONKES.APP", 5), 5, ACCENT);
+  c.text("ONLYMONKES.APP", tx, 560, 5, MUTED);
+  return encodePng(c.px);
+}
+
+function kartPage(n: number, day: string, ms: number, medal: string, rank: number): Response {
+  const md = KART_MEDALS[medal], time = fmtKart(ms);
+  const title = `Monke #${n} raced MonkeKart in ${time}${md ? ` · ${md.name.toLowerCase()} medal` : ""}${rank > 0 ? ` · #${rank} today` : ""}`;
+  const desc = "MonkeKart: a new kart track every day for Saga Monke holders on OnlyMonkes. Try the demo track in your browser.";
+  const base = `${SITE}/monke/${n}/kart/${day}/${ms}/${medal}/${rank}`, card = `${base}/card.png`;
+  const html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<meta name="description" content="${esc(desc)}">
+<meta property="og:title" content="${esc(title)}"><meta property="og:description" content="${esc(desc)}">
+<meta property="og:image" content="${card}"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta property="og:url" content="${base}"><meta property="og:type" content="website"><meta property="og:site_name" content="OnlyMonkes">
+<meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${esc(title)}">
+<meta name="twitter:description" content="${esc(desc)}"><meta name="twitter:image" content="${card}">
+<link rel="canonical" href="${base}">
+<style>
+:root{--bg:#0A0A0F;--text:#EDEDF3;--muted:#9A9AB0;--accent:#e91671;--line:rgba(255,255,255,.12)}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+main{max-width:720px;margin:0 auto;padding:24px 16px 48px;text-align:center}
+img{width:100%;height:auto;border-radius:16px;image-rendering:pixelated;display:block}
+h1{font-size:24px;margin:20px 0 6px}p{color:var(--muted);margin:0 0 24px}
+.b{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
+a.btn{display:inline-block;padding:12px 18px;border-radius:12px;background:var(--accent);color:#fff;text-decoration:none;font-weight:600}
+a.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
+</style></head><body><main>
+<img src="${card}" width="1200" height="630" alt="${esc(title)}">
+<h1>${esc(title)}</h1>
+<p>${esc(desc)}</p>
+<div class="b">
+<a class="btn" href="${SITE}/viewer/racer?mode=demo">Try the demo track</a>
+<a class="btn ghost" href="${SITE}/get">Get OnlyMonkes</a>
+</div>
+</main></body></html>`;
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=86400" } });
+}
+
 function cavePage(n: number, cave: number, grade: string, tenths: number): Response {
   const name = CAVE_NAMES[cave] ?? `Cave ${cave}`, time = fmtTenths(tenths);
   const title = `Monke #${n} cleared ${name} in ${time} · grade ${grade}`;
@@ -294,8 +368,8 @@ a.ghost{background:transparent;border:1px solid var(--line);color:var(--text)}
 
 export async function handleShareCard(path: string, request: Request, ctx: { waitUntil(p: Promise<unknown>): void }): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return new Response("Method not allowed", { status: 405 });
-  const cm = path.match(CAVE_PATH);
-  const m = cm ?? path.match(CARD_PATH) ?? path.match(PAGE_PATH)!;
+  const cm = path.match(CAVE_PATH), km = cm ? null : path.match(KART_PATH);
+  const m = cm ?? km ?? path.match(CARD_PATH) ?? path.match(PAGE_PATH)!;
   const n = parseInt(m[1], 10);
   const url = monkeImageForNumber(n);
   if (!url) return new Response("Not a live Saga Monke", { status: 404, headers: { "Content-Type": "text/plain" } });
@@ -310,6 +384,21 @@ export async function handleShareCard(path: string, request: Request, ctx: { wai
     if (hit) return head(hit);
     const art = await readArt(url);
     const res = new Response(await buildCaveCard(n, art, cave, grade, tenths), {
+      headers: { "Content-Type": "image/png", "Cache-Control": art ? "public, max-age=31536000, immutable" : "public, max-age=300", "X-Content-Type-Options": "nosniff" },
+    });
+    if (art) ctx.waitUntil(cache.put(key, res.clone()).catch(() => {}));
+    return head(res);
+  }
+  if (km) {
+    const day = km[2], ms = parseInt(km[3], 10), medal = km[4], rank = parseInt(km[5], 10);
+    if (ms < 30_000 || ms > 600_000 || rank > 10 || !/^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(day)) return new Response("Not a race result", { status: 404, headers: { "Content-Type": "text/plain" } });
+    if (!km[6]) return head(kartPage(n, day, ms, medal, rank));
+    const cache = (caches as unknown as { default: Cache }).default;
+    const key = new Request(`${SITE}/monke/${n}/kart/${day}/${ms}/${medal}/${rank}/card.png`, { method: "GET" });
+    const hit = await cache.match(key);
+    if (hit) return head(hit);
+    const art = await readArt(url);
+    const res = new Response(await buildKartCard(n, art, day, ms, medal, rank), {
       headers: { "Content-Type": "image/png", "Cache-Control": art ? "public, max-age=31536000, immutable" : "public, max-age=300", "X-Content-Type-Options": "nosniff" },
     });
     if (art) ctx.waitUntil(cache.put(key, res.clone()).catch(() => {}));
