@@ -27,7 +27,9 @@ type Group = { n: number; secs: number; fpsSum: number; slow: number; fps: numbe
 type Rollup = Record<string, Group>; // "<game>:<dev>"
 
 const pending = new Map<string, Rollup>(); // day → sums not yet written
-let lastFlush = Date.now();
+// 0, not the start time: an instance's first report writes at once. On a quiet day an instance
+// ends long before 30 min, and starting the clock at boot dropped every report (2026-11-26).
+let lastFlush = 0;
 
 const num = (v: unknown, lo: number, hi: number) => (typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null);
 const bucket = (v: number, edges: number[]) => { let i = 0; while (i < edges.length && v >= edges[i]) i++; return i; };
