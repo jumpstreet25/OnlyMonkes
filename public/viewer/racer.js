@@ -2,6 +2,7 @@
 // three.js scene: jungle ground, the day's track (road ribbon, curbs, bamboo barriers,
 // boost pads, start gate), trees, the player's go-kart (colours from caves-weapons.js
 // weaponFor(n), looks only) with their 3D block monke in the seat. No ghosts (owner 2026-11-23).
+// Rival karts (2026-11-27, racer-rivals.js): four computer-driven karts with other Saga Monkes in the seat.
 // RV 5: air tricks, banana peels + oil slicks, the weekly cup (three tracks in a row, ?cup=1&leg=k,
 // legs kept in sessionStorage) and the garage (wheels / trails / horns bought with bananas in the app).
 import * as THREE from "three";
@@ -9,7 +10,8 @@ import { imageFor, loadImage, readGrid, buildMonke } from "/viewer/monkeModel.js
 import { weaponFor } from "/viewer/caves-weapons.js";
 import { perfMeter } from "/viewer/perf.js";
 import { themeFor } from "/viewer/racer-themes.js";
-import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, cupTracks, cupMonday, CUP_TRACKS, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
+import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/viewer/racer-rivals.js";
+import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, cupTracks, cupMonday, CUP_TRACKS, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
 const params = new URLSearchParams(location.search);
 // Only our own app counts (its WebView sets __ONLYMONKES_APP; wallet in-app browsers also have a
@@ -710,11 +712,11 @@ function offTrack(x, z, clear) {
 // frame, fat slicks, side pods, nose fairing with a number plate, bumpers, steering wheel, bucket
 // seat and a side engine with an exhaust (the boost flame comes out of it). Looks only: the
 // physics footprint is unchanged. x is forward.
-function buildCar(ghostCar) {
+function buildCar(ghostCar, C = { hull: HULL, trim: TRIM, glow: GLOW }) {
   // root (position/heading) → wheels, and chassis (body on its springs: roll, pitch, heave).
   const g = new THREE.Group(), chassis = new THREE.Group(); g.add(chassis);
   const mat = (c) => ghostCar ? new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.32, depthWrite: false }) : new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-  const hull = mat(HULL), trim = mat(TRIM), dark = mat(0x18181c), steel = mat(0x9aa0a8), glow = ghostCar ? hull : new THREE.MeshBasicMaterial({ color: GLOW });
+  const hull = mat(C.hull), trim = mat(C.trim), dark = mat(0x18181c), steel = mat(0x9aa0a8), glow = ghostCar ? hull : new THREE.MeshBasicMaterial({ color: C.glow });
   const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); chassis.add(o); return o; };
   const tube = (len, r = 0.16) => new THREE.CylinderGeometry(r, r, len, 6);
   // floor tray + tube rails
@@ -749,7 +751,7 @@ function buildCar(ghostCar) {
     const wm = new THREE.Mesh(wheelG, dark); wm.add(new THREE.Mesh(hubG, trim));
     pivot.add(wm); g.add(pivot); wheels.push({ pivot, w: wm, front: x > 0 });
   }
-  if (!ghostCar) g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  if (!ghostCar && !C.noShadow) g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
   return { root: g, chassis, wheels, hull };
 }
 const car = buildCar(false);
@@ -950,6 +952,103 @@ loadImage(imageFor(n)).then(readGrid).then((grid) => {
   car.chassis.add(seat);
   gearKind = undefined; applyGear();
 }).catch(() => {});
+
+// ── Rival karts (2026-11-27) ── racer-rivals.js drives them; this draws them. Each seat holds another
+// Saga Monke (seeded per track, never the player's own) in that monke's colours, with a garage paint job
+// and rims on some. Off in the menu (rc:rivals = "0"). They never change the player's run or time.
+let rivalsOn = store.get("rc:rivals") !== "0";
+let rivals = null, raceK = 0, playerFinishK = null, place = null, bumpCd = 0;
+const rivalCars = [];
+function rivalLabel(text, colour) {
+  const tex = canvasTex(256, 64, (g, w, h) => {
+    g.font = "800 30px system-ui, sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+    const tw = Math.min(w - 8, g.measureText(text).width + 34);
+    g.fillStyle = "rgba(10,12,18,0.72)"; g.beginPath(); if (g.roundRect) g.roundRect((w - tw) / 2, 10, tw, 44, 22); else g.rect((w - tw) / 2, 10, tw, 44); g.fill();
+    g.fillStyle = colour; g.fillRect((w - tw) / 2 + 14, 26, 8, 12);
+    g.fillStyle = "#fff"; g.fillText(text, w / 2 + 8, 33);
+  }, false);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: true }));
+  sp.scale.set(9, 2.25, 1); sp.position.set(0, 7.2, 0); return sp;
+}
+function buildRivalCars() {
+  const R = rng(hashSeed(`kart-rival-monkes:${COURSE}`)), used = new Set([n]);
+  const paints = ["flames", "checker", "camo", "solana", "banana", "holo"], rims = [0xffc531, 0xe8eef5, 0x39ff88];
+  for (let i = 0; i < RIVALS; i++) {
+    let rn; do rn = 1 + Math.floor(R() * 9999); while (used.has(rn) || !imageFor(rn)); used.add(rn);
+    const lk = weaponFor(rn), glow = lk.shot.color === "rainbow" ? "#ff4fd8" : lk.shot.color;
+    const c = buildCar(false, { hull: lk.held.body, trim: lk.held.accent, glow, noShadow: !HIGH });
+    c.root.rotation.order = "YXZ"; c.n = rn; c.glow = glow;
+    if (R() < 0.55) { c.hull.map = paintTex(paints[Math.floor(R() * paints.length)]); c.hull.color.set(0xffffff); c.hull.needsUpdate = true; }
+    if (R() < 0.45) { const hub = new THREE.MeshLambertMaterial({ color: rims[Math.floor(R() * rims.length)], flatShading: true }); for (const wh of c.wheels) wh.w.children[0].material = hub; }
+    bakeKart(c);
+    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.9, 4, 8), new THREE.MeshBasicMaterial({ color: glow, transparent: true, opacity: 0.85 }));
+    fl.rotation.z = Math.PI / 2; fl.position.set(-5.4, 1.6, -1.5); fl.visible = false; c.chassis.add(fl); c.flame = fl;
+    const sh = new THREE.Mesh(blob.geometry, blob.material); sh.rotation.x = -Math.PI / 2; scene.add(sh); c.blob = sh;
+    c.label = rivalLabel(`#${rn}`, glow); c.root.add(c.label);
+    c.spin = 0; c.pitch = 0; c.root.visible = false;
+    scene.add(c.root); rivalCars.push(c);
+    loadImage(imageFor(rn)).then(readGrid).then((grid) => {
+      const m = buildMonke(grid), box = new THREE.Box3().setFromObject(m.root), size = box.getSize(new THREE.Vector3());
+      const s = 3.9 / Math.max(size.x, size.y, size.z), seat = new THREE.Group(), ctr = box.getCenter(new THREE.Vector3());
+      m.root.scale.setScalar(s); m.root.position.set(-ctr.x * s, -box.min.y * s, -ctr.z * s); seat.add(m.root);
+      seat.rotation.y = Math.PI / 2; seat.position.set(-0.9, 1.2, 0); c.chassis.add(seat);
+    }).catch(() => {});
+  }
+}
+// A rival kart is ~25 parts; merged into one mesh per material it's ~6 draw calls (the player's kart
+// keeps its parts: wheels spin and steer, kits and gear come and go). Plain tyres don't show a spin anyway.
+function bakeKart(c) {
+  c.root.updateMatrixWorld(true);
+  const groups = new Map();
+  c.root.traverse((o) => { if (o.isMesh) { if (!groups.has(o.material)) groups.set(o.material, []); groups.get(o.material).push(o); } });
+  for (const [mat, list] of groups) {
+    const parts = list.map((o) => { const g = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()); g.applyMatrix4(o.matrixWorld); return g; });
+    const merged = new THREE.BufferGeometry();
+    for (const name of ["position", "normal", "uv"]) {
+      if (!parts.every((g) => g.attributes[name])) continue;
+      const size = parts[0].attributes[name].itemSize, total = parts.reduce((t, g) => t + g.attributes[name].array.length, 0), arr = new Float32Array(total);
+      let off = 0; for (const g of parts) { arr.set(g.attributes[name].array, off); off += g.attributes[name].array.length; }
+      merged.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
+    const m = new THREE.Mesh(merged, mat); m.castShadow = HIGH; c.chassis.add(m);
+    for (const o of list) o.parent.remove(o);
+  }
+  for (const wh of c.wheels) c.root.remove(wh.pivot);
+  c.wheels = [];
+}
+function resetRivals() {
+  raceK = 0; playerFinishK = null; place = null;
+  rivals = rivalsOn ? createRivals(T, COURSE) : null;
+  if (rivals && !rivalCars.length) buildRivalCars();
+  for (const c of rivalCars) { c.root.visible = !!rivals; c.blob.visible = !!rivals; }
+  $("pos").hidden = !rivals;
+}
+const _rv = new THREE.Vector3();
+function drawRivals(al, dt) {
+  if (!rivals) return;
+  rivals.forEach((rv, i) => {
+    const c = rivalCars[i], r = rv.run, p = rv.prev;
+    const x = p.x + (r.x - p.x) * al, z = p.z + (r.z - p.z) * al, y = (Number.isFinite(p.y) ? p.y + (r.y - p.y) * al : r.y) ?? 0;
+    const a = p.a + Math.atan2(Math.sin(r.a - p.a), Math.cos(r.a - p.a)) * al;
+    const far = camera.position.distanceToSquared(_rv.set(x, y, z)) > 520 * 520;
+    c.root.visible = c.blob.visible = !far;
+    if (far) return;
+    const along = Math.cos(r.a) * T.tan[r.idx][0] + Math.sin(r.a) * T.tan[r.idx][1];
+    const wantPitch = r.air ? Math.max(-0.45, Math.min(0.45, Math.atan2(r.vy, Math.max(10, r.vf)))) : Math.atan(slopeAt(T, r.idx) * along);
+    c.pitch += (wantPitch - c.pitch) * Math.min(1, dt * 8);
+    c.root.position.set(x, y, z);
+    c.root.rotation.set(0, -(a + (r.spin || 0) * (r.spinA || 0) + (r.slipA || 0) + (r.slideA || 0)), c.pitch, "YZX");
+    c.chassis.rotation.x = -Math.max(-0.1, Math.min(0.1, (r.steer || 0) * speedOf(r) * 0.0014));
+    c.spin += r.vf * dt / 1.35;
+    for (const w of c.wheels) { w.w.rotation.z = -c.spin; if (w.front) w.pivot.rotation.y = -(r.steer || 0) * 0.45; }
+    c.flame.visible = r.boost > 0; if (c.flame.visible) c.flame.scale.set(0.55, 0.45 + Math.random() * 0.35, 0.55);
+    c.blob.position.set(x, y + 0.15, z); c.blob.rotation.z = -a;
+    // the name tag only up close, so the road ahead stays clear
+    const dx = x - run.x, dz = z - run.z, d = Math.hypot(dx, dz); c.label.visible = d > 25 && d < 160 && dx * Math.cos(run.a) + dz * Math.sin(run.a) > 0;
+    if (state === "race" && r.drifting && Math.random() < 0.3) puff(x - Math.cos(a) * 3.2, y + 0.8, z - Math.sin(a) * 3.2, "#e8e8e8", 1.8 + Math.random(), 0.6, 0, 2.2, 0);
+  });
+}
+const ORD = (k) => k + (["th", "st", "nd", "rd"][(k % 100 > 10 && k % 100 < 14) ? 0 : k % 10 < 4 ? k % 10 : 0]);
 
 // ── Particles: drift smoke + sparks ──
 const puffTex = canvasTex(32, 32, (g, w, h) => { const gr = g.createRadialGradient(16, 16, 1, 16, 16, 16); gr.addColorStop(0, "rgba(255,255,255,0.9)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, false);
@@ -1249,6 +1348,7 @@ function newRace() {
   acc = 0; countT = 0; prevS.ok = false;
   for (const p of puffs) { p.s.visible = false; p.life = 0; }
   clearSkids(); lastTier = 0; lastA = null; lastVf = 0; lean = 0;
+  resetRivals();
   for (const k in sus) sus[k][0] = sus[k][1] = 0;
   placeCamera(true);
   updateHud();
@@ -1403,6 +1503,7 @@ function countdown() {
   setTimeout(() => {
     if (state !== "count") return;
     countPop("GO!"); sfx.beep(true); state = "race";
+    if (rivals) launchRivals(rivals);
     if (pressAt !== null) doLaunch(performance.now());
     else setTimeout(() => { if (!launched) launched = true; }, 220);
   }, GO_MS);
@@ -1460,7 +1561,7 @@ function resultsCard(ms, medal, isBest, prevBest, lapBest) {
   const tiers = par ? ["g", "s", "b"].map((m) => `<div class="tier ${m}${medalRank(medal) >= medalRank(m) ? " got" : ""}">${MEDALS[m]}<b>${fmt(medalCut(m))}</b></div>`).join("") : "";
   const canShare = inApp && !DEMO && OWN_MONKE && !PREVIEW;
   showCard(`
-    <div class="hd"><span>${esc(COURSE_NAME)}</span><span class="pill">FINISH</span></div>
+    <div class="hd"><span>${esc(COURSE_NAME)}</span><span class="pill${place === 1 ? " win" : ""}">${place ? `${ORD(place).toUpperCase()} OF ${RIVALS + 1}` : "FINISH"}</span></div>
     <div class="hero">
       <div class="medal ${medal}">${medal === "x" ? "—" : MEDALS[medal][0]}</div>
       <div>
@@ -1576,15 +1677,17 @@ if (inApp) {
 function openMenu() { if (state === "title") return; paused = true; touches.clear(); held.drift.clear(); held.brake.clear(); driftBtn.classList.remove("on"); brakeBtn.classList.remove("on"); steerId = null; wheel.style.display = "none"; renderMenu(); menu.hidden = false; }
 function resume() { menu.hidden = true; paused = false; lastT = performance.now(); }
 const CTRL_NAME = { pads: "Buttons", tilt: "Tilt", swipe: "Swipe (old)" };
-function renderMenu() { $("restart").textContent = CUP ? "Restart cup" : "Restart race"; $("sound").textContent = `Sound: ${soundOn ? "on" : "off"}`; $("ctrlbtn").textContent = `Controls: ${CTRL_NAME[ctrl]}`; $("ctrlbtn").hidden = !isTouch; }
+function renderMenu() { $("restart").textContent = CUP ? "Restart cup" : "Restart race"; $("sound").textContent = `Sound: ${soundOn ? "on" : "off"}`; $("ctrlbtn").textContent = `Controls: ${CTRL_NAME[ctrl]}`; $("rivalsbtn").textContent = `Rival karts: ${rivalsOn ? "on" : "off"}`; $("ctrlbtn").hidden = !isTouch; }
 $("ctrlbtn").addEventListener("click", () => { ctrl = CTRLS[(CTRLS.indexOf(ctrl) + 1) % CTRLS.length]; store.set("rc:ctrl", ctrl); zeroTilt(); renderMenu(); setHint(); });
 $("pause").addEventListener("click", openMenu);
 $("resume").addEventListener("click", resume);
 $("restart").addEventListener("click", () => { if (CUP && LEG > 1) { location.href = cupUrl(1); return; } menu.hidden = true; paused = false; if (CUP) saveCup({ week: CUP, legs: [] }); countdown(); });
+$("rivalsbtn").addEventListener("click", () => { rivalsOn = !rivalsOn; store.set("rc:rivals", rivalsOn ? "1" : "0"); renderMenu(); toast(`RIVALS ${rivalsOn ? "ON" : "OFF"}`, "from the next race"); });
 $("sound").addEventListener("click", () => { soundOn = !soundOn; store.set("rc:sound", soundOn ? "1" : "0"); renderMenu(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && (state === "race" || state === "count")) openMenu(); });
 
 function updateHud() {
+  if (rivals) { const pl = place ?? playerPlace(run, rivals, playerFinishK); $("pos").firstElementChild.textContent = `${pl}/${RIVALS + 1}`; }
   $("lap").firstElementChild.textContent = `${Math.min(LAPS, run.lap + 1)}/${LAPS}`;
   $("time").firstElementChild.textContent = fmt(run.t * 1000);
   $("bestlap").firstElementChild.textContent = fmt(bestLap);
@@ -1615,7 +1718,7 @@ function handle(events) {
     if (e.type === "lap") {
       if (run.lap < LAPS) { sfx.lap(); toast(run.lap === LAPS - 1 ? "FINAL LAP" : `LAP ${run.lap + 1}`, fmt(e.ms)); }
     }
-    if (e.type === "finish") { sfx.finish(); buzz(60); finish(e.ms); }
+    if (e.type === "finish") { sfx.finish(); buzz(60); if (rivals) { playerFinishK = raceK; place = playerPlace(run, rivals, raceK); } finish(e.ms); }
   }
 }
 
@@ -1631,6 +1734,13 @@ function frame(now) {
       prevS.x = run.x; prevS.z = run.z; prevS.y = run.y; prevS.a = run.a; prevS.ok = true;
       const inp = state === "race" ? (AUTO ? autopilot(run) : readInput()) : state === "done" ? { steer: 0, gas: 0, brake: 0.3, drift: false } : { steer: 0, gas: 0, brake: 0, drift: false };
       handle(step(run, inp));
+      if (rivals) {
+        const racing = state === "race" || state === "done";
+        const { bump } = stepRivals(rivals, run, racing, raceK);
+        if (racing) raceK++;
+        bumpCd -= DT;
+        if (bump > 6 && state === "race" && bumpCd <= 0) { bumpCd = 0.5; tone(160, 90, 0.12, "square", 0.07); buzz(12); sus.roll[1] += (Math.random() - 0.5) * 1.2; }
+      }
     }
     updateHud();
   }
@@ -1644,6 +1754,7 @@ function frame(now) {
     run.a = prevS.a + da * al;
   }
   if (run) drawCar(dt);
+  if (run && state !== "title") drawRivals(prevS.ok ? Math.max(0, Math.min(1, acc / DT)) : 1, dt);
   setEngine(run ? speedOf(run) : 0, run?.drifting, run?.boost > 0, !!run && run.hitWall > 0.1, run ? Math.min(1, run.driftCharge / DRIFT_TIERS[DRIFT_TIERS.length - 1].charge) : 0);
   drawLines(run ? speedOf(run) : 0, !!run && run.boost > 0, dt);
   padTex.offset.y -= dt * 1.6;
@@ -1778,4 +1889,4 @@ requestAnimationFrame(frame);
 // Par for the medals, once the title is up (about 0.1 s of CPU; cached per track after that).
 if (!par) setTimeout(() => { computePar(); const el = document.getElementById("medaltargets"); if (el) el.innerHTML = medalLine(); }, 500);
 if (AUTO) setTimeout(() => card.querySelector("button.go")?.click(), 600);
-if (params.has("debug")) window.__rc = { fakeFinish(ms, laps, reply) { run.laps = laps; state = "done"; finish(ms); if (reply) setTimeout(() => showBoard(reply), 2600); }, get par() { return par; }, get result() { return result; }, get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; } };
+if (params.has("debug")) window.__rc = { fakeFinish(ms, laps, reply) { run.laps = laps; state = "done"; finish(ms); if (reply) setTimeout(() => showBoard(reply), 2600); }, get par() { return par; }, get result() { return result; }, get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; }, get rivals() { return rivals; }, get place() { return place; }, renderer };

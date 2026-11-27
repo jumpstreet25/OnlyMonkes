@@ -8,7 +8,7 @@
 //    run is replayed in a fresh page and must reach the exit again — any drift (the sim no longer reproduces its own inputs tick for tick)
 //    fails, since leaderboard replays depend on it. The second page also shows each weapon
 //    type once, so a broken sprite or effect throws here.
-// 3. MonkeKart: the autopilot must get round a good part of the track.
+// 3. MonkeKart: the autopilot must get round a good part of the track, with the four rival karts racing.
 // 4. Any page error or console error fails; so does a frame rate under the floor (headless
 //    software GL is slow, so the floors only catch something badly wrong).
 import { createRequire } from "node:module";
@@ -148,6 +148,9 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
     const d = idx - prev; moved += d >= 0 ? d : d < -20 ? idx : 0; prev = idx;
   }
   (moved > 20 ? ok : fail)(`kart: autopilot moved ${moved} track points in 12 s`);
+  // Rival karts (2026-11-27): four on the grid, racing (past the line and lapping), drawn with a monke each.
+  const rv = await page.evaluate(() => ({ n: window.__rc.rivals?.length ?? 0, prog: (window.__rc.rivals || []).map((v) => v.run.lap * v.run.T.N + v.run.idx), drawn: window.__rc.scene.children.filter((o) => o.isGroup && o.visible && o.children.some((c) => c.isSprite)).length }));
+  (rv.n === 4 && rv.prog.every((p) => p > 20) && rv.drawn >= 1 ? ok : fail)(`kart: ${rv.n} rival karts racing (progress ${rv.prog.join(", ")}; ${rv.drawn} drawn near the camera)`);
   if (errors.length) fail("kart errors: " + errors.slice(0, 3).join(" | ")); else ok("kart: no page errors");
   await page.close();
 }

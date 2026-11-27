@@ -17,7 +17,7 @@
   canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #hud { position: fixed; top: max(8px, env(safe-area-inset-top)); left: max(10px, env(safe-area-inset-left)); right: max(58px, calc(env(safe-area-inset-right) + 58px)); display: flex; gap: 14px; align-items: flex-start; pointer-events: none; text-shadow: 0 2px 0 rgba(0,0,0,0.7); }
   .stat { display: grid; } .stat b { font-size: 20px; letter-spacing: 0.5px; } .stat span { font-size: 9px; color: var(--muted); text-transform: uppercase; letter-spacing: 1px; }
-  #lap b { color: var(--banana); } #time b { min-width: 76px; color: #fff; } #bestlap b { color: #9fd8ff; font-size: 15px; margin-top: 4px; }
+  #pos b { color: #ff7ad9; } #lap b { color: var(--banana); } #time b { min-width: 76px; color: #fff; } #bestlap b { color: #9fd8ff; font-size: 15px; margin-top: 4px; }
   #delta { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 54px); left: 50%; transform: translateX(-50%); font-weight: 700; font-size: 20px; text-shadow: 0 2px 0 #000; opacity: 0; transition: opacity .3s; pointer-events: none; }
   #delta.on { opacity: 1; } #delta.good { color: var(--good); } #delta.bad { color: var(--bad); }
   #pause { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 42px; height: 42px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.35); color: #fff; font: 700 14px/1 ui-monospace, monospace; border-radius: 8px; z-index: 3; }
@@ -67,6 +67,7 @@
   @media (prefers-reduced-motion: reduce) { .card.res, .res .medal, .res .lbrow { animation: none !important; } }
   .res .hd { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 14px 18px 0; font: 700 10px/1 ui-monospace, monospace; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; }
   .res .hd .pill { color: #1a1408; background: var(--banana); padding: 4px 7px; border-radius: 99px; letter-spacing: 1px; }
+  .res .hd .pill.win { background: linear-gradient(90deg, #ffe680, #ffc531); box-shadow: 0 0 12px rgba(255,197,49,0.55); }
   .res .hero { display: flex; align-items: center; gap: 14px; padding: 12px 18px 14px; }
   .res .medal { width: 66px; height: 66px; flex: none; border-radius: 50%; display: grid; place-items: center; font: 900 25px/1 ui-monospace, monospace; color: rgba(40,24,0,0.62); box-shadow: inset 0 -5px 0 rgba(0,0,0,0.22), inset 0 3px 0 rgba(255,255,255,0.5), 0 0 0 4px rgba(0,0,0,0.38), 0 6px 18px rgba(0,0,0,0.4); animation: medalIn .6s .15s cubic-bezier(.2,1.4,.4,1) both; }
   @keyframes medalIn { from { transform: scale(.3) rotate(-25deg); opacity: 0; } to { transform: none; opacity: 1; } }
@@ -116,6 +117,7 @@
 <canvas id="lines"></canvas>
 <div id="loading">Loading the track…</div>
 <div id="hud">
+  <div class="stat" id="pos" hidden><b>5/5</b><span>pos</span></div>
   <div class="stat" id="lap"><b>1/3</b><span>lap</span></div>
   <div class="stat" id="time"><b>0:00.00</b><span>time</span></div>
   <div class="stat" id="bestlap"><b>--</b><span>best lap</span></div>
@@ -135,6 +137,7 @@
     <button id="resume">Resume</button>
     <button id="restart">Restart race</button>
     <button id="sound">Sound: on</button>
+    <button id="rivalsbtn">Rival karts: on</button>
     <button id="ctrlbtn" hidden>Controls: Buttons</button>
   </div>
 </div>
