@@ -5,6 +5,7 @@
 //  2. The physics can't change without a rules-version bump (RV, which the worker checks too): each
 //     track's autopilot time is pinned in kart-golden.json for the current RV/TRACK_V. A different time
 //     under the same version means the rules changed — bump RV (game + worker) and re-pin with --update.
+//  3. The rival karts (2026-11-27) all finish, play out the same every time, and never change the player's time.
 //
 //   node scripts/web/check-kart-replay.mjs [--update]
 import fs from "node:fs";
@@ -13,6 +14,7 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const sim = await import(pathToFileURL(path.join(ROOT, "public/viewer/racer-sim.js")).href);
+const rivalsMod = await import(pathToFileURL(path.join(ROOT, "public/viewer/racer-rivals.js")).href);
 const { RV, TRACK_V, DT, LAPS, buildTrack, createRun, launch, step, autopilot } = sim;
 const GOLDEN = path.join(ROOT, "scripts/web/kart-golden.json");
 const UPDATE = process.argv.includes("--update");
@@ -52,6 +54,25 @@ for (const id of TRACKS) {
     if (want === undefined) console.log(`     (${id} not pinned yet — run with --update)`);
     else (want === a.finish ? ok : fail)(`kart ${id}: time ${want === a.finish ? "matches" : `${a.finish} ms, pinned ${want} ms —`} the pinned RV ${RV} time${want === a.finish ? "" : " (physics changed: bump RV in racer-sim.js + worker racer.ts, then --update)"}`);
   }
+}
+
+// 3. Rival karts (racer-rivals.js): every rival finishes every track, the field plays out the same twice,
+//    and the player's run beside them is untouched (same finish as racing alone).
+function field(id) {
+  const T = buildTrack(id), p = createRun(T), rv = rivalsMod.createRivals(T, id);
+  launch(p, 0.8); rivalsMod.launchRivals(rv);
+  let pf = null;
+  for (let k = 0; k < MAX_STEPS && (pf === null || rv.some((v) => v.finishStep === null)); k++) {
+    if (pf === null) for (const e of step(p, autopilot(p))) if (e.type === "finish") pf = e.ms;
+    rivalsMod.stepRivals(rv, p, true, k);
+  }
+  return { pf, fin: rv.map((v) => v.finishStep), tags: rv.map((v) => v.tag) };
+}
+for (const id of TRACKS) {
+  const a = field(id), b = field(id);
+  if (a.fin.some((f) => f === null)) { fail(`kart ${id}: a rival didn't finish (${a.tags.map((t, i) => `${t} ${a.fin[i]}`).join(", ")})`); continue; }
+  const same = a.fin.join() === b.fin.join();
+  (same && a.pf === out.times[id] ? ok : fail)(`kart ${id}: rivals all finish (${a.tags.map((t, i) => `${t} ${(a.fin[i] * DT).toFixed(1)}s`).join(", ")})${same ? "" : " — NOT the same twice"}${a.pf === out.times[id] ? "" : ` — the player's time changed beside them (${a.pf} vs ${out.times[id]})`}`);
 }
 
 if (UPDATE) {
