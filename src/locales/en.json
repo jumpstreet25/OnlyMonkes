@@ -818,7 +818,9 @@
     "beTheFirstToSend": "Be the first holder to send a message!",
     "photo": "Photo",
     "video": "Video",
-    "file": "File"
+    "file": "File",
+    "tooManyLoginsTitle": "Too many logins for this wallet",
+    "tooManyLoginsBody": "Your wallet already has the 10 logins the current chat network allows, and older ones can't be removed there. Keep chatting on a phone that's already signed in. This clears when chat moves to the OnlyMonkes server in early December."
   },
   "shopItems": {
     "bubble_neon_blue": {

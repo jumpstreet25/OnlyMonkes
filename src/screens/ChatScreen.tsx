@@ -206,6 +206,8 @@ export default function ChatScreen() {
   // Plain initialize() retries against the same missing signer and fails
   // identically — the wallet-bound identity signature has to be re-prompted
   // first, or the user is stuck tapping Retry forever.
+  const tooManyLogins = !!error && /installations\. Please revoke existing installations|registered \d+\/\d+ installations/i.test(error);
+
   const handleConnectionRetry = useCallback(async () => {
     if (error !== XMTP_SIGNATURE_REQUIRED_ERROR) { initialize(); return; }
     const walletAddress = useAppStore.getState().wallet?.address;
@@ -1595,8 +1597,22 @@ export default function ChatScreen() {
           </View>
         )}
 
+        {/* 2026-11-27: the wallet's inbox already has the 10 logins the current XMTP network allows,
+            and inboxes made before Aug 21 can't remove any (their recovery key was never saved).
+            Retrying can't help, so say what's going on instead of showing the raw XMTP error. */}
+        {!isLoading && !isGroupMember && tooManyLogins && (
+          <View style={styles.pendingContainer}>
+            <Text style={styles.pendingIcon}>📱</Text>
+            <Text style={styles.pendingTitle}>{t("chatScreen.tooManyLoginsTitle")}</Text>
+            <Text style={styles.pendingSubtitle}>{t("chatScreen.tooManyLoginsBody")}</Text>
+            <Pressable onPress={async () => { await logout(); router.replace("/"); }} hitSlop={8}>
+              <Text style={styles.pendingLogoutLink}>{t("chatScreen.logOut")}</Text>
+            </Pressable>
+          </View>
+        )}
+
         {/* Init error — network / XMTP failure */}
-        {!isLoading && !isGroupMember && !!error && (
+        {!isLoading && !isGroupMember && !!error && !tooManyLogins && (
           <View style={styles.pendingContainer}>
             <Text style={styles.pendingIcon}>⚠️</Text>
             <Text style={styles.pendingTitle}>{t("chatScreen.connectionFailed")}</Text>
