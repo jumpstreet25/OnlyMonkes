@@ -43,7 +43,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppStore } from "@/store/appStore";
 import { useChatStore } from "@/store/chatStore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useXmtp, triggerProfileRebroadcast, _streamHealth, _getLastStreamEvent, ownMessageOnNetwork, sendDiagnostics } from "@/hooks/useXmtp";
+import { useXmtp, triggerProfileRebroadcast, _streamHealth, _getLastStreamEvent, ownMessageOnNetwork, sendDiagnostics, getXmtpClient } from "@/hooks/useXmtp";
+import { startHealthBeacon, stopHealthBeacon } from "@/lib/healthBeacon";
 import { currentClient } from "@/lib/xmtpSdk";
 import { registerXmtpBackgroundTasks, registerXmtpPush } from "@/lib/xmtpPush";
 import { markWidgetMainSeen } from "@/lib/homeWidget";
@@ -59,7 +60,7 @@ import type { ProfileTarget } from "@/components/UserProfileModal";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { LiquidGlass as BlurView } from "@/components/LiquidGlass";
 import { getBlurProps } from "@/lib/glassTheme";
-import { THEME, FONTS, SKR_MINT, getWorldBarTint, getWorldAccent, chromeAccentColor, surfaceToBarTint, resolveBarTint } from "@/lib/constants";
+import { BOT_INBOX_IDS, THEME, FONTS, SKR_MINT, getWorldBarTint, getWorldAccent, chromeAccentColor, surfaceToBarTint, resolveBarTint } from "@/lib/constants";
 import { loadUserProfile, getCachedProfile, getDeduplicatedUsers, cacheProfile } from "@/lib/userProfile";
 import { checkAndUpdateStreak } from "@/lib/streaks";
 import { claimDailyBananas, type ClaimResult } from "@/lib/bananaRewards";
@@ -615,6 +616,18 @@ export default function ChatScreen() {
     };
   }, [isGroupMember, checkStreamLiveness, initialize, syncMessages]);
 
+  // ─── HEALTH: beacon → bot (back 2026-11-27, every 30 min, foreground only) ───
+  // Stream-health counters DM'd to the bot (lib/clientHealth.ts → admin /health):
+  // how many phones are actually connected to Main Chat, on which version.
+  useEffect(() => {
+    if (!isGroupMember) return;
+    startHealthBeacon({
+      getClient: () => getXmtpClient(),
+      botInboxId: BOT_INBOX_IDS[0],
+      getMessageCount: () => useChatStore.getState().messages.length,
+    });
+    return () => stopHealthBeacon();
+  }, [isGroupMember]);
 
   // ─── Auto-retry until approved ───────────────────────────────────────────────
   useEffect(() => {
