@@ -26,6 +26,7 @@ import {
   Image,
   Linking,
   useWindowDimensions,
+  AppState,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
@@ -144,6 +145,21 @@ export default function ConnectScreen() {
   useEffect(() => {
     seekerWalletAvailable().then(setSeekerReady).catch(() => {});
   }, []);
+  // Sentry ONLYMONKES-1E (2026-11-25, Saga): the button is a native Compose view; mounted in the
+  // same frame the app came back from a wallet sheet, Android measures it before its window is
+  // attached → "Cannot locate windowRecomposer" crash. Mount it only once the app has been active
+  // for a moment, and take it down while the app is in the background.
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | null = null;
+    const arm = () => { if (t) clearTimeout(t); t = setTimeout(() => setSettled(true), 400); };
+    if (AppState.currentState === "active") arm();
+    const sub = AppState.addEventListener("change", (st) => {
+      if (st === "active") arm();
+      else { if (t) clearTimeout(t); setSettled(false); }
+    });
+    return () => { sub.remove(); if (t) clearTimeout(t); };
+  }, []);
   const handleConnectSeeker = useCallback(async () => {
     setError(null);
     const account = await connect(undefined, authorizeViaSeekerConnect);
@@ -210,7 +226,7 @@ export default function ConnectScreen() {
             </View>
           ) : (
             <>
-            {seekerReady && (
+            {seekerReady && settled && (
               <SeekerConnectButton
                 onPress={() => { if (!busy) handleConnectSeeker(); }}
                 enabled={!busy}
