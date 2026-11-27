@@ -6,6 +6,7 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 
 import {
   enqueueMessage, flushOfflineQueue, getQueuedMessages, markInFlight, clearInFlight, OUTBOX_MAX_AGE_MS,
+  IN_FLIGHT_CHECK_MS, IN_FLIGHT_RESEND_MS,
 } from "../lib/offlineQueue";
 
 const q = (id: string, content = id, ageMs = 0) => ({ id, content, queuedAt: Date.now() - ageMs, retryCount: 0 });
@@ -45,6 +46,41 @@ describe("chat outbox", () => {
     expect(send).not.toHaveBeenCalled();
     expect((await getQueuedMessages()).map((m) => m.id)).toEqual(["opt-4"]);
     clearInFlight("opt-4");
+  });
+
+  // 2026-11-27: a first send that hangs after the message already landed ("GMonke" stayed "not sent" 31 min).
+  test("a hung send that landed is settled as sent after the check delay, without a resend", async () => {
+    const now = Date.now();
+    const spy = jest.spyOn(Date, "now");
+    try {
+      await enqueueMessage(q("opt-h1", "GMonke"));
+      spy.mockReturnValue(now); markInFlight("opt-h1");
+      const send = jest.fn(async () => {});
+      const status: Record<string, string> = {};
+      spy.mockReturnValue(now + IN_FLIGHT_CHECK_MS + 1);
+      await flushOfflineQueue(send, reply, (id, s) => { status[id] = s; }, async () => true);
+      expect(send).not.toHaveBeenCalled();
+      expect(status["opt-h1"]).toBe("sent");
+      expect(await getQueuedMessages()).toEqual([]);
+    } finally { spy.mockRestore(); clearInFlight("opt-h1"); }
+  });
+
+  test("a hung send not on the network waits, then is resent after the resend delay", async () => {
+    const now = Date.now();
+    const spy = jest.spyOn(Date, "now");
+    try {
+      spy.mockReturnValue(now);
+      await enqueueMessage(q("opt-h2", "Happy Friday Monkes"));
+      markInFlight("opt-h2");
+      const send = jest.fn(async () => {});
+      spy.mockReturnValue(now + IN_FLIGHT_CHECK_MS + 1);
+      await flushOfflineQueue(send, reply, () => {}, async () => false);
+      expect(send).not.toHaveBeenCalled();
+      spy.mockReturnValue(now + IN_FLIGHT_RESEND_MS + 1);
+      await flushOfflineQueue(send, reply, () => {}, async () => false);
+      expect(send).toHaveBeenCalledTimes(1);
+      expect(await getQueuedMessages()).toEqual([]);
+    } finally { spy.mockRestore(); clearInFlight("opt-h2"); }
   });
 
   test("a message older than an hour is given up, not resent", async () => {

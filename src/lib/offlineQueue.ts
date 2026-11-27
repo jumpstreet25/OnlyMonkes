@@ -24,10 +24,18 @@ export interface QueuedMessage {
 }
 
 let _flushing = false;
-/** Messages whose first send is still running (it may finish after its timeout). */
-const _inFlight = new Set<string>();
+/** Messages whose first send is still running (it may finish after its timeout), with its start time. */
+const _inFlight = new Map<string, number>();
+/**
+ * A first send can hang long after the message reached the network (2026-11-27: "GMonke" landed in
+ * ~1.5 min, its bubble stayed "not sent" 31 min until a later resume). After IN_FLIGHT_CHECK_MS the outbox
+ * looks for it on the network and settles the bubble; after IN_FLIGHT_RESEND_MS, if it still isn't
+ * there, it is resent.
+ */
+export const IN_FLIGHT_CHECK_MS = 90_000;
+export const IN_FLIGHT_RESEND_MS = 180_000;
 
-export function markInFlight(id: string): void { _inFlight.add(id); }
+export function markInFlight(id: string): void { _inFlight.set(id, Date.now()); }
 export function clearInFlight(id: string): void { _inFlight.delete(id); }
 
 async function loadQueue(): Promise<QueuedMessage[]> {
@@ -85,7 +93,18 @@ export async function flushOfflineQueue(
 
     const done = new Set<string>();
     for (const msg of queue) {
-      if (_inFlight.has(msg.id)) continue;
+      const startedAt = _inFlight.get(msg.id);
+      if (startedAt !== undefined) {
+        const age = Date.now() - startedAt;
+        if (age < IN_FLIGHT_CHECK_MS) continue;
+        if (alreadySent && await alreadySent(msg).catch(() => false)) {
+          updateStatus(msg.id, "sent");
+          done.add(msg.id);
+          continue;
+        }
+        if (age < IN_FLIGHT_RESEND_MS) continue;
+        _inFlight.delete(msg.id); // hung for good: let the outbox resend it below
+      }
       if (Date.now() - msg.queuedAt > OUTBOX_MAX_AGE_MS) {
         updateStatus(msg.id, "failed");
         done.add(msg.id);
