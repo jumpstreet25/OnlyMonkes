@@ -159,7 +159,7 @@ async function runPendingVotes(deps?: VoteDeps): Promise<void> {
       }
     } catch (err) {
       failed = true;
-      d.report("Poll vote send failed", "warning", { error: String((err as Error)?.message ?? err).slice(0, 160), waitMs, dmMs, afterMs: Date.now() - t0, tries: vote.tries });
+      d.report("Poll vote send failed", "warning", { error: String((err as Error)?.message ?? err).slice(0, 800), waitMs, dmMs, afterMs: Date.now() - t0, tries: vote.tries });
       // A send that timed out may still land; the bot rejects the resend, so retrying is safe.
     }
   }
