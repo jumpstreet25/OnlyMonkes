@@ -521,7 +521,10 @@ export default function ChatScreen() {
           await initialize();
           flushOfflineQueueNow();
         } else {
-          await syncMessages();
+          // A brief bounce (wallet sheet, Device Integrity, update check): catch up on the last 15 min only.
+          // A full resync per bounce piled up and held sends back (2026-11-27).
+          await syncMessages({ quick: true });
+          flushOfflineQueueNow();
         }
       } catch {
         _streamHealth.foregroundReconnects++;
@@ -1030,7 +1033,9 @@ export default function ChatScreen() {
       }
       useChatStore.getState().updateMessageStatus(optimistic.id, "pending");
       toast(t("chatScreen.notSentRetrying"));
-      setTimeout(() => flushOfflineQueueNow(), 10_000);
+      // The first send keeps running (it often lands late): look again at 10 s, then at 1.5 and 3.5 min,
+      // when the outbox checks the network for it (offlineQueue IN_FLIGHT_CHECK_MS / IN_FLIGHT_RESEND_MS).
+      for (const ms of [10_000, 95_000, 215_000]) setTimeout(() => flushOfflineQueueNow(), ms);
     } finally {
       setIsSending(false);
     }
