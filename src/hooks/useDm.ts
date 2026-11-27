@@ -18,6 +18,11 @@ import { markChannelRead } from '@/lib/messageCache';
 import type { ChatMessage, ReactionEmoji } from '@/types';
 import { isBotSender } from '@/lib/trustedSenders';
 import { requestDmPush } from '@/lib/pushRegistration';
+import * as Sentry from '@sentry/react-native';
+import { enqueueMessage, dequeueMessage, getQueuedMessages, flushOfflineQueue, markInFlight, clearInFlight, dmOutboxKey, type QueuedMessage } from '@/lib/offlineQueue';
+
+/** After this a DM send counts as stuck: the bubble shows 🕐 and the DM outbox takes over. */
+const DM_SEND_TIMEOUT_MS = 20_000;
 
 // Throttle own typing broadcasts in DMs (one signal per 2.5 s max)
 let _lastDmTypingSent = 0;
@@ -55,6 +60,7 @@ export function useDm(peerInboxId: string, retryKey = 0) {
   const dmRef                     = useRef<any>(null);
   const seenIds                   = useRef<Set<string>>(new Set());
   const catchUpRef                = useRef<(() => void) | null>(null);
+  const flushRef                  = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -98,9 +104,20 @@ export function useDm(peerInboxId: string, retryKey = 0) {
 
         // Track all seen IDs to prevent duplicates from stream
         seenIds.current = new Set(history.map(m => m.id));
-        setMessages(history);
+        // DMs that never went out (2026-11-27: sent DMs vanished on leaving the screen) — show them again.
+        const queued = await getQueuedMessages(dmOutboxKey(peerInboxId)).catch(() => [] as QueuedMessage[]);
+        if (cancelled) return;
+        const { username: myName } = useAppStore.getState();
+        const queuedBubbles: ChatMessage[] = queued
+          .filter(q => !history.some(m => m.senderAddress === myInboxId && m.content === q.content && m.sentAt.getTime() >= q.queuedAt - 60_000))
+          .map(q => ({
+            id: q.id, content: q.content, senderAddress: myInboxId ?? '', senderUsername: myName ?? '', senderNft: undefined,
+            sentAt: new Date(q.queuedAt), reactions: {}, replyTo: undefined, status: 'pending' as const,
+          }));
+        setMessages([...history, ...queuedBubbles]);
         setLoading(false);
         catchUpRef.current?.();
+        if (queued.length) setTimeout(() => flushRef.current?.(), 1_000);
 
         // Mark own messages as read based on peer's last READ: receipt in history
         getLastPeerReadReceipt(dm, myInboxId!).then(readUpToId => {
@@ -558,11 +575,36 @@ export function useDm(peerInboxId: string, retryKey = 0) {
       }
     };
     catchUpRef.current = () => { void catchUp(); };
+
+    // DM outbox: resend what's still queued, unless the network already has it.
+    const outboxKey = dmOutboxKey(peerInboxId);
+    const setStatus = (id: string, status: 'sending' | 'sent' | 'failed' | 'pending') =>
+      setMessages(prev => prev.map(m => (m.id === id ? { ...m, status } : m)));
+    const flush = async () => {
+      const dm = dmRef.current;
+      if (!dm || cancelled) return;
+      const { username } = useAppStore.getState();
+      await flushOfflineQueue(
+        (text) => sendDmMessage(dm, text, username),
+        (_r, text) => sendDmMessage(dm, text, username),
+        (id, status) => {
+          setStatus(id, status);
+          if (status === 'sent') setTimeout(() => catchUpRef.current?.(), 3_000);
+        },
+        async (q) => {
+          const msgs = await loadDmMessages(dm, myInboxId!, { reconcile: false });
+          return msgs.some(m => m.senderAddress === myInboxId && m.content === q.content && m.sentAt.getTime() >= q.queuedAt - 60_000);
+        },
+        outboxKey,
+      ).catch(() => {});
+    };
+    flushRef.current = () => { void flush(); };
+
     const poll = setInterval(() => {
-      if (AppState.currentState === 'active') void catchUp();
+      if (AppState.currentState === 'active') { void catchUp(); void flush(); }
     }, 20_000);
     const sub = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void catchUp(true);
+      if (state === 'active') { void catchUp(true); void flush(); }
     });
 
     return () => {
@@ -570,6 +612,7 @@ export function useDm(peerInboxId: string, retryKey = 0) {
       sub.remove();
       clearInterval(poll);
       catchUpRef.current = null;
+      flushRef.current = null;
       if (retryTimer.current) clearTimeout(retryTimer.current);
       if (typingTimeout.current) clearTimeout(typingTimeout.current);
       unsubscribeStream.current?.();
@@ -633,20 +676,36 @@ export function useDm(peerInboxId: string, retryKey = 0) {
     };
     setMessages(prev => [...prev, optimistic]);
 
+    // Saved before sending, removed once XMTP confirms (or the network is seen to have it).
+    const outboxKey = dmOutboxKey(peerInboxId);
+    const sentAt = Date.now();
+    await enqueueMessage({ id: optimisticId, content: text, queuedAt: sentAt, retryCount: 0 }, outboxKey).catch(() => {});
+    markInFlight(optimisticId);
+    const sending = sendDmMessage(dmRef.current, text, username);
+    // A send that outlives its timeout may still land: it settles the bubble itself when it finishes.
+    sending.then(
+      () => {
+        dequeueMessage(optimisticId, outboxKey).catch(() => {});
+        setMessages(prev => prev.map(m => m.id === optimisticId ? { ...m, status: 'sent' } : m));
+        // The bot notifies the recipient (their tokens never leave the bot; no text is sent).
+        if (dmNotificationsEnabled) requestDmPush(peerInboxId);
+      },
+      (err) => {
+        Sentry.captureMessage('DM send failed', {
+          level: 'warning',
+          extra: { error: String((err as Error)?.message ?? err).replace(/[1-9A-HJ-NP-Za-km-z]{32,44}|[0-9a-f]{40,}|eyJ[\w.-]+/g, '<redacted>').slice(0, 800), afterMs: Date.now() - sentAt, toBot: BOT_INBOX_IDS.includes(peerInboxId) },
+        });
+      },
+    ).finally(() => clearInFlight(optimisticId));
+
     try {
-      const sentAt = Date.now();
-      await sendDmMessage(dmRef.current, text, username);
+      await Promise.race([
+        sending,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('send timeout')), DM_SEND_TIMEOUT_MS)),
+      ]);
       // Bot replies land within seconds — don't wait for the 20s poll if the stream is down.
       setTimeout(() => catchUpRef.current?.(), 5_000);
       setTimeout(() => catchUpRef.current?.(), 12_000);
-
-      // Mark optimistic message as sent
-      setMessages(prev =>
-        prev.map(m => m.id === optimisticId ? { ...m, status: 'sent' } : m)
-      );
-
-      // The bot notifies the recipient (their tokens never leave the bot; no text is sent).
-      if (dmNotificationsEnabled) requestDmPush(peerInboxId);
 
       // 2026-09-13: dm.send() into an MLS-inactive 1:1 resolves normally
       // (confirmed live — the client shows "delivered" even though the
@@ -670,12 +729,15 @@ export function useDm(peerInboxId: string, retryKey = 0) {
         }, BOT_REPLY_TIMEOUT_MS);
       }
     } catch (e: any) {
+      const timedOut = e?.message === 'send timeout';
       console.warn('[useDm] send failed:', e?.message ?? e);
       const toBot = BOT_INBOX_IDS.includes(peerInboxId);
-      if (toBot && isAllowedBotCommand(text.trim())) {
+      // A timed-out send may still land, so no HTTP fallback then: the command would run twice.
+      if (!timedOut && toBot && isAllowedBotCommand(text.trim())) {
         try {
           if (isInactiveMlsError(e)) await markBotDmBroken();
           await tryHttpFallback(text, optimisticId);
+          dequeueMessage(optimisticId, outboxKey).catch(() => {});
           return;
         } catch (httpErr) {
           if (__DEV__) console.warn('[useDm] bot-command HTTP fallback failed:', (httpErr as Error).message);
@@ -683,11 +745,13 @@ export function useDm(peerInboxId: string, retryKey = 0) {
       } else if (toBot && isInactiveMlsError(e)) {
         await markBotDmBroken();
       }
-      setSendError('Message failed to send');
-      // Mark optimistic message as failed
+      // Not lost: it stays in the DM outbox (🕐) and is resent on the next try, or settled when the
+      // network turns out to have it. The outbox looks again shortly; it gives up after an hour (⚠️).
+      setSendError(timedOut ? null : 'Message failed to send');
       setMessages(prev =>
-        prev.map(m => m.id === optimisticId ? { ...m, status: 'failed' } : m)
+        prev.map(m => m.id === optimisticId ? { ...m, status: 'pending' } : m)
       );
+      for (const ms of [10_000, 35_000, 95_000, 215_000]) setTimeout(() => flushRef.current?.(), ms);
     } finally {
       setSending(false);
     }

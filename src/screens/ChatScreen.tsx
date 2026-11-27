@@ -1009,7 +1009,7 @@ export default function ChatScreen() {
       (err) => {
         // Why sends fail (2026-11-21: two never reached the network after a resume). Release builds
         // logged nothing here before (3.1 staging test); ids and tokens are redacted.
-        const reason = String((err as Error)?.message ?? err).replace(/[1-9A-HJ-NP-Za-km-z]{32,44}|[0-9a-f]{40,}|eyJ[\w.-]+/g, "<redacted>").slice(0, 200);
+        const reason = String((err as Error)?.message ?? err).replace(/[1-9A-HJ-NP-Za-km-z]{32,44}|[0-9a-f]{40,}|eyJ[\w.-]+/g, "<redacted>").slice(0, 800);
         console.warn("[Chat] send failed:", reason);
         Sentry.captureMessage("Main Chat send failed", {
           level: "warning",
