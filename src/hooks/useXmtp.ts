@@ -160,6 +160,7 @@ let _myInboxId = "";
 let _adminInboxId: string | null = null;
 let _streamAlive = false;
 let _lastStreamEvent = 0; // timestamp of last stream callback
+let _fullSync: Promise<void> | null = null; // the running full syncMessages, shared (2026-11-27)
 
 // ── Stream-health counters (read by HEALTH: beacon) ──────────────────────────
 export const _streamHealth = {
@@ -2779,7 +2780,7 @@ export function useXmtp() {
   // requests through but cut the live stream (a work wifi: chat loaded, nothing
   // new arrived until wifi was off). Main group only, last 15 min, no stale
   // check and no bot-channel refresh.
-  const syncMessages = useCallback(async (opts?: { quick?: boolean }) => {
+  const syncMessagesOnce = useCallback(async (opts?: { quick?: boolean }) => {
     if (!_group) return;
     const quick = opts?.quick === true;
 
@@ -2897,6 +2898,16 @@ export function useXmtp() {
       } catch { /* non-critical */ }
     }
   }, [mergeMessage, upgradeOwnMessage]);
+
+  // 2026-11-27 (owner: "messages showing up late, a failed send"): a phone that bounces to the background
+  // and back (wallet sheet, Device Integrity, update check — 4 resumes in 4 s on a Seeker) started a full
+  // resync on every resume with no overlap guard; they piled up and a send waited ~1.5 min behind them.
+  // One full sync at a time: a second caller shares the one already running.
+  const syncMessages = useCallback((opts?: { quick?: boolean }): Promise<void> => {
+    if (opts?.quick) return syncMessagesOnce(opts);
+    if (!_fullSync) _fullSync = syncMessagesOnce(opts).finally(() => { _fullSync = null; });
+    return _fullSync;
+  }, [syncMessagesOnce]);
 
   // ── Broadcast a calendar event to the group ───────────────────────────────
   const broadcastEvent = useCallback(async (eventJson: string) => {
