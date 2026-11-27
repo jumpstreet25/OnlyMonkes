@@ -32,7 +32,7 @@ const _inFlight = new Map<string, number>();
  * looks for it on the network and settles the bubble; after IN_FLIGHT_RESEND_MS, if it still isn't
  * there, it is resent.
  */
-export const IN_FLIGHT_CHECK_MS = 90_000;
+export const IN_FLIGHT_CHECK_MS = 30_000;
 export const IN_FLIGHT_RESEND_MS = 180_000;
 
 export function markInFlight(id: string): void { _inFlight.set(id, Date.now()); }

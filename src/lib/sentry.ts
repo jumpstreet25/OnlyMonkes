@@ -6,6 +6,7 @@
  */
 import * as Sentry from '@sentry/react-native';
 import Constants from 'expo-constants';
+import * as Updates from 'expo-updates';
 import { SENTRY_DSN_ENV } from '@/lib/constants';
 
 import { scrubAddresses } from '@/lib/scrubAddresses';
@@ -60,6 +61,9 @@ export function initSentry() {
       };
     },
   });
+  // Which OTA a phone runs (2026-11-27): the release stays the store build for every update, so without
+  // this a report can't tell old code from new.
+  Sentry.setTag('ota', Updates.updateId ? Updates.updateId.slice(0, 8) : 'embedded');
 }
 
 /** Tag the current Sentry scope with user info (call after XMTP init) */
