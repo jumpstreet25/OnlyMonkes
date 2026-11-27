@@ -1001,9 +1001,10 @@ export default function ChatScreen() {
       }
       useChatStore.getState().updateMessageStatus(optimistic.id, "pending");
       toast(t("chatScreen.notSentRetrying"));
-      // The first send keeps running (it often lands late): look again at 10 s, then at 1.5 and 3.5 min,
-      // when the outbox checks the network for it (offlineQueue IN_FLIGHT_CHECK_MS / IN_FLIGHT_RESEND_MS).
-      for (const ms of [10_000, 95_000, 215_000]) setTimeout(() => flushOfflineQueueNow(), ms);
+      // The first send keeps running (on the old network it can take ~80 s to land and never confirm): the
+      // outbox looks for it on the network from 30 s (IN_FLIGHT_CHECK_MS) and resends at 3 min
+      // (IN_FLIGHT_RESEND_MS) if it never landed.
+      for (const ms of [10_000, 35_000, 60_000, 95_000, 215_000]) setTimeout(() => flushOfflineQueueNow(), ms);
     } finally {
       setIsSending(false);
     }
