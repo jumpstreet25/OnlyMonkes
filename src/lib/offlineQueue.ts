@@ -1,5 +1,5 @@
 /**
- * offlineQueue.ts — Main Chat outbox.
+ * offlineQueue.ts — Main Chat outbox (and, since 2026-11-27, one outbox per DM: pass a `key`).
  *
  * Every Main Chat text message is saved here BEFORE it is sent and removed only
  * once XMTP confirms it (2026-11-21: two messages sent on a Seeker after a
@@ -11,6 +11,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const AK_QUEUE = "offline_msg_queue_v1";
+/** The outbox key for a 1:1 DM with this peer. */
+export const dmOutboxKey = (peerInboxId: string) => `dm_outbox_v1:${peerInboxId}`;
 const MAX_QUEUE_SIZE = 50;
 /** Give up on a message this old — resending a "GM" hours later is worse than not. */
 export const OUTBOX_MAX_AGE_MS = 60 * 60_000;
@@ -23,7 +25,7 @@ export interface QueuedMessage {
   retryCount: number;
 }
 
-let _flushing = false;
+const _flushing = new Set<string>();
 /** Messages whose first send is still running (it may finish after its timeout), with its start time. */
 const _inFlight = new Map<string, number>();
 /**
@@ -38,31 +40,31 @@ export const IN_FLIGHT_RESEND_MS = 180_000;
 export function markInFlight(id: string): void { _inFlight.set(id, Date.now()); }
 export function clearInFlight(id: string): void { _inFlight.delete(id); }
 
-async function loadQueue(): Promise<QueuedMessage[]> {
+async function loadQueue(key = AK_QUEUE): Promise<QueuedMessage[]> {
   try {
-    const raw = await AsyncStorage.getItem(AK_QUEUE);
+    const raw = await AsyncStorage.getItem(key);
     return raw ? JSON.parse(raw) : [];
   } catch { return []; }
 }
 
-async function saveQueue(queue: QueuedMessage[]): Promise<void> {
-  await AsyncStorage.setItem(AK_QUEUE, JSON.stringify(queue));
+async function saveQueue(queue: QueuedMessage[], key = AK_QUEUE): Promise<void> {
+  await AsyncStorage.setItem(key, JSON.stringify(queue));
 }
 
-export async function enqueueMessage(msg: QueuedMessage): Promise<void> {
-  const queue = (await loadQueue()).filter(m => m.id !== msg.id);
+export async function enqueueMessage(msg: QueuedMessage, key = AK_QUEUE): Promise<void> {
+  const queue = (await loadQueue(key)).filter(m => m.id !== msg.id);
   queue.push(msg);
   while (queue.length > MAX_QUEUE_SIZE) queue.shift();
-  await saveQueue(queue);
+  await saveQueue(queue, key);
 }
 
-export async function dequeueMessage(id: string): Promise<void> {
-  const queue = await loadQueue();
-  await saveQueue(queue.filter(m => m.id !== id));
+export async function dequeueMessage(id: string, key = AK_QUEUE): Promise<void> {
+  const queue = await loadQueue(key);
+  await saveQueue(queue.filter(m => m.id !== id), key);
 }
 
-export async function getQueuedMessages(): Promise<QueuedMessage[]> {
-  return loadQueue();
+export async function getQueuedMessages(key = AK_QUEUE): Promise<QueuedMessage[]> {
+  return loadQueue(key);
 }
 
 export async function getQueueSize(): Promise<number> {
@@ -83,12 +85,13 @@ export async function flushOfflineQueue(
   replyFn: (replyTo: QueuedMessage["replyTo"], text: string) => Promise<void>,
   updateStatus: (id: string, status: "sending" | "sent" | "failed" | "pending") => void,
   alreadySent?: (msg: QueuedMessage) => Promise<boolean>,
+  key = AK_QUEUE,
 ): Promise<void> {
-  if (_flushing) return;
-  _flushing = true;
+  if (_flushing.has(key)) return;
+  _flushing.add(key);
 
   try {
-    const queue = await loadQueue();
+    const queue = await loadQueue(key);
     if (queue.length === 0) return;
 
     const done = new Set<string>();
@@ -128,10 +131,10 @@ export async function flushOfflineQueue(
     }
 
     // Re-read so a message queued while this flush ran is kept.
-    const latest = await loadQueue();
+    const latest = await loadQueue(key);
     const byId = new Map(queue.map(m => [m.id, m]));
-    await saveQueue(latest.filter(m => !done.has(m.id)).map(m => byId.get(m.id) ?? m));
+    await saveQueue(latest.filter(m => !done.has(m.id)).map(m => byId.get(m.id) ?? m), key);
   } finally {
-    _flushing = false;
+    _flushing.delete(key);
   }
 }

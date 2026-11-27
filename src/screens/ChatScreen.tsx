@@ -981,7 +981,7 @@ export default function ChatScreen() {
         // Why sends fail (2026-11-21: two never reached the network after a resume).
         Sentry.captureMessage("Main Chat send failed", {
           level: "warning",
-          extra: { error: String((err as Error)?.message ?? err).slice(0, 200), afterMs: Date.now() - sendStart, reply: !!currentReplyingTo, atStart, atEnd: sendDiagnostics() },
+          extra: { error: String((err as Error)?.message ?? err).slice(0, 800), afterMs: Date.now() - sendStart, reply: !!currentReplyingTo, atStart, atEnd: sendDiagnostics() },
         });
       },
     ).finally(() => clearInFlight(optimistic.id));

@@ -6,7 +6,7 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
 
 import {
   enqueueMessage, flushOfflineQueue, getQueuedMessages, markInFlight, clearInFlight, OUTBOX_MAX_AGE_MS,
-  IN_FLIGHT_CHECK_MS, IN_FLIGHT_RESEND_MS,
+  IN_FLIGHT_CHECK_MS, IN_FLIGHT_RESEND_MS, dmOutboxKey, dequeueMessage,
 } from "../lib/offlineQueue";
 
 const q = (id: string, content = id, ageMs = 0) => ({ id, content, queuedAt: Date.now() - ageMs, retryCount: 0 });
@@ -99,5 +99,35 @@ describe("chat outbox", () => {
     await flushOfflineQueue(send, reply, () => {});
     expect(reply).toHaveBeenCalledWith({ id: "m1", content: "GMonke", senderAddress: "bot" }, "gm back");
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe("DM outbox (per-conversation key)", () => {
+  test("each DM keeps its own queue, apart from Main Chat", async () => {
+    await enqueueMessage(q("opt-main", "GM"));
+    await enqueueMessage(q("optimistic-1", "hey monke"), dmOutboxKey("bot"));
+    await enqueueMessage(q("optimistic-2", "yo"), dmOutboxKey("friend"));
+    expect((await getQueuedMessages()).map((m) => m.id)).toEqual(["opt-main"]);
+    expect((await getQueuedMessages(dmOutboxKey("bot"))).map((m) => m.id)).toEqual(["optimistic-1"]);
+    const sent: string[] = [];
+    await flushOfflineQueue(async (t) => { sent.push(t); }, reply, () => {}, undefined, dmOutboxKey("bot"));
+    expect(sent).toEqual(["hey monke"]);
+    expect(await getQueuedMessages(dmOutboxKey("bot"))).toEqual([]);
+    expect((await getQueuedMessages(dmOutboxKey("friend"))).length).toBe(1);
+    expect((await getQueuedMessages()).length).toBe(1);
+    await dequeueMessage("optimistic-2", dmOutboxKey("friend"));
+    expect(await getQueuedMessages(dmOutboxKey("friend"))).toEqual([]);
+  });
+
+  test("two outboxes can flush at the same time", async () => {
+    await enqueueMessage(q("optimistic-a", "a"), dmOutboxKey("x"));
+    await enqueueMessage(q("optimistic-b", "b"), dmOutboxKey("y"));
+    const sent: string[] = [];
+    const slow = (t: string) => new Promise<void>((r) => setTimeout(() => { sent.push(t); r(); }, 5));
+    await Promise.all([
+      flushOfflineQueue(slow, reply, () => {}, undefined, dmOutboxKey("x")),
+      flushOfflineQueue(slow, reply, () => {}, undefined, dmOutboxKey("y")),
+    ]);
+    expect(sent.sort()).toEqual(["a", "b"]);
   });
 });
