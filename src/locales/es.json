@@ -818,7 +818,9 @@
     "beTheFirstToSend": "¡Sé el primer poseedor en enviar un mensaje!",
     "photo": "Foto",
     "video": "Video",
-    "file": "Archivo"
+    "file": "Archivo",
+    "tooManyLoginsTitle": "Demasiados inicios de sesión para esta wallet",
+    "tooManyLoginsBody": "Tu wallet ya tiene los 10 inicios de sesión que permite la red de chat actual, y ahí no se pueden quitar los antiguos. Sigue chateando en un teléfono que ya tenga la sesión iniciada. Esto se resuelve cuando el chat pase al servidor de OnlyMonkes a principios de diciembre."
   },
   "shopItems": {
     "bubble_neon_blue": {
