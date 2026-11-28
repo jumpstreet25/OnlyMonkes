@@ -10,6 +10,8 @@
 import { useAppStore } from "@/store/appStore";
 import { saveUserProfile, saveSelectedNftMint } from "@/lib/userProfile";
 import { saveVerifiedNft } from "@/lib/session";
+import { applyProgress, parseProgress } from "@/lib/progressSnapshot";
+import { restoreEarnedBadges } from "@/lib/badges";
 import { applyProfileSnapshot } from "@/lib/reclaim";
 import { getXmtpClient } from "@/hooks/useXmtp";
 import { getXmtpCredential } from "./webAuth";
@@ -116,6 +118,10 @@ export function importPhoneProfile(): Promise<ImportedProfile | null> {
       legendary: p.lg === 1,
     }).catch(() => {});
     await applyPhonePfp(p).catch(() => {});
+    // Streak, banana cycles and badges as the phone last broadcast them (keeps the higher of each).
+    const pg = parseProgress(p.pg);
+    if (pg) await applyProgress(pg).catch(() => {});
+    restoreEarnedBadges(p.bd);
     await markOnboardingStepsDone().catch(() => {});
     return imported;
   })().catch(() => null);

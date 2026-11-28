@@ -137,6 +137,18 @@ export function restoreBadgeProgress(remote: Partial<BadgeProgress>): void {
     const v = remote[k];
     if (typeof v === 'number' && Number.isFinite(v) && v > _progress[k]) { _progress[k] = v; changed = true; }
   }
+  // Badges those counters already earned elsewhere count here too (no earn toast).
+  if (_checkNewBadges().length > 0) changed = true;
+  if (changed) _scheduleSave();
+}
+
+/** Badge ids this wallet's own phone says it earned (web profile import); unknown ids are ignored. */
+export function restoreEarnedBadges(ids: unknown): void {
+  if (!Array.isArray(ids)) return;
+  let changed = false;
+  for (const id of ids.slice(0, 50)) {
+    if (typeof id === 'string' && !_earnedBadges.has(id) && BADGE_DEFS.some(b => b.id === id)) { _earnedBadges.add(id); changed = true; }
+  }
   if (changed) _scheduleSave();
 }
 
