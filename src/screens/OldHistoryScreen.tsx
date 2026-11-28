@@ -150,7 +150,7 @@ function OldThread({ conv, myInboxId, oldInboxId, onBack }: { conv: OldConversat
         ListFooterComponent={loading ? <ActivityIndicator style={{ margin: 16 }} color={THEME.accent} /> : null}
         ListEmptyComponent={!loading ? <Text style={styles.empty}>{t("oldHistory.noMessages")}</Text> : null}
         renderItem={({ item }) => {
-          const mine = item.senderAddress === myInboxId || (!!oldInboxId && item.senderAddress === oldInboxId);
+          const mine = item.senderAddress === myInboxId || (!!oldInboxId && oldInboxId.split(",").includes(item.senderAddress));
           const name = mine ? null : item.senderUsername || getCachedProfile(item.senderAddress)?.username;
           return (
             <View style={[styles.bubble, mine ? styles.mine : styles.theirs]}>
