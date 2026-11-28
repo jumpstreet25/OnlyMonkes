@@ -9,8 +9,8 @@
  */
 import bundled from "../../config/shop-seasonal.json";
 import type { ShopItem } from "@/lib/bananaShop";
+import { fetchConfig } from "@/lib/configFetch";
 
-const RAW = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/shop-seasonal.json";
 const TTL_MS = 30 * 60 * 1000;
 
 const COLOR = /^(#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?|rgba?\(\s*\d{1,3}\s*,\s*\d{1,3}\s*,\s*\d{1,3}\s*(,\s*(0|1|0?\.\d+)\s*)?\))$/;
@@ -80,7 +80,7 @@ export function refreshSeasonalItems(): Promise<ShopItem[]> {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5_000);
-      const res = await fetch(`${RAW}?t=${Date.now()}`, { signal: controller.signal });
+      const res = await fetchConfig("shop-seasonal.json", { signal: controller.signal });
       clearTimeout(timer);
       if (res.ok) {
         const parsed = parseSeasonalItems(await res.json());

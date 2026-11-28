@@ -13,6 +13,7 @@
 import { verifyEd25519, base58ToBytes } from "./cryptoVerify";
 import { CORS_HEADERS } from "./index";
 import type { Env } from "./index";
+import { readConfigObject } from "./index";
 
 const REPO = "jumpstreet25/OnlyMonkes";
 const BRANCH = "master";
@@ -103,9 +104,7 @@ export async function handlePublishAppConfig(request: Request, env: Env): Promis
     // Safety guard mirrors the old app-side behavior: refuse to overwrite a
     // working config unless explicitly forced.
     if (!force) {
-      const rawRes = await fetch(
-        `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${FILE}?t=${Date.now()}`,
-      );
+      const rawRes = await readConfigObject(env, FILE); // R2 first: GitHub raw 404s while the account is hidden
       if (rawRes.ok) {
         const existing = (await rawRes.json()) as Partial<AppRemoteConfig>;
         if (existing.globalGroupId && existing.botChannels?.trades) {

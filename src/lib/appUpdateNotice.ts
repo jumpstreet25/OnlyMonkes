@@ -15,8 +15,8 @@
 
 import { Platform } from "react-native";
 import * as Updates from "expo-updates";
+import { fetchConfig } from "@/lib/configFetch";
 
-const RAW = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/app-update.json";
 
 export const STORE_DEEP_LINK = "solanadappstore://details?id=com.onlymonkes.app";
 export const STORE_FALLBACK_URL = "https://onlymonkes.app/get";
@@ -63,7 +63,7 @@ export async function fetchAppUpdateConfig(): Promise<AppUpdateConfig> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5_000);
     try {
-      const res = await fetch(RAW, { signal: controller.signal });
+      const res = await fetchConfig("app-update.json", { signal: controller.signal });
       return res.ok ? parseAppUpdateConfig(await res.json()) : OFF;
     } finally {
       clearTimeout(timer);
