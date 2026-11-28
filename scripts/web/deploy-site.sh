@@ -29,7 +29,9 @@ cp node_modules/canvaskit-wasm/bin/full/canvaskit.wasm public/canvaskit.wasm
 CK_VER=$(node -p "require('canvaskit-wasm/package.json').version")
 cp node_modules/canvaskit-wasm/bin/full/canvaskit.wasm "public/canvaskit-${CK_VER}.wasm"
 # bun can leave a copy of @expo/cli without its ws dependency; call the complete one.
-node node_modules/@expo/cli/build/bin/cli export -p web --output-dir dist-web --clear
+EXPO_CLI=node_modules/@expo/cli/build/bin/cli
+[ -f "$EXPO_CLI" ] || EXPO_CLI=node_modules/expo/node_modules/@expo/cli/build/bin/cli # npm ci nests it under expo
+node "$EXPO_CLI" export -p web --output-dir dist-web --clear
 # Every deploy serves its JS from its own folder (_expo/static/js/<build>/). Expo keeps chunk
 # file names (entry-, chat-, dms-…) across builds while their contents and module ids change, and
 # browsers held them for a year (old immutable header): a returning browser mixed two builds →
