@@ -9,9 +9,13 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { BOT_INBOX_IDS } from '@/lib/constants';
+import { XMTP_ON_STAGING } from '@/lib/xmtpBackend';
 import { openOrCreateDm } from '@/lib/xmtp';
 
-const REGISTERED_KEY = 'push_registered_v1';
+// v2 (2026-11-28): 3.0 wrote v1 for the old-network bot, which has the same inbox id as the bot on our
+// own backend, so an upgraded phone skipped registering for up to 7 days (no push after switch day).
+// The backend is part of the signature, so staging ↔ production also registers again.
+const REGISTERED_KEY = 'push_registered_v2';
 const REREGISTER_MS = 7 * 24 * 3600_000;
 const PEER_GAP_MS = 30_000;
 const _lastPushToPeer = new Map<string, number>();
@@ -28,7 +32,7 @@ async function sendToBot(text: string): Promise<void> {
 export async function registerPushTokensWithBot(pt: string | null, ept: string | null): Promise<void> {
   if (!pt && !ept) return;
   try {
-    const sig = `${pt ?? ''}|${ept ?? ''}`;
+    const sig = `${XMTP_ON_STAGING ? 'staging' : 'production'}|${BOT_INBOX_IDS[0]}|${pt ?? ''}|${ept ?? ''}`;
     const prev = JSON.parse((await AsyncStorage.getItem(REGISTERED_KEY)) ?? 'null') as { sig: string; at: number } | null;
     if (prev?.sig === sig && Date.now() - prev.at < REREGISTER_MS) return;
     await sendToBot(`PUSH_REGISTER:${JSON.stringify({ pt: pt ?? '', ept: ept ?? '' })}`);
