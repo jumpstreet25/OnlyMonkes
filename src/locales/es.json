@@ -1150,5 +1150,8 @@
     "open": "ENCUESTA ABIERTA",
     "openMany": "{{count}} ENCUESTAS ABIERTAS",
     "vote": "Votar"
+  },
+  "chat": {
+    "viaBridge": "🔁 otra app"
   }
 }
