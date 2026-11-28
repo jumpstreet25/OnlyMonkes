@@ -1208,6 +1208,9 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
               {/* ── Account Recovery ──────────────────────────────────── */}
               <Text style={[styles.sectionLabel, { marginTop: 20 }]}>{t("menuDrawer.accountRecovery")}</Text>
               <View style={styles.settingsCard}>
+                {/* Phone only: it signs with the wallet app (none on a paired computer) and runs through a bot DM.
+                    The website copies the phone's profile on its own (src/web/profileImport.ts). */}
+                {Platform.OS !== "web" && (<>
                 <Pressable
                   style={styles.settingRow}
                   onPress={() => setReclaimOpen(true)}
@@ -1221,6 +1224,7 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                   <Text style={styles.chevron}>›</Text>
                 </Pressable>
                 <View style={styles.settingDivider} />
+                </>)}
                 <Pressable
                   style={styles.settingRow}
                   onPress={() => setLinkedDevicesOpen(true)}
