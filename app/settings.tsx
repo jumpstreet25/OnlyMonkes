@@ -11,9 +11,11 @@ import { getActiveThreats, getThreatSeverity } from "@/lib/security";
 import { showGlassAlert } from "@/lib/glassAlert";
 import { WorldScreenShell, useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
 import { useSentimentOptIn } from "@/hooks/useSentimentOptIn";
+import { ReclaimModal } from "@/components/ReclaimModal";
 
 export default function SettingsScreen() {
   const { t } = useTranslation();
+  const [reclaimOpen, setReclaimOpen] = useState(false);
   const appLockOn = useAppLock((st) => st.enabled);
   useEffect(() => { loadAppLock().catch(() => {}); }, []);
   const {
@@ -130,6 +132,13 @@ export default function SettingsScreen() {
           <Text style={styles.actionDesc}>{t("settings.clearCacheDesc")}</Text>
         </Pressable>
 
+        {/* Account Recovery — was only in the old drawer settings panel, which nothing opens any more */}
+        <Text style={[styles.sectionTitle, { marginTop: 24 }]}>{t("menuDrawer.accountRecovery")}</Text>
+        <Pressable style={[styles.actionRow, cardStyle]} onPress={() => setReclaimOpen(true)}>
+          <Text style={styles.actionText}>{t("menuDrawer.restoreFromPreviousDevice")}</Text>
+          <Text style={styles.actionDesc}>{t("menuDrawer.restoreFromPreviousDeviceDesc")}</Text>
+        </Pressable>
+
         {/* Data Oracle — Phase 1: attestation + collection only, no payouts yet */}
         <Text style={[styles.sectionTitle, { marginTop: 24 }]}>{t("settings.dataOracle")}</Text>
         <View style={[styles.row, cardStyle]}>
@@ -168,6 +177,7 @@ export default function SettingsScreen() {
           <Text style={styles.actionDesc}>{t("settings.aboutDesc")}</Text>
         </Pressable>
       </ScrollView>
+      <ReclaimModal visible={reclaimOpen} onClose={() => setReclaimOpen(false)} />
     </WorldScreenShell>
   );
 }
