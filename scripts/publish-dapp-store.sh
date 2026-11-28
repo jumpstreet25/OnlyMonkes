@@ -1,285 +1,144 @@
 #!/bin/bash
 #
-# publish-dapp-store.sh — Solana dApp Store release pipeline for dapp-store-cli v0.16.1
+# publish-dapp-store.sh — upload a release to the Solana dApp Store portal from this PC (WSL), then mint and
+# submit it on the Seeker. Nothing on this PC holds the publisher wallet or signs anything.
 #
-# Hybrid upload flow:
-#   1. This script uploads the APK + metadata via the portal-backed CLI on this Mac
-#   2. The script SIGTERMs the CLI the instant it reaches the mint-signing step
-#      (Mac never signs an on-chain transaction — the publisher keypair is read
-#       only for the CLI's publisher-identity check, never for signing)
-#   3. The script prints a QR code of the portal's release detail URL
-#   4. You scan the QR with your Seeker camera → Chrome opens publish.solanamobile.com
-#      → you tap "Mint Release NFT" → Solflare pops via MWA → sign → done
+#   bash scripts/publish-dapp-store.sh [path/to/store.apk]          # upload; prints the release link + QR
+#   bash scripts/publish-dapp-store.sh --dry-run [path/to/store.apk]
 #
-# Why not use the CLI end-to-end? Because --keypair on the CLI would sign the
-# Release NFT mint directly from the Mac. We want that signature to happen on
-# Seeker via MWA → Solflare, NEVER on this Mac.
+# Default APK: the newest OnlyMonkes-*-store-*.apk in C:\Users\Jump\Downloads (from ~/om-build-3.1-store.sh).
+# Portal API key: $DAPP_STORE_API_KEY, else ~/.config/onlymonkes/dapp-store-api-key (save it from the Windows
+# clipboard with ~/om-save-dapp-key.sh). Never pass the key on the command line.
 #
-# Why not use a Solana Pay payment QR? Because that requires forking/monkey-
-# patching the CLI + a local HTTP server with public tunnel. Not worth the
-# complexity for one Mint click per release.
+# Why a patched CLI: dapp-store-cli 1.0.0 insists on --keypair, checks that key holds ≥0.016 SOL, mints with it,
+# and on a signer mismatch DELETES the uploaded release. The publisher wallet (Bzya…Qc2o) lives on the Seeker
+# only. So we run a private copy (~/.cache/onlymonkes/dapp-store-cli-<ver>) with two edits, active only when
+# OM_STOP_BEFORE_MINT=1: skip the balance check, and stop (release kept, stage PreparedForMint) where the CLI
+# would compare signers. It gets an unfunded throwaway key that never signs. If the CLI's code changes, the
+# patch refuses instead of guessing.
 #
-# IMPORTANT — before every new release:
-#   • Bump versionCode in android/app/build.gradle (CLI rejects duplicates)
-#   • Bump version in app.config.ts
-#   • Add v<version> notes to dapp-store/config.yaml → new_in_version field
-#   • Rebuild APK in Android Studio (release variant)
-#   • Ensure Solflare in-app browser is NOT used on Seeker — use Chrome
+# Then: open the printed link on the Seeker in the Solflare browser (or Chrome + MWA), connect Bzya…Qc2o,
+# Mint Release NFT, Submit. The iPhone Solflare browser fails with "NOT CONNECTED" (2026-11-28).
 #
-# Usage:
-#   bash scripts/publish-dapp-store.sh              # real run
-#   bash scripts/publish-dapp-store.sh --dry-run    # prechecks only, no upload
+# Before a release: bump versionCode (android/app/build.gradle) + version (app.config.ts), write new_in_version
+# in dapp-store/config.yaml, build with ~/om-build-3.1-store.sh.
 
 set -euo pipefail
 
-# ─── Constants ────────────────────────────────────────────────────────────
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
-APK="android/app/build/outputs/apk/release/app-release.apk"
-KEYPAIR="$HOME/onlymonkes-publisher-keypair.json"
-EXPECTED_PUBLISHER="BzyaYyd7ew7SRqC1P9Q6z61ebfYmdXRFU6UfKjHzcQ2o"
+CLI_VER="1.0.0"
+CACHE="$HOME/.cache/onlymonkes/dapp-store-cli-$CLI_VER"
+KEY_FILE="$HOME/.config/onlymonkes/dapp-store-api-key"
 EXPECTED_APP_NFT="EFfZv9iWGEtFijK3VBoJF3CnPxXJnayHjVGNMyZyoi6d"
-# 2026-08-31: pinned to 1.0.0 (was unversioned, silently resolving to whatever
-# was globally installed — 0.16.1, a full major version behind). Two
-# consecutive real publish attempts on 0.16.1 failed identically at "Waiting
-# for portal ingestion to finish" with an opaque UnknownError and no further
-# diagnostic info — consistent with a stale client hitting a portal backend
-# that's since moved on. Flag set (--apk-file/--whats-new/--api-key-stdin/
-# --keypair/--verbose) is unchanged between 0.16.1 and 1.0.0, so this is a
-# safe drop-in version bump, not a behavior change.
-CLI="@solana-mobile/dapp-store-cli@1.0.0"
-LOG="/tmp/onlymonkes-publish-$(date +%Y%m%d-%H%M%S).log"
-LAST_VC_FILE="$REPO_ROOT/.last_published_version_code"
-LAST_REL_FILE="$REPO_ROOT/.last_release_id"
+PACKAGE="com.onlymonkes.app"
+PORTAL="https://publish.solanamobile.com"
+AAPT="$(ls -d "$HOME"/Android/Sdk/build-tools/*/ 2>/dev/null | sort -V | tail -1)aapt2"
+LOG="$(mktemp -t om-publish-XXXXXX.log)"
 
 DRY_RUN=false
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --dry-run) DRY_RUN=true; shift ;;
+APK=""
+for a in "$@"; do
+  case "$a" in
+    --dry-run) DRY_RUN=true ;;
     -h|--help) sed -n '2,25p' "$0"; exit 0 ;;
-    *) echo "Unknown arg: $1"; exit 1 ;;
+    *) APK="$a" ;;
   esac
 done
+if [ -z "$APK" ]; then
+  APK=$(ls -t /mnt/c/Users/Jump/Downloads/OnlyMonkes-*-store-*.apk 2>/dev/null | head -1 || true)
+fi
+fail() { echo "❌ $*"; exit 1; }
 
-echo "→ Log: $LOG"
-echo "→ Mode: $([ "$DRY_RUN" = true ] && echo 'DRY RUN (prechecks only)' || echo 'PUBLISH')"
-echo ""
-
-# ─── Prechecks ────────────────────────────────────────────────────────────
 echo "──────── PRECHECKS ────────"
+[ -n "$APK" ] && [ -f "$APK" ] || fail "no APK found — pass a path or build with ~/om-build-3.1-store.sh"
+[ -x "$AAPT" ] || fail "aapt2 not found under ~/Android/Sdk/build-tools"
+BADGE=$("$AAPT" dump badging "$APK" | awk 'NR==1')
+APK_PKG=$(sed -nE "s/^package: name='([^']+)'.*/\1/p" <<<"$BADGE")
+APK_VC=$(sed -nE "s/.*versionCode='([0-9]+)'.*/\1/p" <<<"$BADGE")
+APK_VN=$(sed -nE "s/.*versionName='([^']+)'.*/\1/p" <<<"$BADGE")
+[ "$APK_PKG" = "$PACKAGE" ] || fail "APK package is $APK_PKG, expected $PACKAGE"
+echo "✅ APK $(basename "$APK"): $APK_VN ($APK_VC), $(( $(stat -c %s "$APK") / 1048576 )) MB"
 
-# APK exists
-[ -f "$APK" ] || { echo "❌ APK not found at $APK — build release APK in Android Studio first"; exit 1; }
-APK_SIZE_MB=$(( $(stat -f %z "$APK") / 1048576 ))
-APK_SHA=$(shasum -a 256 "$APK" | cut -c1-12)
-APK_AGE_MIN=$(( ( $(date +%s) - $(stat -f %m "$APK") ) / 60 ))
-echo "✅ APK: ${APK_SIZE_MB} MB, SHA256 ${APK_SHA}…, built ${APK_AGE_MIN} min ago"
-
-# Keypair present + matches known publisher (CLI will validate too, but fail fast here)
-[ -f "$KEYPAIR" ] || { echo "❌ Publisher keypair not found: $KEYPAIR"; exit 1; }
-ACTUAL_PUB=$(node -e "
-const {Keypair}=require('@solana/web3.js');
-const fs=require('fs');
-console.log(Keypair.fromSecretKey(Uint8Array.from(JSON.parse(fs.readFileSync('$KEYPAIR')))).publicKey.toBase58())
-" 2>/dev/null | tail -1)
-[ "$ACTUAL_PUB" = "$EXPECTED_PUBLISHER" ] || {
-  echo "❌ Publisher keypair mismatch — got $ACTUAL_PUB, expected $EXPECTED_PUBLISHER"
-  exit 1
-}
-echo "✅ Publisher keypair verified: ${ACTUAL_PUB:0:8}…"
-
-# App NFT address populated in config.yaml (empty would mint a DUPLICATE App NFT)
-APP_ADDR=$(grep -E "^[[:space:]]+address:" dapp-store/config.yaml | head -1 | awk '{print $2}' | tr -d '"')
-if [ "$APP_ADDR" != "$EXPECTED_APP_NFT" ]; then
-  echo "❌ dapp-store/config.yaml line 9 app.address is \"$APP_ADDR\""
-  echo "   Must be: $EXPECTED_APP_NFT (empty or wrong address mints a duplicate App NFT)"
-  exit 1
-fi
+read -r CFG_ADDR WHATS_NEW_FILE < <(python3 -I - "$REPO_ROOT/dapp-store/config.yaml" <<'PY'
+import sys, yaml, tempfile
+d = yaml.safe_load(open(sys.argv[1]))
+rel = d["release"]
+cat = rel.get("catalog", {}).get("en-US", rel)
+wn = (cat.get("new_in_version") or "").strip()
+f = tempfile.NamedTemporaryFile("w", delete=False, suffix=".txt"); f.write(wn); f.close()
+print(d["app"].get("address", "") or "-", f.name)
+PY
+)
+trap 'rm -f "$WHATS_NEW_FILE"' EXIT
+[ "$CFG_ADDR" = "$EXPECTED_APP_NFT" ] || fail "dapp-store/config.yaml app.address is '$CFG_ADDR' (must be $EXPECTED_APP_NFT, or the portal mints a duplicate app)"
 echo "✅ app.address = $EXPECTED_APP_NFT"
+[ -s "$WHATS_NEW_FILE" ] || fail "new_in_version is empty in dapp-store/config.yaml"
+grep -qE "v?${APK_VN//./\\.}\b" "$WHATS_NEW_FILE" || fail "new_in_version doesn't mention v$APK_VN — write this release's notes first"
+echo "✅ new_in_version mentions v$APK_VN ($(wc -c < "$WHATS_NEW_FILE") chars)"
 
-# App version mentioned in new_in_version
-APP_VERSION=$(grep -E "^[[:space:]]+version:" app.config.ts | sed "s/.*'\(.*\)'.*/\1/" | head -1)
-[ -n "$APP_VERSION" ] || { echo "❌ Could not parse version from app.config.ts"; exit 1; }
-SHORT_VERSION="${APP_VERSION%.0}"
-if ! grep -qE "v($APP_VERSION|$SHORT_VERSION)" dapp-store/config.yaml; then
-  echo "❌ dapp-store/config.yaml new_in_version does not mention v$APP_VERSION or v$SHORT_VERSION"
-  echo "   Update the 'new_in_version' field with this release's notes before publishing."
-  exit 1
-fi
-echo "✅ config.yaml mentions v$APP_VERSION"
-
-# versionCode duplicate check (soft warning)
-VERSION_CODE=$(grep versionCode android/app/build.gradle | head -1 | awk '{print $2}')
-echo "✅ Android versionCode: $VERSION_CODE"
-if [ -f "$LAST_VC_FILE" ] && [ "$(cat "$LAST_VC_FILE")" = "$VERSION_CODE" ]; then
-  echo "⚠️  This versionCode matches the last published run. The portal rejects duplicates."
-  echo "   If the prior attempt failed before mint, you may proceed; otherwise bump versionCode."
-  if [ "$DRY_RUN" != true ]; then
-    read -p "   Continue anyway? [y/N] " ans
-    [ "${ans:-n}" = "y" ] || exit 1
-  fi
-fi
-
-# DAPP_STORE_API_KEY present (prompt if not)
 if [ -z "${DAPP_STORE_API_KEY:-}" ]; then
-  if [ -t 0 ] && [ "$DRY_RUN" != true ]; then
-    echo "⚠️  DAPP_STORE_API_KEY not in environment."
-    read -rsp "   Paste portal API key (input hidden): " DAPP_STORE_API_KEY
-    echo ""
-    export DAPP_STORE_API_KEY
-  elif [ "$DRY_RUN" != true ]; then
-    echo "❌ DAPP_STORE_API_KEY not set and no TTY to prompt."
-    echo "   Run with: DAPP_STORE_API_KEY='dpk_...' bash scripts/publish-dapp-store.sh"
-    exit 1
-  fi
+  [ -s "$KEY_FILE" ] || fail "no portal API key — copy it and run ~/om-save-dapp-key.sh"
+  DAPP_STORE_API_KEY=$(tr -d '\r\n ' < "$KEY_FILE")
 fi
-if [ -n "${DAPP_STORE_API_KEY:-}" ]; then
-  echo "✅ DAPP_STORE_API_KEY present (${#DAPP_STORE_API_KEY} chars)"
-fi
+[[ "$DAPP_STORE_API_KEY" == dpk_* ]] || fail "portal API key doesn't start with dpk_"
+echo "✅ portal API key loaded (${#DAPP_STORE_API_KEY} chars)"
 
-# Extract whats-new block via awk
-WHATS_NEW=$(awk '
-  /^      new_in_version: >-/ {f=1; next}
-  f && /^      [a-z_]+:/ {exit}
-  f {sub(/^ +/,""); printf "%s ", $0}
-' dapp-store/config.yaml)
-if [ -z "$WHATS_NEW" ]; then
-  echo "❌ Failed to extract new_in_version from config.yaml"
-  exit 1
+echo ""
+echo "──────── PATCHED CLI ($CLI_VER) ────────"
+if [ ! -f "$CACHE/.om-patched" ]; then
+  rm -rf "$CACHE"; mkdir -p "$CACHE"
+  npm install --silent --prefix "$CACHE" "@solana-mobile/dapp-store-cli@$CLI_VER" >/dev/null 2>&1 || fail "npm install of the CLI failed"
+  python3 -I - "$CACHE/node_modules/@solana-mobile" <<'PY' || fail "the CLI's code changed — re-check the patch before publishing"
+import sys, glob
+root = sys.argv[1]
+ex = glob.glob(f"{root}/**/dapp-store-publishing-tools/lib/portal/workflow/execution.js", recursive=True)
+fp = glob.glob(f"{root}/dapp-store-cli/lib/publication/fundingPreflight.js")
+assert len(ex) == 1 and len(fp) == 1, (ex, fp)
+s = open(ex[0]).read()
+a = '''if (signer.publicKey !== requiredSignerAddress) {'''
+assert s.count(a) == 1
+s = s.replace(a, '''if (signer.publicKey !== requiredSignerAddress && process.env.OM_STOP_BEFORE_MINT === "1") {
+                        console.log("\\n__OM_READY_TO_MINT__ " + JSON.stringify({ releaseId: normalizedBundle.releaseId, stage: normalizedSession.stage, requiredSigner: requiredSignerAddress }));
+                        process.exit(0);
+                    }
+                    ''' + a)
+open(ex[0], "w").write(s)
+s = open(fp[0]).read()
+a = "if (balanceLamports < MIN_PUBLICATION_SIGNER_BALANCE_LAMPORTS) {"
+assert s.count(a) == 1
+open(fp[0], "w").write(s.replace(a, 'if (process.env.OM_STOP_BEFORE_MINT !== "1" && balanceLamports < MIN_PUBLICATION_SIGNER_BALANCE_LAMPORTS) {'))
+PY
+  (cd "$CACHE" && umask 077 && node -e 'const {Keypair}=require("@solana/web3.js");require("fs").writeFileSync("throwaway.json",JSON.stringify([...Keypair.generate().secretKey]))') || fail "couldn't make the throwaway key"
+  touch "$CACHE/.om-patched"
 fi
-WHATS_NEW_CHARS=${#WHATS_NEW}
-echo "✅ Extracted new_in_version ($WHATS_NEW_CHARS chars)"
+echo "✅ $CACHE (stops before mint; unfunded throwaway key)"
 
 if [ "$DRY_RUN" = true ]; then
-  echo ""
-  echo "──────── DRY RUN — stopping here ────────"
-  exit 0
-fi
-
-# ─── Launch CLI with stream-parsing ───────────────────────────────────────
-echo ""
-echo "──────── UPLOADING via $CLI ────────"
-echo "Script will SIGTERM the CLI the moment it reaches the mint-signing step."
-echo ""
-
-FIFO=$(mktemp -u)
-mkfifo "$FIFO"
-trap 'rm -f "$FIFO"' EXIT
-
-# Start CLI as background subprocess writing to FIFO
-{
-  printf '%s' "$DAPP_STORE_API_KEY" | npx "$CLI" \
-    --apk-file "$APK" \
-    --whats-new "$WHATS_NEW" \
-    --api-key-stdin \
-    --keypair "$KEYPAIR" \
-    --verbose 2>&1
-  echo "__CLI_EXIT__=$?"
-} >"$FIFO" &
-CLI_PID=$!
-
-# Stream-parse CLI output, capture identifiers, kill on step-4 detection
-SESSION_ID=""
-RELEASE_ID=""
-KILLED_EARLY=false
-CLI_EXIT="?"
-
-while IFS= read -r line; do
-  echo "$line"
-  echo "$line" >> "$LOG"
-
-  # Capture ingestion session ID (step 2)
-  if [[ -z "$SESSION_ID" ]] && [[ "$line" =~ [Ii]ngestion[[:space:]]+[Ss]ession[[:space:]]+[Ii][Dd]:?[[:space:]]+([a-f0-9-]{36}) ]]; then
-    SESSION_ID="${BASH_REMATCH[1]}"
-  fi
-
-  # Capture release ID (step 3 in verbose)
-  if [[ -z "$RELEASE_ID" ]] && [[ "$line" =~ [Rr]elease[[:space:]]*[Ii][Dd][[:space:]]*:?[[:space:]]*([a-f0-9-]{36}) ]]; then
-    RELEASE_ID="${BASH_REMATCH[1]}"
-  fi
-
-  # CLI exit sentinel (subshell echoed it)
-  if [[ "$line" =~ __CLI_EXIT__=([0-9]+) ]]; then
-    CLI_EXIT="${BASH_REMATCH[1]}"
-    break
-  fi
-
-  # Trigger: start of step 4 (mint release NFT — signing happens here)
-  if [[ "$line" == *"4/7"* ]] || [[ "$line" == *"Mint release NFT: Preparing"* ]] || [[ "$line" == *"Mint release NFT: Signing"* ]]; then
-    echo ""
-    echo "→ Reached mint step. SIGTERM CLI to prevent Mac-side signing…"
-    kill -TERM "$CLI_PID" 2>/dev/null || true
-    # Wait up to 3 seconds for graceful, then SIGKILL
-    for _ in 1 2 3; do
-      sleep 1
-      kill -0 "$CLI_PID" 2>/dev/null || break
-    done
-    kill -KILL "$CLI_PID" 2>/dev/null || true
-    KILLED_EARLY=true
-    CLI_EXIT="killed"
-    break
-  fi
-done < "$FIFO"
-
-# Reap the background process (in case it ended naturally)
-wait "$CLI_PID" 2>/dev/null || true
-
-# ─── Decide next step ─────────────────────────────────────────────────────
-echo ""
-echo "──────── RESULT ────────"
-echo "  Session ID:  ${SESSION_ID:-<not captured>}"
-echo "  Release ID:  ${RELEASE_ID:-<not captured>}"
-echo "  CLI exit:    $CLI_EXIT (killed=$KILLED_EARLY)"
-echo ""
-
-if [ "$KILLED_EARLY" != true ] && [ "$CLI_EXIT" != "0" ]; then
-  echo "❌ CLI exited before reaching the mint step with status $CLI_EXIT."
-  echo "   Common causes:"
-  echo "   • Duplicate versionCode — bump android/app/build.gradle versionCode and rebuild"
-  echo "   • Invalid API key — regenerate at publish.solanamobile.com"
-  echo "   • APK validation failure — check the full log: $LOG"
-  exit 1
-fi
-
-# Save last versionCode for duplicate warning next time
-echo "$VERSION_CODE" > "$LAST_VC_FILE"
-[ -n "$RELEASE_ID" ] && echo "$RELEASE_ID" > "$LAST_REL_FILE"
-
-# ─── Build portal URL + QR code ───────────────────────────────────────────
-PORTAL_ROOT="https://publish.solanamobile.com"
-if [ -n "$RELEASE_ID" ]; then
-  DEEP_URL="$PORTAL_ROOT/apps/$EXPECTED_APP_NFT/releases/$RELEASE_ID"
-else
-  DEEP_URL="$PORTAL_ROOT"
-fi
-
-echo "──────── NEXT: MINT ON SEEKER ────────"
-echo ""
-echo "Scan the QR below with your Seeker camera (NOT Solflare's in-app"
-echo "browser — Chrome must handle MWA delegation to Solflare for the Mint)."
-echo ""
-echo "URL: $DEEP_URL"
-echo ""
-
-if command -v qrencode >/dev/null 2>&1; then
-  qrencode -t ANSIUTF8 "$DEEP_URL"
-else
-  # Fallback: qrcode-terminal via npx — no install needed
-  npx -y qrcode-terminal "$DEEP_URL" 2>/dev/null || {
-    echo "(Install a QR tool for inline display: brew install qrencode)"
-    echo "For now, open the URL above manually on Seeker."
-  }
+  echo ""; echo "──────── DRY RUN — nothing uploaded ────────"; exit 0
 fi
 
 echo ""
-echo "On Seeker after scan:"
-echo "  1. Chrome opens the portal release page"
-echo "  2. Tap \"Mint Release NFT\""
-echo "  3. Solflare pops over via MWA — review + approve the signature"
-echo "  4. Portal status flips to In Review within seconds"
+echo "──────── UPLOADING $APK_VN ($APK_VC) ────────"
+set +e
+printf '%s' "$DAPP_STORE_API_KEY" | OM_STOP_BEFORE_MINT=1 node "$CACHE/node_modules/.bin/dapp-store" \
+  --apk-file "$APK" --whats-new "$(cat "$WHATS_NEW_FILE")" --api-key-stdin \
+  --keypair "$CACHE/throwaway.json" --idempotency-key "om-$APK_VN-vc$APK_VC-$(sha256sum "$APK" | cut -c1-8)" \
+  --verbose 2>&1 | grep -v "^bigint:" | tee "$LOG"
+set -e
+READY=$(grep -m1 "__OM_READY_TO_MINT__" "$LOG" || true)
+[ -n "$READY" ] || fail "upload didn't reach the mint step — see $LOG (if a release was created, the portal keeps it under Releases)"
+RELEASE_ID=$(sed -nE 's/.*"releaseId":"([^"]+)".*/\1/p' <<<"$READY")
+URL="$PORTAL/dapp/$PACKAGE/release/$RELEASE_ID"
+
 echo ""
-echo "Review typically lands within 24–72h at $EXPECTED_PUBLISHER"
-echo "Portal + review emails → Jumpstreet25@icloud.com (check spam folder)"
+echo "──────── NEXT: MINT + SUBMIT ON THE SEEKER ────────"
+echo "Release $RELEASE_ID is uploaded and waiting for the mint (wallet Bzya…Qc2o, ~0.016 SOL)."
+echo "Open on the Seeker in the Solflare browser (or Chrome + MWA):"
+echo "  $URL"
 echo ""
-echo "Full log: $LOG"
+if command -v qrencode >/dev/null 2>&1; then qrencode -t ANSIUTF8 "$URL"
+elif [ -d "$REPO_ROOT/node_modules/qrcode-terminal" ]; then (cd "$REPO_ROOT" && node -e 'require("qrcode-terminal").generate(process.argv[1],{small:true})' "$URL")
+else npx -y qrcode-terminal "$URL" 2>/dev/null || true; fi
+echo "Then: Mint Release NFT → Submit for review."
