@@ -19,11 +19,15 @@ import * as Sentry from "@sentry/react-native";
 import { AppState } from "react-native";
 import { prepareOldHistoryArchive, type OmClient } from "@/lib/xmtpSdk";
 import { repairLegacyDmIds, type DmRepairReport } from "@/lib/legacyDmRepair";
+import { XMTP_ON_STAGING } from "@/lib/xmtpBackend";
 
 const V5_KEY_PREFIX = "xmtp_v5_enc_key_";
 const V5_KEY_LEGACY = "xmtp_v5_enc_key";
-const DONE_PREFIX = "xmtp_v8_history_import_";
-const OLD_INBOX_PREFIX = "xmtp_v8_history_inbox_";
+// Per backend (2026-11-28): the import goes into that backend's database, so a phone that imported
+// on staging (Saga test build, Nov 21) must import again on production — it used to skip ("done").
+const BACKEND_TAG = XMTP_ON_STAGING ? "stg_" : "prod_";
+const DONE_PREFIX = `xmtp_v8_history_import_${BACKEND_TAG}`;
+const OLD_INBOX_PREFIX = `xmtp_v8_history_inbox_${BACKEND_TAG}`;
 const MAX_ATTEMPTS = 3;
 
 export type HistoryImportResult =
