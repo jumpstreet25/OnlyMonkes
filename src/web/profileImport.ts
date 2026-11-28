@@ -8,7 +8,8 @@
  * /reclaim (bananas, shop items, PFP bindings).
  */
 import { useAppStore } from "@/store/appStore";
-import { saveUserProfile } from "@/lib/userProfile";
+import { saveUserProfile, saveSelectedNftMint } from "@/lib/userProfile";
+import { saveVerifiedNft } from "@/lib/session";
 import { applyProfileSnapshot } from "@/lib/reclaim";
 import { getXmtpClient } from "@/hooks/useXmtp";
 import { getXmtpCredential } from "./webAuth";
@@ -67,6 +68,26 @@ export async function refreshPhoneBananas(): Promise<void> {
   } catch { /* keep what's shown */ }
 }
 
+/**
+ * Use the PFP the phone picked. The mint must be one of this wallet's own verified monkes; its picture
+ * comes from the verified record, or from the phone's broadcast when the web's lookup had none
+ * (https only — it is this wallet's own broadcast, shown on its own profile).
+ */
+async function applyPhonePfp(p: Record<string, unknown>): Promise<void> {
+  const st = useAppStore.getState();
+  const mint = str(p.nm, 64);
+  const img = str(p.ni, 500);
+  const phoneImg = /^https:\/\//.test(img) ? img : null;
+  const owned = mint ? st.allNfts.find((n) => n.mint === mint) : undefined;
+  const base = owned ?? st.verifiedNft;
+  if (!base) return;
+  const next = { ...base, image: base.image || (owned || !mint || base.mint === mint ? phoneImg : null) };
+  if (next.mint === st.verifiedNft?.mint && next.image === st.verifiedNft?.image) return;
+  st.setVerified(true, next);
+  await saveVerifiedNft(next);
+  if (owned) await saveSelectedNftMint(owned.mint);
+}
+
 let _once: Promise<ImportedProfile | null> | null = null;
 
 export function importPhoneProfile(): Promise<ImportedProfile | null> {
@@ -94,6 +115,7 @@ export function importPhoneProfile(): Promise<ImportedProfile | null> {
       pfpBindings: p.pb && typeof p.pb === "object" ? (p.pb as Record<string, string[]>) : undefined,
       legendary: p.lg === 1,
     }).catch(() => {});
+    await applyPhonePfp(p).catch(() => {});
     await markOnboardingStepsDone().catch(() => {});
     return imported;
   })().catch(() => null);
