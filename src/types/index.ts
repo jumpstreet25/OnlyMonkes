@@ -77,4 +77,7 @@ export interface ChatMessage {
   // detectedLang differs from the viewer's own appStore.language.
   translatedContent?: string;
   detectedLang?: 'en' | 'es';
+  // A member's message copied from the other chat network by the bot ("🔁 name: text", bridge mirror
+  // while 3.1 is in review). The sender is still the bot; this is only the name it carried.
+  bridgedFrom?: string;
 }
