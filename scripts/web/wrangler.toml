@@ -23,6 +23,11 @@ services = [
   { binding = "LIVEKIT_TOKEN", service = "onlymonkes-livekit-token" },
 ]
 
+# config/ files + shared images (OnlyMonkes master scripts/config/publish-config.sh) → /svc/config, /svc/asset
+[[r2_buckets]]
+binding = "CONFIG"
+bucket_name = "onlymonkes-config"
+
 [assets]
 directory = "../../dist-web"
 binding = "ASSETS"

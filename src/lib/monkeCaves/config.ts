@@ -7,9 +7,10 @@
  * SHA-256 of the wallet — the file is public, never raw wallets) see it, and a
  * failed fetch keeps it hidden.
  */
+import { configFileUrl } from "@/lib/configUrl";
 import { walletHash } from "@/lib/monkeMeme/config";
 
-const RAW = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/monkecaves.json";
+const RAW = configFileUrl("config/monkecaves.json");
 const TTL_MS = 10 * 60 * 1000;
 
 export interface MonkeCavesConfig {
