@@ -1,9 +1,9 @@
 {
-  "globalGroupId": "",
+  "globalGroupId": "8b79446ac98f3d350ef399fa296e55ae79aa345eba05231239813e4c2758c375",
   "adminInboxId": "e3d6dd1cf72db617dcac48b930de14fb6c2cde3c7458d24906c8eef4ec757432",
   "botInboxId": "998001a498174b8a194110ee792b10f97de4965665eaf0d088ed2c71bdf62363",
   "botChannels": {
-    "trades": ""
+    "trades": "c00b0a6f6583f40c39bcaec9a796254202099e1aa6590ceb7e8795cf0557df7d"
   },
-  "genesisGroupId": ""
+  "genesisGroupId": "5092752c0feb06bfdffb503ae31fa150b97a7429d8dc38e49fab46c0c140e24c"
 }
