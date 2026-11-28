@@ -5,7 +5,7 @@
  * events, images, links, tools) open straight into that panel via onOpenView.
  */
 import React, { useEffect, useState } from "react";
-import { View, Text, StyleSheet, Pressable, ScrollView, Image } from "react-native";
+import { View, Text, StyleSheet, Pressable, ScrollView, Image, Modal } from "react-native";
 import { router } from "expo-router";
 import { useTranslation } from "react-i18next";
 import { FONTS } from "@/lib/constants";
@@ -13,6 +13,7 @@ import { useThemeColor } from "@/lib/shopTheme";
 import { useAppStore } from "@/store/appStore";
 import { MenuIcon, type MenuIconName } from "@/components/MenuIcon";
 import { BananaShopModal } from "@/components/BananaShopModal";
+import { ProfileScorecard } from "@/components/ProfileScorecard";
 import { getMonkeMemeConfig, monkeMemeVisible, type MonkeMemeConfig } from "@/lib/monkeMeme/config";
 import { getMonkeCavesConfig, monkeCavesVisible, type MonkeCavesConfig } from "@/lib/monkeCaves/config";
 import { getRacerConfig, racerVisible, type RacerConfig } from "@/lib/racer/config";
@@ -67,6 +68,22 @@ export function ChatSidebar({ onOpenPanel, onEditProfile, compact = false, width
   const [racerCfg, setRacerCfg] = useState<RacerConfig | null>(null);
   useEffect(() => { getRacerConfig().then(setRacerCfg).catch(() => {}); }, []);
   const [shopOpen, setShopOpen] = useState(false);
+  // Clicking your name/PFP shows the profile card (the phone shows it at the top of the Banana Menu).
+  const [cardOpen, setCardOpen] = useState(false);
+  const closeCard = () => setCardOpen(false);
+  const profileCard = (
+    <Modal visible={cardOpen} transparent animationType="fade" onRequestClose={closeCard}>
+      <Pressable style={styles.cardBackdrop} onPress={closeCard}>
+        <Pressable style={[styles.cardBox, { backgroundColor: bg, borderColor: border }]} onPress={() => {}}>
+          <ProfileScorecard
+            onEditProfile={() => { closeCard(); onEditProfile(); }}
+            onPressPfp={() => { closeCard(); onEditProfile(); }}
+            onClose={closeCard}
+          />
+        </Pressable>
+      </Pressable>
+    </Modal>
+  );
   // The column sits on the left of the window, so its border faces chat on the right.
   const edge = { backgroundColor: bg, borderRightColor: border };
 
@@ -123,7 +140,7 @@ export function ChatSidebar({ onOpenPanel, onEditProfile, compact = false, width
     return (
       <View style={[styles.rail, styles.railCompact, edge, width != null && { width }]}>
         <Pressable
-          onPress={onEditProfile}
+          onPress={() => setCardOpen(true)}
           style={({ hovered }: any) => [styles.cTop, { borderBottomColor: border }, hovered && { backgroundColor: hover }]}
           accessibilityRole="button"
           accessibilityLabel={t("sidebar.editProfile")}
@@ -171,6 +188,7 @@ export function ChatSidebar({ onOpenPanel, onEditProfile, compact = false, width
           <Text style={[styles.cBananaCount, { color: gold }]} numberOfLines={1}>{bananaBalance}</Text>
         </Pressable>
         <BananaShopModal visible={shopOpen} onClose={() => setShopOpen(false)} />
+      {profileCard}
       </View>
     );
   }
@@ -179,7 +197,7 @@ export function ChatSidebar({ onOpenPanel, onEditProfile, compact = false, width
     <View style={[styles.rail, edge, width != null && { width }]}>
       <View style={[styles.top, { borderBottomColor: border }]}>
         <Pressable
-          onPress={onEditProfile}
+          onPress={() => setCardOpen(true)}
           style={({ hovered }: any) => [styles.meTop, hovered && { backgroundColor: hover }]}
           accessibilityRole="button"
           accessibilityLabel={t("sidebar.editProfile")}
@@ -228,11 +246,14 @@ export function ChatSidebar({ onOpenPanel, onEditProfile, compact = false, width
         ))}
       </ScrollView>
       <BananaShopModal visible={shopOpen} onClose={() => setShopOpen(false)} />
+      {profileCard}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  cardBackdrop: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", alignItems: "center", justifyContent: "center", padding: 16 },
+  cardBox: { width: "100%", maxWidth: 420, borderRadius: 16, borderWidth: 1, padding: 12, overflow: "hidden" },
   rail: { width: SIDEBAR_WIDTH, height: "100%", borderRightWidth: 1, flexDirection: "column" },
   top: { height: 52, flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, borderBottomWidth: 1, gap: 8 },
   meTop: { flexDirection: "row", alignItems: "center", gap: 8, flexShrink: 1, minWidth: 0, paddingVertical: 4, paddingHorizontal: 4, borderRadius: 8 },
