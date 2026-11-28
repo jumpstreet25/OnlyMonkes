@@ -117,6 +117,7 @@
     { "cmd": "APPROVE / REJECT", "group": "hints", "where": ["chat"], "desc": { "en": "Answer the bot's trade proposal", "es": "Responder a la propuesta del bot" } },
 
     { "cmd": "/announce", "args": "<message>", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Post to Main Chat as the bot", "es": "Publicar en Main Chat como el bot" } },
+    { "cmd": "/killswitch", "args": "on|off|rearm|status", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Stop or resume all automated buys (sells keep running); rearm lifts today's loss cap", "es": "Detener o reanudar todas las compras automáticas (las ventas siguen); rearm quita el límite de pérdida del día" } },
     { "cmd": "/shout", "args": "<tweet-url>", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Post an X card to Main Chat", "es": "Publicar una tarjeta de X en Main Chat" } },
     { "cmd": "/poll create", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Post the \"build next\" community poll", "es": "Publicar la encuesta \"qué construir\"" } },
     { "cmd": "/admin status", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Bot status", "es": "Estado del bot" } },
