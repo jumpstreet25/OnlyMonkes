@@ -5,8 +5,11 @@ jest.mock("@react-native-async-storage/async-storage", () => ({
     getItem: jest.fn(async (k: string) => store[k] ?? null),
     setItem: jest.fn(async (k: string, v: string) => { store[k] = v; }),
     multiSet: jest.fn(async (e: [string, string][]) => { for (const [k, v] of e) store[k] = v; }),
+    getAllKeys: jest.fn(async () => Object.keys(store)),
+    multiRemove: jest.fn(async (ks: string[]) => { for (const k of ks) delete store[k]; }),
   },
 }));
+jest.mock("@/lib/xmtpBackend", () => ({ XMTP_ON_STAGING: false }));
 jest.mock("@/lib/mediaCache", () => ({
   cacheImageContent: (_id: string, c: string) => c,
   deleteCachedImage: () => {},
@@ -19,6 +22,12 @@ const msg = (id: string, content: string, sentAt = new Date()) =>
   ({ id, senderAddress: "me", content, sentAt, reactions: {} }) as any;
 
 describe("Main Chat cache", () => {
+  test("3.0's old-network cache (v1) is never shown in 3.1 and is removed", async () => {
+    store["msg_cache_v1_trades"] = JSON.stringify([{ id: "old", senderAddress: "x", content: "IMAGE:https://x/y.png", sentAt: "2026-08-01T00:00:00Z", reactions: {} }]);
+    expect(await loadCachedMessages("trades")).toEqual([]);
+    await new Promise((r) => setTimeout(r, 10));
+    expect(store["msg_cache_v1_trades"]).toBeUndefined();
+  });
   test("two saves at the same moment both land (the second used to drop the first)", async () => {
     await Promise.all([
       appendCachedMessage("main_chat", msg("opt-1", "GMonke")),
@@ -35,4 +44,5 @@ describe("Main Chat cache", () => {
     const ids = (await loadCachedMessages("main_chat")).map((m) => m.id);
     expect(ids).toEqual(expect.arrayContaining(["a", "b"]));
   });
+
 });

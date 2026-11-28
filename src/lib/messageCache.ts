@@ -17,8 +17,25 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { debouncedSetItem, debouncedGetItem } from "@/lib/debouncedStorage";
 import { cacheImageContent, deleteCachedImage } from "@/lib/mediaCache";
 import type { ChatMessage } from "@/types";
+import { XMTP_ON_STAGING } from "@/lib/xmtpBackend";
 
-const AK_PREFIX = "msg_cache_v1_";
+// Per backend (2026-11-28): the keys are channel names ("main_chat", "trades"), not group IDs, so
+// v1 = 3.0's old-network chats. The upgraded Saga showed months-old Main Chat images/links above
+// the new group's messages. 3.1 reads only its own backend's copy; the v1 copies are dropped once.
+const AK_PREFIX = `msg_cache_v8_${XMTP_ON_STAGING ? "stg" : "prod"}_`;
+const LEGACY_PREFIX = "msg_cache_v1_";
+let _legacyDropped = false;
+function dropLegacyCaches(): void {
+  if (_legacyDropped) return;
+  _legacyDropped = true;
+  Promise.resolve()
+    .then(() => AsyncStorage.getAllKeys())
+    .then((keys) => {
+      const old = keys.filter((k) => k.startsWith(LEGACY_PREFIX));
+      return old.length ? AsyncStorage.multiRemove(old) : undefined;
+    })
+    .catch(() => { _legacyDropped = false; });
+}
 const AK_LAST_READ = "msg_last_read_v1_";
 const SEVEN_DAYS_MS = 7 * 24 * 60 * 60 * 1000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
@@ -86,6 +103,7 @@ function isPreservable(content: string): boolean {
  * Load cached messages for a channel, pruning expired ones.
  */
 export async function loadCachedMessages(channelKey: string): Promise<ChatMessage[]> {
+  dropLegacyCaches();
   try {
     const raw = await debouncedGetItem(AK_PREFIX + channelKey);
     if (!raw) return [];
