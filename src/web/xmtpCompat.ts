@@ -18,7 +18,8 @@ import { XMTP_BACKEND_URL } from "@/lib/xmtpBackend";
 
 type Sdk = any;
 
-const SDK_URL = "/xmtp/sdk.js";
+// Versioned so a cached older sdk.js is never used (the pinned @xmtp/browser-sdk version in package.json).
+const SDK_URL = `/xmtp/sdk.js?v=${encodeURIComponent(String(require("../../package.json").dependencies["@xmtp/browser-sdk"]))}`;
 
 // Same deployment as the 3.1 phone build (one switch for both).
 const DEFAULT_BACKEND_URL = XMTP_BACKEND_URL;
