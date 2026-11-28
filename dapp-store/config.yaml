@@ -79,16 +79,13 @@ release:
       - en-US
 
 solana_mobile_dapp_publisher_portal:
-  testing_instructions: >-
-    1. Install the APK on a Seeker or Saga device with a compatible Solana wallet (Phantom or Solflare).
-    2. Open OnlyMonkes and tap "Connect Wallet".
-    3. Approve the connection in your wallet app.
-    4. The app will verify your Saga Monkes NFT ownership via Helius DAS API.
-    5. If you own a Saga Monkes NFT, select it from the picker to enter the community.
-    6. You will arrive at the main group chat. Send a message to confirm messaging works.
-    7. Tap the menu icon (top right) to access DMs, Community members, Events, Marketplace, and Settings.
-    8. Type /ta $SOL in chat to test the AI trading agent TA command.
-    9. Open a bot channel (MonkeTrades) from the drawer to see live trade alerts with Blink Action cards.
-    10. Tap any Blink card "Buy" button to test the one-tap swap flow via MWA.
-    NOTE: A wallet holding a Solana Mobile Genesis Token (Saga or Seeker) enters Genesis Chat (read-only feed, Banana Shop, Leaderboard). A wallet holding a Saga Monkes NFT unlocks full premium access. A wallet with neither sees a gate screen. Please contact Jumpstreet25@icloud.com to arrange a test account for either tier.
+  testing_instructions: |-
+    OnlyMonkes is a holders-only chat for the Saga Monkes NFT collection. v3.1 moves chat to OnlyMonkes' own XMTP server.
+    1. Install on a Seeker or Saga with a Mobile Wallet Adapter wallet (Seed Vault, Phantom, Solflare or Backpack).
+    2. Open OnlyMonkes, tap "Connect Wallet" and approve the connection and sign-in in the wallet.
+    3. The app checks the wallet for a Saga Monkes NFT on-chain. With one, it joins Main Chat automatically (first open can take ~30 s while it sets up encrypted chat and imports old chats in the background).
+    4. In Main Chat send "gm": the community bot (AI Agent #9385) replies. Send /help for its command list.
+    5. Tap the banana counter (top right) for the Banana Menu: Leaderboard, Banana Shop, MonkeCaves, MonkeKart, 3D Monke, Globe, Settings, and "Before the move" (read-only chats from before the server move; empty on a phone that never had OnlyMonkes 3.0).
+    6. The envelope icon opens direct messages.
+    NOTES: During review, MonkeTrades trading alerts keep posting only for users on the previous version; they start on the new server once 3.1 is live. A wallet with a Saga or Seeker Genesis Token (no Saga Monke) enters Genesis Chat; a wallet with neither sees a gate screen. Reviewers don't need to buy anything: email Jumpstreet25@icloud.com and we'll arrange a test wallet for either tier.
   alpha_testers: []
