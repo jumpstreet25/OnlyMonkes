@@ -500,7 +500,7 @@ export const MessageBubble = memo(function MessageBubble({
   // Use own shop styles for own messages, sender's cached styles for others
   // Use primary inbox ID to merge multi-device users (same wallet, different inbox IDs)
   const senderPrimaryInbox = !isOwn ? getPrimaryInboxId(message.senderAddress) : null;
-  const senderProfile = senderPrimaryInbox ? getCachedProfile(senderPrimaryInbox) : null;
+  const senderProfile = senderPrimaryInbox && !message.bridgedFrom ? getCachedProfile(senderPrimaryInbox) : null;
   const shopStyles = isOwn ? myShopStyles : (senderProfile?.shopStyles ?? {});
   const { width: SCREEN_W } = useWindowDimensions();
   const [bubbleSize, setBubbleSize] = useState<{ w: number; h: number } | null>(null);
@@ -675,7 +675,7 @@ export const MessageBubble = memo(function MessageBubble({
   }, []);
 
   const handlePressAvatar = useCallback(() => {
-    if (!onPressUser) return;
+    if (!onPressUser || message.bridgedFrom) return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
     const nftFromCache = getCachedProfile(message.senderAddress)?.nftImage;
     onPressUser({
@@ -720,11 +720,16 @@ export const MessageBubble = memo(function MessageBubble({
   ).current;
 
   // Re-read from cache on every render — use primary inbox ID to merge multi-device users
-  const primarySenderInbox = isOwn ? message.senderAddress : getPrimaryInboxId(message.senderAddress);
-  const cachedSender = getCachedProfile(primarySenderInbox);
+  // A member's message the bot copied from the other network (bridge mirror): drawn as that member's
+  // name with a 🔁 tag, no PFP/profile/badges — the sender is still the bot, the name is only text.
+  const bridged = !!message.bridgedFrom;
+  const primarySenderInbox = bridged ? `bridge:${message.bridgedFrom}` : isOwn ? message.senderAddress : getPrimaryInboxId(message.senderAddress);
+  const cachedSender = bridged ? null : getCachedProfile(primarySenderInbox);
   // Bot styling comes from the real sender inbox, never the typed name (audit 2026-11-04).
-  const isBot = isBotSender(message.senderAddress);
-  const displayName  = displayNameFor(message.senderAddress, cachedSender?.username ?? message.senderUsername ?? t("chatInput.monke"));
+  const isBot = !bridged && isBotSender(message.senderAddress);
+  const displayName  = bridged
+    ? message.bridgedFrom!
+    : displayNameFor(message.senderAddress, cachedSender?.username ?? message.senderUsername ?? t("chatInput.monke"));
   // Bot PFP theme — teal from the bot's pixel art visor/eyes
   const BOT_THEME_COLOR = "#00C9A7";
   // Glitch bubble accent — sender's PFP dominant color so each user wears
@@ -1277,7 +1282,13 @@ export const MessageBubble = memo(function MessageBubble({
                       {badgeEmojiArray.map((e, i) => (
                         <BadgeGlyph key={`${e}-${i}`} emoji={e} size={12} />
                       ))}
-                      <OnlineDot online={isUserOnline(message.senderAddress)} />
+                      {bridged ? (
+                        <Text style={{ fontFamily: FONTS.body, fontSize: 10, color: "rgba(255,255,255,0.45)" }} numberOfLines={1}>
+                          {t("chat.viaBridge")}
+                        </Text>
+                      ) : (
+                        <OnlineDot online={isUserOnline(message.senderAddress)} />
+                      )}
                     </View>
                   ) : null}
                   {/* Reaction pills + sticker reactions — unified row */}

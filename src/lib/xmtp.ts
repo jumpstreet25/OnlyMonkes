@@ -13,6 +13,7 @@
  */
 
 import { collectProgress } from "@/lib/progressSnapshot";
+import { isBotSender } from "@/lib/trustedSenders";
 import { Client, Group, PublicIdentity, ReactionCodec, ReactionV2Codec, ReplyCodec, RemoteAttachmentCodec } from "@xmtp/react-native-sdk";
 import type { ReactionContent, ReplyContent, RemoteAttachmentContent, Signer } from "@xmtp/react-native-sdk";
 import {
@@ -576,6 +577,19 @@ function parseContent(raw: string): {
   return { username: undefined, inner: raw };
 }
 
+/**
+ * The bot's copy of a member's message from the other network: "🔁 name: text" (bot bridgeMirror.ts).
+ * Only from the real bot inbox, and never for text that looks like a system message.
+ */
+export function parseBridgeLine(senderInboxId: string, text: string): { name: string; text: string } | null {
+  if (!isBotSender(senderInboxId)) return null;
+  const m = /^🔁 ([^\n:]{1,60}): ([\s\S]+)$/u.exec(text);
+  if (!m) return null;
+  const body = m[2].trim();
+  if (!body || /^[A-Z][A-Z0-9_]{2,}:/.test(body)) return null;
+  return { name: m[1].trim(), text: body };
+}
+
 function decodeStringMessage(raw: any, rawContent: string, myInboxId: string): ChatMessage | null {
   // System messages — handled separately, not displayed in chat.
   // Check both bare (`PREFIX:...`) and wrapped (`MSG:<name>:PREFIX:...`)
@@ -666,15 +680,17 @@ function decodeStringMessage(raw: any, rawContent: string, myInboxId: string): C
     content = replyContent;
   }
 
+  const bridged = replyTo ? null : parseBridgeLine(raw.senderInboxId as string, content);
   return {
     id: raw.id,
     senderAddress: raw.senderInboxId as string,
-    senderUsername: username,
-    content,
+    senderUsername: bridged ? bridged.name : username,
+    content: bridged ? bridged.text : content,
     sentAt: new Date(raw.sentNs / 1_000_000),
     reactions: buildEmptyReactions(),
     replyTo,
     status: "sent",
+    ...(bridged ? { bridgedFrom: bridged.name } : {}),
   };
 }
 
