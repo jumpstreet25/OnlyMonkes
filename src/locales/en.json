@@ -1217,5 +1217,8 @@
     "open": "POLL OPEN",
     "openMany": "{{count}} POLLS OPEN",
     "vote": "Vote"
+  },
+  "chat": {
+    "viaBridge": "🔁 other app"
   }
 }
