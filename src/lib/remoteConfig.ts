@@ -29,11 +29,8 @@ export interface AppRemoteConfig {
 import { XMTP_ON_STAGING } from '@/lib/xmtpBackend';
 import STAGING_CONFIG from '../../config/app-config.staging.json';
 import V8_CONFIG from '../../config/app-config.v8.json';
+import { fetchConfig } from '@/lib/configFetch';
 
-const REPO   = 'jumpstreet25/OnlyMonkes';
-const BRANCH = 'master';
-const FILE   = 'config/app-config.v8.json';
-const RAW    = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${FILE}`;
 
 // Bundled copy of the v8 file: used when GitHub can't be reached, so a fresh install still
 // finds the groups.
@@ -49,7 +46,7 @@ export async function fetchAppConfig(): Promise<AppRemoteConfig> {
     // Cache-bust so testers always get the latest group ID.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5_000);
-    const res = await fetch(`${RAW}?t=${Date.now()}`, { signal: controller.signal });
+    const res = await fetchConfig('app-config.v8.json', { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) return BUNDLED;
     const json = await res.json();

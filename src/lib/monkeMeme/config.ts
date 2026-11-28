@@ -13,8 +13,8 @@
 
 import { sha256 } from "@noble/hashes/sha2";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils";
+import { fetchConfig } from "@/lib/configFetch";
 
-const RAW = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/monkememe.json";
 
 export interface MonkeMemeConfig {
   enabled: boolean;
@@ -40,7 +40,7 @@ export interface MonkeMemeConfig {
 export const DEFAULT_MONKEMEME_CONFIG: MonkeMemeConfig = {
   enabled: true,
   spaceUrl: "https://black-forest-labs-flux-2-klein-4b.hf.space",
-  styleRefUrl: "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/monkememe/style-ref-1.png",
+  styleRefUrl: "https://onlymonkes.app/svc/config/monkememe/style-ref-1.png",
   fallbackUrl: "https://onlymonkes.app",
   dailyLimit: 6,
   testersOnly: true,
@@ -86,7 +86,7 @@ export async function getMonkeMemeConfig(): Promise<MonkeMemeConfig> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5_000);
-    const res = await fetch(`${RAW}?t=${Date.now()}`, { signal: controller.signal });
+    const res = await fetchConfig("monkememe.json", { signal: controller.signal });
     clearTimeout(timer);
     if (res.ok) cfg = parseMonkeMemeConfig(await res.json());
   } catch {
