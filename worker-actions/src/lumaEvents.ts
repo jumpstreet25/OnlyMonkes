@@ -17,6 +17,7 @@
  * updating, and update both together.
  */
 import type { Env } from "./index";
+import { readConfigObject } from "./index";
 import { CORS_HEADERS } from "./index";
 
 const CACHE_KEY = "luma-events:latest";
@@ -178,10 +179,9 @@ async function fetchSolanaComEvents(): Promise<LumaEvent[]> {
  * solana.com answer 429 to automated requests since Nov 2026, so this is the
  * main source; past events drop off 7 days after they end.
  */
-const CURATED_URL = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/solana-events.json";
-async function getCuratedEvents(): Promise<LumaEvent[]> {
+async function getCuratedEvents(env: Env): Promise<LumaEvent[]> {
   try {
-    const res = await fetch(CURATED_URL, { signal: AbortSignal.timeout(8_000), cf: { cacheTtl: 600 } } as RequestInit);
+    const res = await readConfigObject(env, "config/solana-events.json");
     if (!res.ok) return [];
     const list: any[] = ((await res.json()) as any)?.events ?? [];
     const cutoff = Date.now() - 7 * 86400000;
@@ -194,7 +194,7 @@ async function getCuratedEvents(): Promise<LumaEvent[]> {
   }
 }
 
-async function fetchFreshLumaEvents(): Promise<LumaEvent[]> {
+async function fetchFreshLumaEvents(env: Env): Promise<LumaEvent[]> {
   const allEvents: LumaEvent[] = [];
   const seen = new Set<string>();
   const results = await Promise.allSettled([
@@ -209,7 +209,7 @@ async function fetchFreshLumaEvents(): Promise<LumaEvent[]> {
       }
     }
   }
-  for (const evt of await getCuratedEvents()) {
+  for (const evt of await getCuratedEvents(env)) {
     const dedupKey = `${evt.name.toLowerCase().trim()}|${evt.startAt.slice(0, 10)}`;
     if (!seen.has(dedupKey)) { seen.add(dedupKey); allEvents.push(evt); }
   }
@@ -233,7 +233,7 @@ export async function handleGetLumaEvents(env: Env): Promise<Response> {
     }
   } catch { /* fall through to fresh fetch */ }
 
-  const events = await fetchFreshLumaEvents();
+  const events = await fetchFreshLumaEvents(env);
   const finalEvents = events;
   try {
     await env.COMMUNITY_DATA.put(CACHE_KEY, JSON.stringify({ events: finalEvents, fetchedAt: Date.now() } satisfies CachedLumaData));

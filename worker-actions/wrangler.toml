@@ -125,6 +125,11 @@ bucket_name = "onlymonkes-apks"
 # Chat videos, photos and files (webMedia.ts /api/upload), public at
 # media.onlymonkes.app (bucket custom domain, CDN-cached; reads never hit the
 # worker). Uploads pause at 8 GB stored (4-hourly cron), under the 10 GB free plan.
+# config/ files + icon/watermark (scripts/config/publish-config.sh), also served at onlymonkes.app/svc/config.
+[[r2_buckets]]
+binding = "CONFIG"
+bucket_name = "onlymonkes-config"
+
 [[r2_buckets]]
 binding = "MEDIA"
 bucket_name = "onlymonkes-media"

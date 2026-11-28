@@ -10,6 +10,7 @@
  */
 import { useEffect, useState } from "react";
 import bundled from "../../config/bot-commands.json";
+import { fetchConfig } from "@/lib/configFetch";
 
 export type CommandScope = "chat" | "dm";
 
@@ -23,7 +24,6 @@ export interface BotCommand {
   desc: { en: string; es?: string };
 }
 
-const RAW = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/bot-commands.json";
 const TTL_MS = 30 * 60 * 1000;
 
 function isCommand(x: unknown): x is BotCommand {
@@ -53,7 +53,7 @@ export function refreshBotCommands(): Promise<BotCommand[]> {
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5_000);
-      const res = await fetch(`${RAW}?t=${Date.now()}`, { signal: controller.signal });
+      const res = await fetchConfig("bot-commands.json", { signal: controller.signal });
       clearTimeout(timer);
       if (res.ok) {
         const parsed = parseBotCommands(await res.json());

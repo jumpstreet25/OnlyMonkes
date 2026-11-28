@@ -11,6 +11,7 @@
  *         the worker verifies it against ADMIN_WALLET_PUBKEY and holds the
  *         actual GitHub credential — no GitHub token ever touches the phone.
  */
+import { fetchConfig } from "@/lib/configFetch";
 
 const WORKER_BASE = 'https://onlymonkes.app';
 
@@ -27,10 +28,6 @@ export interface AppRemoteConfig {
   genesisGroupId?: string;
 }
 
-const REPO   = 'jumpstreet25/OnlyMonkes';
-const BRANCH = 'master';
-const FILE   = 'config/app-config.json';
-const RAW    = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${FILE}`;
 
 const EMPTY: AppRemoteConfig = { globalGroupId: '', adminInboxId: '' };
 
@@ -41,7 +38,7 @@ export async function fetchAppConfig(): Promise<AppRemoteConfig> {
     // Cache-bust so testers always get the latest group ID.
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5_000);
-    const res = await fetch(`${RAW}?t=${Date.now()}`, { signal: controller.signal });
+    const res = await fetchConfig("app-config.json", { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) return EMPTY;
     const json = await res.json();

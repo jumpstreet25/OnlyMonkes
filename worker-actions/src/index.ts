@@ -136,6 +136,8 @@ export interface KVNamespace {
 }
 
 export interface Env {
+  /** R2 onlymonkes-config: config/ files + icon/watermark (scripts/config/publish-config.sh). */
+  CONFIG?: R2Bucket;
   HELIUS_API_KEY: string;
   HELIUS_NFT_API_KEY?: string;
   /** Second Helius account's key (heliusKeys.ts). */
@@ -277,7 +279,9 @@ function getPlatformFeeParams(inputMint: string, outputMint: string): Record<str
 }
 const RPC_TIMEOUT = 10_000;  // 10s for RPC calls
 
-export const ACTION_ICON = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/assets/icon.png";
+// Served by onlymonkes.app from R2 bucket onlymonkes-config (2026-11-28: the GitHub account was
+// hidden from the public, so the raw.githubusercontent.com icon/watermark answered 404).
+export const ACTION_ICON = "https://onlymonkes.app/svc/asset/icon.png";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -1707,7 +1711,14 @@ interface HolderIndexFile {
 }
 // Same asset + bottom-right placement convention as ShareablePnLCard.tsx —
 // "Shot using OnlyMonkes" watermark, ~28% of the base image's width.
-const WATERMARK_URL = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/assets/watermark.png";
+const WATERMARK_URL = "https://onlymonkes.app/svc/asset/watermark.png";
+
+/** A config/ file or shared asset: R2 bucket onlymonkes-config (binding CONFIG), GitHub raw fallback. */
+export async function readConfigObject(env: Env, key: string, timeoutMs = 8_000): Promise<Response> {
+  const obj = env.CONFIG ? await env.CONFIG.get(key).catch(() => null) : null;
+  if (obj) return new Response(obj.body);
+  return fetchWithTimeout(`https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/${key}`, { redirect: "follow" }, timeoutMs);
+}
 const WATERMARK_ASPECT = 1024 / 1536; // native watermark.png dimensions (h/w)
 
 // Known marketplace escrow programs — excluded from the holder count so it
@@ -2822,7 +2833,7 @@ async function handleMonkeImage(mint: string, env: Env): Promise<Response> {
       // returned the 302 itself (res.ok === false) for some NFTs and not
       // others, sending them down the raw-image fallback path unnecessarily.
       fetchWithTimeout(monke.image, { redirect: "follow" }, 10_000),
-      fetchWithTimeout(WATERMARK_URL, { redirect: "follow" }, 10_000),
+      readConfigObject(env, "assets/watermark.png", 10_000),
     ]);
     if (!baseRes.ok || !wmRes.ok) throw new Error("upstream image fetch failed");
 

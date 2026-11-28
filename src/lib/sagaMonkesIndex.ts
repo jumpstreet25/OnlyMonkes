@@ -20,11 +20,8 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { fetchConfig } from "@/lib/configFetch";
 
-const REPO = "jumpstreet25/OnlyMonkes";
-const BRANCH = "master";
-const FILE = "config/saga-monkes-index.json";
-const RAW = `https://raw.githubusercontent.com/${REPO}/${BRANCH}/${FILE}`;
 
 const AK_INDEX_CACHE = "saga_monkes_index_cache_v1";
 const AK_INDEX_CACHE_TS = "saga_monkes_index_cache_ts_v1";
@@ -72,7 +69,7 @@ async function fetchFresh(): Promise<IndexMap | null> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10_000);
-    const res = await fetch(`${RAW}?t=${Date.now()}`, { signal: controller.signal });
+    const res = await fetchConfig("saga-monkes-index.json", { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) return null;
     const json = await res.json();
