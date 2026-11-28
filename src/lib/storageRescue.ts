@@ -21,7 +21,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
 const PROFILE_CACHE_KEY = "profile_cache_v2";
-const MSG_CACHE_PREFIX = "msg_cache_v1_";
+const MSG_CACHE_PREFIX = "msg_cache_"; // v1 (3.0) and v8_<backend>_ (3.1)
 const L1_PROFILE_KEEP = 30;
 const L2_MSG_KEEP = 30;
 
