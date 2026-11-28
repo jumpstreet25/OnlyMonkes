@@ -8,8 +8,8 @@
  * failed fetch keeps it hidden.
  */
 import { walletHash } from "@/lib/monkeMeme/config";
+import { fetchConfig } from "@/lib/configFetch";
 
-const RAW = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/monkecaves.json";
 const TTL_MS = 10 * 60 * 1000;
 
 export interface MonkeCavesConfig {
@@ -46,7 +46,7 @@ export async function getMonkeCavesConfig(): Promise<MonkeCavesConfig> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5_000);
-    const res = await fetch(`${RAW}?t=${Date.now()}`, { signal: controller.signal });
+    const res = await fetchConfig("monkecaves.json", { signal: controller.signal });
     clearTimeout(timer);
     if (res.ok) cfg = parseMonkeCavesConfig(await res.json());
   } catch {

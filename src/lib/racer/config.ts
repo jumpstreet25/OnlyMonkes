@@ -5,8 +5,8 @@
  * { "enabled": false } is the kill switch, a failed fetch stays hidden).
  */
 import { DEFAULT_MONKECAVES_CONFIG, monkeCavesVisible, parseMonkeCavesConfig, type MonkeCavesConfig } from "@/lib/monkeCaves/config";
+import { fetchConfig } from "@/lib/configFetch";
 
-const RAW = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/racer.json";
 const TTL_MS = 10 * 60 * 1000;
 
 export type RacerConfig = MonkeCavesConfig;
@@ -21,7 +21,7 @@ export async function getRacerConfig(): Promise<RacerConfig> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 5_000);
-    const res = await fetch(`${RAW}?t=${Date.now()}`, { signal: controller.signal });
+    const res = await fetchConfig("racer.json", { signal: controller.signal });
     clearTimeout(timer);
     if (res.ok) cfg = parseRacerConfig(await res.json());
   } catch {

@@ -230,7 +230,7 @@ async function fetchSolanaComEvents(): Promise<LumaEvent[]> {
  * down). Lu.ma and solana.com refuse automated requests since Nov 2026, so this
  * is the main source. Past events drop off 7 days after they end.
  */
-const CURATED_URL = "https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/solana-events.json";
+const CURATED_URL = "https://onlymonkes.app/svc/config/solana-events.json"; // was GitHub raw (account hidden 2026-11-28)
 async function getCuratedEvents(): Promise<LumaEvent[]> {
   let list: any[] = [];
   try {
