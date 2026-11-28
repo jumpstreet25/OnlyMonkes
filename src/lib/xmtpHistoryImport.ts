@@ -28,8 +28,10 @@ const V5_KEY_LEGACY = "xmtp_v5_enc_key";
 const BACKEND_TAG = XMTP_ON_STAGING ? "stg_" : "prod_";
 // v2 (2026-11-28): every old database that opens with the key is imported, not only the first.
 // The Saga took its August db (a diag test had touched its file date) and skipped Nov 14.
-const DONE_PREFIX = `xmtp_v8_history_import2_${BACKEND_TAG}`;
-const OLD_INBOX_PREFIX = `xmtp_v8_history_inbox2_${BACKEND_TAG}`;
+// v3 (2026-11-28): every candidate is tried (was the newest 3 — the Saga's Nov 14 db likely ranked 4th).
+const DONE_PREFIX = `xmtp_v8_history_import3_${BACKEND_TAG}`;
+const OLD_INBOX_PREFIX = `xmtp_v8_history_inbox3_${BACKEND_TAG}`;
+const MAX_CANDIDATES = 8;
 const MAX_ATTEMPTS = 3;
 
 export type HistoryImportResult =
@@ -83,7 +85,7 @@ async function run(client: OmClient, wallet: string): Promise<HistoryImportResul
 
   const key = await oldKey(wallet);
   if (!key) { await SecureStore.setItemAsync(doneKey, "none"); return { status: "skipped", reason: "no-old-key" }; }
-  const candidates = (await oldDatabasesFor(client.inboxId)).slice(0, 3);
+  const candidates = (await oldDatabasesFor(client.inboxId)).slice(0, MAX_CANDIDATES);
   if (!candidates.length) { await SecureStore.setItemAsync(doneKey, "none"); return { status: "skipped", reason: "no-old-database" }; }
 
   const outputPath = plain(`${FileSystem.cacheDirectory}xmtp-history-${Date.now()}.archive`);
@@ -92,6 +94,7 @@ async function run(client: OmClient, wallet: string): Promise<HistoryImportResul
   let groups = 0, messages = 0, imported = 0;
   let repairedAll: DmRepairReport | undefined;
   const oldInboxes: string[] = [];
+  const outcomes: string[] = []; // per candidate, newest first: "ok:<groups>/<messages>" or "x:<short error>" — no IDs
   try {
     for (const databasePath of candidates) {
       // One non-canonical DM id fails the whole import (libxmtp#4911): convert a repaired copy.
@@ -115,9 +118,11 @@ async function run(client: OmClient, wallet: string): Promise<HistoryImportResul
         // view still shows them as the user's own.
         const oldInbox = databasePath.match(/xmtp-production-([0-9a-f]{64})\.db3$/i)?.[1]?.toLowerCase();
         if (oldInbox && !oldInboxes.includes(oldInbox)) oldInboxes.push(oldInbox);
+        outcomes.push(`ok:${Number(report.groupCount)}/${Number(report.messageCount)}${repaired ? `+r${repaired.fixed}` : ""}`);
       } catch (e) {
         lastError = String((e as Error)?.message ?? e).slice(0, 200); // wrong key = another wallet's database: try the next
         if (repaired) lastError = `${lastError} [dms ${repaired.dms} fixed ${repaired.fixed} self ${repaired.droppedSelf} bad ${repaired.droppedMalformed}]`.slice(0, 260);
+        outcomes.push(`x:${lastError.replace(/[0-9a-f]{16,}/gi, "…").slice(0, 60)}`);
       } finally {
         await FileSystem.deleteAsync(`file://${outputPath}`, { idempotent: true }).catch(() => {});
         if (cleanupDir) await FileSystem.deleteAsync(`file://${cleanupDir}`, { idempotent: true }).catch(() => {});
@@ -126,11 +131,13 @@ async function run(client: OmClient, wallet: string): Promise<HistoryImportResul
     if (imported > 0) {
       await SecureStore.setItemAsync(doneKey, "done");
       if (oldInboxes.length) await SecureStore.setItemAsync(OLD_INBOX_PREFIX + wallet.slice(0, 16), oldInboxes.join(",")).catch(() => {});
-      Sentry.addBreadcrumb({ category: "xmtp", message: "history import", data: { groups, messages, imported, candidates: candidates.length, ...repairedAll } });
+      // One info event per phone (the import runs once), so a partial import is visible: the store
+      // build logs nothing else and isn't debuggable.
+      Sentry.captureMessage(`XMTP history import: ${imported}/${candidates.length} dbs, ${groups} groups, ${messages} messages [${outcomes.join(" | ")}]`.slice(0, 500), "info");
       return { status: "imported", groups, messages, repaired: repairedAll };
     }
     await SecureStore.setItemAsync(doneKey, `failed:${attempts + 1}`);
-    Sentry.captureMessage(`XMTP history import failed (attempt ${attempts + 1}, ${candidates.length} dbs): ${lastError}`, "warning");
+    Sentry.captureMessage(`XMTP history import failed (attempt ${attempts + 1}, ${candidates.length} dbs): ${lastError} [${outcomes.join(" | ")}]`.slice(0, 500), "warning");
     return { status: "failed", error: lastError };
   } finally {
     archiveKey.fill(0);
