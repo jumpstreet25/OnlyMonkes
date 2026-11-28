@@ -7,6 +7,7 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   },
 }));
 jest.mock('@/lib/constants', () => ({ BOT_INBOX_IDS: ['b'.repeat(64)] }));
+jest.mock('@/lib/xmtpBackend', () => ({ XMTP_ON_STAGING: false }));
 const mockSent: string[] = [];
 jest.mock('@/lib/xmtp', () => ({ openOrCreateDm: async () => ({ send: async (t: string) => { mockSent.push(t); } }) }));
 jest.mock('@/hooks/useXmtp', () => ({ getXmtpClient: () => ({}) }));
@@ -24,6 +25,13 @@ describe('push tokens go only to the bot', () => {
     expect(mockSent).toEqual([`PUSH_REGISTER:${JSON.stringify({ pt: 'fcm-1', ept: 'ExponentPushToken[a]' })}`]);
     await registerPushTokensWithBot('fcm-2', 'ExponentPushToken[a]');
     expect(mockSent).toHaveLength(2);
+  });
+
+  it('a 3.0 (old network) registration does not stop the first one on our own backend', async () => {
+    mockStore.clear();
+    mockStore.set('push_registered_v1', JSON.stringify({ sig: 'fcm-9|ExponentPushToken[z]', at: Date.now() }));
+    await registerPushTokensWithBot('fcm-9', 'ExponentPushToken[z]');
+    expect(mockSent).toEqual([`PUSH_REGISTER:${JSON.stringify({ pt: 'fcm-9', ept: 'ExponentPushToken[z]' })}`]);
   });
 
   it('sends nothing without tokens', async () => {
