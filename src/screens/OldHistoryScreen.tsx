@@ -127,7 +127,8 @@ function OldThread({ conv, myInboxId, oldInboxId, onBack }: { conv: OldConversat
       if (raw.length < PAGE) setDone(true);
       if (raw.length) setOldestNs(Number(raw[raw.length - 1].sentNs));
       const decoded = raw.map((m) => decodeMessage(m, myInboxId)).filter((m): m is ChatMessage => !!m);
-      setMsgs((prev) => [...prev, ...decoded]);
+      // Two old databases can hold the same message (imported from each): show it once.
+      setMsgs((prev) => { const seen = new Set(prev.map((m) => m.id)); return [...prev, ...decoded.filter((m) => !seen.has(m.id) && !!seen.add(m.id))]; });
     } catch {
       setDone(true);
     } finally {

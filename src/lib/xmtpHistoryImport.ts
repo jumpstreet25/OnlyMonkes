@@ -29,7 +29,11 @@ const BACKEND_TAG = XMTP_ON_STAGING ? "stg_" : "prod_";
 // v2 (2026-11-28): every old database that opens with the key is imported, not only the first.
 // The Saga took its August db (a diag test had touched its file date) and skipped Nov 14.
 // v3 (2026-11-28): every candidate is tried (was the newest 3 — the Saga's Nov 14 db likely ranked 4th).
-const DONE_PREFIX = `xmtp_v8_history_import3_${BACKEND_TAG}`;
+// v4 (2026-11-28): each database is tried with BOTH old keys. The Saga's third database failed
+// "invalid legacy source, key" — 3.0 used the shared key on early installs and the per-wallet key
+// later, and only one was tried, so November never arrived (Before the move ended Aug 27).
+const DONE_PREFIX = `xmtp_v8_history_import4_${BACKEND_TAG}`;
+const DONE_PREFIX_V3 = `xmtp_v8_history_import3_${BACKEND_TAG}`;
 const OLD_INBOX_PREFIX = `xmtp_v8_history_inbox3_${BACKEND_TAG}`;
 const MAX_CANDIDATES = 8;
 const MAX_ATTEMPTS = 3;
@@ -68,10 +72,24 @@ async function oldDatabasesFor(inboxId: string): Promise<string[]> {
   return rows.map((r) => plain(dir + r.name));
 }
 
-async function oldKey(wallet: string): Promise<Uint8Array | null> {
-  const b64 = (await SecureStore.getItemAsync(V5_KEY_PREFIX + wallet.slice(0, 16)))
-    ?? (await SecureStore.getItemAsync(V5_KEY_LEGACY));
-  return b64 ? Uint8Array.from(Buffer.from(b64, "base64")) : null;
+/** Every old database key on this phone: the per-wallet one and the shared one from early 3.0 builds. */
+async function oldKeys(wallet: string): Promise<Uint8Array[]> {
+  const out: string[] = [];
+  for (const k of [V5_KEY_PREFIX + wallet.slice(0, 16), V5_KEY_LEGACY]) {
+    const b64 = await SecureStore.getItemAsync(k).catch(() => null);
+    if (b64 && !out.includes(b64)) out.push(b64);
+  }
+  return out.map((b64) => Uint8Array.from(Buffer.from(b64, "base64")));
+}
+
+/** Newest imported message, for the report (shows whether the recent database arrived). */
+async function newestImported(client: OmClient): Promise<string> {
+  try {
+    const list: any[] = await (client as any).conversations.listImported();
+    let newest = 0;
+    for (const c of list) newest = Math.max(newest, Number((await c.lastMessage().catch(() => undefined))?.sentNs ?? 0) / 1e6);
+    return newest ? new Date(newest).toISOString().slice(0, 10) : "-";
+  } catch { return "?"; }
 }
 
 async function run(client: OmClient, wallet: string): Promise<HistoryImportResult> {
@@ -83,8 +101,8 @@ async function run(client: OmClient, wallet: string): Promise<HistoryImportResul
   const attempts = state?.startsWith("failed:") ? Number(state.slice(7)) || 0 : 0;
   if (attempts >= MAX_ATTEMPTS) return { status: "skipped", reason: "gave-up" };
 
-  const key = await oldKey(wallet);
-  if (!key) { await SecureStore.setItemAsync(doneKey, "none"); return { status: "skipped", reason: "no-old-key" }; }
+  const keys = await oldKeys(wallet);
+  if (!keys.length) { await SecureStore.setItemAsync(doneKey, "none"); return { status: "skipped", reason: "no-old-key" }; }
   const candidates = (await oldDatabasesFor(client.inboxId)).slice(0, MAX_CANDIDATES);
   if (!candidates.length) { await SecureStore.setItemAsync(doneKey, "none"); return { status: "skipped", reason: "no-old-database" }; }
 
@@ -97,43 +115,51 @@ async function run(client: OmClient, wallet: string): Promise<HistoryImportResul
   const outcomes: string[] = []; // per candidate, newest first: "ok:<groups>/<messages>" or "x:<short error>" — no IDs
   try {
     for (const databasePath of candidates) {
-      // One non-canonical DM id fails the whole import (libxmtp#4911): convert a repaired copy.
-      // If the copy can't be opened (wrong key = another wallet's database), the original is
-      // converted as before and fails the same way.
-      let source = databasePath;
-      let cleanupDir: string | null = null;
-      let repaired: DmRepairReport | undefined;
-      try {
-        ({ path: source, cleanupDir, report: repaired } = await repairLegacyDmIds(databasePath, key));
-      } catch (e) {
-        Sentry.addBreadcrumb({ category: "xmtp", message: "history dm repair skipped", data: { error: String((e as Error)?.message ?? e).slice(0, 120) } });
-      }
-      try {
-        const report = await prepareOldHistoryArchive(client, { databasePath: source, databaseKey: key, archiveKey, outputPath });
-        imported++;
-        groups += Number(report.groupCount);
-        messages += Number(report.messageCount);
-        if (repaired) repairedAll = repaired;
-        // A legacy inbox's messages carry that old inbox ID as sender — keep it so the history
-        // view still shows them as the user's own.
-        const oldInbox = databasePath.match(/xmtp-production-([0-9a-f]{64})\.db3$/i)?.[1]?.toLowerCase();
-        if (oldInbox && !oldInboxes.includes(oldInbox)) oldInboxes.push(oldInbox);
-        outcomes.push(`ok:${Number(report.groupCount)}/${Number(report.messageCount)}${repaired ? `+r${repaired.fixed}` : ""}`);
-      } catch (e) {
-        lastError = String((e as Error)?.message ?? e).slice(0, 200); // wrong key = another wallet's database: try the next
-        if (repaired) lastError = `${lastError} [dms ${repaired.dms} fixed ${repaired.fixed} self ${repaired.droppedSelf} bad ${repaired.droppedMalformed}]`.slice(0, 260);
-        outcomes.push(`x:${lastError.replace(/[0-9a-f]{16,}/gi, "…").slice(0, 60)}`);
-      } finally {
-        await FileSystem.deleteAsync(`file://${outputPath}`, { idempotent: true }).catch(() => {});
-        if (cleanupDir) await FileSystem.deleteAsync(`file://${cleanupDir}`, { idempotent: true }).catch(() => {});
+      let done = false;
+      for (let k = 0; k < keys.length && !done; k++) {
+        const key = keys[k];
+        const tag = keys.length > 1 ? `k${k + 1}` : "";
+        // One non-canonical DM id fails the whole import (libxmtp#4911): convert a repaired copy.
+        // If the copy can't be opened (wrong key = another wallet's database), the original is
+        // converted as before and fails the same way.
+        let source = databasePath;
+        let cleanupDir: string | null = null;
+        let repaired: DmRepairReport | undefined;
+        try {
+          ({ path: source, cleanupDir, report: repaired } = await repairLegacyDmIds(databasePath, key));
+        } catch (e) {
+          Sentry.addBreadcrumb({ category: "xmtp", message: "history dm repair skipped", data: { error: String((e as Error)?.message ?? e).slice(0, 120) } });
+        }
+        try {
+          const report = await prepareOldHistoryArchive(client, { databasePath: source, databaseKey: key, archiveKey, outputPath });
+          imported++;
+          groups += Number(report.groupCount);
+          messages += Number(report.messageCount);
+          if (repaired) repairedAll = repaired;
+          // A legacy inbox's messages carry that old inbox ID as sender — keep it so the history
+          // view still shows them as the user's own.
+          const oldInbox = databasePath.match(/xmtp-production-([0-9a-f]{64})\.db3$/i)?.[1]?.toLowerCase();
+          if (oldInbox && !oldInboxes.includes(oldInbox)) oldInboxes.push(oldInbox);
+          done = true;
+          outcomes.push(`${tag}ok:${Number(report.groupCount)}/${Number(report.messageCount)}${repaired ? `+r${repaired.fixed}` : ""}`);
+        } catch (e) {
+          lastError = String((e as Error)?.message ?? e).slice(0, 200); // wrong key = another wallet's database: try the next
+          if (repaired) lastError = `${lastError} [dms ${repaired.dms} fixed ${repaired.fixed} self ${repaired.droppedSelf} bad ${repaired.droppedMalformed}]`.slice(0, 260);
+          if (k === keys.length - 1) outcomes.push(`${tag}x:${lastError.replace(/[0-9a-f]{16,}/gi, "…").slice(0, 60)}`);
+        } finally {
+          await FileSystem.deleteAsync(`file://${outputPath}`, { idempotent: true }).catch(() => {});
+          if (cleanupDir) await FileSystem.deleteAsync(`file://${cleanupDir}`, { idempotent: true }).catch(() => {});
+        }
       }
     }
     if (imported > 0) {
       await SecureStore.setItemAsync(doneKey, "done");
-      if (oldInboxes.length) await SecureStore.setItemAsync(OLD_INBOX_PREFIX + wallet.slice(0, 16), oldInboxes.join(",")).catch(() => {});
+      const prev = (await SecureStore.getItemAsync(OLD_INBOX_PREFIX + wallet.slice(0, 16)).catch(() => null))?.split(",").filter(Boolean) ?? [];
+      const merged = [...new Set([...prev, ...oldInboxes])];
+      if (merged.length) await SecureStore.setItemAsync(OLD_INBOX_PREFIX + wallet.slice(0, 16), merged.join(",")).catch(() => {});
       // One info event per phone (the import runs once), so a partial import is visible: the store
       // build logs nothing else and isn't debuggable.
-      Sentry.captureMessage(`XMTP history import: ${imported}/${candidates.length} dbs, ${groups} groups, ${messages} messages [${outcomes.join(" | ")}]`.slice(0, 500), "info");
+      Sentry.captureMessage(`XMTP history import: ${imported}/${candidates.length} dbs, ${groups} groups, ${messages} messages, newest ${await newestImported(client)} [${outcomes.join(" | ")}]`.slice(0, 500), "info");
       return { status: "imported", groups, messages, repaired: repairedAll };
     }
     await SecureStore.setItemAsync(doneKey, `failed:${attempts + 1}`);
@@ -158,7 +184,9 @@ export function importOldHistoryOnce(client: OmClient, wallet: string | null | u
 /** True once this wallet's old history was imported — the menu shows "Before the move" only then. */
 export async function hasImportedHistory(wallet: string | null | undefined): Promise<boolean> {
   if (!wallet) return false;
-  return (await SecureStore.getItemAsync(DONE_PREFIX + wallet.slice(0, 16)).catch(() => null)) === "done";
+  const w = wallet.slice(0, 16);
+  return (await SecureStore.getItemAsync(DONE_PREFIX + w).catch(() => null)) === "done"
+    || (await SecureStore.getItemAsync(DONE_PREFIX_V3 + w).catch(() => null)) === "done";
 }
 
 /** The old network's inbox ID whose database was imported (differs from today's for legacy inboxes). */
