@@ -10,6 +10,7 @@ interface Env {
   ACTIONS: { fetch: (req: Request) => Promise<Response> };
   LEDGER: { fetch: (req: Request) => Promise<Response> };
   LIVEKIT_TOKEN: { fetch: (req: Request) => Promise<Response> };
+  CONFIG: { get: (key: string) => Promise<{ body: ReadableStream; httpEtag: string } | null> };
 }
 
 // /svc/* — services the web app would otherwise call on other hosts, answered
@@ -17,7 +18,21 @@ interface Env {
 // *.workers.dev and raw.githubusercontent.com). Workers on our account are
 // reached over service bindings (a fetch to another *.workers.dev of the same
 // account is refused); GitHub files are fetched and briefly cached.
-const CONFIG_FILES = new Set(["app-config.json", "bot-commands.json", "saga-monkes-index.json", "monkememe.json"]);
+// config/ files and two shared images, from R2 bucket onlymonkes-config (OnlyMonkes master
+// scripts/config/publish-config.sh). Phones, the bot and the actions worker read them here since
+// 2026-11-28, when the GitHub account was hidden and every raw.githubusercontent.com URL gave 404;
+// GitHub is only the fallback for a file not published yet.
+const CONFIG_PATH = /^[a-z0-9][a-z0-9._-]*(\/[a-z0-9][a-z0-9._-]*)?\.(json|png)$/;
+const ASSET_FILES = new Set(["icon.png", "watermark.png"]);
+const typeOf = (f: string) => (f.endsWith(".png") ? "image/png" : "application/json; charset=utf-8");
+
+async function fromConfigBucket(key: string, env: Env): Promise<Response> {
+  const obj = await env.CONFIG.get(key).catch(() => null);
+  const headers = { "Content-Type": typeOf(key), "Cache-Control": "public, max-age=60", "Access-Control-Allow-Origin": "*" };
+  if (obj) return new Response(obj.body, { headers: { ...headers, ETag: obj.httpEtag } });
+  const res = await fetch(`https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/${key}`, { cf: { cacheTtl: 60, cacheEverything: true } } as RequestInit);
+  return new Response(res.ok ? res.body : "Not found", { status: res.ok ? 200 : 404, headers });
+}
 
 async function serviceRoute(path: string, request: Request, env: Env): Promise<Response | null> {
   const url = new URL(request.url);
@@ -30,12 +45,13 @@ async function serviceRoute(path: string, request: Request, env: Env): Promise<R
   }
   if (path.startsWith("/svc/config/")) {
     const file = path.slice("/svc/config/".length);
-    if (!CONFIG_FILES.has(file) || request.method !== "GET") return new Response("Not found", { status: 404 });
-    const res = await fetch(`https://raw.githubusercontent.com/jumpstreet25/OnlyMonkes/master/config/${file}`, {
-      cf: { cacheTtl: 60, cacheEverything: true },
-    } as RequestInit);
-    const out = new Response(res.body, { status: res.status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-cache" } });
-    return out;
+    if (!CONFIG_PATH.test(file) || file.includes("..") || request.method !== "GET") return new Response("Not found", { status: 404 });
+    return fromConfigBucket(`config/${file}`, env);
+  }
+  if (path.startsWith("/svc/asset/")) {
+    const file = path.slice("/svc/asset/".length);
+    if (!ASSET_FILES.has(file) || request.method !== "GET") return new Response("Not found", { status: 404 });
+    return fromConfigBucket(`assets/${file}`, env);
   }
   return null;
 }
