@@ -25,9 +25,13 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const out = join(root, "public", "xmtp");
 const sdkDir = join(root, "node_modules", "@xmtp", "browser-sdk");
 
-const PURE_WASM_URL = "/xmtp/xmtp_sdk_pure.wasm";
-const CLIENT_WASM_URL = "/xmtp/worker/xmtp_sdk.wasm";
-const WORKER_URL = "/xmtp/worker/worker-entry.js";
+// ?v= changes with the SDK version so a browser holding an older copy (max-age 1h) can't mix versions
+// (2026-11-28: cached v7 sdk.js on the new page → "reading 'initPureWasm'").
+const SDK_VERSION = JSON.parse(readFileSync(join(sdkDir, "package.json"), "utf8")).version;
+const V = `?v=${encodeURIComponent(SDK_VERSION)}`;
+const PURE_WASM_URL = `/xmtp/xmtp_sdk_pure.wasm${V}`;
+const CLIENT_WASM_URL = `/xmtp/worker/xmtp_sdk.wasm${V}`;
+const WORKER_URL = `/xmtp/worker/worker-entry.js${V}`;
 
 const rewrites = [
   { file: /typescript-pure[\\/]binding\.js$/, from: /new URL\((["'])\.\/xmtp_sdk\.wasm\1, import\.meta\.url\)/g, to: `new URL("${PURE_WASM_URL}", import.meta.url)` },
@@ -72,4 +76,5 @@ writeFileSync(join(out, "worker", "xmtp_sdk.wasm"), clientWasm);
 const br = brotliCompressSync(clientWasm, { params: { [zlib.BROTLI_PARAM_QUALITY]: 11, [zlib.BROTLI_PARAM_LGWIN]: 24, [zlib.BROTLI_PARAM_SIZE_HINT]: clientWasm.length } });
 if (br.length > 24 * 1024 * 1024) throw new Error(`build-xmtp: brotli client wasm is ${br.length} bytes — over Cloudflare's 25 MiB file limit`);
 writeFileSync(join(out, "worker", "xmtp_sdk.wasm.br"), br);
-console.log(`xmtp web sdk (v8) -> ${out} (client wasm ${(clientWasm.length / 1048576).toFixed(1)} MiB, brotli ${(br.length / 1048576).toFixed(1)} MiB)`);
+writeFileSync(join(out, "version.json"), JSON.stringify({ version: SDK_VERSION }));
+console.log(`xmtp web sdk (v8 ${SDK_VERSION}) -> ${out} (client wasm ${(clientWasm.length / 1048576).toFixed(1)} MiB, brotli ${(br.length / 1048576).toFixed(1)} MiB)`);
