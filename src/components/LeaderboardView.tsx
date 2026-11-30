@@ -23,6 +23,7 @@ import { WorldGlassFill } from "@/components/WorldGlassFill";
 import { useAppStore } from "@/store/appStore";
 import { CopyTradeToggle } from "@/components/CopyTradeToggle";
 import { GamesBoardView } from "@/components/GamesBoardView";
+import { HolderTradersView } from "@/components/HolderTradersView";
 import { toast } from "sonner-native";
 
 /** -1 = fewer than 3 measured trades (the bot doesn't guess). */
@@ -383,19 +384,19 @@ function TradersBoard() {
   );
 }
 
-/** Leaderboard: top traders, or the game boards (MonkeKart daily, MonkeCaves weekly). */
+/** Leaderboard: top traders, holders' on-chain trading (Trader #n), or the game boards. */
 export function LeaderboardView() {
-  const [tab, setTab] = useState<"traders" | "games">("traders");
+  const [tab, setTab] = useState<"traders" | "onchain" | "games">("traders");
   return (
     <View style={styles.root}>
       <View style={styles.tabs}>
-        {(["traders", "games"] as const).map((k) => (
+        {(["traders", "onchain", "games"] as const).map((k) => (
           <Pressable key={k} onPress={() => setTab(k)} style={[styles.tab, tab === k && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === k }}>
-            <Text style={[styles.tabText, tab === k && styles.tabTextOn]}>{k === "traders" ? "TRADERS" : "GAMES"}</Text>
+            <Text style={[styles.tabText, tab === k && styles.tabTextOn]}>{k === "traders" ? "TRADERS" : k === "onchain" ? "ON-CHAIN" : "GAMES"}</Text>
           </Pressable>
         ))}
       </View>
-      {tab === "traders" ? <TradersBoard /> : <GamesBoardView />}
+      {tab === "traders" ? <TradersBoard /> : tab === "onchain" ? <HolderTradersView /> : <GamesBoardView />}
     </View>
   );
 }
