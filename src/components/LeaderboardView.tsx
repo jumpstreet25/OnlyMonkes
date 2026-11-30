@@ -1,15 +1,19 @@
 /**
- * LeaderboardView — Top Traders scorecard.
+ * LeaderboardView — one page, no tabs (owner 2026-11-30):
  *
  *   1. AI Agent #9385 — Actual trades + Monitored (Hermes TA) books
- *   2. Community — Saga holders ranked by weekly gain
+ *   2. Traders — community traders and on-chain holder traders (Trader #n) in ONE list, best % first,
+ *      top 8 + "See all" (lib/holderTraders mergeTraders)
+ *   3. Top lifetime — top 3 + "See all"
+ *   4. MonkeKart (today + yesterday) and MonkeCaves (all-time) — components/GamesBoardView
  *
  * Top Trader copy-book is NOT shown here (separate pipeline).
  */
 
 import React, { useEffect, useState, useCallback, useMemo } from "react";
-import { View, Text, StyleSheet, RefreshControl, ScrollView, Image, Pressable, Linking } from "react-native";
+import { View, Text, StyleSheet, RefreshControl, ScrollView, Image, Pressable, Linking, Platform } from "react-native";
 import { THEME, FONTS } from "@/lib/constants";
+import { cleanTraders, fmtHold, mergeTraders, type HolderTrader } from "@/lib/holderTraders";
 import {
   fetchTopTraders,
   fetchLifetimeTopTraders,
@@ -22,12 +26,24 @@ import { useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
 import { WorldGlassFill } from "@/components/WorldGlassFill";
 import { useAppStore } from "@/store/appStore";
 import { CopyTradeToggle } from "@/components/CopyTradeToggle";
-import { GamesBoardView } from "@/components/GamesBoardView";
-import { HolderTradersView } from "@/components/HolderTradersView";
+import { GamesSections, SeeAll } from "@/components/GamesBoardView";
 import { toast } from "sonner-native";
 
 /** -1 = fewer than 3 measured trades (the bot doesn't guess). */
 const winRateLabel = (pct: number) => (pct < 0 ? "—" : `${pct}%`);
+
+const TRADERS_SHOWN = 8;
+const LIFETIME_SHOWN = 3;
+const BASE = Platform.OS === "web" ? "" : "https://onlymonkes.app";
+
+async function fetchHolderTraders(): Promise<HolderTrader[]> {
+  try {
+    const res = await fetch(`${BASE}/api/traders`);
+    return res.ok ? cleanTraders((await res.json())?.traders) : [];
+  } catch {
+    return [];
+  }
+}
 
 const TENSOR_SAGA_URL = "https://www.tensor.trade/trade/sagamonkes";
 
@@ -122,17 +138,20 @@ function BotBookCard({
 
 function HolderRow({
   t,
+  pos,
   worldId,
   cardStyle,
   copyTradeUnlocked,
 }: {
   t: TopTrader;
+  /** Place in the merged Traders list (1-based). Copy-trade slots stay bound to t.rank. */
+  pos: number;
   worldId?: string;
   cardStyle: object;
   copyTradeUnlocked: boolean;
 }) {
-  const rankLabel = t.rank <= 3 && t.rank >= 1 ? MEDALS[t.rank - 1] : `${t.rank}.`;
-  const podium = t.rank >= 1 && t.rank <= 3 ? PODIUM_BORDER[t.rank - 1] : undefined;
+  const rankLabel = pos <= 3 ? MEDALS[pos - 1] : `${pos}.`;
+  const podium = pos <= 3 ? PODIUM_BORDER[pos - 1] : undefined;
   const isCopySlot = t.rank === 1 || t.rank === 3;
   const copyEnabled = useAppStore((s) => s.copyTradeSlots?.[t.rank as 1 | 3]?.enabled ?? false);
 
@@ -185,6 +204,43 @@ function HolderRow({
           )}
         </View>
       ) : null}
+    </View>
+  );
+}
+
+/** An on-chain holder trader (Monke_Eliza lib/walletPnl): number only — no wallet, name or monke. */
+function ChainTraderRow({ h, pos, worldId, cardStyle }: { h: HolderTrader; pos: number; worldId?: string; cardStyle: object }) {
+  const podium = pos <= 3 ? PODIUM_BORDER[pos - 1] : undefined;
+  return (
+    <View
+      style={[
+        styles.row,
+        styles.communityRow,
+        cardStyle,
+        podium ? { borderWidth: 1.5, borderColor: podium } : { borderWidth: 0.75, borderColor: "transparent" },
+      ]}
+    >
+      {worldId ? <WorldGlassFill worldId={worldId} blur={false} showHighlight={false} /> : null}
+      <Text style={styles.rank}>{pos <= 3 ? MEDALS[pos - 1] : `${pos}.`}</Text>
+      <View style={[styles.pfp, styles.communityPfp, styles.pfpFallback]}>
+        <Text style={{ fontSize: 16 }}>⛓️</Text>
+      </View>
+      <View style={styles.info}>
+        <Text style={styles.username} numberOfLines={1}>Trader #{h.n}{h.bot ? " 🤖" : ""}</Text>
+        <Text style={styles.stats} numberOfLines={1}>
+          {Math.round(h.winRate * 100)}% win rate · {h.closed} closed · hold {fmtHold(h.medianHoldS)}
+        </Text>
+      </View>
+      <View style={styles.scoreCol}>
+        <Text style={[styles.score, h.medianPnlPct < 0 && styles.scoreNegative]}>
+          {h.medianPnlPct >= 0 ? "+" : ""}
+          {Math.round(h.medianPnlPct * 10) / 10}%
+        </Text>
+        <Text style={[styles.lifetimeCaption, { color: h.realizedSol >= 0 ? "#44DDBB" : "#FF6B6B" }]}>
+          {h.realizedSol >= 0 ? "+" : ""}
+          {h.realizedSol.toFixed(2)} SOL
+        </Text>
+      </View>
     </View>
   );
 }
@@ -248,6 +304,10 @@ function LifetimeTraderRow({
 function TradersBoard() {
   const [traders, setTraders] = useState<TopTrader[]>([]);
   const [lifetimeTraders, setLifetimeTraders] = useState<TopTrader[]>([]);
+  const [chainTraders, setChainTraders] = useState<HolderTrader[]>([]);
+  const [showAllTraders, setShowAllTraders] = useState(false);
+  const [showAllLifetime, setShowAllLifetime] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const cardStyle = useWorldGlassCardStyle();
@@ -258,10 +318,14 @@ function TradersBoard() {
   const copyTradeUnlocked = useAppStore((s) => s.verified);
 
   const load = useCallback(async (forceRefresh = false) => {
-    const entries = await fetchTopTraders(forceRefresh);
+    const [entries, lifetimeEntries, chain] = await Promise.all([
+      fetchTopTraders(forceRefresh),
+      fetchLifetimeTopTraders(forceRefresh),
+      fetchHolderTraders(),
+    ]);
     setTraders(entries);
-    const lifetimeEntries = await fetchLifetimeTopTraders(forceRefresh);
     setLifetimeTraders(lifetimeEntries);
+    setChainTraders(chain);
     setLoading(false);
   }, []);
 
@@ -271,6 +335,7 @@ function TradersBoard() {
 
   const onRefresh = async () => {
     setRefreshing(true);
+    setRefreshKey((k) => k + 1);
     await load(true);
     setRefreshing(false);
   };
@@ -282,8 +347,10 @@ function TradersBoard() {
     const otherBots = bots.filter((t) => t.kind !== "bot_entered" && t.kind !== "bot_monitored");
     const orderedBots = [...entered, ...monitored, ...otherBots];
     const holders = traders.filter((t) => !isBotTrader(t) && t.rank > 0);
-    return { botRows: orderedBots, holderRows: holders };
-  }, [traders]);
+    return { botRows: orderedBots, holderRows: mergeTraders(holders, chainTraders) };
+  }, [traders, chainTraders]);
+  const shownTraders = showAllTraders ? holderRows : holderRows.slice(0, TRADERS_SHOWN);
+  const shownLifetime = showAllLifetime ? lifetimeTraders : lifetimeTraders.slice(0, LIFETIME_SHOWN);
 
   return (
     <ScrollView
@@ -292,9 +359,9 @@ function TradersBoard() {
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={THEME.textMuted} />}
     >
       {/* Single title bar — no duplicate "Leaderboard" */}
-      <Text style={styles.header}>TOP TRADERS</Text>
+      <Text style={styles.header}>LEADERBOARD</Text>
       <Text style={styles.subheader}>
-        Bot books · community ranked by weekly gain
+        Bot books · traders · MonkeKart · MonkeCaves
       </Text>
 
       {!copyTradeUnlocked ? (
@@ -313,7 +380,7 @@ function TradersBoard() {
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Loading…</Text>
         </View>
-      ) : traders.length === 0 ? (
+      ) : traders.length === 0 && chainTraders.length === 0 ? (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>
             No active traders this week yet — check back after the next refresh 🐒
@@ -336,17 +403,26 @@ function TradersBoard() {
           {holderRows.length > 0 ? (
             <>
               <Text style={[styles.sectionLabel, botRows.length > 0 && styles.sectionLabelSpaced]}>
-                COMMUNITY
+                TRADERS
               </Text>
-              {holderRows.map((t) => (
-                <HolderRow
-                  key={`h-${t.rank}-${t.monkeName ?? ""}`}
-                  t={t}
-                  worldId={worldId}
-                  cardStyle={cardStyle}
-                  copyTradeUnlocked={copyTradeUnlocked}
-                />
-              ))}
+              {shownTraders.map((r, i) =>
+                r.kind === "community" ? (
+                  <HolderRow
+                    key={`h-${r.t.rank}-${r.t.monkeName ?? ""}`}
+                    t={r.t}
+                    pos={i + 1}
+                    worldId={worldId}
+                    cardStyle={cardStyle}
+                    copyTradeUnlocked={copyTradeUnlocked}
+                  />
+                ) : (
+                  <ChainTraderRow key={`c-${r.h.n}`} h={r.h} pos={i + 1} worldId={worldId} cardStyle={cardStyle} />
+                ),
+              )}
+              <SeeAll open={showAllTraders} total={holderRows.length} shown={TRADERS_SHOWN} onPress={() => setShowAllTraders((v) => !v)} />
+              <Text style={styles.botHint}>
+                Ranked by % per closed trade · 🐒 this week · ⛓️ Trader #n: holders read from the chain, last 30 days, number only
+              </Text>
             </>
           ) : botRows.length > 0 ? (
             <View style={styles.empty}>
@@ -359,9 +435,9 @@ function TradersBoard() {
           {lifetimeTraders.length > 0 ? (
             <>
               <Text style={[styles.sectionLabel, styles.sectionLabelSpaced]}>
-                TOP 5 LIFETIME
+                TOP LIFETIME
               </Text>
-              {lifetimeTraders.map((t) => (
+              {shownLifetime.map((t) => (
                 <LifetimeTraderRow
                   key={`lt-${t.rank}-${t.monkeName ?? ""}`}
                   t={t}
@@ -369,6 +445,7 @@ function TradersBoard() {
                   cardStyle={cardStyle}
                 />
               ))}
+              <SeeAll open={showAllLifetime} total={lifetimeTraders.length} shown={LIFETIME_SHOWN} onPress={() => setShowAllLifetime((v) => !v)} />
               <Text style={styles.botHint}>
                 Ranked by average PnL% across every closed trade tracked for that wallet (min. sample required)
               </Text>
@@ -380,34 +457,19 @@ function TradersBoard() {
           </Text>
         </>
       )}
+
+      <GamesSections refreshKey={refreshKey} />
     </ScrollView>
   );
 }
 
-/** Leaderboard: top traders, holders' on-chain trading (Trader #n), or the game boards. */
+/** Leaderboard: one scrolling page — bot books, traders, then the game boards. */
 export function LeaderboardView() {
-  const [tab, setTab] = useState<"traders" | "onchain" | "games">("traders");
-  return (
-    <View style={styles.root}>
-      <View style={styles.tabs}>
-        {(["traders", "onchain", "games"] as const).map((k) => (
-          <Pressable key={k} onPress={() => setTab(k)} style={[styles.tab, tab === k && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: tab === k }}>
-            <Text style={[styles.tabText, tab === k && styles.tabTextOn]}>{k === "traders" ? "TRADERS" : k === "onchain" ? "ON-CHAIN" : "GAMES"}</Text>
-          </Pressable>
-        ))}
-      </View>
-      {tab === "traders" ? <TradersBoard /> : tab === "onchain" ? <HolderTradersView /> : <GamesBoardView />}
-    </View>
-  );
+  return <TradersBoard />;
 }
 
 const styles = StyleSheet.create({
   root: { flex: 1 },
-  tabs: { flexDirection: "row", alignSelf: "center", gap: 6, marginBottom: 10, padding: 3, borderRadius: 14, backgroundColor: "rgba(255,255,255,0.06)" },
-  tab: { paddingVertical: 6, paddingHorizontal: 16, borderRadius: 11 },
-  tabOn: { backgroundColor: "#FFD54F" },
-  tabText: { fontFamily: FONTS.mono, fontSize: 11, fontWeight: "700", letterSpacing: 1.5, color: THEME.textMuted },
-  tabTextOn: { color: "#1a1408" },
   content: { paddingTop: 0, paddingBottom: 16, gap: 0 },
 
   header: {
