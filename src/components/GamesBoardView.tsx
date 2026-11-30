@@ -1,10 +1,11 @@
 /**
- * Games tab of the Leaderboard: MonkeKart's daily boards (today's and yesterday's track, each its
- * own board — 48 h, owner 2026-11-30) and MonkeCaves' all-time speed-run board, read from the public GETs in worker-actions/src/racer.ts and caves.ts
- * (each answers 404 "not released" until its board is "on"). Read-only, no proof needed.
+ * Game sections of the one-page Leaderboard (owner 2026-11-30: no tabs). MonkeKart: today's and
+ * yesterday's track as separate boards (48 h), top 5 / top 3 with "See all" for each top 10.
+ * MonkeCaves: the all-time #1 per cave, tap a cave for its top 10. Read from the public GETs in
+ * worker-actions/src/racer.ts and caves.ts (404 "not released" until a board is "on"). Read-only.
  */
 import React, { useCallback, useEffect, useState } from "react";
-import { Image, Platform, RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { FONTS, THEME } from "@/lib/constants";
 import { monkeImageForNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
@@ -16,7 +17,7 @@ const MEDALS = ["🥇", "🥈", "🥉"];
 
 type Racer = { day: string; top: BoardRow[] } | null;
 const racerFrom = (r: any): Racer => (r && Array.isArray(r.top) ? { day: /^\d{4}-\d{2}-\d{2}$/.test(String(r.day)) ? String(r.day) : "", top: cleanRows(r.top, 10) } : null);
-type Caves = { week: string; caves: Record<string, BoardRow[]> } | null;
+type Caves = Record<string, BoardRow[]> | null;
 
 async function getJson(path: string): Promise<any | null> {
   try {
@@ -27,11 +28,11 @@ async function getJson(path: string): Promise<any | null> {
   }
 }
 
-function Row({ r, i, time, cardStyle }: { r: BoardRow; i: number; time: string; cardStyle: object }) {
+function Row({ r, i, time, cardStyle, label }: { r: BoardRow; i: number; time: string; cardStyle: object; label?: string }) {
   const img = r.n != null ? monkeImageForNumber(r.n) : null;
   return (
     <View style={[styles.row, cardStyle]}>
-      <Text style={styles.rank}>{i < 3 ? MEDALS[i] : `${i + 1}.`}</Text>
+      <Text style={styles.rank}>{label ?? (i < 3 ? MEDALS[i] : `${i + 1}.`)}</Text>
       {img ? <Image source={{ uri: img }} style={styles.pfp} /> : <View style={[styles.pfp, styles.pfpFallback]}><Text>🐒</Text></View>}
       <Text style={styles.name} numberOfLines={1}>{r.name}</Text>
       <Text style={styles.time}>{time}</Text>
@@ -39,13 +40,34 @@ function Row({ r, i, time, cardStyle }: { r: BoardRow; i: number; time: string; 
   );
 }
 
-export function GamesBoardView() {
+export function SeeAll({ open, total, shown, onPress }: { open: boolean; total: number; shown: number; onPress: () => void }) {
+  if (total <= shown) return null;
+  return (
+    <Pressable onPress={onPress} hitSlop={6} style={styles.seeAll} accessibilityRole="button">
+      <Text style={styles.seeAllText}>{open ? "Show less ▲" : `See all ${total} ▼`}</Text>
+    </Pressable>
+  );
+}
+
+function RaceBoard({ title, b, shown, cardStyle, keyPrefix }: { title: string; b: Racer; shown: number; cardStyle: object; keyPrefix: string }) {
+  const [open, setOpen] = useState(false);
+  if (!b || b.top.length === 0) return null;
+  return (
+    <>
+      <Text style={[styles.section, styles.spaced]}>{title}{b.day ? ` · ${b.day}` : ""}</Text>
+      {(open ? b.top : b.top.slice(0, shown)).map((r, i) => <Row key={`${keyPrefix}${i}`} r={r} i={i} time={fmtRace(r.t)} cardStyle={cardStyle} />)}
+      <SeeAll open={open} total={b.top.length} shown={shown} onPress={() => setOpen((v) => !v)} />
+    </>
+  );
+}
+
+export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
   const cardStyle = useWorldGlassCardStyle();
   const [racer, setRacer] = useState<Racer>(null);
   const [racerPrev, setRacerPrev] = useState<Racer>(null);
   const [caves, setCaves] = useState<Caves>(null);
+  const [openCave, setOpenCave] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     // The player's own race day (local date, 3am→3am), the same track the game shows them, and the day before.
@@ -58,64 +80,76 @@ export function GamesBoardView() {
     setRacer(racerFrom(r));
     setRacerPrev(racerFrom(rp));
     setCaves(c && c.caves && typeof c.caves === "object"
-      ? { week: String(c.week ?? ""), caves: Object.fromEntries(Object.entries(c.caves).map(([k, v]) => [k, cleanRows(v, 5)])) }
+      ? Object.fromEntries(Object.entries(c.caves).map(([k, v]) => [k, cleanRows(v, 10)]))
       : null);
     setLoading(false);
   }, []);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load(); }, [load, refreshKey]);
 
-  const onRefresh = async () => { setRefreshing(true); await load(); setRefreshing(false); };
+  const caveKeys = caves ? Object.keys(caves).sort((a, b) => Number(a) - Number(b)) : [];
 
   return (
-    <ScrollView
-      style={styles.root}
-      contentContainerStyle={styles.content}
-      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={THEME.textMuted} />}
-    >
-      <Text style={styles.header}>GAME BOARDS</Text>
-      <Text style={styles.subheader}>Fastest holders · MonkeKart: new track daily at 3am your time, last 2 tracks shown · MonkeCaves: all-time</Text>
-
-      <Text style={styles.section}>🏎️ MONKEKART · TODAY{racer?.day ? ` · ${racer.day}` : ""}</Text>
+    <>
+      <Text style={[styles.section, styles.spaced]}>🏎️ MONKEKART · TODAY{racer?.day ? ` · ${racer.day}` : ""}</Text>
       {loading ? <Text style={styles.empty}>Loading…</Text>
         : !racer ? <Text style={styles.empty}>Board opens soon</Text>
         : racer.top.length === 0 ? <Text style={styles.empty}>No times yet today. Be the first.</Text>
-        : racer.top.map((r, i) => <Row key={`r${i}`} r={r} i={i} time={fmtRace(r.t)} cardStyle={cardStyle} />)}
-
-      {racerPrev && racerPrev.top.length > 0 ? (
-        <>
-          <Text style={[styles.section, styles.spaced]}>🏁 MONKEKART · YESTERDAY · {racerPrev.day}</Text>
-          {racerPrev.top.map((r, i) => <Row key={`p${i}`} r={r} i={i} time={fmtRace(r.t)} cardStyle={cardStyle} />)}
-        </>
-      ) : null}
+        : null}
+      {racer && racer.top.length > 0 ? <TodayBoard b={racer} cardStyle={cardStyle} /> : null}
+      <RaceBoard title="🏁 MONKEKART · YESTERDAY" b={racerPrev} shown={3} cardStyle={cardStyle} keyPrefix="p" />
+      <Text style={styles.hint}>New track daily at 3am your time · each track is its own race</Text>
 
       <Text style={[styles.section, styles.spaced]}>🎯 MONKECAVES · ALL-TIME</Text>
       {loading ? <Text style={styles.empty}>Loading…</Text>
         : !caves ? <Text style={styles.empty}>Board opens soon</Text>
-        : Object.keys(caves.caves).sort((a, b) => Number(a) - Number(b)).map((k) => (
-          <View key={`c${k}`}>
-            <Text style={styles.cave}>CAVE {k}</Text>
-            {caves.caves[k].length === 0
-              ? <Text style={styles.empty}>No clears yet</Text>
-              : caves.caves[k].map((r, i) => <Row key={`c${k}-${i}`} r={r} i={i} time={fmtCave(r.t)} cardStyle={cardStyle} />)}
-          </View>
-        ))}
-    </ScrollView>
+        : caveKeys.map((k) => {
+          const rows = caves[k];
+          const open = openCave === k;
+          if (rows.length === 0) {
+            return <View key={`c${k}`} style={[styles.row, cardStyle]}><Text style={styles.caveTag}>C{k}</Text><Text style={[styles.name, styles.dim]}>No clears yet</Text></View>;
+          }
+          return (
+            <Pressable key={`c${k}`} onPress={() => setOpenCave(open ? null : k)} accessibilityRole="button">
+              {open ? (
+                <>
+                  <Text style={styles.cave}>CAVE {k} · TOP {rows.length} ▲</Text>
+                  {rows.map((r, i) => <Row key={`c${k}-${i}`} r={r} i={i} time={fmtCave(r.t)} cardStyle={cardStyle} />)}
+                </>
+              ) : (
+                <Row r={rows[0]} i={0} label={`C${k}`} time={`${fmtCave(rows[0].t)}${rows.length > 1 ? " ▼" : ""}`} cardStyle={cardStyle} />
+              )}
+            </Pressable>
+          );
+        })}
+      {caves ? <Text style={styles.hint}>Fastest clear per cave · tap a cave for its top 10</Text> : null}
+    </>
+  );
+}
+
+function TodayBoard({ b, cardStyle }: { b: NonNullable<Racer>; cardStyle: object }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      {(open ? b.top : b.top.slice(0, 5)).map((r, i) => <Row key={`r${i}`} r={r} i={i} time={fmtRace(r.t)} cardStyle={cardStyle} />)}
+      <SeeAll open={open} total={b.top.length} shown={5} onPress={() => setOpen((v) => !v)} />
+    </>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1 },
-  content: { paddingBottom: 16 },
-  header: { fontFamily: FONTS.mono, fontSize: 12, color: "#FFD54F", fontWeight: "700", letterSpacing: 2, textAlign: "center", marginBottom: 4 },
-  subheader: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted, textAlign: "center", marginBottom: 12 },
   section: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textMuted, letterSpacing: 1.5, fontWeight: "700", marginBottom: 8 },
   spaced: { marginTop: 16 },
   cave: { fontFamily: FONTS.mono, fontSize: 10, color: "#FFD54F", letterSpacing: 1.2, marginTop: 6, marginBottom: 6 },
+  caveTag: { fontFamily: FONTS.mono, fontSize: 13, width: 28, color: "#FFD54F", textAlign: "center", fontWeight: "700" },
   row: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, paddingHorizontal: 10, borderRadius: 12, marginBottom: 6, overflow: "hidden" },
   rank: { fontFamily: FONTS.display, fontSize: 16, width: 28, color: THEME.text, textAlign: "center" },
   pfp: { width: 34, height: 34, borderRadius: 17 },
   pfpFallback: { alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.08)" },
   name: { flex: 1, fontFamily: FONTS.bodySemi, fontSize: 14, color: THEME.text },
+  dim: { color: THEME.textMuted, fontSize: 12 },
   time: { fontFamily: FONTS.mono, fontSize: 14, color: "#FFD54F", fontWeight: "700" },
   empty: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted, textAlign: "center", paddingVertical: 10 },
+  hint: { fontFamily: FONTS.body, fontSize: 11, color: THEME.textMuted, textAlign: "center", marginTop: 2 },
+  seeAll: { alignSelf: "center", paddingVertical: 6, paddingHorizontal: 14, borderRadius: 10, backgroundColor: "rgba(255,213,79,0.12)", marginBottom: 4 },
+  seeAllText: { fontFamily: FONTS.mono, fontSize: 11, color: "#FFD54F", fontWeight: "700", letterSpacing: 1 },
 });
