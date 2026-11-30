@@ -613,14 +613,14 @@ function showBoard(d) {
   if ((state !== "clear" && state !== "won") || msg.className !== "card" || !Array.isArray(d.top)) return;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const board = el("div", "stats");
-  board.append(el("span", null, `THIS WEEK · CAVE ${levelIx + 1}`), el("b"));
+  board.append(el("span", null, `ALL-TIME · CAVE ${levelIx + 1}`), el("b"));
   d.top.slice(0, 5).forEach((r, i) => {
     const name = el("span", null, `${i + 1}. ${r.name}`);
     if (r.rp) { const w = el("button", "watch", "▶"); Object.assign(w.dataset, { watchWeek: d.week, watchCave: String(levelIx + 1), watchRank: String(i + 1), watchName: r.name, watchFrom: "clear" }); name.append(" ", w); }
     board.append(name, el("b", null, fmtRun(r.t)));
   });
   const you = el("div", d.improved && d.rank ? "tag" : "dim",
-    d.rank ? `${d.improved ? "NEW WEEK BEST · " : ""}#${d.rank} this week · best ${fmtRun(d.best)}` : `Your best this week ${fmtRun(d.best)} · top 10 shown on the board`);
+    d.rank ? `${d.improved ? "NEW BEST · " : ""}#${d.rank} all-time · best ${fmtRun(d.best)}` : `Your best ${fmtRun(d.best)} · top 10 shown on the board`);
   const cta = msg.querySelector(".cta");
   msg.insertBefore(board, cta); msg.insertBefore(you, cta);
   if (typeof d.bananas === "number") {
@@ -1262,11 +1262,11 @@ if (ROYALE) {
   `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start</div>`,
 ]);
 else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp) post({ event: "progress" }); }
-// This week's #1 per cave on the start card (worker caves.ts, public GET once CAVES_BOARD is "on").
+// The all-time #1 per cave on the start card (worker caves.ts, public GET once CAVES_BOARD is "on").
 if (!ROYALE && !DEMO) fetch("/api/caves/board").then((r) => (r.ok ? r.json() : null)).then((d) => {
   const box = document.getElementById("weektop"); if (!box || state !== "title" || !d?.caves) return;
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  box.innerHTML = `<span>THIS WEEK'S FASTEST</span><b></b>` + LEVELS.map((_, i) => {
+  box.innerHTML = `<span>ALL-TIME FASTEST</span><b></b>` + LEVELS.map((_, i) => {
     const r = (d.caves[i + 1] || [])[0];
     const watch = r?.rp ? ` <button class="watch" data-watch-week="${esc(d.week)}" data-watch-cave="${i + 1}" data-watch-rank="1" data-watch-name="${esc(r.name || "Monke")}" data-watch-from="title">▶</button>` : "";
     return `<span>Cave ${i + 1} · ${r ? esc(r.name || "Monke") : "open"}${watch}</span><b>${r ? fmtRun(r.t) : "--"}</b>`;
