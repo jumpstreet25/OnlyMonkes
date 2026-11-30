@@ -11,6 +11,14 @@ export function raceDay(d = new Date()): string {
   return id < "2026-11-15" ? "2026-11-15" : id;
 }
 
+/** The race day before `day` (YYYY-MM-DD), or null before the first board. MonkeKart shows 48 h: two tracks. */
+export function prevRaceDay(day: string): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] - 1)).toISOString().slice(0, 10);
+  return d < "2026-11-15" ? null : d;
+}
+
 /** MonkeKart: m:ss.cc (as racer.js shows it). */
 export const fmtRace = (ms: number) => {
   const s = Math.max(0, ms) / 1000, m = Math.floor(s / 60);
