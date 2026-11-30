@@ -17,7 +17,8 @@ import { addBananas } from "@/lib/bananaRewards";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { reverifyDevice } from "@/lib/deviceReverify";
 import { grantSpecialBadge } from "@/lib/badges";
-import { rememberShareLink } from "@/lib/shareLink";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { AK_NAME, rememberShareLink } from "@/lib/shareLink";
 
 const BASE = "https://onlymonkes.app";
 export const INVITE_CODE = /^[2-9A-HJ-NP-Z]{6}$/;
@@ -98,6 +99,7 @@ export async function getMyReferral(opts: { canPrompt?: boolean } = {}): Promise
   if (!isReferralError(r)) {
     if (Array.isArray(r.badges)) grantRecruiterBadges(r.badges);
     if (s.wallet?.address && r.url) void rememberShareLink(s.wallet.address, r.url);
+    if (s.wallet?.address && s.username) void AsyncStorage.setItem(AK_NAME + s.wallet.address, s.username).catch(() => {});
   }
   return r;
 }

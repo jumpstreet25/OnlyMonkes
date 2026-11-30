@@ -20,6 +20,7 @@ const AK = "om_share_link:";
 const INVITE_URL = /^https:\/\/onlymonkes\.app\/r\/[2-9A-HJ-NP-Z]{6}$/;
 const LOOKUP_MS = 4_000;
 const AK_TRIED = "om_share_link_tried:";
+export const AK_NAME = "om_share_name:";
 const RETRY_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** Appends the link on its own line unless the text already points at onlymonkes.app. */
@@ -61,8 +62,16 @@ async function cachedInvite(wallet: string): Promise<string | null> {
 /** After sign-in: make sure shares carry this holder's invite (no wallet prompt). */
 export async function prepareShareLink(): Promise<void> {
   if (Platform.OS !== "android") return;
-  const wallet = useAppStore.getState().wallet?.address;
-  if (!wallet || (await cachedInvite(wallet))) return;
+  const { wallet: w, username } = useAppStore.getState();
+  const wallet = w?.address;
+  if (!wallet) return;
+  if (await cachedInvite(wallet)) {
+    // The invite card shows the name sent when the link was made; a later username change never
+    // reached it (owner's card still read an old name, 2026-11-30). Re-send when it differs.
+    const sent = await AsyncStorage.getItem(AK_NAME + wallet).catch(() => null);
+    if (username && sent !== username) await getMyReferral({ canPrompt: false }).catch(() => null);
+    return;
+  }
   try {
     const tried = Number(await AsyncStorage.getItem(AK_TRIED + wallet));
     if (tried && Date.now() - tried < RETRY_MS) return;
