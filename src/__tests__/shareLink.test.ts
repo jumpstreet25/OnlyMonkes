@@ -1,5 +1,5 @@
-const mockWallet = { address: "Wallet111" as string | undefined };
-jest.mock("@/store/appStore", () => ({ useAppStore: { getState: () => ({ wallet: mockWallet.address ? mockWallet : null }) } }));
+const mockWallet = { address: "Wallet111" as string | undefined, username: undefined as string | undefined };
+jest.mock("@/store/appStore", () => ({ useAppStore: { getState: () => ({ wallet: mockWallet.address ? mockWallet : null, username: mockWallet.username }) } }));
 const mockGetMyReferral = jest.fn();
 jest.mock("@/lib/referrals", () => ({
   getMyReferral: (...a: unknown[]) => mockGetMyReferral(...a),
@@ -15,6 +15,7 @@ describe("share links", () => {
     await AsyncStorage.clear();
     mockGetMyReferral.mockReset();
     mockWallet.address = "Wallet111";
+    mockWallet.username = undefined;
   });
 
   it("appends the link once, on its own line", () => {
@@ -57,5 +58,18 @@ describe("share links", () => {
     await rememberShareLink("Wallet111", "https://onlymonkes.app/r/ABCDEF");
     await prepareShareLink();
     expect(mockGetMyReferral).not.toHaveBeenCalled();
+  });
+
+  it("re-sends the username when it changed since the invite was made", async () => {
+    Object.defineProperty(Platform, "OS", { get: () => "android", configurable: true });
+    await rememberShareLink("Wallet111", "https://onlymonkes.app/r/ABCDEF");
+    await AsyncStorage.setItem("om_share_name:Wallet111", "oldname");
+    mockWallet.username = "Jump.skr";
+    mockGetMyReferral.mockResolvedValue({ url: "https://onlymonkes.app/r/ABCDEF" });
+    await prepareShareLink();
+    expect(mockGetMyReferral).toHaveBeenCalledWith({ canPrompt: false });
+    await AsyncStorage.setItem("om_share_name:Wallet111", "Jump.skr");
+    await prepareShareLink();
+    expect(mockGetMyReferral).toHaveBeenCalledTimes(1);
   });
 });
