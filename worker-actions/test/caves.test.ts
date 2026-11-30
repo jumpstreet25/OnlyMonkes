@@ -9,7 +9,7 @@ jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn(async ()
 jest.mock("../src/referrals", () => ({ cleanName: (s: unknown) => String(s ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 16) }));
 jest.mock("../src/shareCard", () => ({ monkeImageForNumber: (n: number) => (Number.isInteger(n) && n >= 1 && n <= 9999 ? "x" : null) }));
 
-import { __test, board, handleCaves, isoWeek, runProblem, replayFor, CAVES_VERSION, REPLAY_MAX_CHARS } from "../src/caves";
+import { __test, board, handleCaves, isoWeek, runProblem, replayFor, ALL_TIME, CAVES_VERSION, REPLAY_MAX_CHARS } from "../src/caves";
 
 if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
 
@@ -106,7 +106,7 @@ describe("submit", () => {
     expect(await (await __test.submit(env, run({ timeMs: 50_000 }), T + 40_000)).json()).toMatchObject({ improved: true, best: 50_000, rank: 1 });
     const other = await (await __test.submit(env, run({ proof: { kind: "holder", token: "other" }, timeMs: 55_000, n: 99999, name: "<b>x</b>" }), T)).json();
     expect(other).toMatchObject({ rank: 2, top: [{ name: "Jump.skr", n: 8982, t: 50_000 }, { name: "bxb", n: null, t: 55_000 }] });
-    const b = await board(env, isoWeek(T));
+    const b = await board(env);
     expect(b[1]).toEqual([{ name: "Jump.skr", n: 8982, t: 50_000 }, { name: "bxb", n: null, t: 55_000 }]);
     expect(b[2]).toEqual([]);
     expect([...env.COMMUNITY_DATA.m.keys()].join()).not.toContain(HOLDER);
@@ -117,7 +117,36 @@ describe("submit", () => {
     const week = isoWeek(T);
     env.COMMUNITY_DATA.m.set(`caves:top:${week}:c2`, JSON.stringify([{ id: "old", t: 14_000, n: 1, name: "old map", at: T }]));
     expect(await (await __test.submit(env, run({ cave: 2, timeMs: 95_000 }), T)).json()).toMatchObject({ improved: true, rank: 1 });
-    expect((await board(env, week))[2]).toEqual([{ name: "Jump.skr", n: 8982, t: 95_000 }]);
+    expect((await board(env))[2]).toEqual([{ name: "Jump.skr", n: 8982, t: 95_000 }]);
+  });
+});
+
+describe("all-time board (2026-11-30)", () => {
+  test("first touch folds in the stored weekly boards: each holder's best, replay copied", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const now = T + 10 * 86_400_000;
+    const thisWk = isoWeek(now), lastWk = isoWeek(now - 7 * 86_400_000);
+    const m = env.COMMUNITY_DATA.m;
+    m.set(`caves:top:${lastWk}:c1`, JSON.stringify([{ id: "a", t: 40_000, n: 1, name: "fast", at: 1, rp: true }, { id: "b", t: 70_000, n: 2, name: "slow", at: 2 }]));
+    m.set(`caves:top:${thisWk}:c1`, JSON.stringify([{ id: "b", t: 65_000, n: 2, name: "slow", at: 3 }, { id: "a", t: 45_000, n: 1, name: "fast", at: 4 }]));
+    m.set(`caves:rp:${lastWk}:c1:a`, "REPLAY-A");
+    expect((await board(env))[1]).toEqual([{ name: "fast", n: 1, t: 40_000, rp: true }, { name: "slow", n: 2, t: 65_000 }]);
+    expect(m.get(`caves:rp:${ALL_TIME}:c1:a`)).toBe("REPLAY-A");
+    // a seeded holder's slower run doesn't overwrite their all-time best
+    m.set(`caves:top:${lastWk}:c1`, JSON.stringify([])); // seeding runs once
+    expect((await board(env))[1][0].t).toBe(40_000);
+  });
+  test("a slower run than your seeded best is not an improvement", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const first = await (await __test.submit(env, run({ timeMs: 50_000 }), T)).json();
+    expect(first).toMatchObject({ improved: true, best: 50_000 });
+    env.COMMUNITY_DATA.m.delete(`caves:wk:${ALL_TIME}:c1:${(first.top as unknown[]).length ? [...env.COMMUNITY_DATA.m.keys()].find((k: string) => k.startsWith(`caves:wk:${ALL_TIME}:c1:`))!.split(":").pop() : ""}`);
+    expect(await (await __test.submit(env, run({ timeMs: 70_000 }), T + 20_000)).json()).toMatchObject({ improved: false, best: 50_000 });
+  });
+  test("a run in a later week still counts against the same all-time board", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    await __test.submit(env, run({ timeMs: 50_000 }), T);
+    expect(await (await __test.submit(env, run({ timeMs: 60_000 }), T + 30 * 86_400_000)).json()).toMatchObject({ improved: false, best: 50_000, week: ALL_TIME });
   });
 });
 
@@ -176,7 +205,7 @@ describe("replays (2026-11-23)", () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
     const out = await (await __test.submit(env, run({ replay: rp() }), T)).json();
     expect(out.top[0]).toMatchObject({ t: 60_000, rp: true });
-    const week = isoWeek(T);
+    const week = "all";
     const get = (q: string) => handleCaves(new Request(`https://onlymonkes.app/api/caves/replay?${q}`), env, "/api/caves/replay");
     const res = await get(`week=${week}&cave=1&rank=1`);
     expect(res.status).toBe(200);
