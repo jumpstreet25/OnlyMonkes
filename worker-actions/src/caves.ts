@@ -1,5 +1,6 @@
 /**
- * MonkeCaves weekly speed-run board (2026-11-07). The game (onlymonkes.app/viewer/caves)
+ * MonkeCaves speed-run board (2026-11-07; ALL-TIME since 2026-11-30, owner: "the levels are not
+ * changing, we only add caves and polish them" — a rebuilt cave still gets a fresh slot via EDITION). The game (onlymonkes.app/viewer/caves)
  * posts each cleared cave to its host; the app (phone: Device Integrity key, web: holder
  * token, same proofs as referrals.ts) sends it here. Best time per holder per cave per
  * ISO week.
@@ -197,6 +198,44 @@ async function readTop(env: Env, week: string, cave: number): Promise<TopRow[]> 
   try { return JSON.parse((await env.COMMUNITY_DATA.get(topKey(week, cave))) ?? "[]") as TopRow[]; } catch { return []; }
 }
 
+/** The all-time board's period key (stored in place of an ISO week; never expires). */
+export const ALL_TIME = "all";
+const SEED_WEEKS = 6;
+const WEEK_MS = 7 * 86_400_000;
+const PERIOD_RE = /^(\d{4}-W\d{2}|all)$/;
+
+/**
+ * First touch of a cave's all-time board: fold in the weekly boards still stored (≤5 weeks), each
+ * holder's best kept, replays copied, so the move to all-time drops nobody's time.
+ */
+async function ensureAllTime(env: Env, cave: number, now = Date.now()): Promise<TopRow[]> {
+  const kv = env.COMMUNITY_DATA;
+  const raw = await kv.get(topKey(ALL_TIME, cave));
+  if (raw != null) { try { return JSON.parse(raw) as TopRow[]; } catch { return []; } }
+  const best = new Map<string, TopRow & { wk: string }>();
+  for (let i = 0; i < SEED_WEEKS; i++) {
+    const wk = isoWeek(now - i * WEEK_MS);
+    for (const r of await readTop(env, wk, cave)) {
+      const cur = best.get(r.id);
+      if (!cur || r.t < cur.t) best.set(r.id, { ...r, wk });
+    }
+  }
+  const top: TopRow[] = [];
+  for (const { wk, ...r } of [...best.values()].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP)) {
+    let rp = r.rp;
+    if (rp) {
+      const replay = await kv.get(replayKey(wk, cave, r.id));
+      if (replay) await kv.put(replayKey(ALL_TIME, cave, r.id), replay); else rp = undefined;
+    }
+    const row: TopRow = { ...r, ...(rp ? { rp } : {}) };
+    if (!rp) delete row.rp;
+    await kv.put(`caves:wk:${ALL_TIME}:${caveSlot(cave)}:${r.id}`, JSON.stringify({ t: row.t, n: row.n, name: row.name, at: row.at, ...(row.rp ? { rp: true } : {}) }));
+    top.push(row);
+  }
+  await kv.put(topKey(ALL_TIME, cave), JSON.stringify(top));
+  return top;
+}
+
 async function submit(env: Env, body: any, now = Date.now()): Promise<Response> {
   const mode = env.CAVES_BOARD ?? "off";
   const bad = runProblem(body ?? {});
@@ -215,13 +254,14 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   await kv.put(lastKey, String(now), { expirationTtl: 60 });
 
   const cleared = await recordClear(kv, holder, body.cave as number, now);
-  const week = isoWeek(now);
-  const key = `caves:wk:${week}:${caveSlot(body.cave)}:${holder}`;
-  const prev = JSON.parse((await kv.get(key)) ?? "null") as Entry | null;
+  const week = ALL_TIME;
+  const cave = body.cave as number;
+  let top = await ensureAllTime(env, cave, now);
+  const key = `caves:wk:${week}:${caveSlot(cave)}:${holder}`;
+  const stored = JSON.parse((await kv.get(key)) ?? "null") as Entry | null;
+  const prev = stored ?? top.find((r) => r.id === holder) ?? null;
   const n = monkeImageForNumber(Number(body.n)) ? Number(body.n) : null;
   const t = Math.round(body.timeMs);
-  const cave = body.cave as number;
-  let top = await readTop(env, week, cave);
   const reply = (best: number, improved: boolean) => {
     const at = top.findIndex((r) => r.id === holder);
     return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, bananas: cleared.bananas, today: cleared.today, cap: DAILY_BANANAS });
@@ -229,18 +269,18 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   if (prev && prev.t <= t) return reply(prev.t, false);
   const replay = replayFor(body);
   const entry: Entry = { t, n, name: cleanName(body.name), at: now, ...(replay ? { rp: true as const } : {}) };
-  // Weeks expire on their own after ~5 weeks. The replay goes first so a board row never points at a missing one.
-  if (replay) await kv.put(replayKey(week, cave, holder), replay, { expirationTtl: 35 * 86_400 });
-  await kv.put(key, JSON.stringify(entry), { expirationTtl: 35 * 86_400 });
+  // All-time: no expiry. The replay goes first so a board row never points at a missing one.
+  if (replay) await kv.put(replayKey(week, cave, holder), replay);
+  await kv.put(key, JSON.stringify(entry));
   // Two holders improving in the same instant can drop one from the top list until their next run.
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
-  await kv.put(topKey(week, cave), JSON.stringify(top), { expirationTtl: 35 * 86_400 });
+  await kv.put(topKey(week, cave), JSON.stringify(top));
   return reply(t, true);
 }
 
-export async function board(env: Env, week: string): Promise<Record<number, ReturnType<typeof shown>[]>> {
+export async function board(env: Env, week: string = ALL_TIME): Promise<Record<number, ReturnType<typeof shown>[]>> {
   const out: Record<number, ReturnType<typeof shown>[]> = {};
-  for (const cave of Object.keys(MIN_MS).map(Number)) out[cave] = (await readTop(env, week, cave)).map(shown);
+  for (const cave of Object.keys(MIN_MS).map(Number)) out[cave] = (week === ALL_TIME ? await ensureAllTime(env, cave) : await readTop(env, week, cave)).map(shown);
   return out;
 }
 
@@ -259,7 +299,7 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
     // Testers see the board in their run replies; the public board waits for "on".
     if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
     const q = new URL(request.url).searchParams.get("week") ?? "";
-    const week = /^\d{4}-W\d{2}$/.test(q) ? q : isoWeek(Date.now());
+    const week = PERIOD_RE.test(q) ? q : ALL_TIME; // default: all-time (old weeks stay readable while stored)
     return new Response(JSON.stringify({ week, caves: await board(env, week) }), {
       headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
     });
@@ -268,7 +308,7 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
     if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
     const q = new URL(request.url).searchParams;
     const week = q.get("week") ?? "", cave = Number(q.get("cave")), rank = Number(q.get("rank") ?? "1");
-    if (!/^\d{4}-W\d{2}$/.test(week) || !MIN_MS[cave] || !Number.isInteger(rank) || rank < 1 || rank > TOP) return json({ error: "bad request" }, 400);
+    if (!PERIOD_RE.test(week) || !MIN_MS[cave] || !Number.isInteger(rank) || rank < 1 || rank > TOP) return json({ error: "bad request" }, 400);
     const row = (await readTop(env, week, cave))[rank - 1];
     const replay = row?.rp ? await env.COMMUNITY_DATA.get(replayKey(week, cave, row.id)) : null;
     if (!replay) return json({ error: "no replay" }, 404);
