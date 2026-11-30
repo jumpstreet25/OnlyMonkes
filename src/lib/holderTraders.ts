@@ -16,3 +16,23 @@ export function fmtHold(s: number): string {
   if (s >= 3600) return `${(s / 3600).toFixed(1)}h`;
   return `${Math.max(1, Math.round(s / 60))}m`;
 }
+
+/** A community trader row as the Leaderboard needs it (structural slice of topTraders.TopTrader). */
+export type CommunityLike = { rank: number; winRatePct: number; weeklyGainPct: number };
+export type MergedTrader<C extends CommunityLike> =
+  | { kind: "community"; pct: number; win: number; t: C }
+  | { kind: "holder"; pct: number; win: number; h: HolderTrader };
+
+/**
+ * One Traders list (owner 2026-11-30): community traders (avg % per closed trade this week) and
+ * on-chain holder traders (median % per closed coin) together, best first, ties to the higher win
+ * rate. Bot-like holder wallets go last.
+ */
+export function mergeTraders<C extends CommunityLike>(community: C[], holders: HolderTrader[]): MergedTrader<C>[] {
+  const rows: MergedTrader<C>[] = [
+    ...community.map((t) => ({ kind: "community" as const, pct: t.weeklyGainPct, win: t.winRatePct < 0 ? 0 : t.winRatePct / 100, t })),
+    ...holders.map((h) => ({ kind: "holder" as const, pct: h.medianPnlPct, win: h.winRate, h })),
+  ];
+  const botLast = (r: MergedTrader<C>) => (r.kind === "holder" && r.h.bot ? 1 : 0);
+  return rows.sort((a, b) => botLast(a) - botLast(b) || b.pct - a.pct || b.win - a.win);
+}
