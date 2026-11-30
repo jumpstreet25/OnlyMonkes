@@ -1,4 +1,4 @@
-import { cleanRows, fmtCave, fmtRace, raceDay, utcDay } from "@/lib/gameBoards";
+import { cleanRows, fmtCave, fmtRace, raceDay, utcDay, prevRaceDay } from "@/lib/gameBoards";
 
 describe("game boards", () => {
   test("times read like each game shows them", () => {
@@ -19,4 +19,13 @@ describe("game boards", () => {
     expect(raceDay(new Date(2026, 11, 25, 12))).toBe("2026-12-25");
   });
   test("UTC day", () => expect(utcDay(new Date("2026-11-13T23:30:00-05:00"))).toBe("2026-11-14"));
+});
+
+describe("prevRaceDay (MonkeKart 48 h)", () => {
+  it("steps back one day, across months, never before the first board", () => {
+    expect(prevRaceDay("2026-12-01")).toBe("2026-11-30");
+    expect(prevRaceDay("2027-01-01")).toBe("2026-12-31");
+    expect(prevRaceDay("2026-11-15")).toBeNull();
+    expect(prevRaceDay("bad")).toBeNull();
+  });
 });
