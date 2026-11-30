@@ -30,7 +30,6 @@ import { triggerProfileRebroadcast } from '../src/hooks/useXmtp';
 import { useAppStore, loadPersistedPrefs } from '../src/store/appStore';
 import { useEntitlementSync } from '../src/hooks/useEntitlementSync';
 import { useUpdatePrompt } from '../src/hooks/useUpdatePrompt';
-import { UpdateAvailableModal } from '../src/components/UpdateAvailableModal';
 import { getEquippedStyles, type ShopState } from '../src/lib/bananaShop';
 import { applyThemeFromShop } from '../src/lib/shopTheme';
 import { clearLegacyKeys, startNftOwnershipGuard } from '../src/lib/session';
@@ -65,9 +64,9 @@ export default function RootLayout() {
   useEffect(() => {
     if (raspError) captureError(raspError, { where: 'freerasp:start', code: (raspError as { code?: string }).code });
   }, [raspError]);
-  // In-app "Update ready" prompt — lets a downloaded OTA be applied with a
-  // tap instead of requiring a force-close + reopen. See useUpdatePrompt.ts.
-  const { visible: updatePromptVisible, applyUpdate, dismiss: dismissUpdatePrompt } = useUpdatePrompt();
+  // Downloads OTAs found on foreground resume; they switch on at the next cold open (never an
+  // in-place reload — that crashes, see useUpdatePrompt.ts).
+  useUpdatePrompt();
   // Data Oracle Phase 1 — re-verifies SagaMonkes ownership periodically (app-foreground,
   // TTL'd) instead of only once at login. No-ops until a wallet is connected.
   useEntitlementSync();
@@ -295,7 +294,6 @@ export default function RootLayout() {
           <TradeCloseSharePrompt />
           <OtaUpdateIndicator />
           <GlassAlertRoot />
-          <UpdateAvailableModal visible={updatePromptVisible} onUpdate={applyUpdate} onDismiss={dismissUpdatePrompt} />
           <AppLockGate />
         </GestureHandlerRootView>
       </SafeAreaProvider>

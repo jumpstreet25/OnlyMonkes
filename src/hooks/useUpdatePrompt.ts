@@ -11,15 +11,18 @@
  * ready-to-launch update) as a dismissible in-app prompt instead of
  * silently waiting for the user to eventually kill and reopen the app.
  */
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useCallback } from "react";
 import { AppState } from "react-native";
 import * as Updates from "expo-updates";
 
 const FOREGROUND_CHECK_MIN_INTERVAL_MS = 20 * 60 * 1000; // 20 min
 
-export function useUpdatePrompt(): { visible: boolean; applyUpdate: () => void; dismiss: () => void } {
-  const { isUpdatePending, downloadedUpdate } = Updates.useUpdates();
-  const [dismissedUpdateId, setDismissedUpdateId] = useState<string | undefined>(undefined);
+/**
+ * 2026-11-30: download only. The "Update ready — Update Now" prompt called Updates.reloadAsync(),
+ * which crashes the 3.0 binary (Skia re-install, Sentry ONLYMONKES-V). A downloaded update now
+ * switches on at the next cold open; OtaUpdateIndicator shows one toast saying so.
+ */
+export function useUpdatePrompt(): void {
   const lastCheckRef = useRef(0);
 
   const runCheck = useCallback(async () => {
@@ -44,15 +47,4 @@ export function useUpdatePrompt(): { visible: boolean; applyUpdate: () => void; 
     return () => sub.remove();
   }, [runCheck]);
 
-  const applyUpdate = useCallback(() => {
-    Updates.reloadAsync().catch(() => {});
-  }, []);
-
-  const dismiss = useCallback(() => {
-    setDismissedUpdateId(downloadedUpdate?.updateId);
-  }, [downloadedUpdate?.updateId]);
-
-  const visible = isUpdatePending && !!downloadedUpdate?.updateId && downloadedUpdate.updateId !== dismissedUpdateId;
-
-  return { visible, applyUpdate, dismiss };
 }

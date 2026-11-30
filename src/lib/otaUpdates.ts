@@ -10,20 +10,11 @@
  * one-time thing unrelated to normal update checking and doesn't belong
  * inside a component that re-runs its effects on every mount.
  */
-import * as Updates from 'expo-updates';
 
 /** Call once on app launch, before anything else touches the OTA cache. */
 export async function clearStaleOtaCacheIfNeeded() {
-  if (__DEV__) return; // skip in dev mode
-
-  // Force clear stale OTA cache from old runtimeVersion on first v3.1 launch
-  try {
-    const AsyncStorage = (await import('@react-native-async-storage/async-storage')).default;
-    const cleared = await AsyncStorage.getItem('ota_cache_cleared_v3.1');
-    if (!cleared) {
-      await AsyncStorage.setItem('ota_cache_cleared_v3.1', '1');
-      console.log('[OTA] First launch on 3.1 — reloading from embedded bundle');
-      await Updates.reloadAsync();
-    }
-  } catch { /* continue normally */ }
+  // 2026-11-30: no longer reloads. Updates.reloadAsync() re-creates the JS runtime and Skia's
+  // re-install crashes the app (Sentry ONLYMONKES-V); expo-updates already refuses an update built
+  // for another runtimeVersion, so the one-time "reload from the embedded bundle" isn't needed.
+  return;
 }

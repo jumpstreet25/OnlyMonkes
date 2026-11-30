@@ -1220,5 +1220,8 @@
   },
   "chat": {
     "viaBridge": "🔁 other app"
+  },
+  "update": {
+    "readyNextOpen": "Update downloaded. It switches on next time you open OnlyMonkes."
   }
 }
