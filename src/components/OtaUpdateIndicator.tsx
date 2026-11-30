@@ -1,31 +1,23 @@
 /**
- * OtaUpdateIndicator — branded, non-blocking OTA download progress toast.
- * Mounted at root alongside the other app-wide popups.
+ * OtaUpdateIndicator — checks for and downloads OTA updates quietly (no UI while downloading).
  *
- * 2026-09-02: REMOVED the silent auto-reload-on-pending behavior this
- * component used to own. Real on-device report: OTA updates were
- * "crashing instead of showing a pop-up." Root cause found — this
- * component's own useEffect called Updates.reloadAsync() the INSTANT a
- * download finished, with zero delay and zero confirmation, while
- * app/_layout.tsx *also* mounts <UpdateAvailableModal /> (via
- * useUpdatePrompt) watching the exact same isUpdatePending state to show
- * a proper "Update ready — Update Now / Later" glass prompt. Both fired
- * off the same state change; this component's instant, unconditional
- * reload always won the race, tearing down the JS context before the
- * modal could ever render — which reads as an unannounced crash, not an
- * update prompt. This component now only checks/fetches the update and
- * shows the download-progress toast; UpdateAvailableModal exclusively
- * owns calling reloadAsync(), only on an explicit user tap.
+ * 2026-11-30 (owner: progress bar, then "Update now", then the app crashed): the in-place restart
+ * (Updates.reloadAsync) re-creates the JS runtime, and Skia's re-install crashes the 3.0 binary
+ * (Sentry ONLYMONKES-V, SIGSEGV in RNSkManager::installBindings, right after the reload). So the
+ * app never restarts itself: expo-updates launches a downloaded update on the next cold open, and
+ * one short toast says so. Before this, the 2026-09-02 version showed a download bar here and
+ * UpdateAvailableModal offered "Update Now" (reloadAsync).
  */
 
-import React, { useEffect, useRef } from 'react';
-import { View, Text, StyleSheet, Image } from 'react-native';
+import { useEffect, useRef } from 'react';
 import * as Updates from 'expo-updates';
-import { THEME, FONTS } from '@/lib/constants';
+import { toast } from 'sonner-native';
+import i18n from '@/lib/i18n';
 
 export function OtaUpdateIndicator() {
-  const { isChecking, isDownloading, isUpdatePending, isUpdateAvailable, downloadProgress, checkError, downloadError } = Updates.useUpdates();
+  const { isDownloading, isUpdatePending, isUpdateAvailable, downloadedUpdate, checkError, downloadError } = Updates.useUpdates();
   const fetchTriggered = useRef(false);
+  const toldAbout = useRef<string | undefined>(undefined);
 
   // Explicit check on mount — don't just trust the silent native ON_LOAD
   // check. Being explicit here is what makes isChecking/checkError/
@@ -48,71 +40,18 @@ export function OtaUpdateIndicator() {
     });
   }, [isUpdateAvailable, isDownloading, isUpdatePending]);
 
-  // 2026-09-02: no longer auto-reloads here — <UpdateAvailableModal />
-  // (app/_layout.tsx, via useUpdatePrompt) owns the actual reloadAsync()
-  // call, gated on an explicit user tap. See file header for why.
+  // Downloaded: it switches on at the next cold open. Say so once per update; never reload here.
   useEffect(() => {
-    if (isUpdatePending) console.log('[OTA] Update downloaded — pending user confirmation via UpdateAvailableModal');
-  }, [isUpdatePending]);
+    const id = downloadedUpdate?.updateId;
+    if (!isUpdatePending || !id || toldAbout.current === id) return;
+    toldAbout.current = id;
+    toast(i18n.t('update.readyNextOpen'));
+  }, [isUpdatePending, downloadedUpdate?.updateId]);
 
   useEffect(() => {
     if (checkError) console.log('[OTA] checkError:', checkError.message);
     if (downloadError) console.log('[OTA] downloadError:', downloadError.message);
   }, [checkError, downloadError]);
 
-  if (!isDownloading) return null;
-
-  const pct = Math.round((downloadProgress ?? 0) * 100);
-
-  return (
-    <View style={styles.toast} pointerEvents="none">
-      <Image source={require('../../assets/watermark.png')} style={styles.watermark} resizeMode="contain" />
-      <View style={styles.textCol}>
-        <Text style={styles.title}>Updating OnlyMonkes…</Text>
-        <View style={styles.trackWrap}>
-          <View style={styles.track}>
-            <View style={[styles.fill, { width: `${Math.max(4, pct)}%` }]} />
-          </View>
-          <Text style={styles.pct}>{pct}%</Text>
-        </View>
-      </View>
-    </View>
-  );
+  return null;
 }
-
-const styles = StyleSheet.create({
-  toast: {
-    position: 'absolute',
-    top: 56,
-    left: 16,
-    right: 16,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 14,
-    backgroundColor: 'rgba(12, 12, 22, 0.92)',
-    borderWidth: 1,
-    borderColor: 'rgba(248, 248, 255, 0.10)',
-    zIndex: 9999,
-    elevation: 12,
-  },
-  watermark: { width: 26, height: 26, opacity: 0.85 },
-  textCol: { flex: 1, gap: 4 },
-  title: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.text },
-  trackWrap: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  track: {
-    flex: 1,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: 'rgba(255,255,255,0.10)',
-    overflow: 'hidden',
-  },
-  fill: {
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: THEME.accent,
-  },
-  pct: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textFaint, width: 32, textAlign: 'right' },
-});
