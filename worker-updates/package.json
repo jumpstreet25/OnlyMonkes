@@ -4,6 +4,6 @@
   "scripts": { "deploy": "wrangler deploy" },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20260804.1",
-    "wrangler": "^4.155.0"
+    "wrangler": "^4.170.0"
   }
 }
