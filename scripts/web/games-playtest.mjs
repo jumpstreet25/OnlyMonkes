@@ -4,7 +4,7 @@
 //   node scripts/web/games-playtest.mjs            (CHROMIUM=/path/to/chrome to pick a browser)
 //
 // 1. Builds public/viewer into a temp folder with build-games.mjs and serves it locally.
-// 2. MonkeCaves: the autopilot (caves-auto.js) clears all five caves (fast-forwarded), then each
+// 2. MonkeCaves: the autopilot (caves-auto.js) clears every cave (fast-forwarded), then each
 //    run is replayed in a fresh page and must reach the exit again — any drift (the sim no longer reproduces its own inputs tick for tick)
 //    fails, since leaderboard replays depend on it. The second page also shows each weapon
 //    type once, so a broken sprite or effect throws here.
@@ -17,6 +17,7 @@ import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require("playwright-core");
@@ -75,7 +76,11 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
     return -1;
   }, { done: done.toString(), maxTicks });
   const runs = {};
-  for (let cave = 1; cave <= 5; cave++) {
+  // CAVES=5,6 plays only those (a local shortcut); CI plays them all.
+  const { LEVELS } = await import(pathToFileURL(path.join(ROOT, "public/viewer/caves-levels.js")).href);
+  const only = (process.env.CAVES || "").split(",").map(Number).filter(Boolean);
+  for (let cave = 1; cave <= LEVELS.length; cave++) {
+    if (only.length && !only.includes(cave)) continue;
     const run = await open(`/viewer/caves.html?debug=1&auto&n=8982&cave=${cave}`, true);
     await until(run.page, () => !!window.__caves, 15000);
     await run.page.waitForTimeout(800);

@@ -16,6 +16,7 @@ Map letters (caves.js): # rock  C chart wall  B crate  S secret wall  D exit  d 
   Y banana tree  F torch (both block)  M glowing mushroom
   1 2 3 blue/pink/gold badge  7 8 9 blue/pink/gold door
   J jeet  G rug goblin  X boss  c cookie  n notification bat  a pop-up ad  K gatekeeper  E algorithm eye
+  A autoplay video  N notification hub  L like bomb   (caves 5–9, 2026-12-02)
   R Jungle Royale spawn point (arenas only)
 Jungle caves also carry `floor` rows (g grass, m mud, w water, s stone) and `ceil` rows
 (o open sky) so clearings are sunlit and tunnels are dark.
@@ -33,8 +34,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "public/viewer/caves-levels.js"
 OUT_ARENAS = ROOT / "public/viewer/caves-arenas.js"
-FLOORISH = set(".PRbhHqQIMJGXcnaKE123")
-THINGS = "bhHqQIMJGXcnaKE123"
+FLOORISH = set(".PRbhHqQIMJGXcnaKEANL123")
+THINGS = "bhHqQIMJGXcnaKEANL123"
+FOE_CH = "JGXcnaKEANL"
 DOOR_OF = {"7": "1", "8": "2", "9": "3"}
 
 
@@ -123,6 +125,24 @@ class Cave:
                 self.ht[j][i] = round(frm + (to - frm) * k / n) if n else to
         return self
 
+    def scatter(self, x, y, w, h, spec, quiet=None):
+        """Place things on free floor inside a rectangle, seeded: spec like "J3 c4 q2 h1".
+        Never within 2 cells of a door (nothing blocks or camps a doorway) and, for enemies, never within
+        `quiet` = (px, py, r) of a spot that should stay calm (the start)."""
+        near_door = lambda i, j: any(self.g[jj][ii] in "d789D" for jj in range(max(0, j - 2), min(self.h, j + 3)) for ii in range(max(0, i - 2), min(self.w, i + 3)))
+        cells = [(i, j) for j in range(y, y + h) for i in range(x, x + w)
+                 if 0 < i < self.w - 1 and 0 < j < self.h - 1 and self.g[j][i] == "." and not near_door(i, j)]
+        self.rng.shuffle(cells)
+        for item in spec.split():
+            ch, k = item[0], int(item[1:] or 1)
+            for _ in range(k):
+                for at, (i, j) in enumerate(cells):
+                    if ch in FOE_CH and quiet and math.dist((i, j), quiet[:2]) < quiet[2]: continue
+                    self.g[j][i] = ch; cells.pop(at); break
+                else:
+                    raise AssertionError(f"{self.name}: no room for {ch} in {(x, y, w, h)}")
+        return self
+
     def put(self, ch, *cells):
         for x, y in cells:
             self.g[y][x] = ch
@@ -193,7 +213,7 @@ class Cave:
         for x, y in find("Y") + find("F") + find("M"):
             assert any(rows[y + dy][x + dx] in FLOORISH for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))), f"{self.name}: decor at {(x, y)} is buried in rock"
         count = lambda s: sum(r.count(ch) for r in rows for ch in s)
-        return {"enemies": count("JGXcnaKE"), "health": count("hH"), "ammo": count("q") * 10 + count("Q") * 40,
+        return {"enemies": count(FOE_CH), "health": count("hH"), "ammo": count("q") * 10 + count("Q") * 40,
                 "bananas": count("b"), "idols": count("I"), "secrets": count("S"), "floor": len(floor)}
 
     def level(self):
@@ -646,8 +666,400 @@ def walled_garden():
     return c
 
 
+def the_feed():
+    """Cave 5: The Feed, the inside of the infinite scroll. Out of the garden and into the
+    content mine: walls of posts that keep sliding up, trending walls, ring lights. Like Bombs
+    debut here (shoot them early, ideally next to their friends).
+
+    Flow: the sign-up screen (quiet) → the Timeline (hub: one long scrolling hall, both
+    coloured gates in view) → west, the comment section (threads of wall to wind through),
+    blue badge at the top → the blue gate opens the For You page, pink badge in the
+    Algorithm's Pick behind it → the pink gate opens Trending, gold badge in the Viral room
+    → back down the Timeline, the gold gate opens Log Out and the exit. Six secrets, each a
+    post with a banana sticker."""
+    c = Cave("THE FEED", 60, 60, theme="feed", par=300, seed=61)
+    c.face = 0  # start looking east, at the door to the Timeline
+
+    # 1. Sign-up screen: quiet, one way on.
+    c.room(4, 49, 10, 7, floor="j")
+    c.room(1, 51, 2, 3, floor="j").put("S", (3, 52))                         # secret 1: terms you skipped
+    c.hall([(14, 52), (19, 52)], width=1, floor="j").put("d", (16, 52))
+
+    # 2. The Timeline (hub): one long hall, the walls scroll up forever.
+    c.room(20, 30, 8, 26, wall="V", floor="v", sky=True)
+    c.put("T", (21, 35), (26, 35), (21, 45), (26, 45))
+    c.room(29, 34, 3, 3, floor="v").put("S", (28, 35))                       # secret 2: a deleted post
+
+    # 3. West: the comment section, threads of wall to wind through; blue badge at the top.
+    c.hall([(14, 38), (19, 38)], width=1, floor="j").put("d", (16, 38))
+    c.room(3, 28, 11, 18, floor="v")
+    c.put("#", *[(x, 32) for x in range(5, 12)], *[(x, 37) for x in range(3, 10)], *[(x, 42) for x in range(6, 14)])
+    c.room(3, 47, 4, 3, floor="v").put("S", (5, 46))                         # secret 3: below the fold
+
+    # 4. Behind the blue gate (north): the For You page; the Algorithm's Pick behind it.
+    c.hall([(23, 23), (23, 29)], width=1, floor="j").put("7", (23, 27))
+    c.room(16, 10, 16, 13, floor="j", sky=True)
+    c.put("Z", *[(x, 15) for x in range(19, 23)], *[(x, 15) for x in range(25, 29)], *[(x, 19) for x in range(19, 23)], *[(x, 19) for x in range(25, 29)])
+    c.room(11, 14, 4, 3, floor="j").put("S", (15, 15))                       # secret 4: not interested
+    c.hall([(24, 8), (24, 9)], width=1, floor="j").put("d", (24, 9))
+    c.room(20, 3, 8, 5, wall="T", floor="v")
+
+    # 5. Behind the pink gate (east): Trending, the Viral room below it.
+    c.hall([(32, 16), (37, 16)], width=1, floor="j").put("8", (34, 16))
+    c.room(38, 8, 18, 16, wall="T", floor="v", sky=True)
+    c.put("B", (43, 12), (44, 12), (43, 13), (50, 19), (51, 19), (51, 18))
+    c.room(44, 4, 4, 3, floor="v").put("S", (45, 7))                         # secret 5: a shadowbanned post
+    c.hall([(49, 24), (49, 25)], width=1, floor="j").put("d", (49, 25))
+    c.room(45, 26, 9, 6, floor="j")
+
+    # 6. Behind the gold gate (east of the Timeline): Log Out, and the exit.
+    c.hall([(28, 48), (35, 48)], width=1, floor="j").put("9", (31, 48))
+    c.room(36, 40, 20, 16, wall="V", floor="j", sky=True)
+    c.put("Z", *[(x, 47) for x in range(39, 47)], *[(x, 47) for x in range(49, 54)])
+    c.room(57, 46, 2, 3, floor="j").put("S", (56, 47))                       # secret 6: the account you forgot
+    c.put("D", (46, 56))
+
+    # Start: a battery, a banana, quiet. Ring lights, phone poles, piles of likes.
+    c.put("P", (8, 52)).put("q", (10, 50)).put("b", (6, 54))
+    c.put("F", (4, 49), (13, 55), (20, 30), (27, 30), (20, 55), (27, 55), (3, 28), (13, 45), (16, 10), (31, 22),
+          (38, 8), (55, 23), (36, 40), (55, 55), (45, 26))
+    c.put("Y", (31, 10), (16, 22), (20, 3), (27, 7), (55, 8), (38, 23), (36, 55), (55, 40))
+    c.put("M", (9, 55), (24, 40), (8, 30), (24, 12), (47, 15), (50, 30), (44, 50), (52, 42))
+    # Secrets: idols, Seeker phones, big health.
+    c.put("I", (1, 52)).put("Q", (2, 53))
+    c.put("I", (30, 35)).put("H", (31, 36))
+    c.put("I", (4, 48)).put("Q", (5, 49))
+    c.put("I", (12, 15)).put("H", (13, 16))
+    c.put("I", (45, 5)).put("Q", (46, 6))
+    c.put("I", (57, 47)).put("H", (58, 48))
+    # Badges.
+    c.put("1", (8, 29)).put("2", (24, 4)).put("3", (49, 30))
+    # Hand-placed: the Eyes in far corners (never on a doorway), a Gatekeeper in the open.
+    c.put("E", (54, 9)).put("K", (50, 51))
+    # Timeline: the first Like Bombs, in the open where they can be shot early.
+    c.scatter(20, 30, 8, 26, "L3 J3 c4 n1 q6 h3 b2", quiet=(20, 52, 6))
+    c.scatter(3, 28, 11, 18, "J4 G1 c5 n2 L1 q8 h3 b2")
+    c.scatter(16, 10, 16, 13, "L3 J3 a1 c4 G1 q8 h3 b2")
+    c.scatter(20, 3, 8, 5, "J2 a1 q2 h2")
+    c.scatter(38, 8, 18, 16, "L3 J4 c5 n2 a1 G1 q10 h3 Q1 b2")
+    c.scatter(45, 26, 9, 6, "L2 c3 J1 h2 q4")
+    c.scatter(36, 40, 20, 16, "L2 J4 c4 a1 n2 G1 q10 h4 H1 Q1 b2")
+    # Heights: the For You page a step up, Trending's stage, Log Out sunk a step.
+    c.lift(17, 11, 14, 11, 2)
+    c.lift(42, 11, 10, 9, 2)
+    c.lift(36, 48, 20, 8, -2)
+    return c
+
+
+def ad_factory():
+    """Cave 6: the Ad Factory, where Big Tech stamps out the pop-ups. Riveted steel, presses,
+    conveyor belts, billboards under a smoggy sky. The Autoplay Video debuts: it fires a fan
+    of ▶ and, killed, cuts to an ad break.
+
+    Flow: the loading bay (quiet) → the Assembly Hall (hub, conveyors, presses) → west, the
+    Stamping Room, blue badge → the blue gate opens the Billboard Yard, pink badge in Quality
+    Control off its west end → the pink gate opens the Molten Line, gold badge at its foot →
+    back through the hall, the gold gate opens Shipping and the exit. Six secrets, each a
+    steel plate with a banana sticker."""
+    c = Cave("AD FACTORY", 60, 60, theme="factory", par=330, seed=71)
+    c.face = 270  # start looking north, up to the hall
+
+    # 1. Loading bay.
+    c.room(26, 52, 8, 5, floor="h")
+    c.room(35, 54, 2, 2, floor="h").put("S", (34, 54))                      # secret 1: returns bin
+    c.hall([(30, 46), (30, 51)], width=1, floor="h").put("d", (30, 49))
+
+    # 2. Assembly Hall (hub): two conveyor lines, presses in the corners, hazard rails.
+    c.room(18, 30, 24, 16, floor="h")
+    c.room(20, 34, 20, 2, floor="a").room(20, 40, 20, 2, floor="a")
+    c.put("T", (19, 32), (40, 32), (19, 43), (40, 43))
+    c.put("Z", *[(x, 37) for x in range(24, 28)], *[(x, 37) for x in range(32, 36)])
+    c.room(43, 31, 2, 3, floor="h").put("S", (42, 32))                      # secret 2: the foreman's stash
+
+    # 3. West: the Stamping Room, press pillars; blue badge.
+    c.hall([(12, 38), (17, 38)], width=1, floor="q").put("d", (15, 38))
+    c.room(3, 28, 9, 18, wall="T", floor="q")
+    c.put("T", (6, 32), (8, 32), (6, 36), (8, 36), (6, 41), (8, 41))
+    c.room(3, 47, 3, 3, floor="q").put("S", (4, 46))                        # secret 3: misprints
+
+    # 4. Behind the blue gate (north): the Billboard Yard, Quality Control off its west end.
+    c.hall([(30, 23), (30, 29)], width=1, floor="h").put("7", (30, 26))
+    c.room(14, 8, 32, 15, wall="V", floor="h", sky=True)
+    c.put("B", (20, 11), (21, 11), (20, 12), (38, 18), (39, 18), (39, 17), (29, 15), (30, 15))
+    c.room(26, 4, 4, 3, floor="h").put("S", (27, 7))                        # secret 4: behind the billboard
+    c.hall([(11, 12), (13, 12)], width=1, floor="q").put("d", (12, 12))
+    c.room(3, 6, 8, 10, floor="q")
+
+    # 5. Behind the pink gate (east): the Molten Line, slurry pouring down its east wall.
+    c.hall([(46, 15), (50, 15)], width=1, floor="q").put("8", (48, 15))
+    c.room(51, 4, 7, 24, floor="q")
+    c.put("W", *[(58, y) for y in range(6, 26) if y % 4])
+    c.room(48, 22, 2, 3, floor="q").put("S", (50, 23))                      # secret 5: the cooling tank
+
+    # 6. Behind the gold gate (east of the hall): Shipping, and the exit.
+    c.hall([(42, 40), (47, 40)], width=1, floor="h").put("9", (44, 40))
+    c.room(48, 34, 10, 22, floor="h")
+    c.put("B", (51, 39), (52, 39), (51, 40), (55, 48), (55, 49), (54, 49))
+    c.room(45, 50, 2, 3, floor="h").put("S", (47, 51))                      # secret 6: lost parcels
+    c.put("D", (58, 50))
+
+    c.put("P", (30, 55)).put("q", (28, 53)).put("b", (32, 53))
+    c.put("F", (26, 52), (33, 52), (18, 30), (41, 30), (18, 45), (41, 45), (3, 28), (11, 45), (14, 8), (45, 8),
+          (14, 22), (45, 22), (3, 6), (51, 4), (51, 27), (48, 34), (57, 34), (48, 55))
+    c.put("Y", (22, 31), (37, 31), (22, 44), (37, 44), (10, 29), (16, 20), (44, 10), (57, 5), (49, 45), (3, 15))
+    c.put("M", (27, 55), (25, 38), (34, 38), (5, 44), (24, 21), (36, 9), (8, 8), (53, 12), (50, 53))
+    c.put("I", (35, 54)).put("Q", (36, 55))
+    c.put("I", (43, 31)).put("H", (44, 33))
+    c.put("I", (3, 48)).put("Q", (5, 49))
+    c.put("I", (27, 5)).put("H", (29, 4))
+    c.put("I", (48, 23)).put("Q", (49, 24))
+    c.put("I", (45, 51)).put("H", (46, 52))
+    c.put("1", (4, 30)).put("2", (5, 8)).put("3", (54, 26))
+    # Autoplay Videos at the far end of each big room; Eyes in far corners.
+    c.put("A", (30, 31), (16, 9), (44, 21), (53, 5), (56, 54)).put("E", (57, 55)).put("K", (52, 44))
+    c.scatter(18, 30, 24, 16, "J4 c4 a1 G1 q8 h3 b2", quiet=(30, 46, 6))
+    c.scatter(3, 28, 9, 18, "J4 c5 L2 n2 G1 q8 h3 b2")
+    c.scatter(14, 8, 32, 15, "J5 a1 c4 L3 n2 G1 q10 h4 Q1 b2")
+    c.scatter(3, 6, 8, 10, "J2 c3 a1 h2 q4")
+    c.scatter(51, 4, 7, 24, "J3 c3 L3 n2 q8 h3 b1")
+    c.scatter(48, 34, 10, 22, "J4 c4 L3 a1 n2 G1 q10 h4 H1 Q1 b2")
+    # Heights: the conveyor lines on a raised deck, a sunken stamping floor, the yard's loading ramp.
+    c.lift(20, 33, 20, 10, 2)
+    c.lift(4, 29, 7, 16, -2)
+    c.lift(51, 17, 7, 11, -2)
+    return c
+
+
+def notification_center():
+    """Cave 7: the Notification Center, where every ping in the world is sent from. Bells,
+    badges, red dots. The Notification Hub debuts: a bell on a bracket that hatches bats
+    until you break it.
+
+    Flow: the lock screen (quiet) → the Inbox (hub, open, bells on the walls) → south,
+    Unread, blue badge → the blue gate opens the Bell Tower, pink badge at its foot → the
+    pink gate drops into Do Not Disturb (it isn't), gold badge → the gold gate opens Mute All
+    and the exit. Six secrets."""
+    c = Cave("NOTIFICATION CENTER", 60, 60, theme="feed", par=330, seed=79)
+    c.face = 0
+
+    # 1. Lock screen.
+    c.room(3, 3, 8, 6, floor="j")
+    c.room(3, 10, 3, 2, floor="j").put("S", (4, 9))                         # secret 1: silent mode
+    c.hall([(11, 6), (16, 6)], width=1, floor="j").put("d", (13, 6))
+
+    # 2. The Inbox (hub).
+    c.room(17, 2, 26, 14, floor="v", sky=True)
+    c.put("T", (21, 5), (38, 5), (21, 12), (38, 12))
+    c.put("Z", *[(x, 9) for x in range(26, 34) if x not in (29, 30)])
+    c.room(36, 17, 3, 2, floor="v").put("S", (37, 16))                      # secret 2: archived
+
+    # 3. South: Unread, blue badge.
+    c.hall([(21, 16), (21, 19)], width=1, floor="j").put("d", (21, 17))
+    c.room(14, 20, 14, 14, floor="v")
+    c.put("#", *[(x, 26) for x in range(14, 22)], *[(x, 28) for x in range(20, 28)])
+    c.room(10, 25, 3, 3, floor="v").put("S", (13, 25))                      # secret 3: marked as read
+
+    # 4. Behind the blue gate (east): the Bell Tower.
+    c.hall([(43, 8), (47, 8)], width=1, floor="j").put("7", (45, 8))
+    c.room(48, 3, 9, 30, wall="T", floor="j", sky=True)
+    c.put("T", (50, 10), (54, 10), (50, 18), (54, 18), (50, 25), (54, 25))
+    c.room(58, 10, 1, 3, floor="j").put("S", (57, 11))                      # secret 4: the bell rope
+
+    # 5. Behind the pink gate (west of the tower's foot): Do Not Disturb.
+    c.hall([(40, 30), (47, 30)], width=1, floor="j").put("8", (44, 30))
+    c.room(30, 24, 10, 14, floor="j")
+    c.put("B", (33, 28), (34, 28), (33, 29), (36, 33), (37, 33))
+    c.room(41, 34, 2, 3, floor="j").put("S", (40, 35))                      # secret 5: snoozed
+
+    # 6. Behind the gold gate (south): Mute All, a long way round to the exit.
+    c.hall([(35, 38), (35, 43)], width=1, floor="j").put("9", (35, 40))
+    c.room(20, 44, 30, 12, wall="V", floor="v", sky=True)
+    c.put("V", *[(x, 49) for x in range(20, 47)])
+    c.room(51, 48, 3, 3, floor="v").put("S", (50, 49))                      # secret 6: unsubscribe
+    c.put("D", (35, 56))
+
+    c.put("P", (5, 5)).put("q", (8, 7)).put("b", (9, 4))
+    c.put("F", (3, 3), (10, 8), (17, 2), (42, 2), (17, 15), (42, 15), (14, 20), (27, 33), (48, 3), (56, 3),
+          (48, 32), (56, 32), (30, 24), (39, 37), (20, 44), (49, 44), (20, 55), (49, 55))
+    c.put("Y", (25, 3), (34, 14), (15, 32), (52, 14), (52, 29), (31, 36), (26, 50), (44, 54))
+    c.put("M", (6, 4), (30, 6), (24, 22), (52, 6), (35, 26), (28, 46), (40, 53))
+    c.put("I", (3, 11)).put("Q", (5, 10))
+    c.put("I", (36, 17)).put("H", (38, 18))
+    c.put("I", (10, 26)).put("Q", (11, 27))
+    c.put("I", (58, 10)).put("H", (58, 12))
+    c.put("I", (41, 34)).put("Q", (42, 36))
+    c.put("I", (52, 49)).put("H", (53, 50))
+    c.put("1", (16, 31)).put("2", (52, 31)).put("3", (31, 25))
+    # Notification Hubs against the walls, the first one high in the Inbox.
+    c.put("N", (41, 3), (15, 21), (26, 32), (56, 16), (48, 22), (30, 24), (30, 37), (21, 45), (49, 55))
+    c.put("A", (52, 6), (47, 46)).put("K", (30, 52)).put("E", (21, 55))
+    c.scatter(17, 2, 26, 14, "J4 c5 n1 a1 L2 G1 q10 h3 b2", quiet=(16, 6, 7))
+    c.scatter(14, 20, 14, 14, "J3 c4 L2 a1 q8 h3 b2")
+    c.scatter(48, 3, 9, 30, "J3 c4 L3 a1 G1 q10 h4 Q1 b2")
+    c.scatter(30, 24, 10, 14, "J2 c3 L2 q6 h3 b1")
+    c.scatter(20, 44, 30, 12, "J4 c5 L3 a1 n1 G1 q12 h4 H1 Q1 b2")
+    # Heights: the Inbox's raised middle, Unread down a step, the tower climbing south.
+    c.lift(23, 4, 14, 10, 2)
+    c.lift(14, 27, 14, 7, -2)
+    c.ramp(48, 4, 9, 2, 0, 2, along="y").lift(48, 6, 9, 19, 2).ramp(48, 25, 9, 2, 2, 0, along="y")
+    return c
+
+
+def the_cloud():
+    """Cave 8: The Cloud, Big Tech's servers above the weather, your data on islands linked by
+    glass bridges. Everything you've met so far, together, with a long fall of daylight
+    under your feet.
+
+    Flow: the landing deck (quiet) → the Main Deck (hub, open sky) → the west bridge to
+    Storage, blue badge → the blue gate opens Sync (server rows), the bridge west of it goes
+    to Backup with the pink badge → the pink gate opens Cold Storage, gold badge → back to
+    the deck, the gold gate opens the Edge and the exit. Six secrets."""
+    c = Cave("THE CLOUD", 60, 60, theme="cloud", par=360, seed=83)
+    c.face = 270
+
+    # 1. Landing deck.
+    c.room(26, 50, 8, 7, floor="n", sky=True)
+    c.room(35, 53, 2, 3, floor="n").put("S", (34, 54))                      # secret 1: the drone pad
+    c.hall([(30, 44), (30, 49)], width=1, floor="i").put("d", (30, 47))
+
+    # 2. The Main Deck (hub).
+    c.room(20, 30, 20, 14, floor="n", sky=True)
+    c.put("T", (23, 33), (36, 33), (23, 40), (36, 40))
+
+    # 3. West bridge: Storage, blue badge.
+    c.hall([(10, 36), (19, 36)], width=2, floor="i", sky=True)
+    c.room(2, 28, 8, 16, floor="i")
+    c.put("T", (4, 32), (7, 32), (4, 39), (7, 39))
+    c.room(2, 45, 3, 3, floor="i").put("S", (3, 44))                        # secret 2: a forgotten folder
+
+    # 4. Behind the blue gate (north): Sync, server rows; the bridge west to Backup.
+    c.hall([(30, 23), (30, 29)], width=1, floor="i").put("7", (30, 26))
+    c.room(18, 10, 24, 13, floor="r")
+    c.put("T", *[(x, y) for y in (13, 19) for x in list(range(20, 28)) + list(range(32, 40))])
+    c.room(28, 6, 4, 3, floor="r").put("S", (29, 9))                        # secret 3: the duplicate
+    c.hall([(10, 16), (17, 16)], width=2, floor="i", sky=True)
+    c.room(2, 8, 8, 14, floor="i")
+    c.room(11, 9, 3, 3, floor="i").put("S", (10, 10))                       # secret 4: the old phone backup
+
+    # 5. Behind the pink gate (east): Cold Storage.
+    c.hall([(42, 16), (47, 16)], width=1, floor="i").put("8", (44, 16))
+    c.room(48, 4, 10, 22, floor="i")
+    c.put("T", (51, 9), (54, 9), (51, 14), (54, 14), (51, 19), (54, 19))
+    c.room(44, 5, 3, 3, floor="i").put("S", (47, 6))                        # secret 5: frozen account
+
+    # 6. Behind the gold gate (east of the deck): the Edge, and the exit.
+    c.hall([(40, 38), (46, 38)], width=1, floor="i").put("9", (43, 38))
+    c.room(47, 32, 11, 24, floor="n", sky=True)
+    c.put("T", (50, 40), (54, 40), (50, 47), (54, 47))
+    c.room(44, 48, 2, 3, floor="n").put("S", (46, 49))                      # secret 6: offline mode
+    c.put("D", (52, 56))
+
+    c.put("P", (30, 54)).put("q", (28, 52)).put("b", (32, 52))
+    c.put("F", (26, 50), (33, 50), (20, 30), (39, 30), (20, 43), (39, 43), (2, 28), (9, 43), (18, 10), (41, 10),
+          (18, 22), (41, 22), (2, 8), (9, 21), (48, 4), (57, 25), (47, 32), (57, 32), (47, 55))
+    c.put("Y", (28, 31), (31, 42), (5, 28), (24, 16), (36, 16), (5, 21), (57, 4), (57, 55))
+    c.put("M", (26, 36), (33, 36), (8, 36), (30, 11), (6, 12), (52, 24), (52, 34), (49, 52))
+    c.put("I", (35, 53)).put("Q", (36, 55))
+    c.put("I", (2, 46)).put("H", (4, 47))
+    c.put("I", (29, 7)).put("Q", (30, 6))
+    c.put("I", (12, 10)).put("H", (13, 11))
+    c.put("I", (44, 6)).put("Q", (45, 7))
+    c.put("I", (44, 49)).put("H", (45, 50))
+    c.put("1", (3, 29)).put("2", (3, 9)).put("3", (57, 5))
+    c.put("A", (30, 31), (8, 20), (52, 50)).put("N", (2, 43), (18, 21), (48, 25), (47, 55))
+    c.put("E", (41, 10), (57, 25)).put("K", (52, 44))
+    c.scatter(20, 30, 20, 14, "J3 c4 L3 a1 n1 q8 h3 b2", quiet=(30, 44, 6))
+    c.scatter(2, 28, 8, 16, "J3 c4 L2 a1 G1 q8 h3 b2")
+    c.scatter(18, 10, 24, 13, "J3 c5 L3 a1 n1 G1 q10 h3 Q1 b2")
+    c.scatter(2, 8, 8, 14, "J2 c3 L2 a1 q6 h2 b1")
+    c.scatter(48, 4, 10, 22, "J3 c4 L3 n1 q8 h3 b1")
+    c.scatter(47, 32, 11, 24, "J4 c5 L3 a1 n1 G1 q12 h4 H1 Q1 b2")
+    # Heights: the glass bridges dip a step, Sync on a raised floor, the Edge drops away south.
+    c.lift(11, 36, 8, 2, -2).lift(11, 16, 6, 2, -2)
+    c.lift(18, 10, 24, 13, 2)
+    c.ramp(47, 44, 11, 3, 0, -2, along="y").lift(47, 47, 11, 9, -2)
+    return c
+
+
+def the_basement():
+    """Cave 9: the Basement, service level B9 under Big Tech HQ. Boilers, pipes, server
+    closets, a loading dock and the service elevator up to the tower. The last gauntlet:
+    every enemy you've met, in the dark.
+
+    Flow: the storm drain (quiet) → the Boiler Room (hub) → west, the Pipe Maze, blue badge at
+    the top → the blue gate opens the Server Closet Row, pink badge in the Security Office
+    north of it → the pink gate opens Loading Dock B, gold badge → back to the boilers, the
+    gold gate opens the Service Elevator. Six secrets."""
+    c = Cave("THE BASEMENT", 60, 60, theme="factory", par=390, seed=89)
+    c.face = 0
+
+    # 1. Storm drain.
+    c.room(3, 50, 9, 7, floor="h")
+    c.room(4, 46, 3, 3, floor="h").put("S", (5, 49))                        # secret 1: the rat run
+    c.hall([(12, 53), (15, 53)], width=1, floor="h").put("d", (13, 53))
+
+    # 2. The Boiler Room (hub).
+    c.room(16, 36, 22, 18, floor="h")
+    c.put("T", (20, 40), (33, 40), (20, 49), (33, 49))
+    c.put("Z", *[(x, 44) for x in range(22, 26)], *[(x, 45) for x in range(28, 32)])
+    c.room(26, 55, 3, 2, floor="h").put("S", (27, 54))                      # secret 2: under the grate
+
+    # 3. West: the Pipe Maze, blue badge at the top.
+    c.hall([(13, 40), (15, 40)], width=1, floor="q").put("d", (14, 40))
+    c.room(3, 22, 10, 22, floor="q")
+    c.put("Z", *[(x, 26) for x in range(3, 11)], *[(x, 31) for x in range(5, 13)], *[(x, 36) for x in range(3, 11)])
+    c.room(5, 18, 3, 3, floor="q").put("S", (6, 21))                        # secret 3: the valve room
+
+    # 4. Behind the blue gate (north): the Server Closet Row; the Security Office above it.
+    c.hall([(27, 29), (27, 35)], width=1, floor="h").put("7", (27, 32))
+    c.room(16, 14, 24, 15, floor="q")
+    c.put("T", *[(x, y) for y in (18, 24) for x in list(range(18, 26)) + list(range(30, 38))])
+    c.hall([(25, 11), (25, 13)], width=1, floor="h").put("d", (25, 12))
+    c.room(20, 3, 12, 8, floor="h")
+    c.room(33, 5, 2, 3, floor="h").put("S", (32, 6))                        # secret 4: the guard's locker
+
+    # 5. Behind the pink gate (east): Loading Dock B.
+    c.hall([(40, 20), (45, 20)], width=1, floor="h").put("8", (42, 20))
+    c.room(46, 4, 12, 26, floor="h")
+    c.put("B", (49, 8), (50, 8), (49, 9), (54, 15), (55, 15), (55, 16), (49, 23), (50, 23))
+    c.room(42, 6, 3, 3, floor="h").put("S", (45, 7))                        # secret 5: a pallet of phones
+
+    # 6. Behind the gold gate (east of the boilers): the Service Elevator up to HQ.
+    c.hall([(38, 46), (44, 46)], width=1, floor="h").put("9", (41, 46))
+    c.room(45, 36, 13, 20, floor="q")
+    c.put("W", *[(x, 56) for x in range(46, 57) if x != 51])
+    c.room(42, 50, 2, 3, floor="q").put("S", (44, 51))                      # secret 6: the maintenance hatch
+    c.put("D", (51, 56))
+
+    c.put("P", (6, 53)).put("q", (9, 51)).put("b", (4, 55))
+    c.put("F", (3, 50), (11, 56), (16, 36), (37, 36), (16, 51), (37, 53), (3, 43), (12, 22), (16, 14), (39, 14),
+          (16, 28), (39, 28), (20, 3), (31, 10), (46, 4), (57, 29), (45, 36), (57, 55))
+    c.put("Y", (24, 37), (29, 52), (11, 42), (17, 22), (38, 21), (28, 4), (52, 4), (46, 29), (57, 45), (45, 55))
+    c.put("M", (8, 51), (27, 41), (7, 40), (27, 16), (24, 8), (52, 26), (50, 40))
+    c.put("I", (4, 47)).put("Q", (6, 46))
+    c.put("I", (26, 55)).put("H", (28, 56))
+    c.put("I", (5, 19)).put("Q", (7, 20))
+    c.put("I", (33, 5)).put("H", (34, 7))
+    c.put("I", (42, 7)).put("Q", (44, 8))
+    c.put("I", (42, 51)).put("H", (43, 52))
+    c.put("1", (4, 23)).put("2", (30, 4)).put("3", (57, 28))
+    c.put("A", (36, 37), (17, 15), (52, 5), (56, 54)).put("N", (37, 52), (12, 23), (57, 4), (45, 42))
+    c.put("E", (39, 15), (57, 37)).put("K", (28, 21), (52, 10), (51, 44))
+    c.scatter(16, 36, 22, 18, "J5 c5 L3 a1 n1 G1 q10 h3 b2", quiet=(15, 53, 7))
+    c.scatter(3, 22, 10, 22, "J4 c6 L3 n2 G1 q10 h4 b2")
+    c.scatter(16, 14, 24, 15, "J4 c5 L3 a1 n1 G1 q10 h3 Q1 b2")
+    c.scatter(20, 3, 12, 8, "J3 a1 L2 c2 h3 q4")
+    c.scatter(46, 4, 12, 26, "J3 c5 L4 a1 n1 G2 q12 h4 H1 Q1 b2")
+    c.scatter(45, 36, 13, 20, "J5 c5 L4 a1 n1 G1 q12 h4 H1 Q1 b2")
+    # Heights: a sunken boiler pit, the server row up on a raised floor, the dock's ramp down.
+    c.lift(22, 41, 10, 7, -2)
+    c.lift(16, 14, 24, 15, 2)
+    c.ramp(46, 4, 12, 3, 0, -2, along="y").lift(46, 7, 12, 23, -2)
+    return c
+
+
 def big_tech_hq():
-    """Cave 5: Big Tech HQ, the tower itself. The finale: the Banana Phone waits on the roof.
+    """Cave 10 (cave 5 until caves 5–9 were added, 2026-12-02): Big Tech HQ, the tower itself. The finale: the Banana Phone waits on the roof.
 
     Flow: the street (night sky) → a revolving door into the marble Lobby (hub, glass atrium,
     ad screens, Gatekeepers at security) → west, the open-plan office (cubicle rows, jeets at
@@ -659,7 +1071,7 @@ def big_tech_hq():
     each a glass panel with a banana sticker."""
     c = Cave("BIG TECH HQ", 60, 60, boss="phone", theme="hq", par=330, seed=53)
     c.face = 270
-    c.extra = {"bossHp": 28, "bossArmour": 8, "bossMinions": True}
+    c.extra = {"bossHp": 28, "bossArmour": 8, "bossMinions": True, "rng": 4}  # rng: plays exactly as it did as cave 5
 
     # 1. The street, under the night sky; a revolving door into the lobby.
     c.room(25, 53, 10, 5, floor="u", sky=True)
@@ -767,7 +1179,7 @@ class Arena(Cave):
         find = lambda ch: [(i, j) for j, r in enumerate(rows) for i, c in enumerate(r) if c == ch]
         spawns = find("R")
         assert len(spawns) >= 6, f"{self.name}: need 6+ spawn points"
-        assert not any(c in r for r in rows for c in "PDdS789123JGXcnaKE"), f"{self.name}: arenas have no doors, secrets, badges or enemies"
+        assert not any(c in r for r in rows for c in "PDdS789123JGXcnaKEANL"), f"{self.name}: arenas have no doors, secrets, badges or enemies"
         seen, q = {spawns[0]}, deque([spawns[0]])
         while q:
             x, y = q.popleft()
@@ -820,7 +1232,8 @@ def png(rows, path, cs=8):
            "7": (60, 140, 255), "8": (233, 22, 113), "9": (255, 210, 63), ".": (24, 21, 30), "P": (255, 255, 255),
            "b": (255, 210, 63), "h": (240, 70, 80), "1": (60, 140, 255), "2": (233, 22, 113), "3": (255, 210, 63),
            "J": (46, 160, 80), "G": (150, 70, 210), "X": (255, 60, 60), "c": (206, 152, 84), "n": (255, 230, 120),
-           "a": (90, 140, 255), "K": (150, 150, 170), "E": (190, 110, 255), "R": (120, 255, 255)}
+           "a": (90, 140, 255), "K": (150, 150, 170), "E": (190, 110, 255), "R": (120, 255, 255),
+           "A": (40, 60, 200), "N": (255, 170, 0), "L": (255, 90, 150)}
     H, W = len(rows) * cs, len(rows[0]) * cs
     raw = bytearray()
     for j in range(H):
@@ -838,7 +1251,8 @@ def png(rows, path, cs=8):
 
 
 def main():
-    caves = [lost_temple(), paper_hands_alley(), data_center(), walled_garden(), big_tech_hq()]
+    caves = [lost_temple(), paper_hands_alley(), data_center(), walled_garden(),
+             the_feed(), ad_factory(), notification_center(), the_cloud(), the_basement(), big_tech_hq()]
     levels = []
     for c in caves:
         stats = c.check()

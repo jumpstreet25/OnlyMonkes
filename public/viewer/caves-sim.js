@@ -9,14 +9,16 @@ import { DECOR_LETTERS, DECOR_BLOCKS } from "./caves-world.js";
 import { GARDEN_DECOR_LETTERS } from "./caves-garden.js";
 import { HQ_DECOR_LETTERS } from "./caves-hq.js";
 import { TECH_DECOR_LETTERS } from "./caves-tech.js";
+import { FEED_DECOR_LETTERS } from "./caves-feed.js";
+import { FACTORY_DECOR_LETTERS } from "./caves-factory.js";
 
-export const CAVES_VERSION = 10; // 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
+export const CAVES_VERSION = 11; // 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
 export const DOOR_BADGE = { 7: 1, 8: 2, 9: 3 };
-export const BLOCKING_DECOR = new Set([...DECOR_BLOCKS, "cabinet", "pylon", "topiary", "lamppost", "plant", "pylon_hq"]);
-const DECOR_BY_THEME = { garden: GARDEN_DECOR_LETTERS, hq: HQ_DECOR_LETTERS, tech: TECH_DECOR_LETTERS };
+export const BLOCKING_DECOR = new Set([...DECOR_BLOCKS, "cabinet", "pylon", "topiary", "lamppost", "plant", "pylon_hq", "phonepole", "ringlight", "drum", "worklamp"]);
+const DECOR_BY_THEME = { garden: GARDEN_DECOR_LETTERS, hq: HQ_DECOR_LETTERS, tech: TECH_DECOR_LETTERS, cloud: TECH_DECOR_LETTERS, feed: FEED_DECOR_LETTERS, factory: FACTORY_DECOR_LETTERS };
 
 // ── Same-everywhere math ──
 const PI = Math.PI, HALF_PI = PI / 2, TWO_PI = PI * 2;
@@ -45,7 +47,7 @@ export const dhypot = (x, y) => Math.sqrt(x * x + y * y);
 
 // Hooks the page fills in (sound, the message line, rumble, clock for the face's glance).
 // Effect hooks (impact sparks, death bits, the hurt indicator) only draw; they never change the game.
-export const fx = { sfx() {}, say() {}, rumble() {}, now: () => 0, impact() {}, death() {}, hurt() {} };
+export const fx = { sfx() {}, say() {}, rumble() {}, now: () => 0, impact() {}, death() {}, hurt() {}, blast() {}, meet() {} };
 
 // ── State of the current cave ──
 export let cave = 0, MW = 0, MH = 0, secrets = 0, secretsFound = 0, boss = null, door = null;
@@ -90,8 +92,10 @@ export function tickDoors(dt) {
 }
 export const KEEPER_LOCK = 6;
 export const isFoe = (t) => t.kind === "jeet" || t.kind === "goblin" || t.kind === "bear" || t.kind === "phone" || !!FOES[t.kind];
-// Every cave hits a little harder than the one before (one difficulty for everyone).
-export const dmg = (n) => Math.round(n * (1 + 0.15 * cave));
+// Every cave hits a little harder than the one before (one difficulty for everyone): +15% a cave
+// up to cave 5; caves 6–10 get harder through what's in them, not bigger hits (Big Tech HQ, now
+// cave 10, hits exactly as hard as it did as cave 5).
+export const dmg = (n) => Math.round(n * (1 + 0.15 * Math.min(cave, 4)));
 // Walking into a secret wall slides it open.
 export function bump(x, y) {
   const w = wallAt(x, y), need = DOOR_BADGE[w];
@@ -147,7 +151,7 @@ export function movePlayer(fwd, side, dt) {
 
 export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
   const LEVEL = lv.rows, theme = lv.theme;
-  cave = ix; simMs = 0; t0 = 0; gseed = 9001 + ix * 7919; flowCell = -1;
+  cave = ix; simMs = 0; t0 = 0; gseed = 9001 + (lv.rng ?? ix) * 7919; flowCell = -1; // lv.rng: Big Tech HQ keeps the seed it had as cave 5
   MW = Math.max(...LEVEL.map((r) => r.length)); MH = LEVEL.length;
   const decorOf = DECOR_BY_THEME[theme] || DECOR_LETTERS;
   fh = new Float32Array(MW * MH);
@@ -260,12 +264,7 @@ export function simPlay(inp, dt = TICK) {
           for (let k = 0; k < 10; k++) { const a = k / 10 * Math.PI * 2; const bx = e.x + dcos(a) * 0.9, by = e.y + dsin(a) * 0.9; if (!wallAt(bx, by)) things.push({ kind: "banana", x: bx, y: by }); }
           fx.say("PERMISSIONLESS", "The Banana Phone is down. The exit is open.", 2000);
         }
-        if (e.hp <= 0) {
-          if (!e.summoned) p.kills++;
-          e.dieAt = simMs || 1; fx.sfx("die"); fx.death(e);
-          const r = grnd();
-          if (r < 0.4) things.push({ kind: "ammo", x: e.x, y: e.y }); else if (r < 0.7) things.push({ kind: "banana", x: e.x, y: e.y, dropped: true });
-        } else fx.sfx("hit");
+        if (e.hp <= 0) killFoe(e); else fx.sfx("hit");
       }
     }
     if (dead) { if (s.life > 0) fx.impact(s, onFoe); shots.splice(i, 1); }
@@ -279,10 +278,11 @@ export function simPlay(inp, dt = TICK) {
     e.los = d < 16 && lineOfSight(e.x, e.y, p.x, p.y);
     if (!e.seen && d < 9 && e.los) { e.seen = true; if (e.kind === "bat") fx.sfx("ping"); alertNear(e); }
     if (!e.seen) continue;
+    if (e.los && d < 12) fx.meet(e.kind);
     if (e.los || e.lastAt === undefined) spot(e); // woken by a hit or a summons: it knows where you are now
     e.dodgeT = Math.max(0, (e.dodgeT || 0) - dt); e.dodgeCool = Math.max(0, (e.dodgeCool || 0) - dt);
     // Out of sight and out of earshot: walk to where it last saw you, look around, give up.
-    if (!e.los && d > 1.5 && flowAt(e.x, e.y) > HEAR_STEPS && e.kind !== "eye" && e.kind !== "phone") {
+    if (!e.los && d > 1.5 && flowAt(e.x, e.y) > HEAR_STEPS && e.kind !== "eye" && e.kind !== "hub" && e.kind !== "phone") {
       const since = simMs - (e.lastAt ?? simMs);
       if (since > GIVE_UP_MS) { e.seen = false; e.lastAt = undefined; continue; }
       if (since > TRACK_MS) { searchMove(e, dt); continue; }
@@ -337,7 +337,7 @@ export function simPlay(inp, dt = TICK) {
   for (let i = spits.length - 1; i >= 0; i--) {
     const s = spits[i];
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
-    if (dhypot(s.x - p.x, s.y - p.y) < 0.35) { hurtPlayer(s.dmg ?? dmg(8), { x: s.x - s.vx, y: s.y - s.vy }, 0.25); if (!s.spr) p.slime = 1.4; spits.splice(i, 1); continue; }
+    if (dhypot(s.x - p.x, s.y - p.y) < 0.35) { hurtPlayer(s.dmg ?? dmg(8), { x: s.x - s.vx, y: s.y - s.vy, shot: s.spr || "slime" }, 0.25); if (!s.spr) p.slime = 1.4; spits.splice(i, 1); continue; }
     if (s.life <= 0 || wallAt(s.x, s.y)) spits.splice(i, 1);
   }
   // drop corpses after a moment
@@ -350,6 +350,17 @@ export function simPlay(inp, dt = TICK) {
     if (simMs > (p.lockedSaidUntil || 0)) { fx.say("LOCKED", boss.kind === "phone" ? "The Banana Phone holds the exit. Take it down." : "The bear holds the exit. Take it down.", 1600); p.lockedSaidUntil = simMs + 1600; }
   }
   return null;
+}
+
+// A foe the player killed (a shot, or a Like Bomb's pop): counts, drops something, and
+// the caves 5–9 enemies do their last trick.
+export function killFoe(e) {
+  if (!e.summoned) player.kills++;
+  e.dieAt = simMs || 1; fx.sfx("die"); fx.death(e);
+  const r = grnd();
+  if (r < 0.4) things.push({ kind: "ammo", x: e.x, y: e.y }); else if (r < 0.7) things.push({ kind: "banana", x: e.x, y: e.y, dropped: true });
+  if (e.kind === "video") adBreak(e);
+  else if (e.kind === "heart") heartPop(e, true);
 }
 
 // Open cells within `depth` steps of (sx, sy) through floor and open doors.
@@ -469,7 +480,7 @@ export function move(e, mx, my) {
 }
 export function bite(e, f) { hurtPlayer(dmg(f.hit), e); e.cool = f.cool; }
 export function foeAI(e, dx, dy, d, dt) {
-  const f = FOES[e.kind], sp = f.speed * dt, [ux, uy] = e.kind === "eye" ? [dx / d, dy / d] : chase(e, dx, dy, d);
+  const f = FOES[e.kind], sp = f.speed * dt, [ux, uy] = e.kind === "eye" || e.kind === "hub" ? [dx / d, dy / d] : chase(e, dx, dy, d);
   if (e.kind === "cookie") {
     // Swarms straight at you and nibbles.
     if (d > 0.45) move(e, ux * sp, uy * sp);
@@ -500,6 +511,59 @@ export function foeAI(e, dx, dy, d, dt) {
       const t = d / 3.2 * 0.5, ax = dx + (player.vx || 0) * t, ay = dy + (player.vy || 0) * t, an = dhypot(ax, ay) || 1;
       e.cool = f.cool; fx.sfx("beam"); spits.push({ x: e.x, y: e.y, vx: ax / an * 3.2, vy: ay / an * 3.2, life: 5, dmg: dmg(f.hit), spr: "beam" });
     }
+  } else if (e.kind === "video") {
+    // Hangs back further than an ad and fires a fan of ▶ with gaps to step into.
+    const sees = e.los, want = d > 7.5 ? 1 : d < 4.5 ? -0.7 : 0, side = dsin(e.phase * 0.2);
+    move(e, (ux * want - uy * side) * sp, (uy * want + ux * side) * sp);
+    if (sees && d < f.range && e.cool <= 0) {
+      e.cool = f.cool; fx.sfx("play");
+      for (let k = 0; k < f.fan; k++) {
+        const a = (k - (f.fan - 1) / 2) * 0.24, c = dcos(a), s2 = dsin(a), vx = (dx / d * c - dy / d * s2) * 4.2, vy = (dy / d * c + dx / d * s2) * 4.2;
+        spits.push({ x: e.x, y: e.y, vx, vy, life: 3, dmg: dmg(f.hit), spr: "play" });
+      }
+    }
+  } else if (e.kind === "hub") {
+    // Hatches a bat every few seconds while it can see you (or you're close), two of its own at a time.
+    if ((e.los || d < 7) && d < f.range && e.cool <= 0) {
+      e.cool = f.cool;
+      let alive = 0;
+      for (const t of things) if (t.parent === e && t.hp > 0 && !t.dieAt) alive++;
+      if (alive < f.brood) {
+        const a = grnd() * TWO_PI, bx = e.x + dcos(a) * 0.8, by = e.y + dsin(a) * 0.8;
+        if (!solidAt(bx, by)) { things.push({ kind: "bat", x: bx, y: by, hp: FOES.bat.hp, cool: 1, seen: true, phase: grnd() * 6, face: a, summoned: true, parent: e }); fx.sfx("ping"); e.flash = 0.15; }
+      }
+    }
+  } else if (e.kind === "heart") {
+    // Rushes in; close up it lights its fuse, slows down, and pops.
+    if (!e.lit && d < f.arm) { e.lit = simMs || 1; fx.sfx("fuse"); }
+    if (e.lit) {
+      if (d > 0.4) move(e, ux * sp * 0.4, uy * sp * 0.4);
+      if (simMs - e.lit >= f.fuse * 1000) { e.hp = 0; e.dieAt = simMs || 1; totals.foes--; heartPop(e, false); }
+    } else if (d > 0.4) move(e, ux * sp, uy * sp);
+  }
+}
+
+// Two pop-up ads where the Autoplay Video died: one hit skips each (they don't count as kills).
+function adBreak(e) {
+  for (const k of [-1, 1]) {
+    const bx = e.x + k * 0.6, by = e.y + k * 0.35;
+    if (solidAt(bx, by)) continue;
+    things.push({ kind: "ad", x: bx, y: by, hp: 1, cool: 1.5, seen: true, phase: grnd() * 6, face: 0, summoned: true });
+  }
+  fx.say("AD BREAK", "Skip ad: one hit each", 900);
+}
+// A Like Bomb going off: hurts you if you're close, and every other enemy in the blast
+// (shot down = your kill; popped on its own = nobody's, and it leaves the kill count).
+function heartPop(e, shot) {
+  const f = FOES.heart, p = player;
+  fx.sfx("boom"); fx.blast(e, f.blast);
+  const pd = dhypot(p.x - e.x, p.y - e.y);
+  if (pd < f.blast && lineOfSight(e.x, e.y, p.x, p.y)) hurtPlayer(dmg(pd < f.blast * 0.6 ? f.hit : f.hit / 2), e, 0.4);
+  for (const o of things) {
+    if (o === e || !isFoe(o) || o.hp <= 0 || o.dieAt || o.kind === "phone") continue;
+    if (dhypot(o.x - e.x, o.y - e.y) >= f.blast || !lineOfSight(e.x, e.y, o.x, o.y)) continue;
+    o.hp -= 2; o.flash = 0.12; o.seen = true;
+    if (o.hp <= 0) { if (shot) killFoe(o); else { o.dieAt = simMs || 1; if (!o.summoned) totals.foes--; fx.sfx("die"); fx.death(o); } }
   }
 }
 
