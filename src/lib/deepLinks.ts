@@ -19,6 +19,7 @@ const OPEN: Record<string, string> = {
   poll: '/live-poll',
   'live-poll': '/live-poll',
   treasury: '/treasury',
+  trading: '/trading',
   settings: '/settings',
   about: '/about',
 };

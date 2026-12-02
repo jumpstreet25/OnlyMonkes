@@ -679,6 +679,11 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                 />
                 <GridButton
                   iconName="portfolio"
+                  label={t("menuDrawer.trading")}
+                  onPress={() => { onClose(); openFromMenu('/trading'); }}
+                />
+                <GridButton
+                  iconName="portfolio"
                   label={t("menuDrawer.portfolio")}
                   onPress={() => { onClose(); openFromMenu('/portfolio' as any); }}
                 />

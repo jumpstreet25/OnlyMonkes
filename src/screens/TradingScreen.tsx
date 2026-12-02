@@ -28,6 +28,9 @@ import {
 import { useTradingPrefs, type TradingTab } from "@/lib/trading/prefs";
 import { botCommand, botDmRoute, sendBotCommand } from "@/lib/trading/botActions";
 import { useTradesStore } from "@/store/tradesStore";
+import { useAppStore } from "@/store/appStore";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import AutonoMonkeSetupWizard from "@/components/AutonoMonkeSetupWizard";
 import type { OpenTrade, ClosedTrade } from "@/lib/positions";
 
 const REFRESH_MS = 60_000;
@@ -46,6 +49,14 @@ export default function TradingScreen() {
   const [chart, setChart] = useState("");
   const [settings, setSettings] = useState(false);
   const inflight = useRef(false);
+  const [wizard, setWizard] = useState(false);
+  const automonkeStatus = useAppStore((s) => s.automonkeStatus);
+  const [enrolledLocal, setEnrolledLocal] = useState(false);
+  useEffect(() => {
+    AsyncStorage.getItem("automonke_enrolled").then((v) => setEnrolledLocal(v === "1")).catch(() => {});
+  }, [wizard]);
+  const enrolled = automonkeStatus ? automonkeStatus.enrolled : enrolledLocal;
+  const paused = !!automonkeStatus?.enrolled && !automonkeStatus.active;
 
   const load = useCallback(async (opts: { canPrompt?: boolean; pull?: boolean } = {}) => {
     if (inflight.current) return;
@@ -128,6 +139,24 @@ export default function TradingScreen() {
               label={prefs.recordWindow === "d7" ? t("trading.record.d7") : t("trading.record.d30")}
               onToggle={() => prefs.set({ recordWindow: prefs.recordWindow === "d7" ? "d30" : "d7" })}
             />
+            {BOT_DM_OK ? (
+              <Pressable
+                onPress={() => {
+                  if (!enrolled) { setWizard(true); return; }
+                  if (paused) { runBot("/autonomonke resume", false); return; }
+                  router.push(botDmRoute() as any);
+                }}
+                onLongPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); setWizard(true); }}
+                delayLongPress={400}
+                style={[styles.autoPill, enrolled && styles.autoPillOn]}
+                accessibilityRole="button"
+              >
+                <Text style={[styles.autoText, enrolled && { color: MONKE_BLUE }]}>
+                  {enrolled && !paused ? "✓ " : ""}AutonoMonke · {!enrolled ? t("trading.auto.off") : paused ? t("trading.auto.paused") : t("trading.auto.on")}
+                </Text>
+                <Text style={styles.autoHint}>{!enrolled ? t("trading.auto.setup") : paused ? t("trading.auto.resume") : t("trading.auto.manage")}</Text>
+              </Pressable>
+            ) : null}
             <SegTabs value={prefs.tab} items={tabs} onChange={(k) => prefs.set({ tab: k })} />
             {err && feed ? <Text style={styles.stale}>{err.error} · {t("trading.updated", { ago: fmtAge(feed.at) })}</Text> : null}
           </View>
@@ -182,6 +211,7 @@ export default function TradingScreen() {
       <TradeSheet signal={buying} onClose={() => setBuying(null)} />
       <TradingSettingsSheet visible={settings} onClose={() => setSettings(false)} />
       <ChartModal visible={!!chart} symbol={chart} onClose={() => setChart("")} />
+      {wizard ? <AutonoMonkeSetupWizard visible onClose={() => setWizard(false)} /> : null}
     </WorldScreenShell>
   );
 }
@@ -347,6 +377,10 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 32, gap: 10 },
   headerBtns: { flexDirection: "row", gap: 16, alignItems: "center" },
   headerIcon: { fontSize: 20, color: THEME.text },
+  autoPill: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 14, paddingVertical: 10, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "rgba(255,255,255,0.08)" },
+  autoPillOn: { borderColor: MONKE_BLUE + "66", backgroundColor: MONKE_BLUE + "14" },
+  autoText: { fontFamily: FONTS.bodySemi, fontSize: 13, color: THEME.text },
+  autoHint: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted },
   stale: { fontFamily: FONTS.mono, fontSize: 11, color: "#F59E0B" },
   sizeRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   sizeLabel: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, letterSpacing: 0.6 },
