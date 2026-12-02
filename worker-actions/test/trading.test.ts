@@ -41,3 +41,20 @@ describe("trading feed", () => {
     expect(parseFeed({ signals: [], record: { d7: { ...win, winRate: 9 } } })!.record.d7.winRate).toBe(1);
   });
 });
+
+describe("paper cards", () => {
+  test("keeps known paper fields, drops wallet addresses and junk", () => {
+    const f = parseFeed({
+      signals: [], record: { d7: win, d30: win, byBook: {} },
+      paper: [
+        { kind: "copy", symbol: "PHIL<b>", mint: MINT, ts: 5, open: false, resultPct: 5, monkeScore: 61, band: "watchlist",
+          walletLabels: ["#3", "7tLrAbc"], walletAddrs: ["7tLrAbc"], legs: [{ delayS: 10, pct: 5 }, { delayS: 30, pct: null }], buyUrl: "https://x" },
+        { kind: "rug", symbol: "X", mint: MINT, ts: 1, open: true },
+      ],
+      paperRecord: [{ kind: "copy", closed: 3, wins: 1, winRate: 0.333, avgPct: -2 }],
+    })!;
+    expect(f.paper).toHaveLength(1);
+    expect(f.paper![0]).toEqual({ id: `copy:${MINT}:5`, kind: "copy", symbol: "PHILb", mint: MINT, ts: 5, open: false, resultPct: 5, monkeScore: 61, band: "watchlist", walletLabels: ["#3"], legs: [{ delayS: 10, pct: 5 }, { delayS: 30, pct: null }] });
+    expect(f.paperRecord).toEqual([{ kind: "copy", closed: 3, wins: 1, winRate: 0.333, avgPct: -2 }]);
+  });
+});

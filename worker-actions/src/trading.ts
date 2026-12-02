@@ -41,7 +41,20 @@ export type Signal = {
 };
 export type RecordWindow = { signals: number; resolved: number; wins: number; winRate: number | null; avgPct: number | null; bestPct: number | null };
 /** realFills: the bot's own closed AutonoMonke fills (aggregate only — counts and %, never wallets or sizes). */
-export type Feed = { at: number; signals: Signal[]; record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow>; realFills?: { d7: RecordWindow; d30: RecordWindow } } };
+export type PaperCard = {
+  id: string; kind: "shadow" | "copy"; symbol: string; mint: string; ts: number; open: boolean; closedAt?: number;
+  mcapUsd?: number; liqUsd?: number; monkeScore?: number; band?: string; book?: string; taScore?: number; aligned?: number; rsi1h?: number;
+  nowPct?: number; peakPct?: number; resultPct?: number; exitReason?: string; walletLabels?: string[]; walletBuySol?: number;
+  legs?: { delayS: number; pct: number | null }[]; entry?: number; t1?: number; t2?: number; stop?: number; last?: number; status?: Status;
+};
+export type PaperRecord = { kind: "shadow" | "copy"; closed: number; wins: number; winRate: number | null; avgPct: number | null };
+/** paper: research-only paper trades (TA shadow, copy study) — never carries a buy action. */
+export type Feed = {
+  at: number; signals: Signal[];
+  record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow>; realFills?: { d7: RecordWindow; d30: RecordWindow } };
+  paper?: PaperCard[]; paperRecord?: PaperRecord[];
+};
+const MAX_PAPER = 80;
 
 const num = (v: unknown, lo: number, hi: number): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined;
@@ -69,9 +82,43 @@ function parseWindow(w: unknown): RecordWindow {
   return { signals: n(r.signals, 1e6), resolved: n(r.resolved, 1e6), wins: n(r.wins, 1e6), winRate: orNull(r.winRate, 0, 1), avgPct: orNull(r.avgPct, -100, 1e6), bestPct: orNull(r.bestPct, -100, 1e6) };
 }
 
+function parsePaper(r: Record<string, unknown>): PaperCard | null {
+  const kind = r?.kind === "shadow" || r?.kind === "copy" ? r.kind : null;
+  const mint = typeof r?.mint === "string" && BASE58.test(r.mint) ? r.mint : "";
+  const symbol = typeof r?.symbol === "string" ? r.symbol.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 16) : "";
+  const ts = num(r?.ts, 0, 1e14);
+  if (!kind || !mint || !symbol || ts === undefined || typeof r.open !== "boolean") return null;
+  const c: PaperCard = { id: `${kind}:${mint}:${Math.round(ts)}`, kind, symbol, mint, ts: Math.round(ts), open: r.open };
+  const nums: Record<string, number | undefined> = {
+    closedAt: num(r.closedAt, 0, 1e14), mcapUsd: num(r.mcapUsd, 0, 1e13), liqUsd: num(r.liqUsd, 0, 1e12),
+    monkeScore: num(r.monkeScore, -100, 100), taScore: num(r.taScore, -100, 100), aligned: num(r.aligned, 0, 4), rsi1h: num(r.rsi1h, 0, 100),
+    nowPct: num(r.nowPct, -100, 1e6), peakPct: num(r.peakPct, -100, 1e6), resultPct: num(r.resultPct, -100, 1e6), walletBuySol: num(r.walletBuySol, 0, 1e6),
+    entry: price(r.entry), t1: price(r.t1), t2: price(r.t2), stop: price(r.stop), last: price(r.last),
+  };
+  for (const [k, v] of Object.entries(nums)) if (v !== undefined) (c as Record<string, unknown>)[k] = v;
+  if (typeof r.band === "string" && /^[a-z_]{1,24}$/.test(r.band)) c.band = r.band;
+  if (typeof r.book === "string" && BOOKS.has(r.book)) c.book = r.book;
+  if (typeof r.status === "string" && STATUSES.has(r.status as Status)) c.status = r.status as Status;
+  if (typeof r.exitReason === "string") c.exitReason = r.exitReason.replace(/[^\w %+.\-]/g, "").slice(0, 40);
+  if (Array.isArray(r.walletLabels)) c.walletLabels = r.walletLabels.filter((l): l is string => typeof l === "string" && /^#\d{1,4}$/.test(l)).slice(0, 3);
+  if (Array.isArray(r.legs)) {
+    c.legs = (r.legs as Record<string, unknown>[]).slice(0, 4).map((l) => ({ delayS: Math.round(num(l?.delayS, 0, 120) ?? 0), pct: num(l?.pct, -100, 1e6) ?? null }));
+  }
+  return c;
+}
+
+function parsePaperRecord(r: Record<string, unknown>): PaperRecord | null {
+  const kind = r?.kind === "shadow" || r?.kind === "copy" ? r.kind : null;
+  if (!kind) return null;
+  return {
+    kind, closed: Math.round(num(r.closed, 0, 1e6) ?? 0), wins: Math.round(num(r.wins, 0, 1e6) ?? 0),
+    winRate: num(r.winRate, 0, 1) ?? null, avgPct: num(r.avgPct, -100, 1e6) ?? null,
+  };
+}
+
 /** Only known fields, clamped; anything else in the body is dropped. */
 export function parseFeed(body: unknown): Feed | null {
-  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown> } | null;
+  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown>; paper?: unknown; paperRecord?: unknown } | null;
   if (!b || !Array.isArray(b.signals)) return null;
   const signals = (b.signals.slice(0, MAX_SIGNALS) as Record<string, unknown>[]).map(parseSignal).filter((s): s is Signal => !!s);
   const byBookIn = (b.record?.byBook ?? {}) as Record<string, unknown>;
@@ -79,7 +126,13 @@ export function parseFeed(body: unknown): Feed | null {
   for (const k of ["established", "meme", "newToken", "bounce"]) if (byBookIn[k]) byBook[k] = parseWindow(byBookIn[k]);
   const rf = b.record?.realFills as { d7?: unknown; d30?: unknown } | undefined;
   const realFills = rf && typeof rf === "object" ? { d7: parseWindow(rf.d7), d30: parseWindow(rf.d30) } : undefined;
-  return { at: num(b.at, 0, 1e14) ?? Date.now(), signals, record: { d7: parseWindow(b.record?.d7), d30: parseWindow(b.record?.d30), byBook, ...(realFills ? { realFills } : {}) } };
+  const paper = Array.isArray(b.paper) ? (b.paper.slice(0, MAX_PAPER) as Record<string, unknown>[]).map(parsePaper).filter((c): c is PaperCard => !!c) : undefined;
+  const paperRecord = Array.isArray(b.paperRecord) ? (b.paperRecord.slice(0, 2) as Record<string, unknown>[]).map(parsePaperRecord).filter((x): x is PaperRecord => !!x) : undefined;
+  return {
+    at: num(b.at, 0, 1e14) ?? Date.now(), signals,
+    record: { d7: parseWindow(b.record?.d7), d30: parseWindow(b.record?.d30), byBook, ...(realFills ? { realFills } : {}) },
+    ...(paper ? { paper } : {}), ...(paperRecord ? { paperRecord } : {}),
+  };
 }
 
 let memo: { at: number; raw: string | null } | null = null;

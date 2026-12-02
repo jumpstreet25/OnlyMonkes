@@ -18,6 +18,7 @@ import { THEME, FONTS, MONKE_BLUE } from "@/lib/constants";
 import { WorldScreenShell, useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
 import { ChartModal } from "@/components/ChartModal";
 import { SignalCard } from "@/components/trading/SignalCard";
+import { PaperCard } from "@/components/trading/PaperCard";
 import { TradeSheet } from "@/components/trading/TradeSheet";
 import { TradingSettingsSheet } from "@/components/trading/TradingSettingsSheet";
 import { FilterChips, RecordStrip, SegTabs, T, BANANA } from "@/components/trading/parts";
@@ -108,6 +109,7 @@ export default function TradingScreen() {
 
   const tabs: { key: TradingTab; label: string }[] = [
     { key: "signals", label: openCount ? t("trading.tabs.signalsN", { n: openCount }) : t("trading.tabs.signals") },
+    { key: "paper", label: t("trading.tabs.paper") },
     { key: "bags", label: t("trading.tabs.bags") },
     { key: "history", label: t("trading.tabs.history") },
     { key: "record", label: t("trading.tabs.record") },
@@ -199,6 +201,8 @@ export default function TradingScreen() {
               )}
               ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
             />
+          ) : prefs.tab === "paper" ? (
+            <PaperTab feed={feed} cardStyle={cardStyle} refreshing={refreshing} onRefresh={() => load({ pull: true, canPrompt: true })} />
           ) : prefs.tab === "bags" ? (
             <Bags cardStyle={cardStyle} runBot={runBot} onChart={(sym) => setChart(sym)} />
           ) : prefs.tab === "history" ? (
@@ -214,6 +218,35 @@ export default function TradingScreen() {
       <ChartModal visible={!!chart} symbol={chart} onClose={() => setChart("")} />
       {wizard ? <AutonoMonkeSetupWizard visible onClose={() => setWizard(false)} /> : null}
     </WorldScreenShell>
+  );
+}
+
+function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | null; cardStyle: object; refreshing: boolean; onRefresh: () => void }) {
+  const { t } = useTranslation();
+  const list = feed?.paper ?? [];
+  const recs = feed?.paperRecord ?? [];
+  return (
+    <FlatList
+      data={list}
+      keyExtractor={(p) => p.id}
+      contentContainerStyle={styles.list}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MONKE_BLUE} />}
+      ListHeaderComponent={
+        <View style={{ gap: 8 }}>
+          <Text style={styles.sectionNote}>{t("trading.paper.intro")}</Text>
+          {recs.filter((r) => r.closed > 0).map((r) => (
+            <Text key={r.kind} style={styles.paperRec}>
+              {r.kind === "shadow" ? t("trading.paper.shadow") : t("trading.paper.copy")} · 7d: {t("trading.paper.rec", {
+                n: r.closed, wr: r.winRate === null ? "—" : `${Math.round(r.winRate * 100)}%`, avg: fmtPct(r.avgPct),
+              })}
+            </Text>
+          ))}
+        </View>
+      }
+      ListEmptyComponent={<Empty text={t("trading.paper.empty")} />}
+      renderItem={({ item }) => <PaperCard p={item} cardStyle={cardStyle} />}
+      ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
+    />
   );
 }
 
@@ -479,6 +512,7 @@ const styles = StyleSheet.create({
   histRow: { flexDirection: "row", alignItems: "center", paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(255,255,255,0.08)", gap: 10 },
   histSym: { fontFamily: FONTS.bodySemi, fontSize: 14, color: "#FFD700" },
   histPct: { fontFamily: FONTS.bodySemi, fontSize: 14 },
+  paperRec: { fontFamily: FONTS.mono, fontSize: 11, color: "#A78BFA" },
   recTitle: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, letterSpacing: 0.8, textTransform: "uppercase" },
   recTable: { borderRadius: 16, borderWidth: 0.75, padding: 12 },
   recRow: { flexDirection: "row", alignItems: "center", paddingVertical: 9 },

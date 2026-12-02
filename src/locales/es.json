@@ -1191,7 +1191,8 @@
       "signalsN": "Señales · {{n}}",
       "bags": "Mis bolsas",
       "history": "Historial",
-      "record": "Récord"
+      "record": "Récord",
+      "paper": "Papel"
     },
     "filter": {
       "all": "Todo",
@@ -1299,6 +1300,25 @@
       "setup": "Configurar ›",
       "resume": "Reanudar ›",
       "manage": "Gestionar ›"
+    },
+    "paper": {
+      "badge": "PAPEL",
+      "shadow": "Sombra TA",
+      "copy": "Estudio de copia",
+      "open": "abierta",
+      "closed": "cerrada",
+      "score": "MonkeScore {{score}} · {{band}}",
+      "notScored": "Sin MonkeScore",
+      "ta": "TA {{ta}} · {{aligned}}/4 TF · RSI {{rsi}}",
+      "rsi": "RSI {{rsi}}",
+      "shadowSummary": "El TA clásico la compraría; MonkeBrain no. Se sigue con los niveles de la señal para ver quién acertó.",
+      "copySummary": "La wallet seguida {{wallet}} compró {{sol}} SOL. Lo que habría hecho copiar 0.1 SOL, a su precio y 3, 10 y 30 segundos después (con comisiones).",
+      "theirPrice": "su precio",
+      "missed": "perdida",
+      "researchOnly": "Solo investigación · no es un trade",
+      "intro": "Trades en papel que el bot sigue pero nunca compra: señales sombra de TA y el estudio de copy-trading. Aquí no hay botones de compra a propósito.",
+      "rec": "{{n}} cerradas · {{wr}} ganadas · media {{avg}}",
+      "empty": "No hay trades en papel en los últimos 7 días."
     }
   }
 }
