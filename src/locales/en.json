@@ -1191,7 +1191,8 @@
       "signalsN": "Signals · {{n}}",
       "bags": "My bags",
       "history": "History",
-      "record": "Record"
+      "record": "Record",
+      "paper": "Paper"
     },
     "filter": {
       "all": "All",
@@ -1299,6 +1300,25 @@
       "setup": "Set up ›",
       "resume": "Resume ›",
       "manage": "Manage ›"
+    },
+    "paper": {
+      "badge": "PAPER",
+      "shadow": "TA shadow",
+      "copy": "Copy study",
+      "open": "open",
+      "closed": "closed",
+      "score": "MonkeScore {{score}} · {{band}}",
+      "notScored": "Not scored by MonkeBrain",
+      "ta": "TA {{ta}} · {{aligned}}/4 TFs · RSI {{rsi}}",
+      "rsi": "RSI {{rsi}}",
+      "shadowSummary": "Classic TA would buy this; MonkeBrain passed. Followed against the card's own levels to see who was right.",
+      "copySummary": "Tracked wallet {{wallet}} bought {{sol}} SOL. What copying 0.1 SOL would have done, at their price and 3, 10 and 30 seconds behind (after fees).",
+      "theirPrice": "their price",
+      "missed": "missed",
+      "researchOnly": "Research only · not a trade",
+      "intro": "Paper trades the bot follows but never buys: TA shadow cards and the copy-trade study. No buy buttons here on purpose.",
+      "rec": "{{n}} closed · {{wr}} won · avg {{avg}}",
+      "empty": "No paper trades in the last 7 days."
     }
   }
 }

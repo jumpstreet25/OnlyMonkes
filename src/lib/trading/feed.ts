@@ -57,9 +57,44 @@ export interface RecordWindow {
   bestPct: number | null;
 }
 
+/** Research-only paper trade (TA shadow / copy study). Never a buy. */
+export interface PaperCard {
+  id: string;
+  kind: "shadow" | "copy";
+  symbol: string;
+  mint: string;
+  ts: number;
+  open: boolean;
+  closedAt?: number;
+  mcapUsd?: number;
+  liqUsd?: number;
+  monkeScore?: number;
+  band?: string;
+  book?: SignalBook;
+  taScore?: number;
+  aligned?: number;
+  rsi1h?: number;
+  nowPct?: number;
+  peakPct?: number;
+  resultPct?: number;
+  exitReason?: string;
+  walletLabels?: string[];
+  walletBuySol?: number;
+  legs?: { delayS: number; pct: number | null }[];
+  entry?: number;
+  t1?: number;
+  t2?: number;
+  stop?: number;
+  last?: number;
+  status?: SignalStatus;
+}
+export interface PaperRecord { kind: "shadow" | "copy"; closed: number; wins: number; winRate: number | null; avgPct: number | null }
+
 export interface Feed {
   at: number;
   signals: Signal[];
+  paper?: PaperCard[];
+  paperRecord?: PaperRecord[];
   record: {
     d7: RecordWindow;
     d30: RecordWindow;
