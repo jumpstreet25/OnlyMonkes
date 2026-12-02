@@ -1229,7 +1229,12 @@
       "d7": "7 días",
       "d30": "30 días",
       "toggleHint": "Cambiar entre 7 y 30 días",
-      "note": "Los resultados usan los niveles de cada señal: T1 o T2 si se alcanzan, el stop si llega primero, si no el precio a las 48 horas. No son compras reales y las señales pasadas no garantizan las futuras."
+      "note": "Los resultados usan los niveles de cada señal: T1 o T2 si se alcanzan, el stop si llega primero, si no el precio a las 48 horas. No son compras reales y las señales pasadas no garantizan las futuras.",
+      "fillsTitle": "Compras reales del bot",
+      "cardsTitle": "Niveles de las señales",
+      "fills": "COMPRAS",
+      "inProfit": "EN GANANCIA",
+      "fillsNote": "Compras reales de AutonoMonke que el bot hizo con estas señales y ya cerró. Aquí ganar significa cerrar con ganancia. Este es el número honesto."
     },
     "sheet": {
       "title": "Comprar ${{symbol}}",

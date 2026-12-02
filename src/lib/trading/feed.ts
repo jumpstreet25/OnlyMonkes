@@ -60,7 +60,13 @@ export interface RecordWindow {
 export interface Feed {
   at: number;
   signals: Signal[];
-  record: { d7: RecordWindow; d30: RecordWindow; byBook: Partial<Record<SignalBook | "bounce", RecordWindow>> };
+  record: {
+    d7: RecordWindow;
+    d30: RecordWindow;
+    byBook: Partial<Record<SignalBook | "bounce", RecordWindow>>;
+    /** The bot's own closed AutonoMonke fills; winRate = closed in profit. Absent from older bots. */
+    realFills?: { d7: RecordWindow; d30: RecordWindow };
+  };
 }
 
 export type FeedError = { error: string; reason: "auth" | "not_holder" | "no_proof" | "network" | "server" };
