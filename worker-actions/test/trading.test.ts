@@ -53,6 +53,11 @@ describe("paper cards", () => {
       ],
       paperRecord: [{ kind: "copy", closed: 3, wins: 1, winRate: 0.333, avgPct: -2 }],
     })!;
+    const g = parseFeed({ signals: [], record: { d7: win, d30: win, byBook: {} }, paper: [
+      { kind: "copy", symbol: "C", mint: MINT, ts: 1, open: true, scoreNote: "curve", hermes: { buyers: 3, peakX: 2.5, dead: "yes", wallet: "7tLr" } },
+    ] })!;
+    expect(g.paper![0]).toMatchObject({ scoreNote: "curve", hermes: { buyers: 3, peakX: 2.5 } });
+    expect(g.paper![0].hermes).toEqual({ buyers: 3, peakX: 2.5 });
     expect(f.paper).toHaveLength(1);
     expect(f.paper![0]).toEqual({ id: `copy:${MINT}:5`, kind: "copy", symbol: "PHILb", mint: MINT, ts: 5, open: false, resultPct: 5, monkeScore: 61, band: "watchlist", walletLabels: ["#3"], legs: [{ delayS: 10, pct: 5 }, { delayS: 30, pct: null }] });
     expect(f.paperRecord).toEqual([{ kind: "copy", closed: 3, wins: 1, winRate: 0.333, avgPct: -2 }]);
