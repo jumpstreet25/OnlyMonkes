@@ -1280,8 +1280,6 @@
       "copy": "Copy study",
       "open": "open",
       "closed": "closed",
-      "score": "MonkeScore {{score}} · {{band}}",
-      "notScored": "Not scored by MonkeBrain",
       "ta": "TA {{ta}} · {{aligned}}/4 TFs · RSI {{rsi}}",
       "rsi": "RSI {{rsi}}",
       "shadowSummary": "Classic TA would buy this; MonkeBrain passed. Followed against the card's own levels to see who was right.",
@@ -1291,7 +1289,26 @@
       "researchOnly": "Research only · not a trade",
       "intro": "Paper trades the bot follows but never buys: TA shadow cards and the copy-trade study. No buy buttons here on purpose.",
       "rec": "{{n}} closed · {{wr}} won · avg {{avg}}",
-      "empty": "No paper trades in the last 7 days."
+      "empty": "No paper trades in the last 7 days.",
+      "onCurve": "Still on the pump.fun curve — no pool to score yet",
+      "noChart": "Too new to chart — no MonkeScore yet",
+      "scoring": "MonkeBrain is scoring this coin…",
+      "verdict": {
+        "no_trade": "MonkeBrain: skip",
+        "watchlist": "MonkeBrain: watch only",
+        "conditional": "MonkeBrain: would buy",
+        "high_quality": "MonkeBrain: high quality",
+        "legendary": "MonkeBrain: legendary"
+      },
+      "h": {
+        "title": "Hermes",
+        "buyers": "👛 {{n}} tracked wallets bought",
+        "flow": "1h {{b}} buys / {{s}} sells",
+        "age": "⏱ {{age}} old",
+        "dead": "☠ dead (pool gone)",
+        "peak": "peak {{peak}} · now {{now}}",
+        "dev": "dev bought {{sol}} SOL"
+      }
     }
   }
 }

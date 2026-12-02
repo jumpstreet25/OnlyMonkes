@@ -87,6 +87,13 @@ export interface PaperCard {
   stop?: number;
   last?: number;
   status?: SignalStatus;
+  /** No MonkeScore because: "curve" (no SOL pool yet) / "nochart" (too new to chart). */
+  scoreNote?: "curve" | "nochart";
+  /** Hermes runner-cohort facts. */
+  hermes?: {
+    buyers?: number; buys1h?: number; sells1h?: number; ageMin?: number; chg1h?: number;
+    peakX?: number; nowX?: number; dead?: boolean; devBuySol?: number; gradMin?: number;
+  };
 }
 export interface PaperRecord { kind: "shadow" | "copy"; closed: number; wins: number; winRate: number | null; avgPct: number | null }
 
