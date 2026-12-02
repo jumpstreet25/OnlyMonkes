@@ -29,8 +29,12 @@ const CARD_PATH = /^\/monke\/(\d{1,5})\/card\.png$/;
 const PAGE_PATH = /^\/monke\/(\d{1,5})\/?$/;
 // MonkeCaves clear: /monke/<n>/cave/<cave>/<grade>/<tenths>[/card.png] (2026-11-13). Everything in the
 // path is checked (digits and a grade letter only), so the page never prints text a sharer typed.
-const CAVE_PATH = /^\/monke\/(\d{1,5})\/cave\/([1-9])\/([SABCD])\/(\d{1,5})(\/card\.png)?\/?$/;
-export const CAVE_NAMES: Record<number, string> = { 1: "LOST TEMPLE", 2: "PAPER HANDS ALLEY", 3: "DATA CENTER", 4: "WALLED GARDEN", 5: "BIG TECH HQ" };
+const CAVE_PATH = /^\/monke\/(\d{1,5})\/cave\/([1-9]|10)\/([SABCD])\/(\d{1,5})(\/card\.png)?\/?$/;
+// Caves 5–9 were added on 2026-12-02 and Big Tech HQ moved to 10 (older cave-5 share links now name The Feed).
+export const CAVE_NAMES: Record<number, string> = {
+  1: "LOST TEMPLE", 2: "PAPER HANDS ALLEY", 3: "DATA CENTER", 4: "WALLED GARDEN", 5: "THE FEED",
+  6: "AD FACTORY", 7: "NOTIFICATION CENTER", 8: "THE CLOUD", 9: "THE BASEMENT", 10: "BIG TECH HQ",
+};
 // MonkeKart finish: /monke/<n>/kart/<YYYY-MM-DD>/<ms>/<medal g|s|b|x>/<rank 0–99>[/card.png] (2026-11-26).
 // Like the cave card it shows what the app sends: an image of a result, not a verified record.
 const KART_PATH = /^\/monke\/(\d{1,5})\/kart\/(\d{4}-\d{2}-\d{2})\/(\d{5,6})\/([gsbx])\/(\d{1,2})(\/card\.png)?\/?$/;

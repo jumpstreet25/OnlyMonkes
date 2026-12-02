@@ -14,7 +14,7 @@
  * impossible ones: a known level version, a time over the fastest walkable route (+ boss),
  * one submit per 10 s per holder. Wallets are stored only as hashes.
  *   POST /api/caves/run   { proof, v, cave, timeMs, kills?, secrets?, n?, name? } → { ok, week, best, improved, rank, top }
- *   GET  /api/caves/board ?week=2026-W45                                     → { week, caves: { 1: [...], …, 5: [...] } }
+ *   GET  /api/caves/board ?week=2026-W45                                     → { week, caves: { 1: [...], …, 10: [...] } }
  *   GET  /api/caves/replay ?week=2026-W45&cave=1&rank=1                      → that board row's replay (JSON text)
  *   POST /api/caves/progress { proof }                                       → { max, today, cap }
  *   POST /api/caves/collect  { proof }                                       → { bananas }   (phone only, everything owed, once)
@@ -28,7 +28,8 @@
  * KV (COMMUNITY_DATA): caves:wk:<week>:c<cave>:<id> { t, n, name, at } (each holder's best)
  *                      caves:top:<week>:c<cave> [{ id, t, n, name, at }] (top 10, kept on write
  *                      so reading the board never lists keys)
- *                      caves:prog:<id> { max }            highest cave beaten
+ *                      caves:prog:<id> { max, l }         highest cave beaten (l: 2 = the 10-cave
+ *                      layout; a record without it is from the 5-cave one, where 5 was Big Tech HQ)
  *                      caves:day:<id>:<YYYY-MM-DD> { caves, total }   paid clears that day
  *                      caves:earned:<id> / caves:paid:<id>  running totals; only submit writes
  *                      earned and only collect writes paid, so the two never overwrite each other
@@ -47,7 +48,7 @@ import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
-export const CAVES_VERSION = 10;
+export const CAVES_VERSION = 11;
 /** Older game versions still accepted for the caves they didn't change (v2 → v3 rebuilt cave 2 only;
  *  v3 → v4 added Data Center as cave 3 and moved Big Tech HQ to cave 4), so a page cached through
  *  the deploy doesn't lose a run. A v3 "cave 3" run was Big Tech HQ, so it isn't accepted as cave 3;
@@ -56,8 +57,11 @@ export const CAVES_VERSION = 10;
  *  into caves-sim.js with fixed math (same levels; only v6 replays stop playing), so v6 counts for all.
  *  v7 → v8 added floor heights to cave 1 (the great-hall pit can only be climbed out by its east steps),
  *  so v6 and v7 counted for caves 2–5; v8 → v9 added heights to caves 2–5 (cave 1 unchanged), so v8
- *  counted for cave 1 only; v9 → v10 made enemies smarter in every cave, so v6–v9 count for none. */
-const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4] };
+ *  counted for cave 1 only; v9 → v10 made enemies smarter in every cave, so v6–v9 count for none.
+ *  v10 → v11 (2026-12-02) added caves 5–9 and moved Big Tech HQ to cave 10; caves 1–4 play tick for tick
+ *  the same (checked by re-simulating v11 runs on the v10 rules), so v10 counts for caves 1–4. A v10
+ *  "cave 5" run was Big Tech HQ, so it isn't accepted as the new cave 5. */
+const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 10: [1, 2, 3, 4] };
 /**
  * Fastest possible clear per cave (ms), a little under the shortest walkable route at full
  * speed (3.2 cells/s, secret walls and doors counted open) plus the boss kill. v2 (Lost Temple
@@ -66,9 +70,12 @@ const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3],
  * 2026-11-14): ~170 cells through three badge rooms ≈ 53 s → 48 s. v5 (Walled Garden cave 4,
  * 2026-11-14): ~330 cells (maze, mall, the long T&C corridor) ≈ 103 s → 92 s. v6 (Big Tech HQ cave 5
  * rebuilt, 2026-11-14): 272 cells (lobby, office, ad sales, legal, boardroom, roof) ≈ 85 s, plus
- * the Banana Phone (40 hits × 0.32 s, partly shot on the approach) → 80 s.
+ * the Banana Phone (40 hits × 0.32 s, partly shot on the approach) → 80 s. v11 (2026-12-02), shortest
+ * route through the three badges, ×0.8 like the others: The Feed 250 cells (78 s) → 62 s, Ad Factory 305
+ * (95 s) → 76 s, Notification Center 219 (68 s) → 54 s, The Cloud 314 (98 s) → 78 s, The Basement 324
+ * (101 s) → 80 s; Big Tech HQ (now cave 10) unchanged.
  */
-export const MIN_MS: Record<number, number> = { 1: 40_000, 2: 62_000, 3: 48_000, 4: 92_000, 5: 80_000 };
+export const MIN_MS: Record<number, number> = { 1: 40_000, 2: 62_000, 3: 48_000, 4: 92_000, 5: 62_000, 6: 76_000, 7: 54_000, 8: 78_000, 9: 80_000, 10: 80_000 };
 const MAX_MS = 60 * 60_000;
 /** Biggest replay kept (an hour-long run with constant turning is ~150 KB; 2 minutes is ~5 KB). */
 export const REPLAY_MAX_CHARS = 200_000;
@@ -81,18 +88,26 @@ export function cavesProofMessage(action: string, nonce: string): string {
 
 export const isCavesPath = (path: string) => path === "/api/caves/run" || path === "/api/caves/board" || path === "/api/caves/replay" || path === "/api/caves/progress" || path === "/api/caves/collect";
 
-/** Bananas for a clear: deeper caves pay more. Once per cave per UTC day, DAILY_BANANAS a day. */
+/** Bananas for a clear: deeper caves pay more (caves 9–10 reach the daily cap on their own). Once per
+ *  cave per UTC day, DAILY_BANANAS a day. */
 export const CLEAR_BANANAS = (cave: number) => 15 + 10 * cave;
 export const DAILY_BANANAS = 100;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const num = async (kv: KVNamespace, key: string) => parseInt((await kv.get(key)) ?? "0", 10) || 0;
 
 /** Records a clear: progress up to this cave, and today's bananas if this cave hasn't paid today. */
+/** Highest cave beaten in the 10-cave layout. Saved before caves 5–9 existed (no l), a 5 was Big Tech
+ *  HQ: it comes over as 4, so the holder carries on at the new cave 5 rather than skipping five caves. */
+async function readMax(kv: KVNamespace, holder: string): Promise<{ max: number; stored: boolean }> {
+  const prog = JSON.parse((await kv.get(`caves:prog:${holder}`)) ?? "null") as { max: number; l?: number } | null;
+  if (!prog) return { max: 0, stored: false };
+  return { max: prog.l === 2 ? prog.max : Math.min(prog.max, 4), stored: prog.l === 2 };
+}
+
 async function recordClear(kv: KVNamespace, holder: string, cave: number, now: number): Promise<{ max: number; bananas: number; today: number }> {
-  const progKey = `caves:prog:${holder}`;
-  const prog = JSON.parse((await kv.get(progKey)) ?? "null") as { max: number } | null;
-  const max = Math.max(prog?.max ?? 0, cave);
-  if (max !== prog?.max) await kv.put(progKey, JSON.stringify({ max }));
+  const prog = await readMax(kv, holder);
+  const max = Math.max(prog.max, cave);
+  if (max !== prog.max || !prog.stored) await kv.put(`caves:prog:${holder}`, JSON.stringify({ max, l: 2 }));
   const dayKey = `caves:day:${holder}:${utcDay(now)}`;
   const day = (JSON.parse((await kv.get(dayKey)) ?? "null") as { caves: number[]; total: number } | null) ?? { caves: [], total: 0 };
   if (day.caves.includes(cave)) return { max, bananas: 0, today: day.total };
@@ -107,9 +122,9 @@ async function progress(env: Env, body: any, now = Date.now()): Promise<Response
   const id = await who(env, body?.proof, "progress");
   if ("error" in id) return json({ error: id.error }, id.status);
   const holder = await idFor(id.wallet), kv = env.COMMUNITY_DATA;
-  const prog = JSON.parse((await kv.get(`caves:prog:${holder}`)) ?? "null") as { max: number } | null;
+  const { max } = await readMax(kv, holder);
   const day = JSON.parse((await kv.get(`caves:day:${holder}:${utcDay(now)}`)) ?? "null") as { total: number } | null;
-  return json({ max: prog?.max ?? 0, today: day?.total ?? 0, cap: DAILY_BANANAS });
+  return json({ max, today: day?.total ?? 0, cap: DAILY_BANANAS });
 }
 
 async function collect(env: Env, body: any, now = Date.now()): Promise<Response> {
@@ -153,7 +168,7 @@ export function runProblem(r: { v?: unknown; cave?: unknown; timeMs?: unknown; k
   if (!Number.isFinite(t)) return "bad time";
   if (t < MIN_MS[cave]) return "faster than possible";
   if (t > MAX_MS) return "too slow to count";
-  if (r.kills !== undefined && (!Number.isInteger(r.kills) || (r.kills as number) < 0 || (r.kills as number) > 120)) return "bad kills";
+  if (r.kills !== undefined && (!Number.isInteger(r.kills) || (r.kills as number) < 0 || (r.kills as number) > 200)) return "bad kills";
   return null;
 }
 
@@ -187,9 +202,12 @@ async function who(env: Env, proof: any, action: string): Promise<{ wallet: stri
 type Entry = { t: number; n: number | null; name: string; at: number; rp?: true };
 type TopRow = Entry & { id: string };
 /** A rebuilt cave gets fresh board slots so times on the old map don't outrank it (cave 2 rebuilt in v3,
- *  cave 3 became Data Center in v4, cave 4 became Walled Garden in v5, cave 5 rebuilt full size in v6). */
-const EDITION: Record<number, string> = { 2: "v3", 3: "v4", 4: "v5", 5: "v6" };
-const caveSlot = (cave: number) => `c${cave}${EDITION[cave] ?? ""}`;
+ *  cave 3 became Data Center in v4, cave 4 became Walled Garden in v5, cave 5 rebuilt full size in v6).
+ *  v11: Big Tech HQ moved to cave 10 and plays exactly as before, so cave 10 keeps its slot (c5v6:
+ *  times, replays and the all-time board come along); the new cave 5 (The Feed) starts fresh. */
+const EDITION: Record<number, string> = { 2: "v3", 3: "v4", 4: "v5", 5: "v11" };
+const SLOT: Record<number, string> = { 10: "c5v6" };
+const caveSlot = (cave: number) => SLOT[cave] ?? `c${cave}${EDITION[cave] ?? ""}`;
 const topKey = (week: string, cave: number) => `caves:top:${week}:${caveSlot(cave)}`;
 const shown = (r: Entry) => ({ name: r.name || (r.n ? `Monke #${r.n}` : "A Saga Monke holder"), n: r.n, t: r.t, ...(r.rp ? { rp: true as const } : {}) });
 const replayKey = (week: string, cave: number, holder: string) => `caves:rp:${week}:${caveSlot(cave)}:${holder}`;

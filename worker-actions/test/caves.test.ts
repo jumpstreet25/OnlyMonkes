@@ -33,12 +33,12 @@ describe("runProblem", () => {
   test("refuses impossible runs", () => {
     expect(runProblem(run())).toBeNull();
     expect(runProblem(run({ v: 0 }))).toBe("old game version");
-    expect(runProblem(run({ cave: 6 }))).toBe("unknown cave");
+    expect(runProblem(run({ cave: 11 }))).toBe("unknown cave");
     expect(runProblem(run({ timeMs: 2_000 }))).toBe("faster than possible");
     expect(runProblem(run({ timeMs: 39_000 }))).toBe("faster than possible");
     expect(runProblem(run({ timeMs: NaN }))).toBe("bad time");
     expect(runProblem(run({ kills: -1 }))).toBe("bad kills");
-    expect(runProblem(run({ kills: 121 }))).toBe("bad kills");
+    expect(runProblem(run({ kills: 201 }))).toBe("bad kills");
   });
   test("v3 rebuilt cave 2: new floor, old v2 runs only for cave 1", () => {
     expect(runProblem(run({ cave: 2, timeMs: 61_000 }))).toBe("faster than possible");
@@ -58,8 +58,8 @@ describe("runProblem", () => {
   test("v5 adds Walled Garden as cave 4; Big Tech HQ is cave 5; v4 runs only for caves 1–3", () => {
     expect(runProblem(run({ cave: 4, timeMs: 91_000 }))).toBe("faster than possible");
     expect(runProblem(run({ cave: 4, timeMs: 300_000, kills: 77 }))).toBeNull();
-    expect(runProblem(run({ cave: 5, timeMs: 79_000 }))).toBe("faster than possible");
-    expect(runProblem(run({ cave: 5, timeMs: 330_000, kills: 75 }))).toBeNull();
+    expect(runProblem(run({ cave: 10, timeMs: 79_000 }))).toBe("faster than possible"); // Big Tech HQ, cave 10 since v11
+    expect(runProblem(run({ cave: 10, timeMs: 330_000, kills: 75 }))).toBeNull();
     expect(runProblem(run({ v: 5, cave: 4, timeMs: 300_000 }))).toBeNull();
     expect(runProblem(run({ v: 5, cave: 5, timeMs: 300_000 }))).toBe("old game version");
     expect(runProblem(run({ v: 4, cave: 3, timeMs: 200_000 }))).toBeNull();
@@ -71,6 +71,16 @@ describe("runProblem", () => {
     expect(runProblem(run({ v: 9, cave: 2, timeMs: 300_000 }))).toBe("old game version");
     expect(runProblem(run({ v: 8, cave: 3, timeMs: 300_000 }))).toBe("old game version");
     expect(runProblem(run({ v: 6, cave: 1, timeMs: 300_000 }))).toBe("old game version");
+  });
+  test("v11 adds caves 5–9 and moves Big Tech HQ to 10; v10 runs count for caves 1–4 only", () => {
+    expect(runProblem(run({ cave: 5, timeMs: 61_000 }))).toBe("faster than possible");
+    expect(runProblem(run({ cave: 5, timeMs: 200_000, kills: 77 }))).toBeNull();
+    expect(runProblem(run({ cave: 7, timeMs: 53_000 }))).toBe("faster than possible");
+    expect(runProblem(run({ cave: 9, timeMs: 300_000, kills: 102 }))).toBeNull();
+    expect(runProblem(run({ v: 10, cave: 4, timeMs: 300_000 }))).toBeNull();
+    expect(runProblem(run({ v: 10, cave: 1 }))).toBeNull();
+    expect(runProblem(run({ v: 10, cave: 5, timeMs: 300_000 }))).toBe("old game version"); // that was Big Tech HQ
+    expect(runProblem(run({ v: 10, cave: 10, timeMs: 300_000 }))).toBe("old game version");
   });
 });
 
@@ -150,6 +160,36 @@ describe("all-time board (2026-11-30)", () => {
   });
 });
 
+describe("v11: Big Tech HQ moves to cave 10 (2026-12-02)", () => {
+  test("cave 10 keeps Big Tech HQ's all-time board and replays; the new cave 5 starts empty", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const m = env.COMMUNITY_DATA.m;
+    m.set(`caves:top:${ALL_TIME}:c5v6`, JSON.stringify([{ id: "hq", t: 150_000, n: 7, name: "hq hero", at: 1, rp: true }]));
+    m.set(`caves:rp:${ALL_TIME}:c5v6:hq`, "HQ-REPLAY");
+    const b = await board(env);
+    expect(b[10]).toEqual([{ name: "hq hero", n: 7, t: 150_000, rp: true }]);
+    expect(b[5]).toEqual([]);
+    const rp = await handleCaves(new Request(`https://x/api/caves/replay?week=${ALL_TIME}&cave=10&rank=1`), env, "/api/caves/replay");
+    expect(await rp.text()).toBe("HQ-REPLAY");
+    expect(await (await __test.submit(env, run({ cave: 10, timeMs: 160_000 }), T)).json()).toMatchObject({ improved: true, rank: 2 });
+    expect(await (await __test.submit(env, run({ cave: 5, timeMs: 160_000 }), T + 20_000)).json()).toMatchObject({ improved: true, rank: 1 });
+    expect(m.has(`caves:top:${ALL_TIME}:c5v11`)).toBe(true);
+  });
+  test("progress saved in the 5-cave layout: a 5 (Big Tech HQ) comes over as 4", async () => {
+    const proof = { kind: "holder", token: "good" };
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const id = (await (await __test.submit(env, run({ cave: 1 }), T)).json(), [...env.COMMUNITY_DATA.m.keys()].find((k: string) => k.startsWith("caves:prog:"))!);
+    env.COMMUNITY_DATA.m.set(id, JSON.stringify({ max: 5 }));
+    expect(await (await __test.progress(env, { proof }, T)).json()).toMatchObject({ max: 4 });
+    expect(await (await __test.submit(env, run({ cave: 2, timeMs: 90_000 }), T + 20_000)).json()).toMatchObject({ max: 4 });
+    expect(JSON.parse(env.COMMUNITY_DATA.m.get(id))).toEqual({ max: 4, l: 2 });
+    expect(await (await __test.submit(env, run({ cave: 6, timeMs: 200_000 }), T + 40_000)).json()).toMatchObject({ max: 6 });
+    expect(await (await __test.progress(env, { proof }, T + 41_000)).json()).toMatchObject({ max: 6 });
+    env.COMMUNITY_DATA.m.set(id, JSON.stringify({ max: 3 }));
+    expect(await (await __test.progress(env, { proof }, T + 42_000)).json()).toMatchObject({ max: 3 });
+  });
+});
+
 describe("campaign: progress + bananas", () => {
   const proof = { kind: "holder", token: "good" };
   test("a clear saves progress, pays once per cave per day, 100 a day, and the phone collects once", async () => {
@@ -212,7 +252,7 @@ describe("replays (2026-11-23)", () => {
     expect(await res.text()).toBe(rp());
     expect((await get(`week=${week}&cave=1&rank=2`)).status).toBe(404);
     expect((await get(`week=bad&cave=1&rank=1`)).status).toBe(400);
-    expect((await get(`week=${week}&cave=9&rank=1`)).status).toBe(400);
+    expect((await get(`week=${week}&cave=11&rank=1`)).status).toBe(400);
     // a slower run doesn't replace the best's replay
     await __test.submit(env, run({ timeMs: 70_000, replay: rp({ ms: 70_000, ticks: 4_300 }) }), T + 20_000);
     expect(await (await get(`week=${week}&cave=1&rank=1`)).text()).toBe(rp());
