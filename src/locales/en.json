@@ -1271,7 +1271,11 @@
       "sell": "Sell {{pct}}%",
       "targets": "Targets",
       "ownWallet": "Bags in your own wallet → Portfolio",
-      "phoneOnly": "Bags the bot holds for you, and selling them, are in the OnlyMonkes app on your phone for now."
+      "phoneOnly": "Bags the bot holds for you, and selling them, are in the OnlyMonkes app on your phone for now.",
+      "asOf": "Bot's snapshot from {{ago}} ago",
+      "loading": "Asking the bot for your bags…",
+      "none": "Tap Refresh to load the bags the bot holds for you.",
+      "worth": "Worth {{value}} SOL · opened {{ago}} ago"
     },
     "history": {
       "trades": "TRADES",

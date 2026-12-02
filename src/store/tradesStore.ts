@@ -5,6 +5,7 @@ import type { ParsedPortfolioCard, ParsedPortfolioResponse } from '@/lib/xmtp';
 
 const AK_CLOSED_TRADES = 'om_closed_trades_v1';
 const AK_OPEN_TRADES = 'om_open_trades_v1';
+const AK_PORTFOLIO = 'om_portfolio_response_v1';
 const MAX_TRADES = 200;
 const MAX_OPEN = 50;
 
@@ -43,6 +44,13 @@ interface TradesState {
   getOpenTrades: () => OpenTrade[];
 }
 
+/** Opens the bot no longer holds per a /portfolio snapshot are dropped. Opens newer than the
+ *  snapshot are kept (a buy that landed after it was taken). */
+export function reconcileOpens(opens: OpenTrade[], portfolio: PortfolioResponse): OpenTrade[] {
+  const held = new Set(portfolio.positions.map((p) => p.mint));
+  return opens.filter((o) => held.has(o.mint) || (o.openedAt ?? 0) > portfolio.ts);
+}
+
 export const useTradesStore = create<TradesState>((set, get) => ({
   closedTrades: [],
   openTrades: [],
@@ -53,13 +61,20 @@ export const useTradesStore = create<TradesState>((set, get) => ({
   hydrate: async () => {
     if (get().hydrated) return;
     try {
-      const [closedRaw, openRaw] = await Promise.all([
+      const [closedRaw, openRaw, portfolioRaw] = await Promise.all([
         AsyncStorage.getItem(AK_CLOSED_TRADES),
         AsyncStorage.getItem(AK_OPEN_TRADES),
+        AsyncStorage.getItem(AK_PORTFOLIO),
       ]);
       const closed = closedRaw ? (JSON.parse(closedRaw) as ClosedTrade[]) : [];
       const open = openRaw ? (JSON.parse(openRaw) as OpenTrade[]) : [];
-      set({ closedTrades: closed, openTrades: open, hydrated: true });
+      const portfolio = portfolioRaw ? (JSON.parse(portfolioRaw) as PortfolioResponse) : null;
+      set({
+        closedTrades: closed,
+        openTrades: portfolio ? reconcileOpens(open, portfolio) : open,
+        portfolioResponse: get().portfolioResponse ?? portfolio,
+        hydrated: true,
+      });
     } catch {
       set({ hydrated: true });
     }
@@ -96,7 +111,14 @@ export const useTradesStore = create<TradesState>((set, get) => ({
   },
 
   setPortfolioResponse: (response) => {
-    set({ portfolioResponse: response });
+    // 2026-12-02: the bot's /portfolio is the truth about what it holds. openTrades only ever
+    // dropped a bag on a TRADE_CLOSED DM, so any missed close (bot restart, positions restore)
+    // left a ghost bag forever — MonkeTrades "Sell 100%" on NOS/AntFun closed weeks earlier
+    // got "No balance in your hot wallet". Drop opens the snapshot doesn't hold.
+    const nextOpens = reconcileOpens(get().openTrades, response);
+    set({ portfolioResponse: response, openTrades: nextOpens });
+    AsyncStorage.setItem(AK_PORTFOLIO, JSON.stringify(response)).catch(() => {});
+    AsyncStorage.setItem(AK_OPEN_TRADES, JSON.stringify(nextOpens)).catch(() => {});
   },
 
   addPortfolioCard: (card) => {
