@@ -12,9 +12,11 @@ interface Props {
   onBuy: (s: Signal) => void;
   onBotBuy: (s: Signal) => void;
   onChart: (s: Signal) => void;
+  /** false on web: the website can't DM the bot (different chat network until the phones move). */
+  showBotBuy?: boolean;
 }
 
-function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart }: Props) {
+function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showBotBuy = true }: Props) {
   const { t } = useTranslation();
   const open = isOpen(s);
   const nowPct = s.last ? pctFrom(s.last, s.entry) : 0;
@@ -47,9 +49,11 @@ function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart }: Pro
           <Pressable onPress={() => onBuy(s)} style={({ pressed }) => [styles.btn, styles.buy, pressed && styles.pressed]} accessibilityRole="button">
             <Text style={styles.buyText}>{t("trading.card.buy", { sol: buySol })}</Text>
           </Pressable>
-          <Pressable onPress={() => onBotBuy(s)} style={({ pressed }) => [styles.btn, styles.ghost, pressed && styles.pressed]} accessibilityRole="button">
-            <Text style={styles.ghostText}>{t("trading.card.botBuy")}</Text>
-          </Pressable>
+          {showBotBuy ? (
+            <Pressable onPress={() => onBotBuy(s)} style={({ pressed }) => [styles.btn, styles.ghost, pressed && styles.pressed]} accessibilityRole="button">
+              <Text style={styles.ghostText}>{t("trading.card.botBuy")}</Text>
+            </Pressable>
+          ) : null}
           <Pressable onPress={() => onChart(s)} style={({ pressed }) => [styles.btn, styles.icon, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={t("trading.card.chart")}>
             <Text style={styles.ghostText}>📈</Text>
           </Pressable>

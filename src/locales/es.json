@@ -1265,7 +1265,8 @@
       "in": "{{amount}} {{base}} · hace {{ago}}",
       "sell": "Vender {{pct}}%",
       "targets": "Objetivos",
-      "ownWallet": "Bolsas en tu propia wallet → Portafolio"
+      "ownWallet": "Bolsas en tu propia wallet → Portafolio",
+      "phoneOnly": "Las bolsas que el bot tiene por ti, y venderlas, están por ahora en la app de OnlyMonkes en tu teléfono."
     },
     "history": {
       "trades": "TRADES",

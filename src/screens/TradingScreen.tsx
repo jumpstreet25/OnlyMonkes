@@ -9,7 +9,7 @@
  * Presets (buy sizes, slippage, tab, filter) persist (lib/trading/prefs.ts).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, FlatList, ScrollView, RefreshControl, ActivityIndicator } from "react-native";
+import { View, Text, StyleSheet, Pressable, FlatList, ScrollView, RefreshControl, ActivityIndicator, Platform } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useTranslation } from "react-i18next";
 import * as Haptics from "expo-haptics";
@@ -31,6 +31,8 @@ import { useTradesStore } from "@/store/tradesStore";
 import type { OpenTrade, ClosedTrade } from "@/lib/positions";
 
 const REFRESH_MS = 60_000;
+/** The website can't DM the bot yet (it runs on the new chat network, the bot on the old one). */
+const BOT_DM_OK = Platform.OS !== "web";
 
 export default function TradingScreen() {
   const { t } = useTranslation();
@@ -163,7 +165,7 @@ export default function TradingScreen() {
               }
               ListEmptyComponent={<Empty text={t("trading.empty.signals")} />}
               renderItem={({ item }) => (
-                <SignalCard s={item} buySol={buySol} cardStyle={cardStyle} onBuy={onBuy} onBotBuy={onBotBuy} onChart={onChart} />
+                <SignalCard s={item} buySol={buySol} cardStyle={cardStyle} onBuy={onBuy} onBotBuy={onBotBuy} onChart={onChart} showBotBuy={BOT_DM_OK} />
               )}
               ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
             />
@@ -205,6 +207,13 @@ function Empty({ text }: { text: string }) {
 function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: (text: string, needsYes: boolean) => void; onChart: (sym: string) => void }) {
   const { t } = useTranslation();
   const open = useTradesStore((s) => s.openTrades);
+  if (!BOT_DM_OK) {
+    return (
+      <ScrollView contentContainerStyle={styles.list}>
+        <Empty text={t("trading.bags.phoneOnly")} />
+      </ScrollView>
+    );
+  }
   return (
     <ScrollView contentContainerStyle={styles.list}>
       <View style={styles.bagsHead}>
