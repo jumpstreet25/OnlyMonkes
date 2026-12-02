@@ -1229,7 +1229,12 @@
       "d7": "7 days",
       "d30": "30 days",
       "toggleHint": "Switch between 7 and 30 days",
-      "note": "Results use each card's own levels: T1 or T2 when hit, the stop when hit first, otherwise the price after 48 hours. They are not real fills, and past cards don't promise future ones."
+      "note": "Results use each card's own levels: T1 or T2 when hit, the stop when hit first, otherwise the price after 48 hours. They are not real fills, and past cards don't promise future ones.",
+      "fillsTitle": "Bot's real fills",
+      "cardsTitle": "Card levels",
+      "fills": "FILLS",
+      "inProfit": "IN PROFIT",
+      "fillsNote": "Real AutonoMonke buys the bot made off these cards and has closed. A win here means the trade closed in profit. This is the honest number."
     },
     "sheet": {
       "title": "Buy ${{symbol}}",
