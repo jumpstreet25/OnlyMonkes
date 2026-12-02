@@ -1,0 +1,116 @@
+/**
+ * Trading dashboard (2026-12-02, owner: "a dedicated trading dashboard inside OnlyMonkes instead
+ * of having it in the MonkeTrades channel" + "a website that shows no data except Connect Wallet").
+ *
+ * The bot (Monke_Eliza lib/trading/dashboardFeed.ts) pushes every MonkeTrades card as a structured
+ * signal with its live status and the 7d/30d record. Saga Monke holders read it here — the same
+ * content the Trades group already shows its members, nothing about any user.
+ *
+ *   POST /api/trading/feed     Bearer BOT_HTTP_SECRET  { at, signals, record }  → 204
+ *   GET  /api/trading/feed     Bearer <holder token | trading session>           → the feed
+ *   POST /api/trading/session  { proof }  (phone: Device Integrity key)           → { token, expiresAt }
+ *
+ * The web app signs in with its holder token (webAuth.ts). A phone trades its hardware-key proof
+ * for a 24h session token once instead of signing every refresh.
+ */
+import { bearerOk } from "./botAuth";
+import { walletFromDeviceProof } from "./livekitAuth";
+import { issueTradingToken, tradingClaimsFromToken } from "./webAuth";
+import type { Env } from "./index";
+
+export const isTradingPath = (p: string) => p === "/api/trading/feed" || p === "/api/trading/session";
+
+export const tradingProofMessage = (nonce: string) => `OnlyMonkes Trading\naction:session\nnonce:${nonce}`;
+
+const KEY = "trading:feed:v1";
+const TTL_S = 7 * 86_400;
+const MAX_SIGNALS = 150;
+const MEMO_MS = 20_000;
+
+type Kind = "brain" | "bounce";
+type Status = "live" | "t1" | "t2" | "stop" | "expired";
+const KINDS = new Set<Kind>(["brain", "bounce"]);
+const STATUSES = new Set<Status>(["live", "t1", "t2", "stop", "expired"]);
+const BOOKS = new Set(["newToken", "meme", "established"]);
+const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export type Signal = {
+  id: string; kind: Kind; symbol: string; mint: string; ts: number; book?: string; score: number; band?: string;
+  entry: number; t1: number; t2: number; stop: number; mcapUsd?: number; liqUsd?: number;
+  status: Status; last?: number; lastTs?: number; peakPct?: number; resultPct?: number; resolvedTs?: number;
+};
+export type RecordWindow = { signals: number; resolved: number; wins: number; winRate: number | null; avgPct: number | null; bestPct: number | null };
+export type Feed = { at: number; signals: Signal[]; record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow> } };
+
+const num = (v: unknown, lo: number, hi: number): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined;
+const price = (v: unknown) => { const n = num(v, 0, 1e12); return n !== undefined && n > 0 ? n : undefined; };
+
+function parseSignal(r: Record<string, unknown>): Signal | null {
+  const kind = r?.kind as Kind, status = r?.status as Status;
+  const mint = typeof r?.mint === "string" && BASE58.test(r.mint) ? r.mint : "";
+  const symbol = typeof r?.symbol === "string" ? r.symbol.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 16) : "";
+  const entry = price(r?.entry), t1 = price(r?.t1), t2 = price(r?.t2), stop = price(r?.stop);
+  const ts = num(r?.ts, 0, 1e14), score = num(r?.score, -100, 100);
+  if (!KINDS.has(kind) || !STATUSES.has(status) || !mint || !symbol || !entry || !t1 || !t2 || !stop || ts === undefined || score === undefined) return null;
+  const s: Signal = { id: `${kind}:${mint}:${Math.round(ts)}`, kind, symbol, mint, ts: Math.round(ts), score: Math.round(score), entry, t1, t2, stop, status };
+  if (typeof r.book === "string" && BOOKS.has(r.book)) s.book = r.book;
+  if (typeof r.band === "string" && /^[a-z_]{1,24}$/.test(r.band)) s.band = r.band;
+  const opt = { mcapUsd: num(r.mcapUsd, 0, 1e13), liqUsd: num(r.liqUsd, 0, 1e12), last: price(r.last), lastTs: num(r.lastTs, 0, 1e14), peakPct: num(r.peakPct, -100, 1e6), resultPct: num(r.resultPct, -100, 1e6), resolvedTs: num(r.resolvedTs, 0, 1e14) };
+  for (const [k, v] of Object.entries(opt)) if (v !== undefined) (s as Record<string, unknown>)[k] = v;
+  return s;
+}
+
+function parseWindow(w: unknown): RecordWindow {
+  const r = (w ?? {}) as Record<string, unknown>;
+  const n = (v: unknown, hi: number) => Math.round(num(v, 0, hi) ?? 0);
+  const orNull = (v: unknown, lo: number, hi: number) => num(v, lo, hi) ?? null;
+  return { signals: n(r.signals, 1e6), resolved: n(r.resolved, 1e6), wins: n(r.wins, 1e6), winRate: orNull(r.winRate, 0, 1), avgPct: orNull(r.avgPct, -100, 1e6), bestPct: orNull(r.bestPct, -100, 1e6) };
+}
+
+/** Only known fields, clamped; anything else in the body is dropped. */
+export function parseFeed(body: unknown): Feed | null {
+  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown> } | null;
+  if (!b || !Array.isArray(b.signals)) return null;
+  const signals = (b.signals.slice(0, MAX_SIGNALS) as Record<string, unknown>[]).map(parseSignal).filter((s): s is Signal => !!s);
+  const byBookIn = (b.record?.byBook ?? {}) as Record<string, unknown>;
+  const byBook: Record<string, RecordWindow> = {};
+  for (const k of ["established", "meme", "newToken", "bounce"]) if (byBookIn[k]) byBook[k] = parseWindow(byBookIn[k]);
+  return { at: num(b.at, 0, 1e14) ?? Date.now(), signals, record: { d7: parseWindow(b.record?.d7), d30: parseWindow(b.record?.d30), byBook } };
+}
+
+let memo: { at: number; raw: string | null } | null = null;
+
+export async function handleTrading(path: string, request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
+  const json = (d: unknown, status = 200) =>
+    new Response(JSON.stringify(d), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "private, no-store" } });
+
+  if (path === "/api/trading/session") {
+    if (request.method !== "POST") return json({ error: "POST only" }, 405);
+    const body = (await request.json().catch(() => null)) as { proof?: unknown } | null;
+    const r = await walletFromDeviceProof(env, body?.proof, tradingProofMessage);
+    if ("error" in r) return json({ error: r.error }, r.status);
+    if (r.tier !== "sagaMonke") return json({ error: "MonkeTrades is for Saga Monke holders", reason: "not_holder" }, 403);
+    return json(await issueTradingToken(env as any, r.wallet, "monke"));
+  }
+
+  if (request.method === "POST") {
+    if (!bearerOk(request.headers.get("Authorization"), env.BOT_HTTP_SECRET)) return json({ error: "unauthorized" }, 401);
+    const feed = parseFeed(await request.json().catch(() => null));
+    if (!feed) return json({ error: "bad feed" }, 400);
+    const raw = JSON.stringify(feed);
+    await env.COMMUNITY_DATA.put(KEY, raw, { expirationTtl: TTL_S });
+    memo = { at: Date.now(), raw };
+    return new Response(null, { status: 204, headers: cors });
+  }
+  if (request.method !== "GET") return json({ error: "method" }, 405);
+
+  const auth = request.headers.get("Authorization") ?? "";
+  const claims = await tradingClaimsFromToken(env as any, auth.startsWith("Bearer ") ? auth.slice(7).trim() : "");
+  if (!claims) return json({ error: "sign in again", reason: "auth" }, 401);
+  if (claims.tier !== "monke") return json({ error: "MonkeTrades is for Saga Monke holders", reason: "not_holder" }, 403);
+
+  if (!memo || Date.now() - memo.at > MEMO_MS) memo = { at: Date.now(), raw: await env.COMMUNITY_DATA.get(KEY).catch(() => null) };
+  const feed: Feed = memo.raw ? JSON.parse(memo.raw) : { at: 0, signals: [], record: { d7: parseWindow(null), d30: parseWindow(null), byBook: {} } };
+  return json(feed);
+}

@@ -107,18 +107,18 @@ function signingKey(env: WebAuthEnv): Promise<CryptoKey> {
   return _signingKey;
 }
 
-async function issueToken(env: WebAuthEnv, wallet: string, tier: HolderTier) {
+async function issueToken(env: WebAuthEnv, wallet: string, tier: HolderTier, aud = AUDIENCE, scope = SCOPE) {
   const now = Math.floor(Date.now() / 1000);
   const exp = now + TOKEN_TTL_S;
   const header = { alg: "EdDSA", typ: "JWT", kid: env.XMTP_JWT_KID || "om-1" };
-  const claims = { iss: JWT_ISSUER, aud: AUDIENCE, sub: wallet, scope: SCOPE, tier, iat: now, nbf: now - 30, exp, jti: hex(crypto.getRandomValues(new Uint8Array(12))) };
+  const claims = { iss: JWT_ISSUER, aud, sub: wallet, scope, tier, iat: now, nbf: now - 30, exp, jti: hex(crypto.getRandomValues(new Uint8Array(12))) };
   const input = `${b64urlJson(header)}.${b64urlJson(claims)}`;
   const sig = new Uint8Array(await crypto.subtle.sign("Ed25519", await signingKey(env), new TextEncoder().encode(input)));
   return { token: `${input}.${b64url(sig)}`, expiresAt: exp, tier };
 }
 
 /** Our own token's claims, if its signature is ours. Expiry is the caller's call. */
-async function readOwnToken(env: WebAuthEnv, token: string): Promise<{ sub: string; exp: number; tier?: string } | null> {
+async function readOwnToken(env: WebAuthEnv, token: string, aud = AUDIENCE): Promise<{ sub: string; exp: number; tier?: string } | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const sig = fromB64(parts[2]);
@@ -128,7 +128,7 @@ async function readOwnToken(env: WebAuthEnv, token: string): Promise<{ sub: stri
   if (expected.length !== sig.length || expected.some((b, i) => b !== sig[i])) return null;
   try {
     const claims = JSON.parse(new TextDecoder().decode(fromB64(parts[1]) ?? new Uint8Array()));
-    if (claims.iss !== JWT_ISSUER || claims.aud !== AUDIENCE || typeof claims.sub !== "string" || typeof claims.exp !== "number") return null;
+    if (claims.iss !== JWT_ISSUER || claims.aud !== aud || typeof claims.sub !== "string" || typeof claims.exp !== "number") return null;
     return { sub: claims.sub, exp: claims.exp, tier: typeof claims.tier === "string" ? claims.tier : undefined };
   } catch {
     return null;
@@ -320,4 +320,22 @@ export async function holderWalletFromToken(env: WebAuthEnv, token: string): Pro
   if (!env.XMTP_JWT_PRIVATE_KEY || !token) return null;
   const claims = await readOwnToken(env, token);
   return claims && claims.exp > Math.floor(Date.now() / 1000) ? claims.sub : null;
+}
+
+/** Trading dashboard session for a phone (trading.ts): same key, its own audience, never valid as an XMTP token. */
+export const TRADING_AUDIENCE = "om-trading";
+
+export async function issueTradingToken(env: WebAuthEnv, wallet: string, tier: HolderTier) {
+  return issueToken(env, wallet, tier, TRADING_AUDIENCE, "trading:read");
+}
+
+/** Wallet + tier from a live web holder token or a trading session token. */
+export async function tradingClaimsFromToken(env: WebAuthEnv, token: string): Promise<{ wallet: string; tier?: string } | null> {
+  if (!env.XMTP_JWT_PRIVATE_KEY || !token) return null;
+  const now = Math.floor(Date.now() / 1000);
+  for (const aud of [TRADING_AUDIENCE, AUDIENCE]) {
+    const c = await readOwnToken(env, token, aud);
+    if (c && c.exp > now) return { wallet: c.sub, tier: c.tier };
+  }
+  return null;
 }
