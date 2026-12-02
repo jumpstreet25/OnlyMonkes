@@ -84,7 +84,8 @@ function ChannelButton({ channelId, disabled, disabledMessage }: { channelId: 't
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
         clearCount(channelId);
         markChannelRead(channelId).catch(() => {});
-        router.push(`/bot-channel?channelId=${channelId}`);
+        // 2026-12-02: MonkeTrades opens the trading dashboard; the chat is one tap away in its header.
+        router.push(channelId === "trades" ? "/trading" as any : `/bot-channel?channelId=${channelId}`);
       }}
       onLongPress={() => {
         Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
