@@ -1282,6 +1282,14 @@
       "notHolderTitle": "Saga Monke holders only",
       "verifyTitle": "Verify this phone",
       "retry": "Try again"
+    },
+    "auto": {
+      "off": "Off",
+      "on": "On",
+      "paused": "Paused",
+      "setup": "Set up ›",
+      "resume": "Resume ›",
+      "manage": "Manage ›"
     }
   }
 }

@@ -178,6 +178,8 @@ interface AppSettingsState {
   isLoading: boolean;
   error: string | null;
   language: SupportedLanguage;
+  /** null until prefs load; false = never picked (first-login question shows). */
+  languageChosen: boolean | null;
   notificationsEnabled: boolean;
   mentionsOnly: boolean;
   botNotificationsEnabled: boolean;
@@ -358,6 +360,7 @@ const initialState: AppState = {
   isLoading: false,
   error: null,
   language: 'en',
+  languageChosen: null,
   notificationsEnabled: true,
   mentionsOnly: false,
   botNotificationsEnabled: true,
@@ -455,7 +458,7 @@ export const useAppStore = create<AppState & AppActions>((set, get) => ({
   setLoading: (isLoading) => set({ isLoading }),
   setError: (error) => set({ error }),
   setLanguage: (language) => {
-    set({ language });
+    set({ language, languageChosen: true });
     i18n.changeLanguage(language);
     AsyncStorage.setItem(AK_LANGUAGE, language).catch(() => {});
   },
@@ -671,7 +674,9 @@ export async function loadPersistedPrefs(): Promise<void> {
     ]);
     if (languageRaw === 'en' || languageRaw === 'es') {
       i18n.changeLanguage(languageRaw);
-      useAppStore.setState({ language: languageRaw });
+      useAppStore.setState({ language: languageRaw, languageChosen: true });
+    } else {
+      useAppStore.setState({ languageChosen: false });
     }
     const state: Record<string, unknown> = {};
     if (sportsRaw) {

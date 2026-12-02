@@ -1282,6 +1282,14 @@
       "notHolderTitle": "Solo para holders de Saga Monke",
       "verifyTitle": "Verifica este teléfono",
       "retry": "Reintentar"
+    },
+    "auto": {
+      "off": "Apagado",
+      "on": "Activo",
+      "paused": "En pausa",
+      "setup": "Configurar ›",
+      "resume": "Reanudar ›",
+      "manage": "Gestionar ›"
     }
   }
 }
