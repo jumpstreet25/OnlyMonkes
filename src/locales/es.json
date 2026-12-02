@@ -1234,7 +1234,8 @@
       "signalsN": "Señales · {{n}}",
       "bags": "Mis bolsas",
       "history": "Historial",
-      "record": "Récord"
+      "record": "Récord",
+      "paper": "Papel"
     },
     "filter": {
       "all": "Todo",
@@ -1272,7 +1273,12 @@
       "d7": "7 días",
       "d30": "30 días",
       "toggleHint": "Cambiar entre 7 y 30 días",
-      "note": "Los resultados usan los niveles de cada señal: T1 o T2 si se alcanzan, el stop si llega primero, si no el precio a las 48 horas. No son compras reales y las señales pasadas no garantizan las futuras."
+      "note": "Los resultados usan los niveles de cada señal: T1 o T2 si se alcanzan, el stop si llega primero, si no el precio a las 48 horas. No son compras reales y las señales pasadas no garantizan las futuras.",
+      "fillsTitle": "Compras reales del bot",
+      "cardsTitle": "Niveles de las señales",
+      "fills": "COMPRAS",
+      "inProfit": "EN GANANCIA",
+      "fillsNote": "Compras reales de AutonoMonke que el bot hizo con estas señales y ya cerró. Aquí ganar significa cerrar con ganancia. Este es el número honesto."
     },
     "sheet": {
       "title": "Comprar ${{symbol}}",
@@ -1310,6 +1316,10 @@
       "targets": "Objetivos",
       "ownWallet": "Bolsas en tu propia wallet → Portafolio",
       "phoneOnly": "Las bolsas que el bot tiene por ti, y venderlas, están por ahora en la app de OnlyMonkes en tu teléfono.",
+      "asOf": "Datos del bot de hace {{ago}}",
+      "loading": "Pidiendo tus bolsas al bot…",
+      "none": "Toca Actualizar para cargar las bolsas que el bot tiene por ti.",
+      "worth": "Vale {{value}} SOL · abierta hace {{ago}}",
       "afterSwitch": "El trading con el bot (Compra bot, tus bolsas, AutonoMonke) llega a esta app el día del cambio. La compra rápida ya funciona."
     },
     "history": {
@@ -1334,6 +1344,25 @@
       "setup": "Configurar ›",
       "resume": "Reanudar ›",
       "manage": "Gestionar ›"
+    },
+    "paper": {
+      "badge": "PAPEL",
+      "shadow": "Sombra TA",
+      "copy": "Estudio de copia",
+      "open": "abierta",
+      "closed": "cerrada",
+      "score": "MonkeScore {{score}} · {{band}}",
+      "notScored": "Sin MonkeScore",
+      "ta": "TA {{ta}} · {{aligned}}/4 TF · RSI {{rsi}}",
+      "rsi": "RSI {{rsi}}",
+      "shadowSummary": "El TA clásico la compraría; MonkeBrain no. Se sigue con los niveles de la señal para ver quién acertó.",
+      "copySummary": "La wallet seguida {{wallet}} compró {{sol}} SOL. Lo que habría hecho copiar 0.1 SOL, a su precio y 3, 10 y 30 segundos después (con comisiones).",
+      "theirPrice": "su precio",
+      "missed": "perdida",
+      "researchOnly": "Solo investigación · no es un trade",
+      "intro": "Trades en papel que el bot sigue pero nunca compra: señales sombra de TA y el estudio de copy-trading. Aquí no hay botones de compra a propósito.",
+      "rec": "{{n}} cerradas · {{wr}} ganadas · media {{avg}}",
+      "empty": "No hay trades en papel en los últimos 7 días."
     }
   }
 }
