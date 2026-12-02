@@ -13,7 +13,9 @@ describe("MonkeCaves clear share card", () => {
     expect(isShareCardPath("/monke/2431/cave/2/A/1613/card.png")).toBe(true);
     expect(isShareCardPath("/monke/2431/cave/2/Z/1613")).toBe(false);
     expect(isShareCardPath("/monke/2431/cave/2/A/<script>")).toBe(false);
-    expect(isShareCardPath("/monke/2431/cave/10/A/1613")).toBe(false);
+    expect(isShareCardPath("/monke/2431/cave/10/A/1613")).toBe(true);
+    expect(isShareCardPath("/monke/2431/cave/11/A/1613")).toBe(false);
+    expect(isShareCardPath("/monke/2431/cave/0/A/1613")).toBe(false);
   });
   test("times", () => {
     expect(fmtTenths(1613)).toBe("2:41.3");
