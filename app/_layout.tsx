@@ -23,6 +23,7 @@ import { useThemeColor } from '../src/lib/shopTheme';
 import { registerForPushNotifications } from '../src/lib/notifications';
 import { triggerProfileRebroadcast } from '../src/hooks/useXmtp';
 import { useAppStore, loadPersistedPrefs } from '../src/store/appStore';
+import { LanguageFirstRun } from '../src/components/LanguageFirstRun';
 import { useEntitlementSync } from '../src/hooks/useEntitlementSync';
 import { useUpdatePrompt } from '../src/hooks/useUpdatePrompt';
 import { getEquippedStyles, type ShopState } from '../src/lib/bananaShop';
@@ -281,6 +282,7 @@ export default function RootLayout() {
           <TradeCloseSharePrompt />
           <OtaUpdateIndicator />
           <GlassAlertRoot />
+          <LanguageFirstRun />
         </GestureHandlerRootView>
       </SafeAreaProvider>
     </QueryClientProvider>

@@ -439,7 +439,8 @@
     "monkeCaves": "MonkeCaves",
     "monkeCavesBack": "Back",
     "monkeRC": "MonkeKart",
-    "invite": "Invite"
+    "invite": "Invite",
+    "trading": "MonkeTrades"
   },
   "watchlist": {
     "title": "Watchlist",
@@ -1180,5 +1181,115 @@
   },
   "update": {
     "readyNextOpen": "Update downloaded. It switches on next time you open OnlyMonkes."
+  },
+  "trading": {
+    "openChannel": "Open the MonkeTrades chat",
+    "quickBuy": "QUICK BUY",
+    "updated": "updated {{ago}} ago",
+    "tabs": {
+      "signals": "Signals",
+      "signalsN": "Signals · {{n}}",
+      "bags": "My bags",
+      "history": "History",
+      "record": "Record"
+    },
+    "filter": {
+      "all": "All",
+      "open": "Live"
+    },
+    "book": {
+      "established": "EST",
+      "meme": "MEME",
+      "newToken": "NEW",
+      "bounce": "BOUNCE"
+    },
+    "status": {
+      "live": "LIVE",
+      "t1": "T1 HIT",
+      "t1Closed": "T1 ✓",
+      "t2": "T2 ✓",
+      "stop": "STOPPED",
+      "expired": "EXPIRED"
+    },
+    "card": {
+      "mcap": "Mcap",
+      "liq": "Liq",
+      "now": "Now",
+      "result": "Result",
+      "buy": "Buy {{sol}} SOL",
+      "botBuy": "Bot buy",
+      "chart": "Chart",
+      "peak": "Peak {{pct}}"
+    },
+    "record": {
+      "hitRate": "HIT T1+",
+      "avg": "AVG",
+      "cards": "CARDS",
+      "best": "BEST",
+      "d7": "7 days",
+      "d30": "30 days",
+      "toggleHint": "Switch between 7 and 30 days",
+      "note": "Results use each card's own levels: T1 or T2 when hit, the stop when hit first, otherwise the price after 48 hours. They are not real fills, and past cards don't promise future ones."
+    },
+    "sheet": {
+      "title": "Buy ${{symbol}}",
+      "subtitle": "Now {{now}} from the card's entry",
+      "planNote": "This is the card's plan. Bags in your own wallet aren't managed by the bot, so set your own exits.",
+      "late": "Price is already past T1. Late entries have the worst odds.",
+      "impact": "Impact",
+      "slippage": "Slippage",
+      "gasless": "gasless",
+      "cancel": "Cancel",
+      "confirm": "Buy {{sol}} SOL",
+      "fine": "Signed in your own wallet. 3% fee on profit only when you sell. DYOR.",
+      "quoteFailed": "Couldn't get a quote. Try again.",
+      "swapFailed": "The swap didn't go through.",
+      "bought": "Bought {{amount}} {{symbol}}"
+    },
+    "settings": {
+      "title": "Trading settings",
+      "sizes": "Quick buy sizes",
+      "sizesHint": "Up to {{max}} SOL each. Used by Buy and Bot buy.",
+      "slippage": "Slippage",
+      "slippageHint": "Higher fills more often on fast coins but can cost more.",
+      "save": "Save"
+    },
+    "bot": {
+      "sent": "Sent to the bot",
+      "sentConfirm": "Sent. Reply YES in the bot DM to confirm.",
+      "failed": "Couldn't reach the bot. Try again."
+    },
+    "bags": {
+      "note": "Bags the bot holds for you (AutonoMonke). Sells need your YES in the bot DM.",
+      "refresh": "Refresh",
+      "in": "{{amount}} {{base}} in · {{ago}} ago",
+      "sell": "Sell {{pct}}%",
+      "targets": "Targets",
+      "ownWallet": "Bags in your own wallet → Portfolio",
+      "phoneOnly": "Bags the bot holds for you, and selling them, are in the OnlyMonkes app on your phone for now."
+    },
+    "history": {
+      "trades": "TRADES",
+      "winRate": "WIN RATE",
+      "pnlSol": "P&L SOL"
+    },
+    "empty": {
+      "signals": "No cards here yet. New MonkeTrades cards show up the moment the bot posts them.",
+      "bags": "The bot isn't holding anything for you right now.",
+      "history": "Your closed trades will show up here."
+    },
+    "blocked": {
+      "notHolderTitle": "Saga Monke holders only",
+      "verifyTitle": "Verify this phone",
+      "retry": "Try again"
+    },
+    "auto": {
+      "off": "Off",
+      "on": "On",
+      "paused": "Paused",
+      "setup": "Set up ›",
+      "resume": "Resume ›",
+      "manage": "Manage ›"
+    }
   }
 }

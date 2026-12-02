@@ -109,6 +109,7 @@ import { handleCaves, isCavesPath } from "./caves";
 import { handleRacer, isRacerPath } from "./racer";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
 import { handleTraders, isTradersPath } from "./traders";
+import { handleTrading, isTradingPath } from "./trading";
 import { liveFloor } from "./floor";
 import { handleLivekitAuthorize, INTERNAL_HOST } from "./livekitAuth";
 import { handleApkDownload, isApkDownloadPath } from "./apkDownloads";
@@ -3862,6 +3863,7 @@ export default {
     if (isRacerPath(path)) return handleRacer(request, env, path);
     if (isGamePerfPath(path)) return handleGamePerf(request, env, ctx, CORS_HEADERS);
     if (isTradersPath(path)) return handleTraders(request, env, CORS_HEADERS);
+    if (isTradingPath(path)) return handleTrading(path, request, env, CORS_HEADERS);
     if (isJupProxyPath(path)) return handleJupProxy(request, env, CORS_HEADERS, path);
     // /monke/<number>[/card.png]: share page + pixel card (shareCard.ts); /monke/<mint> below.
     if (isShareCardPath(path)) return handleShareCard(path, request, ctx);
