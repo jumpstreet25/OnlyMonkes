@@ -344,8 +344,38 @@ function RecordTab({ feed, cardStyle }: { feed: Feed | null; cardStyle: object }
     { key: "newToken", label: t("trading.book.newToken"), color: "#F472B6", w: r?.byBook.newToken },
     { key: "bounce", label: t("trading.book.bounce"), color: BANANA, w: r?.byBook.bounce },
   ];
+  const fills = r?.realFills;
+  const fillRows = fills ? [
+    { key: "f7", label: t("trading.record.d7"), w: fills.d7 },
+    { key: "f30", label: t("trading.record.d30"), w: fills.d30 },
+  ] : [];
   return (
     <ScrollView contentContainerStyle={styles.list}>
+      {fills ? (
+        <>
+          <Text style={styles.recTitle}>{t("trading.record.fillsTitle")}</Text>
+          <View style={[styles.recTable, cardStyle]}>
+            <View style={styles.recRow}>
+              <Text style={[styles.recHead, { flex: 1.4 }]}> </Text>
+              <Text style={styles.recHead}>{t("trading.record.fills")}</Text>
+              <Text style={styles.recHead}>{t("trading.record.inProfit")}</Text>
+              <Text style={styles.recHead}>{t("trading.record.avg")}</Text>
+              <Text style={styles.recHead}>{t("trading.record.best")}</Text>
+            </View>
+            {fillRows.map((x) => (
+              <View key={x.key} style={styles.recRow}>
+                <Text style={[styles.recLabel, { color: T.gold }]} numberOfLines={1}>{x.label}</Text>
+                <Text style={styles.recCell}>{x.w.signals}</Text>
+                <Text style={styles.recCell}>{x.w.winRate === null ? "—" : `${Math.round(x.w.winRate * 100)}%`}</Text>
+                <Text style={[styles.recCell, x.w.avgPct !== null && { color: x.w.avgPct >= 0 ? T.up : T.down }]}>{fmtPct(x.w.avgPct)}</Text>
+                <Text style={styles.recCell}>{fmtPct(x.w.bestPct, 0)}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={styles.sectionNote}>{t("trading.record.fillsNote")}</Text>
+          <Text style={[styles.recTitle, { marginTop: 8 }]}>{t("trading.record.cardsTitle")}</Text>
+        </>
+      ) : null}
       <View style={[styles.recTable, cardStyle]}>
         <View style={styles.recRow}>
           <Text style={[styles.recHead, { flex: 1.4 }]}> </Text>
@@ -414,6 +444,7 @@ const styles = StyleSheet.create({
   histRow: { flexDirection: "row", alignItems: "center", paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(255,255,255,0.08)", gap: 10 },
   histSym: { fontFamily: FONTS.bodySemi, fontSize: 14, color: "#FFD700" },
   histPct: { fontFamily: FONTS.bodySemi, fontSize: 14 },
+  recTitle: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, letterSpacing: 0.8, textTransform: "uppercase" },
   recTable: { borderRadius: 16, borderWidth: 0.75, padding: 12 },
   recRow: { flexDirection: "row", alignItems: "center", paddingVertical: 9 },
   recSplit: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "rgba(255,255,255,0.12)", marginTop: 4, paddingTop: 13 },

@@ -40,7 +40,8 @@ export type Signal = {
   status: Status; last?: number; lastTs?: number; peakPct?: number; resultPct?: number; resolvedTs?: number;
 };
 export type RecordWindow = { signals: number; resolved: number; wins: number; winRate: number | null; avgPct: number | null; bestPct: number | null };
-export type Feed = { at: number; signals: Signal[]; record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow> } };
+/** realFills: the bot's own closed AutonoMonke fills (aggregate only — counts and %, never wallets or sizes). */
+export type Feed = { at: number; signals: Signal[]; record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow>; realFills?: { d7: RecordWindow; d30: RecordWindow } } };
 
 const num = (v: unknown, lo: number, hi: number): number | undefined =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : undefined;
@@ -76,7 +77,9 @@ export function parseFeed(body: unknown): Feed | null {
   const byBookIn = (b.record?.byBook ?? {}) as Record<string, unknown>;
   const byBook: Record<string, RecordWindow> = {};
   for (const k of ["established", "meme", "newToken", "bounce"]) if (byBookIn[k]) byBook[k] = parseWindow(byBookIn[k]);
-  return { at: num(b.at, 0, 1e14) ?? Date.now(), signals, record: { d7: parseWindow(b.record?.d7), d30: parseWindow(b.record?.d30), byBook } };
+  const rf = b.record?.realFills as { d7?: unknown; d30?: unknown } | undefined;
+  const realFills = rf && typeof rf === "object" ? { d7: parseWindow(rf.d7), d30: parseWindow(rf.d30) } : undefined;
+  return { at: num(b.at, 0, 1e14) ?? Date.now(), signals, record: { d7: parseWindow(b.record?.d7), d30: parseWindow(b.record?.d30), byBook, ...(realFills ? { realFills } : {}) } };
 }
 
 let memo: { at: number; raw: string | null } | null = null;

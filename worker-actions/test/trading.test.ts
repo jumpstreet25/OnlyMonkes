@@ -16,6 +16,12 @@ describe("trading feed", () => {
     expect(f.record.d7).toEqual(win);
   });
 
+  test("real fills: aggregate windows only, extra keys dropped", () => {
+    const f = parseFeed({ signals: [], record: { d7: win, d30: win, byBook: {}, realFills: { d7: { ...win, wallets: ["a"] }, d30: win, sizes: [1] } } })!;
+    expect(f.record.realFills).toEqual({ d7: win, d30: win });
+    expect(parseFeed({ signals: [], record: { d7: win, d30: win, byBook: {} } })!.record.realFills).toBeUndefined();
+  });
+
   test("refuses junk signals", () => {
     expect(parseFeed(null)).toBeNull();
     const bad = [
