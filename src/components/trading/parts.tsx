@@ -111,7 +111,7 @@ export function SegTabs<K extends string>({ value, items, onChange }: { value: K
         const on = it.key === value;
         return (
           <Pressable key={it.key} onPress={() => onChange(it.key)} style={[st.segItem, on && st.segOn]} accessibilityRole="tab" accessibilityState={{ selected: on }}>
-            <Text style={[st.segText, on && st.segTextOn]} numberOfLines={1}>{it.label}</Text>
+            <Text style={[st.segText, on && st.segTextOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.75}>{it.label}</Text>
           </Pressable>
         );
       })}
@@ -173,9 +173,9 @@ export const st = StyleSheet.create({
   levelLabel: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textDim, letterSpacing: 0.5 },
   levelValue: { fontFamily: FONTS.mono, fontSize: 12, color: THEME.text, marginTop: 2 },
   seg: { flexDirection: "row", backgroundColor: "rgba(255,255,255,0.05)", borderRadius: 12, padding: 3, gap: 3 },
-  segItem: { flex: 1, paddingVertical: 8, borderRadius: 9, alignItems: "center" },
+  segItem: { flex: 1, paddingVertical: 8, paddingHorizontal: 2, borderRadius: 9, alignItems: "center" },
   segOn: { backgroundColor: "rgba(108,180,238,0.18)" },
-  segText: { fontFamily: FONTS.bodyMed, fontSize: 13, color: THEME.textMuted },
+  segText: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.textMuted },
   segTextOn: { color: MONKE_BLUE, fontFamily: FONTS.bodySemi },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
   filter: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "transparent" },

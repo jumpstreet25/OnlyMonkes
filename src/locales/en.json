@@ -1234,7 +1234,8 @@
       "signalsN": "Signals · {{n}}",
       "bags": "My bags",
       "history": "History",
-      "record": "Record"
+      "record": "Record",
+      "paper": "Paper"
     },
     "filter": {
       "all": "All",
@@ -1272,7 +1273,12 @@
       "d7": "7 days",
       "d30": "30 days",
       "toggleHint": "Switch between 7 and 30 days",
-      "note": "Results use each card's own levels: T1 or T2 when hit, the stop when hit first, otherwise the price after 48 hours. They are not real fills, and past cards don't promise future ones."
+      "note": "Results use each card's own levels: T1 or T2 when hit, the stop when hit first, otherwise the price after 48 hours. They are not real fills, and past cards don't promise future ones.",
+      "fillsTitle": "Bot's real fills",
+      "cardsTitle": "Card levels",
+      "fills": "FILLS",
+      "inProfit": "IN PROFIT",
+      "fillsNote": "Real AutonoMonke buys the bot made off these cards and has closed. A win here means the trade closed in profit. This is the honest number."
     },
     "sheet": {
       "title": "Buy ${{symbol}}",
@@ -1310,6 +1316,10 @@
       "targets": "Targets",
       "ownWallet": "Bags in your own wallet → Portfolio",
       "phoneOnly": "Bags the bot holds for you, and selling them, are in the OnlyMonkes app on your phone for now.",
+      "asOf": "Bot's snapshot from {{ago}} ago",
+      "loading": "Asking the bot for your bags…",
+      "none": "Tap Refresh to load the bags the bot holds for you.",
+      "worth": "Worth {{value}} SOL · opened {{ago}} ago",
       "afterSwitch": "Bot trading (Bot buy, your bags, AutonoMonke) comes to this app on switch day. Quick Buy works now."
     },
     "history": {
@@ -1334,6 +1344,25 @@
       "setup": "Set up ›",
       "resume": "Resume ›",
       "manage": "Manage ›"
+    },
+    "paper": {
+      "badge": "PAPER",
+      "shadow": "TA shadow",
+      "copy": "Copy study",
+      "open": "open",
+      "closed": "closed",
+      "score": "MonkeScore {{score}} · {{band}}",
+      "notScored": "Not scored by MonkeBrain",
+      "ta": "TA {{ta}} · {{aligned}}/4 TFs · RSI {{rsi}}",
+      "rsi": "RSI {{rsi}}",
+      "shadowSummary": "Classic TA would buy this; MonkeBrain passed. Followed against the card's own levels to see who was right.",
+      "copySummary": "Tracked wallet {{wallet}} bought {{sol}} SOL. What copying 0.1 SOL would have done, at their price and 3, 10 and 30 seconds behind (after fees).",
+      "theirPrice": "their price",
+      "missed": "missed",
+      "researchOnly": "Research only · not a trade",
+      "intro": "Paper trades the bot follows but never buys: TA shadow cards and the copy-trade study. No buy buttons here on purpose.",
+      "rec": "{{n}} closed · {{wr}} won · avg {{avg}}",
+      "empty": "No paper trades in the last 7 days."
     }
   }
 }
