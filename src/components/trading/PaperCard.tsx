@@ -23,13 +23,36 @@ function asSignal(p: Paper): Signal | null {
 
 export const chartUrl = (mint: string) => `https://dexscreener.com/solana/${mint}`;
 
+const BAND_COLOR: Record<string, string> = { legendary: "#F5C542", high_quality: "#34D399", conditional: MONKE_BLUE, watchlist: "#9CA3AF", no_trade: "#F87171" };
+const ageText = (m: number) => (m < 60 ? `${Math.round(m)}m` : m < 2880 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`);
+const xText = (x: number) => `${x >= 10 ? x.toFixed(0) : x.toFixed(1)}×`;
+
+function Chip({ text, color }: { text: string; color?: string }) {
+  return <View style={[s.chip, color ? { borderColor: color + "66", backgroundColor: color + "14" } : null]}><Text style={[s.chipText, color ? { color } : null]}>{text}</Text></View>;
+}
+
 function PaperCardInner({ p, cardStyle }: { p: Paper; cardStyle: object }) {
   const { t } = useTranslation();
   const sig = asSignal(p);
   const pct = p.open ? p.nowPct : p.resultPct;
+  const bandColor = BAND_COLOR[p.band ?? ""] ?? MONKE_BLUE;
   const scoreLine = p.monkeScore !== undefined
-    ? t("trading.paper.score", { score: p.monkeScore, band: (p.band ?? "").replace(/_/g, " ") })
-    : t("trading.paper.notScored");
+    ? `🧠 ${p.monkeScore} · ${t(`trading.paper.verdict.${p.band ?? "watchlist"}`, { defaultValue: (p.band ?? "").replace(/_/g, " ") })}`
+    : p.scoreNote === "curve" ? t("trading.paper.onCurve") : p.scoreNote === "nochart" ? t("trading.paper.noChart") : t("trading.paper.scoring");
+  const h = p.hermes;
+  const hermesChips: { text: string; color?: string }[] = [];
+  if (h) {
+    if (h.buyers && h.buyers > 1) hermesChips.push({ text: t("trading.paper.h.buyers", { n: h.buyers }), color: "#F5C542" });
+    if (h.buys1h !== undefined && h.sells1h !== undefined) {
+      hermesChips.push({ text: t("trading.paper.h.flow", { b: h.buys1h, s: h.sells1h }), color: h.buys1h >= h.sells1h ? T.up : T.down });
+    }
+    if (h.ageMin !== undefined) hermesChips.push({ text: t("trading.paper.h.age", { age: ageText(h.ageMin) }) });
+    if (h.dead) hermesChips.push({ text: t("trading.paper.h.dead"), color: T.down });
+    else if (h.peakX !== undefined && h.peakX >= 1.05) {
+      hermesChips.push({ text: t("trading.paper.h.peak", { peak: xText(h.peakX), now: h.nowX !== undefined ? xText(h.nowX) : "—" }), color: h.peakX >= 2 ? T.up : undefined });
+    }
+    if (h.devBuySol !== undefined) hermesChips.push({ text: t("trading.paper.h.dev", { sol: h.devBuySol.toFixed(1) }) });
+  }
   const ta = p.taScore !== undefined
     ? t("trading.paper.ta", { ta: p.taScore, rsi: p.rsi1h !== undefined ? Math.round(p.rsi1h) : "—", aligned: p.aligned ?? "—" })
     : p.rsi1h !== undefined ? t("trading.paper.rsi", { rsi: Math.round(p.rsi1h) }) : "";
@@ -56,8 +79,16 @@ function PaperCardInner({ p, cardStyle }: { p: Paper; cardStyle: object }) {
       </View>
 
       <Text style={s.summary}>{summary}</Text>
+      <View style={s.chips}>
+        <Chip text={scoreLine} color={p.monkeScore !== undefined ? bandColor : undefined} />
+      </View>
+      {hermesChips.length ? (
+        <View style={s.chips}>
+          <Text style={s.hermes}>{t("trading.paper.h.title")}</Text>
+          {hermesChips.map((c) => <Chip key={c.text} text={c.text} color={c.color} />)}
+        </View>
+      ) : null}
       <View style={s.facts}>
-        <Text style={[s.fact, p.monkeScore !== undefined && { color: MONKE_BLUE }]}>{scoreLine}</Text>
         {ta ? <Text style={s.fact}>{ta}</Text> : null}
         <Text style={s.fact}>{t("trading.card.mcap")} {fmtUsd(p.mcapUsd)}{p.liqUsd ? ` · ${t("trading.card.liq")} ${fmtUsd(p.liqUsd)}` : ""}</Text>
         {p.peakPct !== undefined ? <Text style={s.fact}>{t("trading.card.peak", { pct: fmtPct(p.peakPct) })}</Text> : null}
@@ -106,6 +137,10 @@ const s = StyleSheet.create({
   summary: { fontFamily: FONTS.body, fontSize: 13, color: THEME.text, lineHeight: 18 },
   facts: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 2 },
   fact: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted },
+  chips: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 6 },
+  chip: { borderWidth: 0.75, borderColor: "rgba(255,255,255,0.14)", borderRadius: 10, paddingHorizontal: 8, paddingVertical: 3 },
+  chipText: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted },
+  hermes: { fontFamily: FONTS.bodySemi, fontSize: 11, color: THEME.textDim },
   legs: { flexDirection: "row", borderRadius: 12, backgroundColor: "rgba(255,255,255,0.04)", paddingVertical: 8 },
   leg: { flex: 1, alignItems: "center" },
   legLabel: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textDim },
