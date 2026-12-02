@@ -17,8 +17,10 @@ import { perfMeter } from "/viewer/perf.js";
 import { WALL_PAINT, FLOOR_PAINT, SKY_PAINT, DECOR_PAL, DECOR_ROWS, DECOR_LETTERS, DECOR_BLOCKS } from "/viewer/caves-world.js";
 import { GARDEN_WALL_PAINT, GARDEN_WALL_FRAMES, GARDEN_FLOOR_PAINT, GARDEN_SKY_PAINT, GARDEN_CEIL_PAINT, GARDEN_LIGHT, GARDEN_DECOR_PAL, GARDEN_DECOR_ROWS, GARDEN_DECOR_LETTERS } from "/viewer/caves-garden.js";
 import { HQ_WALL_PAINT, HQ_WALL_FRAMES, HQ_FLOOR_PAINT, HQ_SKY_PAINT, HQ_CEIL_PAINT, HQ_LIGHT, HQ_DECOR_PAL, HQ_DECOR_ROWS, HQ_DECOR_LETTERS } from "/viewer/caves-hq.js";
-import { TECH_WALL_PAINT, TECH_WALL_FRAMES, TECH_FLOOR_PAINT, TECH_LIGHT_PANEL, TECH_CEIL_PAINT, TECH_LIGHT, TECH_DECOR_PAL, TECH_DECOR_ROWS, TECH_DECOR_LETTERS } from "/viewer/caves-tech.js";
-import { FOE_ROWS, FOE_PAL, AD_PAL2, XSHOT, BEAM, FOES, FOE_LETTERS } from "/viewer/caves-foes.js";
+import { TECH_WALL_PAINT, TECH_WALL_FRAMES, TECH_FLOOR_PAINT, TECH_LIGHT_PANEL, TECH_CEIL_PAINT, TECH_LIGHT, TECH_DECOR_PAL, TECH_DECOR_ROWS, TECH_DECOR_LETTERS, CLOUD_FLOOR_PAINT, CLOUD_SKY_PAINT, CLOUD_LIGHT } from "/viewer/caves-tech.js";
+import { FEED_WALL_PAINT, FEED_WALL_FRAMES, FEED_FLOOR_PAINT, FEED_SKY_PAINT, FEED_CEIL_PAINT, FEED_LIGHT, FEED_DECOR_PAL, FEED_DECOR_ROWS, FEED_DECOR_LETTERS } from "/viewer/caves-feed.js";
+import { FACTORY_WALL_PAINT, FACTORY_WALL_FRAMES, FACTORY_FLOOR_PAINT, FACTORY_SKY_PAINT, FACTORY_CEIL_PAINT, FACTORY_LIGHT, FACTORY_DECOR_PAL, FACTORY_DECOR_ROWS, FACTORY_DECOR_LETTERS } from "/viewer/caves-factory.js";
+import { FOE_ROWS, FOE_PAL, AD_PAL2, XSHOT, BEAM, PLAY_SHOT, HEART_LIT, FOE_INTRO, FOES, FOE_LETTERS } from "/viewer/caves-foes.js";
 import { ARENAS } from "/viewer/caves-arenas.js";
 import { createMatch, VS, ROYALE_VERSION } from "/viewer/caves-royale.js";
 
@@ -148,7 +150,18 @@ const HQ = Object.fromEntries(Object.entries(HQ_WALL_PAINT).map(([k, f]) => [k, 
 const HQ_FRAMES = Object.fromEntries(Object.entries(HQ_WALL_FRAMES).map(([k, fs]) => [k, fs.map(fromPaint)]));
 Object.assign(FLOORS, Object.fromEntries(Object.entries(HQ_FLOOR_PAINT).map(([k, f]) => [k, fromPaint(f)])));
 const NIGHT_SKY = fromPaint(HQ_SKY_PAINT), HQ_CEIL = fromPaint(HQ_CEIL_PAINT);
-const FLOWING = new Set([FLOORS.w, FLOORS.c, FLOORS.f]);
+// Caves 5–9 (2026-12-02): the Feed, the Ad Factory and the Cloud, after HQ for the same reason.
+const FEED = Object.fromEntries(Object.entries(FEED_WALL_PAINT).map(([k, f]) => [k, fromPaint(f)]));
+const FEED_FRAMES = Object.fromEntries(Object.entries(FEED_WALL_FRAMES).map(([k, fs]) => [k, fs.map(fromPaint)]));
+Object.assign(FLOORS, Object.fromEntries(Object.entries(FEED_FLOOR_PAINT).map(([k, f]) => [k, fromPaint(f)])));
+const FEED_SKY = fromPaint(FEED_SKY_PAINT), FEED_CEIL = fromPaint(FEED_CEIL_PAINT);
+const FACTORY = Object.fromEntries(Object.entries(FACTORY_WALL_PAINT).map(([k, f]) => [k, fromPaint(f)]));
+const FACTORY_FRAMES = Object.fromEntries(Object.entries(FACTORY_WALL_FRAMES).map(([k, fs]) => [k, fs.map(fromPaint)]));
+Object.assign(FLOORS, Object.fromEntries(Object.entries(FACTORY_FLOOR_PAINT).map(([k, f]) => [k, fromPaint(f)])));
+const SMOG = fromPaint(FACTORY_SKY_PAINT), GIRDERS = fromPaint(FACTORY_CEIL_PAINT);
+Object.assign(FLOORS, Object.fromEntries(Object.entries(CLOUD_FLOOR_PAINT).map(([k, f]) => [k, fromPaint(f)])));
+const DAY_SKY = fromPaint(CLOUD_SKY_PAINT);
+const FLOWING = new Set([FLOORS.w, FLOORS.c, FLOORS.f, FLOORS.a, FLOORS.n]);
 const JUNGLE_WALLS = { "#": JUNGLE["#"], S: JUNGLE.S, V: JUNGLE.V, T: JUNGLE.T, Z: JUNGLE.Z, W: JUNGLE.W, d: JUNGLE.d };
 // Per theme: walls, default floor/ceiling, the lit-room ceiling, light levels, decorations.
 const THEMES = {
@@ -156,8 +169,11 @@ const THEMES = {
   garden: { walls: GARDEN, floor: FLOORS.p, ceil: GARDEN_CEIL, lit: FAKE_SKY, light: GARDEN_LIGHT, decor: GARDEN_DECOR_LETTERS, frames: GARDEN_FRAMES },
   hq: { walls: HQ, floor: FLOORS.t, ceil: HQ_CEIL, lit: NIGHT_SKY, light: HQ_LIGHT, decor: HQ_DECOR_LETTERS, frames: HQ_FRAMES },
   tech: { walls: TECH, floor: FLOORS.r, ceil: TECH_CEIL, lit: PANELS, light: TECH_LIGHT, decor: TECH_DECOR_LETTERS, frames: TECH_FRAMES },
+  feed: { walls: FEED, floor: FLOORS.v, ceil: FEED_CEIL, lit: FEED_SKY, light: FEED_LIGHT, decor: FEED_DECOR_LETTERS, frames: FEED_FRAMES },
+  factory: { walls: FACTORY, floor: FLOORS.h, ceil: GIRDERS, lit: SMOG, light: FACTORY_LIGHT, decor: FACTORY_DECOR_LETTERS, frames: FACTORY_FRAMES },
+  cloud: { walls: TECH, floor: FLOORS.i, ceil: TECH_CEIL, lit: DAY_SKY, light: CLOUD_LIGHT, decor: TECH_DECOR_LETTERS, frames: TECH_FRAMES },
 };
-const DECOR_SCALE = { tree: 1.05, cabinet: 1.0, torch: 0.7, pylon: 0.72, topiary: 0.8, lamppost: 0.95, plant: 0.62, pylon_hq: 0.8, cooler: 0.55 };
+const DECOR_SCALE = { tree: 1.05, cabinet: 1.0, torch: 0.7, pylon: 0.72, topiary: 0.8, lamppost: 0.95, plant: 0.62, pylon_hq: 0.8, cooler: 0.55, phonepole: 1.0, ringlight: 0.85, likes: 0.4, drum: 0.6, worklamp: 0.9, cones: 0.45 };
 let wallFrames = {};
 let floorAt = new Array(1), ceilAt = new Array(1);
 // ── Light (2026-11-23) ── coloured, per cell, blended smoothly between cell centres. Ambient
@@ -174,8 +190,11 @@ const LAMP_KIND = {
   lamppost: { c: [1.0, 0.9, 0.68], r: 6, k: 0.85 },
   pylon_hq: { c: [0.85, 0.6, 1.0], r: 6, k: 0.9, pulse: 1 },
   mushroom: { c: [0.35, 1.0, 0.65], r: 2.6, k: 0.45, pulse: 1 },
+  ringlight: { c: [1.0, 0.95, 0.85], r: 6, k: 0.95 },
+  phonepole: { c: [0.55, 0.75, 1.0], r: 3, k: 0.5, pulse: 1 },
+  worklamp: { c: [1.0, 0.82, 0.5], r: 6, k: 0.95, flicker: 1 },
 };
-const AMBIENT_TINT = { jungle: { sky: [1.04, 1.0, 0.86], rock: [0.94, 1.0, 1.1] }, tech: { sky: [0.9, 1.0, 1.08], rock: [0.9, 1.0, 1.12] }, garden: { sky: [1.04, 0.98, 1.0], rock: [0.95, 0.92, 0.95] }, hq: { sky: [0.72, 0.82, 1.1], rock: [0.92, 0.9, 1.0] } };
+const AMBIENT_TINT = { jungle: { sky: [1.04, 1.0, 0.86], rock: [0.94, 1.0, 1.1] }, tech: { sky: [0.9, 1.0, 1.08], rock: [0.9, 1.0, 1.12] }, garden: { sky: [1.04, 0.98, 1.0], rock: [0.95, 0.92, 0.95] }, hq: { sky: [0.72, 0.82, 1.1], rock: [0.92, 0.9, 1.0] }, feed: { sky: [1.0, 0.88, 1.1], rock: [0.92, 0.86, 1.08] }, factory: { sky: [1.1, 0.92, 0.78], rock: [1.04, 0.96, 0.88] }, cloud: { sky: [0.96, 1.0, 1.08], rock: [0.92, 0.98, 1.08] } };
 function buildLight(lv, theme) {
   const n = MW * MH;
   AR = new Float32Array(n); AG = new Float32Array(n); AB = new Float32Array(n); LR = new Float32Array(n); LG = new Float32Array(n); LB = new Float32Array(n);
@@ -321,11 +340,18 @@ const SPR = {
   keeper: FOE_ROWS.keeper.map((r) => makeSprite(r, FOE_PAL)),
   keeperBack: FOE_ROWS.keeperBack.map((r) => makeSprite(r, FOE_PAL)),
   eye: FOE_ROWS.eye.map((r) => makeSprite(r, FOE_PAL)),
+  video: FOE_ROWS.video.map((r) => makeSprite(r, FOE_PAL)),
+  hub: FOE_ROWS.hub.map((r) => makeSprite(r, FOE_PAL)),
+  heart: FOE_ROWS.heart.map((r) => makeSprite(r, FOE_PAL)),
+  heartLit: FOE_ROWS.heart.map((r) => makeSprite(r, HEART_LIT)),
+  play: makeSprite(PLAY_SHOT, FOE_PAL),
   xshot: makeSprite(XSHOT, FOE_PAL),
   ...Object.fromEntries(Object.entries(DECOR_ROWS).map(([k, rows]) => [k, makeSprite(rows, DECOR_PAL)])),
   ...Object.fromEntries(Object.entries(TECH_DECOR_ROWS).map(([k, rows]) => [k, makeSprite(rows, TECH_DECOR_PAL)])),
   ...Object.fromEntries(Object.entries(GARDEN_DECOR_ROWS).map(([k, rows]) => [k, makeSprite(rows, GARDEN_DECOR_PAL)])),
   ...Object.fromEntries(Object.entries(HQ_DECOR_ROWS).map(([k, rows]) => [k, makeSprite(rows, HQ_DECOR_PAL)])),
+  ...Object.fromEntries(Object.entries(FEED_DECOR_ROWS).map(([k, rows]) => [k, makeSprite(rows, FEED_DECOR_PAL)])),
+  ...Object.fromEntries(Object.entries(FACTORY_DECOR_ROWS).map(([k, rows]) => [k, makeSprite(rows, FACTORY_DECOR_PAL)])),
   // Ammo: a Seeker battery (small) and a Seeker phone (big pack). Health: small kit, big kit.
   ammo: makeSprite([
     "................", "................", "................", "................", "................", "......kkkk......",
@@ -546,6 +572,9 @@ const sfx = {
   clink: () => blip(2200, 0.05, "square", 0.05, -1200),
   beam: () => blip(330, 0.35, "sine", 0.07, -200),
   munch: () => blip(260, 0.05, "square", 0.05, -100),
+  play: () => { blip(520, 0.06, "triangle", 0.06); setTimeout(() => blip(780, 0.08, "triangle", 0.06), 60); },
+  fuse: () => blip(1800, 0.3, "square", 0.04, 900),
+  boom: () => { blip(80, 0.4, "sawtooth", 0.12, -50); blip(1200, 0.12, "triangle", 0.06, -900); },
   door: () => { blip(110, 0.35, "sawtooth", 0.07, 60); setTimeout(() => blip(660, 0.12, "triangle", 0.07), 250); },
   badge: () => [659, 880, 1175].forEach((f, i) => setTimeout(() => blip(f, 0.12, "triangle", 0.09), i * 90)),
   step: () => blip(62 + Math.random() * 14, 0.05, "triangle", 0.035, -20),
@@ -600,6 +629,20 @@ Object.assign(fx, {
     for (let i = 0; i < n; i++) spark(e.x, e.y, floorH(e.x, e.y) + 0.15 + Math.random() * 0.35, cols.length ? cols[(Math.random() * cols.length) | 0] : rgb(200, 120, 60), 2.4, 0.6 + Math.random() * 0.5);
   },
   say: (title, line, ms) => { say(title, line); if (ms) setTimeout(() => { if (state === "play") say(""); }, ms); },
+  // A Like Bomb popping: a pink flash and hearts flying.
+  blast: (e, r) => {
+    bursts.push({ x: e.x, y: e.y, c: [255, 110, 160], t: performance.now(), r: r * 1.4 });
+    for (let i = 0; i < 22; i++) spark(e.x, e.y, floorH(e.x, e.y) + 0.2 + Math.random() * 0.3, i % 3 ? rgb(255, 90, 140) : rgb(255, 255, 255), 3.4, 0.5 + Math.random() * 0.4);
+    feel.shake = Math.max(feel.shake, 0.25);
+  },
+  // The first time each kind of enemy comes into view, a line says what it does (once per
+  // device per kind; replays and the autopilot stay quiet).
+  meet: (kind) => {
+    if (met.has(kind) || replay || AUTO || !FOE_INTRO[kind]) return;
+    met.add(kind); store.set("met", [...met].join(","));
+    const [name, line] = FOE_INTRO[kind];
+    say(`NEW · ${name}`, line); setTimeout(() => { if (state === "play" && msg.textContent.includes(name)) say(""); }, 2600);
+  },
   rumble: (ms, strength) => rumble(ms, strength),
   now: () => performance.now(),
 });
@@ -646,7 +689,11 @@ if (inApp) {
 // speed run starts on the player's first input, not when the cave loads.
 let state = "title", clearTime = 0, paused = 0;
 // Highest cave beaten (campaign, below) and whether the player chose a cave on the title card.
-let beaten = DEMO ? 0 : parseInt(store.get("beaten") || "0", 10) || 0, picked = false;
+// Saved as "beaten" until Big Tech HQ moved from cave 5 to cave 10 (2026-12-02): a 5 then meant
+// HQ, so it comes over as 4 (caves 5–9 are new to everyone).
+if (store.get("beaten10") === null && store.get("beaten") !== null) store.set("beaten10", String(Math.min(4, parseInt(store.get("beaten"), 10) || 0)));
+let beaten = DEMO ? 0 : parseInt(store.get("beaten10") || "0", 10) || 0, picked = false;
+const met = new Set((store.get("met") || "").split(",").filter(Boolean));
 // Clear grade: time vs par 40 pts, kills 30, secrets 20, items 10 → S 90+ · A 75+ · B 55+ · C 35+ · D.
 function grade(ms, par, kills, secs, items) {
   const t = !par ? 25 : ms <= par ? 40 : ms <= par * 1.5 ? 25 : ms <= par * 2 ? 10 : 0;
@@ -1076,8 +1123,10 @@ function render() {
     if (isFoe(t)) {
       // The Gatekeeper shows its back (no shield) once you're behind it.
       const behind = t.kind === "keeper" && (t.broken || Math.cos(t.face) * (p.x - t.x) + Math.sin(t.face) * (p.y - t.y) < 0);
-      const set = t.kind === "phone" && t.armour > 0 ? SPR.phoneCase : behind ? SPR.keeperBack : SPR[t.kind];
-      const fr = t.kind === "ad" ? Math.floor(now / 250) : t.kind === "eye" ? (Math.sin(t.phase * 0.2) > 0.9 ? 1 : 0) : Math.floor(t.phase || 0);
+      // A lit Like Bomb blinks white faster and faster.
+      const lit = t.kind === "heart" && t.lit && Math.floor((simMs - t.lit) / Math.max(40, 120 - (simMs - t.lit) / 5)) % 2 === 0;
+      const set = t.kind === "phone" && t.armour > 0 ? SPR.phoneCase : behind ? SPR.keeperBack : lit ? SPR.heartLit : SPR[t.kind];
+      const fr = t.kind === "ad" ? Math.floor(now / 250) : t.kind === "video" ? Math.floor(now / 400) : t.kind === "hub" ? (Math.sin(now / 160) > 0 ? 1 : 0) : t.kind === "eye" ? (Math.sin(t.phase * 0.2) > 0.9 ? 1 : 0) : Math.floor(t.phase || 0);
       spr = set[fr % 2]; if (t.kind === "bear") scale = 1.1; if (t.kind === "phone") scale = 0.7;
       if (FOES[t.kind]) { scale = FOES[t.kind].scale; lift = FOES[t.kind].lift || 0; if (t.kind === "bat") lift += Math.sin(t.phase * 0.4) * 0.05; }
     }
@@ -1266,7 +1315,7 @@ else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp) post({ eve
 if (!ROYALE && !DEMO) fetch("/api/caves/board").then((r) => (r.ok ? r.json() : null)).then((d) => {
   const box = document.getElementById("weektop"); if (!box || state !== "title" || !d?.caves) return;
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  box.innerHTML = `<span>ALL-TIME FASTEST</span><b></b>` + LEVELS.map((_, i) => {
+  box.innerHTML = `<span>ALL-TIME FASTEST</span><b></b>` + LEVELS.slice(0, unlocked()).map((_, i) => {
     const r = (d.caves[i + 1] || [])[0];
     const watch = r?.rp ? ` <button class="watch" data-watch-week="${esc(d.week)}" data-watch-cave="${i + 1}" data-watch-rank="1" data-watch-name="${esc(r.name || "Monke")}" data-watch-from="title">▶</button>` : "";
     return `<span>Cave ${i + 1} · ${r ? esc(r.name || "Monke") : "open"}${watch}</span><b>${r ? fmtRun(r.t) : "--"}</b>`;
@@ -1294,7 +1343,7 @@ setTimeout(() => document.getElementById("help").classList.add("gone"), 6000);
 function unlocked() { return DEMO ? 1 : Math.max(1, Math.min(LEVELS.length, beaten + 1)); }
 function noteBeaten(c) {
   if (DEMO || ROYALE || !(c > beaten)) return;
-  beaten = Math.min(LEVELS.length, c); store.set("beaten", String(beaten));
+  beaten = Math.min(LEVELS.length, c); store.set("beaten10", String(beaten));
   if (state === "title") { if (!picked) { levelIx = unlocked() - 1; loadLevel(); } titleCard(); }
 }
 function pickCave(i) {
@@ -1303,14 +1352,15 @@ function pickCave(i) {
 }
 function titleCard() {
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  const caves = LEVELS.map((lv, i) => i < unlocked()
-    ? `<button data-cave="${i}" class="${i === levelIx ? "on" : ""}">${i + 1} · ${esc(lv.name)}${i < beaten ? " ✓" : ""}</button>`
-    : `<button disabled>${i + 1} · LOCKED · beat cave ${i}</button>`).join("");
+  // Unlocked caves, then the next locked one and a count of the rest (10 rows didn't fit a phone).
+  const open = unlocked(), more = LEVELS.length - open - 1;
+  const caves = LEVELS.slice(0, open).map((lv, i) => `<button data-cave="${i}" class="${i === levelIx ? "on" : ""}">${i + 1} · ${esc(lv.name)}${i < beaten ? " ✓" : ""}</button>`).join("")
+    + (open < LEVELS.length ? `<button disabled>${open + 1} · LOCKED · beat cave ${open}${more > 0 ? ` · ${more} more after it` : ""}</button>` : "");
   const box = document.getElementById("weektop"), keep = box && box.style.display !== "none" ? box.outerHTML : `<div class="stats" id="weektop" style="display:none"></div>`;
   card("MONKECAVES", [
     `<div class="dim">MONKE #${n}</div>`,
     `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
-    `<div class="pick">${caves}</div>`,
+    `<div class="pick${open > 5 ? " wide" : ""}">${caves}</div>`,
     `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>Clears pay bananas once per cave a day</div>`,
     keep,
     `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to play cave ${levelIx + 1}</div>`,

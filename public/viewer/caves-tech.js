@@ -160,3 +160,25 @@ export const TECH_DECOR_ROWS = {
   ],
 };
 export const TECH_DECOR_LETTERS = { Y: "cabinet", F: "pylon", M: "terminal", I: "idol" };
+
+// The Cloud (cave 8, 2026-12-02): the same server walls up above the weather. Theme "cloud" uses
+// the tech walls and decorations with these: floors n cloud deck (drifts), i glass floor over the
+// sky; ceiling o open daytime sky.
+export const CLOUD_FLOOR_PAINT = {
+  n: (x, y, rnd) => {
+    const k = 0.9 + rnd() * 0.1, TAU = Math.PI * 2 / 32, puff = Math.sin(x * TAU * 2) + Math.sin(y * TAU * 2 + 1) + Math.sin((x + y) * TAU) * 0.8;
+    return puff > 0.8 ? [250 * k, 252 * k, 255 * k] : [200 * k, 214 * k, 236 * k];
+  },
+  i: (x, y, rnd) => {
+    const u = x % 16, v = y % 16, k = 0.92 + rnd() * 0.08;
+    if (u === 0 || v === 0) return [150, 160, 176];
+    return u + v < 6 ? [200 * k, 230 * k, 255 * k] : [90 * k, 150 * k, 230 * k];
+  },
+};
+export const CLOUD_SKY_PAINT = (x, y, rnd) => {
+  const TAU = Math.PI * 2 / 32, k = 0.95 + rnd() * 0.05;
+  const cloud = Math.sin(x * TAU) + Math.sin(y * TAU * 2 + 1) * 0.8 + Math.sin((x - y) * TAU) * 0.6;
+  return cloud > 1.25 ? [248 * k, 250 * k, 255 * k] : [100 * k, 170 * k, 250 * k];
+};
+// Bright: it's daytime up here.
+export const CLOUD_LIGHT = { sky: 1.2, rock: 0.85 };
