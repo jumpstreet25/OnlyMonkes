@@ -669,6 +669,11 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                 />
                 <GridButton
                   iconName="portfolio"
+                  label={t("menuDrawer.trading")}
+                  onPress={() => { onClose(); setTimeout(() => router.push('/trading' as any), 300); }}
+                />
+                <GridButton
+                  iconName="portfolio"
                   label={t("menuDrawer.portfolio")}
                   onPress={() => { onClose(); setTimeout(() => router.push('/portfolio' as any), 300); }}
                 />

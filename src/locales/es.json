@@ -445,7 +445,8 @@
     "invite": "Invitar",
     "oldHistory": "Antes de la mudanza",
     "linkedDevices": "Dispositivos vinculados",
-    "linkedDevicesDesc": "Teléfonos y navegadores con sesión iniciada en tu chat. Quita los viejos."
+    "linkedDevicesDesc": "Teléfonos y navegadores con sesión iniciada en tu chat. Quita los viejos.",
+    "trading": "MonkeTrades"
   },
   "watchlist": {
     "title": "Lista de Seguimiento",
@@ -1223,5 +1224,115 @@
   },
   "update": {
     "readyNextOpen": "Actualización descargada. Se activa la próxima vez que abras OnlyMonkes."
+  },
+  "trading": {
+    "openChannel": "Abrir el chat de MonkeTrades",
+    "quickBuy": "COMPRA RÁPIDA",
+    "updated": "actualizado hace {{ago}}",
+    "tabs": {
+      "signals": "Señales",
+      "signalsN": "Señales · {{n}}",
+      "bags": "Mis bolsas",
+      "history": "Historial",
+      "record": "Récord"
+    },
+    "filter": {
+      "all": "Todo",
+      "open": "Activas"
+    },
+    "book": {
+      "established": "EST",
+      "meme": "MEME",
+      "newToken": "NUEVO",
+      "bounce": "REBOTE"
+    },
+    "status": {
+      "live": "ACTIVA",
+      "t1": "T1 ALCANZADO",
+      "t1Closed": "T1 ✓",
+      "t2": "T2 ✓",
+      "stop": "STOP",
+      "expired": "VENCIDA"
+    },
+    "card": {
+      "mcap": "Mcap",
+      "liq": "Liq",
+      "now": "Ahora",
+      "result": "Resultado",
+      "buy": "Comprar {{sol}} SOL",
+      "botBuy": "Compra bot",
+      "chart": "Gráfico",
+      "peak": "Pico {{pct}}"
+    },
+    "record": {
+      "hitRate": "T1+",
+      "avg": "MEDIA",
+      "cards": "SEÑALES",
+      "best": "MEJOR",
+      "d7": "7 días",
+      "d30": "30 días",
+      "toggleHint": "Cambiar entre 7 y 30 días",
+      "note": "Los resultados usan los niveles de cada señal: T1 o T2 si se alcanzan, el stop si llega primero, si no el precio a las 48 horas. No son compras reales y las señales pasadas no garantizan las futuras."
+    },
+    "sheet": {
+      "title": "Comprar ${{symbol}}",
+      "subtitle": "Ahora {{now}} desde la entrada",
+      "planNote": "Este es el plan de la señal. El bot no gestiona las bolsas de tu propia wallet, así que pon tus propias salidas.",
+      "late": "El precio ya pasó T1. Las entradas tardías tienen las peores probabilidades.",
+      "impact": "Impacto",
+      "slippage": "Deslizamiento",
+      "gasless": "sin gas",
+      "cancel": "Cancelar",
+      "confirm": "Comprar {{sol}} SOL",
+      "fine": "Firmado en tu propia wallet. 3% solo sobre ganancias al vender. DYOR.",
+      "quoteFailed": "No se pudo cotizar. Inténtalo de nuevo.",
+      "swapFailed": "El swap no se completó.",
+      "bought": "Compraste {{amount}} {{symbol}}"
+    },
+    "settings": {
+      "title": "Ajustes de trading",
+      "sizes": "Tamaños de compra rápida",
+      "sizesHint": "Hasta {{max}} SOL cada uno. Para Comprar y Compra bot.",
+      "slippage": "Deslizamiento",
+      "slippageHint": "Más alto se llena más en monedas rápidas pero puede costar más.",
+      "save": "Guardar"
+    },
+    "bot": {
+      "sent": "Enviado al bot",
+      "sentConfirm": "Enviado. Responde YES en el DM del bot para confirmar.",
+      "failed": "No se pudo contactar al bot. Inténtalo de nuevo."
+    },
+    "bags": {
+      "note": "Bolsas que el bot tiene por ti (AutonoMonke). Vender necesita tu YES en el DM del bot.",
+      "refresh": "Actualizar",
+      "in": "{{amount}} {{base}} · hace {{ago}}",
+      "sell": "Vender {{pct}}%",
+      "targets": "Objetivos",
+      "ownWallet": "Bolsas en tu propia wallet → Portafolio",
+      "phoneOnly": "Las bolsas que el bot tiene por ti, y venderlas, están por ahora en la app de OnlyMonkes en tu teléfono."
+    },
+    "history": {
+      "trades": "TRADES",
+      "winRate": "ACIERTO",
+      "pnlSol": "P&L SOL"
+    },
+    "empty": {
+      "signals": "Aún no hay señales aquí. Las nuevas aparecen en cuanto el bot las publica.",
+      "bags": "El bot no tiene nada tuyo ahora mismo.",
+      "history": "Tus trades cerrados aparecerán aquí."
+    },
+    "blocked": {
+      "notHolderTitle": "Solo para holders de Saga Monke",
+      "verifyTitle": "Verifica este teléfono",
+      "retry": "Reintentar"
+    },
+    "auto": {
+      "off": "Apagado",
+      "on": "Activo",
+      "paused": "En pausa",
+      "setup": "Configurar ›",
+      "resume": "Reanudar ›",
+      "manage": "Gestionar ›"
+    }
   }
 }
