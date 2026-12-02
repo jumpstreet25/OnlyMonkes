@@ -1266,7 +1266,11 @@
       "sell": "Vender {{pct}}%",
       "targets": "Objetivos",
       "ownWallet": "Bolsas en tu propia wallet → Portafolio",
-      "phoneOnly": "Las bolsas que el bot tiene por ti, y venderlas, están por ahora en la app de OnlyMonkes en tu teléfono."
+      "phoneOnly": "Las bolsas que el bot tiene por ti, y venderlas, están por ahora en la app de OnlyMonkes en tu teléfono.",
+      "asOf": "Datos del bot de hace {{ago}}",
+      "loading": "Pidiendo tus bolsas al bot…",
+      "none": "Toca Actualizar para cargar las bolsas que el bot tiene por ti.",
+      "worth": "Vale {{value}} SOL · abierta hace {{ago}}"
     },
     "history": {
       "trades": "TRADES",
