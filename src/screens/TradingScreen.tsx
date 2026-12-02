@@ -9,7 +9,7 @@
  * Presets (buy sizes, slippage, tab, filter) persist (lib/trading/prefs.ts).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, FlatList, ScrollView, RefreshControl, ActivityIndicator, Platform } from "react-native";
+import { View, Text, StyleSheet, Pressable, FlatList, ScrollView, RefreshControl, ActivityIndicator } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useTranslation } from "react-i18next";
 import * as Haptics from "expo-haptics";
@@ -34,8 +34,9 @@ import AutonoMonkeSetupWizard from "@/components/AutonoMonkeSetupWizard";
 import type { OpenTrade, ClosedTrade } from "@/lib/positions";
 
 const REFRESH_MS = 60_000;
-/** The website can't DM the bot yet (it runs on the new chat network, the bot on the old one). */
-const BOT_DM_OK = Platform.OS !== "web";
+/** 3.1 is on the new chat network, where the bot is chat-only until switch day (BOT_CHAT_ONLY=1):
+ *  Bot buy, sells, My bags and AutonoMonke stay hidden. Flip to true in the switch-day OTA. */
+const BOT_DM_OK = false;
 
 export default function TradingScreen() {
   const { t } = useTranslation();
@@ -240,7 +241,7 @@ function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: (text
   if (!BOT_DM_OK) {
     return (
       <ScrollView contentContainerStyle={styles.list}>
-        <Empty text={t("trading.bags.phoneOnly")} />
+        <Empty text={t("trading.bags.afterSwitch")} />
       </ScrollView>
     );
   }

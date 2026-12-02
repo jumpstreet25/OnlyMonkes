@@ -1309,7 +1309,8 @@
       "sell": "Vender {{pct}}%",
       "targets": "Objetivos",
       "ownWallet": "Bolsas en tu propia wallet → Portafolio",
-      "phoneOnly": "Las bolsas que el bot tiene por ti, y venderlas, están por ahora en la app de OnlyMonkes en tu teléfono."
+      "phoneOnly": "Las bolsas que el bot tiene por ti, y venderlas, están por ahora en la app de OnlyMonkes en tu teléfono.",
+      "afterSwitch": "El trading con el bot (Compra bot, tus bolsas, AutonoMonke) llega a esta app el día del cambio. La compra rápida ya funciona."
     },
     "history": {
       "trades": "TRADES",

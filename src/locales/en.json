@@ -1309,7 +1309,8 @@
       "sell": "Sell {{pct}}%",
       "targets": "Targets",
       "ownWallet": "Bags in your own wallet → Portfolio",
-      "phoneOnly": "Bags the bot holds for you, and selling them, are in the OnlyMonkes app on your phone for now."
+      "phoneOnly": "Bags the bot holds for you, and selling them, are in the OnlyMonkes app on your phone for now.",
+      "afterSwitch": "Bot trading (Bot buy, your bags, AutonoMonke) comes to this app on switch day. Quick Buy works now."
     },
     "history": {
       "trades": "TRADES",
