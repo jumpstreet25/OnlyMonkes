@@ -9,7 +9,7 @@ import type { SignalFilter } from "./feed";
 
 const KEY = "om_trading_prefs_v1";
 
-export type TradingTab = "signals" | "bags" | "history" | "record";
+export type TradingTab = "signals" | "paper" | "bags" | "history" | "record";
 export const SLIPPAGE_CHOICES = [50, 100, 200, 500] as const;
 export const MAX_QUICK_BUY_SOL = 5;
 
@@ -46,7 +46,7 @@ function clean(raw: Partial<TradingPrefs>): TradingPrefs {
     buySizes: sizes,
     sizeIdx: p.sizeIdx === 0 || p.sizeIdx === 1 || p.sizeIdx === 2 ? p.sizeIdx : DEFAULTS.sizeIdx,
     slippageBps: (SLIPPAGE_CHOICES as readonly number[]).includes(p.slippageBps) ? p.slippageBps : DEFAULTS.slippageBps,
-    tab: ["signals", "bags", "history", "record"].includes(p.tab) ? p.tab : DEFAULTS.tab,
+    tab: ["signals", "paper", "bags", "history", "record"].includes(p.tab) ? p.tab : DEFAULTS.tab,
     filter: ["all", "open", "established", "meme", "newToken", "bounce"].includes(p.filter) ? p.filter : DEFAULTS.filter,
     recordWindow: p.recordWindow === "d30" ? "d30" : "d7",
   };
