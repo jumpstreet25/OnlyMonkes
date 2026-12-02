@@ -46,7 +46,22 @@ export type PaperCard = {
   mcapUsd?: number; liqUsd?: number; monkeScore?: number; band?: string; book?: string; taScore?: number; aligned?: number; rsi1h?: number;
   nowPct?: number; peakPct?: number; resultPct?: number; exitReason?: string; walletLabels?: string[]; walletBuySol?: number;
   legs?: { delayS: number; pct: number | null }[]; entry?: number; t1?: number; t2?: number; stop?: number; last?: number; status?: Status;
+  scoreNote?: "curve" | "nochart"; hermes?: Hermes;
 };
+export type Hermes = { buyers?: number; buys1h?: number; sells1h?: number; ageMin?: number; chg1h?: number; peakX?: number; nowX?: number; dead?: boolean; devBuySol?: number; gradMin?: number };
+
+function parseHermes(v: unknown): Hermes | undefined {
+  if (!v || typeof v !== "object") return undefined;
+  const r = v as Record<string, unknown>;
+  const h: Hermes = {};
+  const n: Record<string, number | undefined> = {
+    buyers: num(r.buyers, 0, 50), buys1h: num(r.buys1h, 0, 1e7), sells1h: num(r.sells1h, 0, 1e7), ageMin: num(r.ageMin, 0, 1e7),
+    chg1h: num(r.chg1h, -100, 1e6), peakX: num(r.peakX, 0, 1e5), nowX: num(r.nowX, 0, 1e5), devBuySol: num(r.devBuySol, 0, 1e5), gradMin: num(r.gradMin, 0, 1e6),
+  };
+  for (const [k, x] of Object.entries(n)) if (x !== undefined) (h as Record<string, unknown>)[k] = x;
+  if (r.dead === true) h.dead = true;
+  return Object.keys(h).length ? h : undefined;
+}
 export type PaperRecord = { kind: "shadow" | "copy"; closed: number; wins: number; winRate: number | null; avgPct: number | null };
 /** paper: research-only paper trades (TA shadow, copy study) — never carries a buy action. */
 export type Feed = {
@@ -101,6 +116,9 @@ function parsePaper(r: Record<string, unknown>): PaperCard | null {
   if (typeof r.status === "string" && STATUSES.has(r.status as Status)) c.status = r.status as Status;
   if (typeof r.exitReason === "string") c.exitReason = r.exitReason.replace(/[^\w %+.\-]/g, "").slice(0, 40);
   if (Array.isArray(r.walletLabels)) c.walletLabels = r.walletLabels.filter((l): l is string => typeof l === "string" && /^#\d{1,4}$/.test(l)).slice(0, 3);
+  if (r.scoreNote === "curve" || r.scoreNote === "nochart") c.scoreNote = r.scoreNote;
+  const hermes = parseHermes(r.hermes);
+  if (hermes) c.hermes = hermes;
   if (Array.isArray(r.legs)) {
     c.legs = (r.legs as Record<string, unknown>[]).slice(0, 4).map((l) => ({ delayS: Math.round(num(l?.delayS, 0, 120) ?? 0), pct: num(l?.pct, -100, 1e6) ?? null }));
   }
