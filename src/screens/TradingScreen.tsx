@@ -18,6 +18,7 @@ import { THEME, FONTS, MONKE_BLUE } from "@/lib/constants";
 import { WorldScreenShell, useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
 import { ChartModal } from "@/components/ChartModal";
 import { SignalCard } from "@/components/trading/SignalCard";
+import { PaperCard } from "@/components/trading/PaperCard";
 import { TradeSheet } from "@/components/trading/TradeSheet";
 import { TradingSettingsSheet } from "@/components/trading/TradingSettingsSheet";
 import { FilterChips, RecordStrip, SegTabs, T, BANANA } from "@/components/trading/parts";
@@ -31,7 +32,8 @@ import { useTradesStore } from "@/store/tradesStore";
 import { useAppStore } from "@/store/appStore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import AutonoMonkeSetupWizard from "@/components/AutonoMonkeSetupWizard";
-import type { OpenTrade, ClosedTrade } from "@/lib/positions";
+import type { ClosedTrade } from "@/lib/positions";
+import type { ParsedPortfolioPosition } from "@/lib/xmtp";
 
 const REFRESH_MS = 60_000;
 /** The website can't DM the bot yet (it runs on the new chat network, the bot on the old one). */
@@ -86,27 +88,28 @@ export default function TradingScreen() {
   const openCount = useMemo(() => (feed?.signals ?? []).filter(isOpen).length, [feed]);
   const buySol = prefs.buySizes[prefs.sizeIdx];
 
-  const runBot = useCallback(async (text: string, needsYes: boolean) => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  const runBot = useCallback(async (text: string, mode: "yes" | "open" | "quiet") => {
+    if (mode !== "quiet") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     try {
       await sendBotCommand(text);
-      if (needsYes) {
+      if (mode === "yes") {
         toast.success(t("trading.bot.sentConfirm"));
         router.push(botDmRoute() as any);
-      } else {
-        toast.success(t("trading.bot.sent"));
+      } else if (mode === "open") {
+        router.push(botDmRoute() as any);
       }
     } catch (e) {
       toast.error((e as Error)?.message || t("trading.bot.failed"));
     }
   }, [t]);
 
-  const onBotBuy = useCallback((s: Signal) => runBot(botCommand.buy(s.mint, buySol), true), [runBot, buySol]);
+  const onBotBuy = useCallback((s: Signal) => runBot(botCommand.buy(s.mint, buySol), "yes"), [runBot, buySol]);
   const onBuy = useCallback((s: Signal) => setBuying(s), []);
   const onChart = useCallback((s: Signal) => setChart(s.symbol), []);
 
   const tabs: { key: TradingTab; label: string }[] = [
     { key: "signals", label: openCount ? t("trading.tabs.signalsN", { n: openCount }) : t("trading.tabs.signals") },
+    { key: "paper", label: t("trading.tabs.paper") },
     { key: "bags", label: t("trading.tabs.bags") },
     { key: "history", label: t("trading.tabs.history") },
     { key: "record", label: t("trading.tabs.record") },
@@ -143,7 +146,7 @@ export default function TradingScreen() {
               <Pressable
                 onPress={() => {
                   if (!enrolled) { setWizard(true); return; }
-                  if (paused) { runBot("/autonomonke resume", false); return; }
+                  if (paused) { runBot("/autonomonke resume", "open"); return; }
                   router.push(botDmRoute() as any);
                 }}
                 onLongPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); setWizard(true); }}
@@ -198,6 +201,8 @@ export default function TradingScreen() {
               )}
               ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
             />
+          ) : prefs.tab === "paper" ? (
+            <PaperTab feed={feed} cardStyle={cardStyle} refreshing={refreshing} onRefresh={() => load({ pull: true, canPrompt: true })} />
           ) : prefs.tab === "bags" ? (
             <Bags cardStyle={cardStyle} runBot={runBot} onChart={(sym) => setChart(sym)} />
           ) : prefs.tab === "history" ? (
@@ -213,6 +218,35 @@ export default function TradingScreen() {
       <ChartModal visible={!!chart} symbol={chart} onClose={() => setChart("")} />
       {wizard ? <AutonoMonkeSetupWizard visible onClose={() => setWizard(false)} /> : null}
     </WorldScreenShell>
+  );
+}
+
+function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | null; cardStyle: object; refreshing: boolean; onRefresh: () => void }) {
+  const { t } = useTranslation();
+  const list = feed?.paper ?? [];
+  const recs = feed?.paperRecord ?? [];
+  return (
+    <FlatList
+      data={list}
+      keyExtractor={(p) => p.id}
+      contentContainerStyle={styles.list}
+      refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={MONKE_BLUE} />}
+      ListHeaderComponent={
+        <View style={{ gap: 8 }}>
+          <Text style={styles.sectionNote}>{t("trading.paper.intro")}</Text>
+          {recs.filter((r) => r.closed > 0).map((r) => (
+            <Text key={r.kind} style={styles.paperRec}>
+              {r.kind === "shadow" ? t("trading.paper.shadow") : t("trading.paper.copy")} · 7d: {t("trading.paper.rec", {
+                n: r.closed, wr: r.winRate === null ? "—" : `${Math.round(r.winRate * 100)}%`, avg: fmtPct(r.avgPct),
+              })}
+            </Text>
+          ))}
+        </View>
+      }
+      ListEmptyComponent={<Empty text={t("trading.paper.empty")} />}
+      renderItem={({ item }) => <PaperCard p={item} cardStyle={cardStyle} />}
+      ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
+    />
   );
 }
 
@@ -234,9 +268,32 @@ function Empty({ text }: { text: string }) {
   return <Text style={styles.empty}>{text}</Text>;
 }
 
-function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: (text: string, needsYes: boolean) => void; onChart: (sym: string) => void }) {
+type BotRun = (text: string, mode: "yes" | "open" | "quiet") => void;
+
+/** Ask the bot for a fresh /portfolio at most this often from this screen. */
+const PORTFOLIO_REFRESH_MS = 5 * 60_000;
+let lastPortfolioAsk = 0;
+
+function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: BotRun; onChart: (sym: string) => void }) {
   const { t } = useTranslation();
-  const open = useTradesStore((s) => s.openTrades);
+  // The bot's own /portfolio snapshot is the truth (the phone's TRADE_OPENED cache can hold ghosts).
+  const portfolio = useTradesStore((s) => s.portfolioResponse);
+  const [asking, setAsking] = useState(false);
+
+  const ask = useCallback((force: boolean) => {
+    if (!force && Date.now() - lastPortfolioAsk < PORTFOLIO_REFRESH_MS) return;
+    lastPortfolioAsk = Date.now();
+    setAsking(true);
+    runBot(botCommand.portfolio(), "quiet");
+    setTimeout(() => setAsking(false), 20_000);
+  }, [runBot]);
+
+  useEffect(() => {
+    if (!BOT_DM_OK) return;
+    if (!portfolio || Date.now() - portfolio.ts > PORTFOLIO_REFRESH_MS) ask(false);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setAsking(false); }, [portfolio?.ts]);
+
   if (!BOT_DM_OK) {
     return (
       <ScrollView contentContainerStyle={styles.list}>
@@ -244,15 +301,23 @@ function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: (text
       </ScrollView>
     );
   }
+  const bags = portfolio?.positions ?? [];
   return (
     <ScrollView contentContainerStyle={styles.list}>
       <View style={styles.bagsHead}>
-        <Text style={styles.sectionNote}>{t("trading.bags.note")}</Text>
-        <Pressable onPress={() => runBot(botCommand.portfolio(), true)} style={styles.smallBtn}>
-          <Text style={styles.smallBtnText}>{t("trading.bags.refresh")}</Text>
+        <Text style={styles.sectionNote}>
+          {t("trading.bags.note")}
+          {portfolio ? `\n${t("trading.bags.asOf", { ago: fmtAge(portfolio.ts) })}` : ""}
+        </Text>
+        <Pressable onPress={() => ask(true)} disabled={asking} style={[styles.smallBtn, asking && { opacity: 0.6 }]}>
+          {asking ? <ActivityIndicator size="small" color={MONKE_BLUE} /> : <Text style={styles.smallBtnText}>{t("trading.bags.refresh")}</Text>}
         </Pressable>
       </View>
-      {open.length === 0 ? <Empty text={t("trading.empty.bags")} /> : open.map((p) => <BagRow key={p.id} p={p} cardStyle={cardStyle} runBot={runBot} onChart={onChart} />)}
+      {!portfolio
+        ? <Empty text={asking ? t("trading.bags.loading") : t("trading.bags.none")} />
+        : bags.length === 0
+          ? <Empty text={t("trading.empty.bags")} />
+          : bags.map((p) => <BagRow key={p.positionId} p={p} cardStyle={cardStyle} runBot={runBot} onChart={onChart} />)}
       <Pressable onPress={() => router.push("/portfolio" as any)} style={styles.linkRow}>
         <Text style={styles.link}>{t("trading.bags.ownWallet")}</Text>
       </Pressable>
@@ -260,25 +325,28 @@ function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: (text
   );
 }
 
-function BagRow({ p, cardStyle, runBot, onChart }: { p: OpenTrade; cardStyle: object; runBot: (text: string, needsYes: boolean) => void; onChart: (sym: string) => void }) {
+function BagRow({ p, cardStyle, runBot, onChart }: { p: ParsedPortfolioPosition; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void }) {
   const { t } = useTranslation();
-  const base = p.baseSymbol ?? "SOL";
+  const up = p.pnlPct >= 0;
   return (
     <View style={[styles.bag, cardStyle]}>
       <View style={styles.bagTop}>
         <Pressable onPress={() => onChart(p.token)} style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.bagSym} numberOfLines={1}>${p.token}</Text>
-          <Text style={styles.meta}>{t("trading.bags.in", { amount: p.entrySolAmount.toFixed(3), base, ago: fmtAge(p.openedAt) })}</Text>
+          <Text style={styles.meta}>{t("trading.bags.worth", { value: p.currentSolValue.toFixed(3), ago: fmtAge(p.openedAt) })}</Text>
         </Pressable>
-        {p.copySourceLabel ? <Text style={styles.meta} numberOfLines={1}>{p.copySourceLabel}</Text> : null}
+        <View style={{ alignItems: "flex-end" }}>
+          <Text style={[styles.histPct, { color: up ? T.up : T.down }]}>{fmtPct(p.pnlPct)}</Text>
+          <Text style={styles.meta}>{p.pnlSol >= 0 ? "+" : ""}{p.pnlSol.toFixed(3)} SOL</Text>
+        </View>
       </View>
       <View style={styles.bagBtns}>
         {([25, 50, 100] as const).map((pct) => (
-          <Pressable key={pct} onPress={() => runBot(botCommand.sell(p.mint, pct), true)} style={({ pressed }) => [styles.sell, pct === 100 && styles.sellAll, pressed && { opacity: 0.7 }]}>
+          <Pressable key={pct} onPress={() => runBot(botCommand.sell(p.mint, pct), "yes")} style={({ pressed }) => [styles.sell, pct === 100 && styles.sellAll, pressed && { opacity: 0.7 }]}>
             <Text style={[styles.sellText, pct === 100 && { color: "#fff" }]}>{t("trading.bags.sell", { pct })}</Text>
           </Pressable>
         ))}
-        <Pressable onPress={() => runBot(botCommand.targets(p.mint), false)} style={({ pressed }) => [styles.sell, pressed && { opacity: 0.7 }]}>
+        <Pressable onPress={() => runBot(botCommand.targets(p.mint), "open")} style={({ pressed }) => [styles.sell, pressed && { opacity: 0.7 }]}>
           <Text style={styles.sellText}>{t("trading.bags.targets")}</Text>
         </Pressable>
       </View>
@@ -344,8 +412,38 @@ function RecordTab({ feed, cardStyle }: { feed: Feed | null; cardStyle: object }
     { key: "newToken", label: t("trading.book.newToken"), color: "#F472B6", w: r?.byBook.newToken },
     { key: "bounce", label: t("trading.book.bounce"), color: BANANA, w: r?.byBook.bounce },
   ];
+  const fills = r?.realFills;
+  const fillRows = fills ? [
+    { key: "f7", label: t("trading.record.d7"), w: fills.d7 },
+    { key: "f30", label: t("trading.record.d30"), w: fills.d30 },
+  ] : [];
   return (
     <ScrollView contentContainerStyle={styles.list}>
+      {fills ? (
+        <>
+          <Text style={styles.recTitle}>{t("trading.record.fillsTitle")}</Text>
+          <View style={[styles.recTable, cardStyle]}>
+            <View style={styles.recRow}>
+              <Text style={[styles.recHead, { flex: 1.4 }]}> </Text>
+              <Text style={styles.recHead}>{t("trading.record.fills")}</Text>
+              <Text style={styles.recHead}>{t("trading.record.inProfit")}</Text>
+              <Text style={styles.recHead}>{t("trading.record.avg")}</Text>
+              <Text style={styles.recHead}>{t("trading.record.best")}</Text>
+            </View>
+            {fillRows.map((x) => (
+              <View key={x.key} style={styles.recRow}>
+                <Text style={[styles.recLabel, { color: T.gold }]} numberOfLines={1}>{x.label}</Text>
+                <Text style={styles.recCell}>{x.w.signals}</Text>
+                <Text style={styles.recCell}>{x.w.winRate === null ? "—" : `${Math.round(x.w.winRate * 100)}%`}</Text>
+                <Text style={[styles.recCell, x.w.avgPct !== null && { color: x.w.avgPct >= 0 ? T.up : T.down }]}>{fmtPct(x.w.avgPct)}</Text>
+                <Text style={styles.recCell}>{fmtPct(x.w.bestPct, 0)}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={styles.sectionNote}>{t("trading.record.fillsNote")}</Text>
+          <Text style={[styles.recTitle, { marginTop: 8 }]}>{t("trading.record.cardsTitle")}</Text>
+        </>
+      ) : null}
       <View style={[styles.recTable, cardStyle]}>
         <View style={styles.recRow}>
           <Text style={[styles.recHead, { flex: 1.4 }]}> </Text>
@@ -414,6 +512,8 @@ const styles = StyleSheet.create({
   histRow: { flexDirection: "row", alignItems: "center", paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(255,255,255,0.08)", gap: 10 },
   histSym: { fontFamily: FONTS.bodySemi, fontSize: 14, color: "#FFD700" },
   histPct: { fontFamily: FONTS.bodySemi, fontSize: 14 },
+  paperRec: { fontFamily: FONTS.mono, fontSize: 11, color: "#A78BFA" },
+  recTitle: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, letterSpacing: 0.8, textTransform: "uppercase" },
   recTable: { borderRadius: 16, borderWidth: 0.75, padding: 12 },
   recRow: { flexDirection: "row", alignItems: "center", paddingVertical: 9 },
   recSplit: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: "rgba(255,255,255,0.12)", marginTop: 4, paddingTop: 13 },
