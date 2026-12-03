@@ -20,6 +20,11 @@
   #pos b { color: #ff7ad9; } #lap b { color: var(--banana); } #time b { min-width: 76px; color: #fff; } #bestlap b { color: #9fd8ff; font-size: 15px; margin-top: 4px; }
   #delta { position: fixed; top: calc(max(8px, env(safe-area-inset-top)) + 54px); left: 50%; transform: translateX(-50%); font-weight: 700; font-size: 20px; text-shadow: 0 2px 0 #000; opacity: 0; transition: opacity .3s; pointer-events: none; }
   #delta.on { opacity: 1; } #delta.good { color: var(--good); } #delta.bad { color: var(--bad); }
+  .landbtn { position: fixed; top: max(8px, env(safe-area-inset-top)); height: 40px; min-width: 40px; padding: 0 8px; border: 2px solid rgba(255,255,255,0.2); background: rgba(12,10,18,0.6); color: #fff; font: 700 18px/1 ui-monospace, monospace; z-index: 3; touch-action: none; }
+  .landbtn[hidden] { display: none; }
+  .landtip { position: fixed; left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 52px); transform: translateX(-50%); max-width: calc(100vw - 40px); padding: 8px 12px; background: rgba(0,0,0,0.78); color: #fff; font: 600 13px/1.35 ui-monospace, monospace; text-align: center; border-radius: 8px; z-index: 9; pointer-events: none; }
+  .landtip[hidden] { display: none; }
+  #landbtn { right: calc(max(8px, env(safe-area-inset-right)) + 50px); border-radius: 8px; background: rgba(0,0,0,0.35); border-color: rgba(255,255,255,0.25); height: 42px; min-width: 42px; }
   #pause { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 42px; height: 42px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.35); color: #fff; font: 700 14px/1 ui-monospace, monospace; border-radius: 8px; z-index: 3; }
   #meter { position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); display: grid; justify-items: center; gap: 4px; pointer-events: none; text-shadow: 0 2px 0 #000; }
   #speed { font-size: 30px; font-weight: 700; font-style: italic; } #speed small { font-size: 11px; color: var(--muted); font-style: normal; margin-left: 4px; }
@@ -46,6 +51,8 @@
   #pads button[hidden] { display: none; }
   .card { position: fixed; left: 50%; top: 47%; transform: translate(-50%, -50%); min-width: 250px; max-width: calc(100vw - 36px); max-height: calc(100vh - 40px); overflow: auto; padding: 18px 20px 16px; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; box-shadow: 0 0 0 2px #000, 0 10px 0 rgba(0,0,0,0.45); display: grid; gap: 9px; justify-items: center; text-align: center; z-index: 4; }
   .card[hidden] { display: none; }
+  /* A phone on its side (2026-12-03): the controls text goes (it is on the portrait card) so RACE stays on screen. */
+  @media (max-height: 480px) { .card { top: 50%; max-height: calc(100vh - 14px); padding: 10px 16px; gap: 5px; } .card h1 { font-size: 22px; } .card .how, .card .longtip { display: none; } }
   .card h1 { margin: 0; font-size: 30px; color: var(--banana); letter-spacing: 3px; font-style: italic; }
   .card .big { font-size: 34px; font-weight: 800; color: #fff; }
   .card .dim { color: var(--muted); } .card a { color: var(--banana); }
@@ -124,6 +131,7 @@
 </div>
 <div id="delta"></div>
 <button id="pause" aria-label="Menu">II</button>
+<button id="landbtn" class="landbtn" aria-label="Landscape" hidden>↻</button>
 <div id="meter"><div id="speed">0<small>km/h</small></div><div id="boostbar"><i></i></div></div>
 <div id="count"></div>
 <div id="toast"></div>

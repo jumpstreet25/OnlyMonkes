@@ -66,6 +66,13 @@
   #msg .cta { margin-top: 4px; color: var(--banana); animation: blink 1.1s steps(2) infinite; }
   @keyframes blink { 50% { opacity: 0.35; } }
   #pause { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 40px; height: 40px; border: 2px solid rgba(255,255,255,0.2); background: rgba(12,10,18,0.6); color: #fff; font: 700 14px/1 ui-monospace, monospace; z-index: 3; touch-action: none; }
+  .landbtn { position: fixed; top: max(8px, env(safe-area-inset-top)); height: 40px; min-width: 40px; padding: 0 8px; border: 2px solid rgba(255,255,255,0.2); background: rgba(12,10,18,0.6); color: #fff; font: 700 18px/1 ui-monospace, monospace; z-index: 3; touch-action: none; }
+  .landbtn[hidden] { display: none; }
+  .landtip { position: fixed; left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 52px); transform: translateX(-50%); max-width: calc(100vw - 40px); padding: 8px 12px; background: rgba(0,0,0,0.78); color: #fff; font: 600 13px/1.35 ui-monospace, monospace; text-align: center; border-radius: 8px; z-index: 9; pointer-events: none; }
+  .landtip[hidden] { display: none; }
+  #landbtn { right: calc(max(8px, env(safe-area-inset-right)) + 104px); }
+  /* A phone on its side (2026-12-03): cards centred and tighter so the title fits. */
+  @media (max-height: 480px) { #msg, #msg.card { top: 46%; } #msg.card { max-height: calc(100vh - 12px); padding: 8px 14px; gap: 4px; overflow: hidden; } #msg h1 { font-size: 22px; } }
   #mapbtn { position: fixed; top: max(8px, env(safe-area-inset-top)); right: calc(max(8px, env(safe-area-inset-right)) + 48px); height: 40px; padding: 0 8px; border: 2px solid rgba(255,255,255,0.2); background: rgba(12,10,18,0.6); color: #fff; font: 700 12px/1 ui-monospace, monospace; z-index: 3; touch-action: none; }
   #menu { position: fixed; inset: 0; background: rgba(5,4,9,0.78); display: grid; place-items: center; z-index: 4; }
   #menu[hidden] { display: none; }
@@ -108,6 +115,7 @@
 <div id="fire">FIRE</div>
 <button id="pause" aria-label="Pause">II</button>
 <button id="mapbtn" aria-label="Map">MAP</button>
+<button id="landbtn" class="landbtn" aria-label="Landscape" hidden>↻</button>
 <div id="menu" hidden><div>
   <h1>PAUSED</h1>
   <button id="m-resume">Resume</button>

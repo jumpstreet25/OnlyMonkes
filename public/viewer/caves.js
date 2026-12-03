@@ -23,6 +23,7 @@ import { FACTORY_WALL_PAINT, FACTORY_WALL_FRAMES, FACTORY_FLOOR_PAINT, FACTORY_S
 import { FOE_ROWS, FOE_PAL, AD_PAL2, XSHOT, BEAM, PLAY_SHOT, HEART_LIT, FOE_INTRO, FOES, FOE_LETTERS } from "/viewer/caves-foes.js";
 import { ARENAS } from "/viewer/caves-arenas.js";
 import { createMatch, VS, ROYALE_VERSION } from "/viewer/caves-royale.js";
+import { landscapeButton } from "/viewer/landscape.js";
 
 // ?mode=royale: Jungle Royale (versus, caves-royale.js). Saga Monke holders only:
 // it plays only inside the OnlyMonkes app, which proves holder status to the match
@@ -1687,6 +1688,7 @@ function setPaused(on) {
 document.getElementById("pause").addEventListener("pointerdown", (e) => { e.stopPropagation(); setPaused(true); });
 addEventListener("keydown", (e) => { if (e.code === "KeyP" || e.code === "Escape") setPaused(!paused); if (e.code === "KeyM" || e.code === "Tab") { e.preventDefault(); showMap = !showMap; } });
 document.getElementById("mapbtn").addEventListener("pointerdown", (e) => { e.stopPropagation(); showMap = !showMap; });
+landscapeButton(document.getElementById("landbtn"), "caves");
 document.addEventListener("visibilitychange", () => { if (document.hidden) setPaused(true); });
 const sensEl = document.getElementById("m-sens"), sensVal = document.getElementById("m-sensv");
 sensEl.value = String(settings.sens); sensVal.textContent = `${settings.sens.toFixed(1)}×`;
