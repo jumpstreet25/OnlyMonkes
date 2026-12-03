@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<!-- The monke pictures (yours + the rivals) come from arweave: open that connection while the game loads. -->
+<link rel="preconnect" href="https://arweave.net" crossorigin />
 <title>MonkeKart</title>
 <!--
   MonkeKart (Monke RC until 2026-11-14): an original 3D arcade kart racer for Saga Monke
@@ -46,7 +48,19 @@
   #drift { right: 0; bottom: 0; width: 108px; height: 108px; background: rgba(255,210,63,0.42); }
   #brake { right: 104px; bottom: 96px; width: 76px; height: 76px; background: rgba(233,40,60,0.42); }
   #horn { right: 18px; bottom: 122px; width: 58px; height: 58px; background: rgba(120,90,255,0.42); font-size: 22px !important; }
-  #pads button.on { transform: scale(0.92); border-color: #fff; }
+  #pads button.on, #arrows button.on { transform: scale(0.92); border-color: #fff; }
+  /* Button size (‖ menu): S / M / L scales the button clusters from their corner. */
+  #pads { transform: scale(var(--bs, 1)); transform-origin: bottom right; }
+  #arrows { position: fixed; left: max(14px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom)); width: 196px; height: 96px; pointer-events: none; z-index: 2; transform: scale(var(--bs, 1)); transform-origin: bottom left; }
+  #arrows[hidden] { display: none; }
+  #arrows button { position: absolute; bottom: 0; width: 92px; height: 92px; pointer-events: auto; touch-action: none; border-radius: 50%; font: 900 30px/1 ui-monospace, monospace; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,0.6); background: rgba(255,255,255,0.18); border: 3px solid rgba(255,255,255,0.4); -webkit-tap-highlight-color: transparent; }
+  #left { left: 0; } #right { left: 104px; }
+  /* Left-handed: DRIFT / BRAKE / horn on the left, steering on the right. */
+  body.lefty #pads { right: auto; left: max(14px, env(safe-area-inset-left)); transform-origin: bottom left; }
+  body.lefty #drift { right: auto; left: 0; } body.lefty #brake { right: auto; left: 104px; } body.lefty #horn { right: auto; left: 18px; }
+  /* Arrows take the bottom corner the speed readout shared: lift it above the buttons. */
+  body.arrowson #meter { bottom: calc(max(18px, env(safe-area-inset-bottom)) + 96px * var(--bs, 1) + 10px); }
+  body.lefty #arrows { left: auto; right: max(14px, env(safe-area-inset-right)); transform-origin: bottom right; }
   #drift.on { background: rgba(255,210,63,0.85); color: #1a1408; text-shadow: none; } #brake.on { background: rgba(233,40,60,0.85); }
   #pads button[hidden] { display: none; }
   .card { position: fixed; left: 50%; top: 47%; transform: translate(-50%, -50%); min-width: 250px; max-width: calc(100vw - 36px); max-height: calc(100vh - 40px); overflow: auto; padding: 18px 20px 16px; background: var(--panel); border: 2px solid var(--line); border-radius: 12px; box-shadow: 0 0 0 2px #000, 0 10px 0 rgba(0,0,0,0.45); display: grid; gap: 9px; justify-items: center; text-align: center; z-index: 4; }
@@ -65,7 +79,11 @@
   .card .swatch { display: inline-block; width: 12px; height: 12px; border: 2px solid #000; border-radius: 2px; vertical-align: -2px; margin-right: 4px; }
   #menu { position: fixed; inset: 0; background: rgba(4,8,5,0.78); display: grid; place-items: center; z-index: 5; }
   #menu[hidden] { display: none; }
-  #menu > div { display: grid; gap: 9px; min-width: 230px; text-align: center; }
+  #menu > div { display: grid; gap: 9px; min-width: 230px; max-height: calc(100vh - 24px); overflow: auto; padding: 4px; text-align: center; }
+  #menu .slider { display: grid; gap: 6px; font: 800 13px/1 ui-monospace, monospace; color: var(--text); padding: 6px 4px; }
+  #menu .slider input { width: 100%; accent-color: var(--banana); }
+  #menu .sub { margin: 6px 0 0; color: var(--muted); font: 700 11px/1 ui-monospace, monospace; letter-spacing: 2px; }
+  @media (max-height: 480px) { #menu > div { grid-template-columns: 1fr 1fr; min-width: min(560px, calc(100vw - 40px)); } #menu h1, #menu .sub, #menu .slider { grid-column: 1 / -1; } }
   #menu h1 { margin: 0 0 6px; color: var(--banana); font-size: 22px; letter-spacing: 2px; }
   #loading { position: fixed; inset: 0; display: grid; place-items: center; color: var(--muted); }
   /* Results screen (2026-11-26): medal + time, medal targets, laps, the day's board with your row. */
@@ -137,16 +155,26 @@
 <div id="toast"></div>
 <div id="hint">Drag left / right to steer · drag far to drift · hold a drift longer for a bigger boost · tap right before GO for a start boost</div>
 <div id="wheel"><i></i></div>
+<div id="arrows" hidden><button id="left" aria-label="Steer left">◀</button><button id="right" aria-label="Steer right">▶</button></div>
 <div id="pads" hidden><button id="horn" aria-label="Horn" hidden>📯</button><button id="brake" aria-label="Brake">BRAKE</button><button id="drift" aria-label="Drift">DRIFT</button></div>
 <div class="card" id="card" hidden></div>
 <div id="menu" hidden>
   <div>
-    <h1>PAUSED</h1>
+    <h1 id="menuh">PAUSED</h1>
     <button id="resume">Resume</button>
     <button id="restart">Restart race</button>
     <button id="sound">Sound: on</button>
     <button id="rivalsbtn">Rival karts: on</button>
+    <div class="sub">CONTROLS</div>
     <button id="ctrlbtn" hidden>Controls: Buttons</button>
+    <label class="slider" id="sensrow" hidden>Steering <span id="sensv">1.0×</span><input id="sens" type="range" min="0.5" max="2" step="0.1" /></label>
+    <button id="recentre" hidden>Re-centre tilt</button>
+    <button id="leftybtn" hidden>Buttons: right hand</button>
+    <button id="bsizebtn" hidden>Button size: M</button>
+    <button id="vibebtn">Vibration: on</button>
+    <div class="sub">CAMERA</div>
+    <button id="cambtn">Camera: Normal</button>
+    <button id="shakebtn">Camera shake: on</button>
   </div>
 </div>
 <script type="importmap">
