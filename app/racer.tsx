@@ -15,6 +15,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { WebView } from "react-native-webview";
+import { GAME_PAGE_JS, useGameFullscreen } from "@/lib/gameFullscreen";
 import { FONTS, THEME } from "@/lib/constants";
 import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
@@ -44,12 +45,14 @@ export default function RacerRoute() {
   const monkeN = useMemo(() => parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null) ?? null, [verifiedNft, allNfts]);
   const uri = monkeN ? `${GAME_URL}?n=${monkeN}` : GAME_URL;
   const web = useRef<WebView>(null);
+  const onFullscreen = useGameFullscreen(web);
   const [buying, setBuying] = useState<{ id: string; name: string; usd: number; set?: boolean } | null>(null);
   const reply = useCallback((m: unknown) => web.current?.postMessage(JSON.stringify(m)), []);
   const onMessage = useCallback((e: { nativeEvent: { data: string } }) => {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (d?.type !== "racer") return;
+    if (onFullscreen(d)) return;
     // Share a finish: our own monke number, never the page's (2026-11-26).
     if (d.event === "share") { if (monkeN != null) shareKartFinish(monkeN, String(d.day), Number(d.ms), String(d.medal), Number(d.rank) || 0); return; }
     if (d.event === "clear") void submitRacerRun(d).then((r) => { if (r) reply({ type: "racerRun", ...r }); });
@@ -68,7 +71,7 @@ export default function RacerRoute() {
         else setBuying({ id: r.quote.id, name: `${r.quote.name} (${r.quote.missing.length} pieces)`, usd: r.quote.usd, set: true });
       }).catch(() => {});
     }
-  }, [reply, monkeN]);
+  }, [reply, monkeN, onFullscreen]);
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <View style={styles.header}>
@@ -84,7 +87,9 @@ export default function RacerRoute() {
           source={{ uri }}
           onMessage={onMessage}
           // marks our own WebView: the page treats anything else (wallet browsers too) as the demo
-          injectedJavaScriptBeforeContentLoaded="window.__ONLYMONKES_APP=1;true;"
+          injectedJavaScriptBeforeContentLoaded={GAME_PAGE_JS}
+          // Lets the page go fullscreen, which is also what lets the phone turn to landscape.
+          allowsFullscreenVideo
           style={styles.viewer}
           bounces={false}
           overScrollMode="never"
