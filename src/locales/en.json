@@ -1235,7 +1235,13 @@
       "cardsTitle": "Card levels",
       "fills": "FILLS",
       "inProfit": "IN PROFIT",
-      "fillsNote": "Real AutonoMonke buys the bot made off these cards and has closed. A win here means the trade closed in profit. This is the honest number."
+      "fillsNote": "Real AutonoMonke buys the bot made off these cards and has closed. A win here means the trade closed in profit. This is the honest number.",
+      "curveTitle": "BOT FILLS · 30D CUMULATIVE %",
+      "curveNote": "Each closed fill counted the same size, added day by day. Percent only, no amounts.",
+      "researchTitle": "Research · last 7 days",
+      "researchNote": "MonkeBrain cards against the paper books the bot follows but never buys. Same window, after fees for the copy study.",
+      "closed": "CLOSED",
+      "brainCards": "MonkeBrain"
     },
     "sheet": {
       "title": "Buy ${{symbol}}",
@@ -1276,7 +1282,9 @@
       "asOf": "Bot's snapshot from {{ago}} ago",
       "loading": "Asking the bot for your bags…",
       "none": "Tap Refresh to load the bags the bot holds for you.",
-      "worth": "Worth {{value}} SOL · opened {{ago}} ago"
+      "worth": "Worth {{value}} SOL · opened {{ago}} ago",
+      "houseMoney": "house money",
+      "inOrders": "some in limit orders"
     },
     "history": {
       "trades": "TRADES",
@@ -1335,7 +1343,50 @@
         "dead": "☠ dead (pool gone)",
         "peak": "peak {{peak}} · now {{now}}",
         "dev": "dev bought {{sol}} SOL"
+      },
+      "copySet": "Copy {{set}}"
+    },
+    "offline": "Offline — showing the last update",
+    "updatedShort": "Live · updated {{ago}} ago",
+    "quiet": {
+      "title": "Quiet tape right now",
+      "text": "No live setups. MonkeBrain only posts when a coin clears its bar — a quiet day is the filter working, not the bot sleeping.",
+      "last": "Last card {{ago}} ago",
+      "watching_one": "{{count}} coin on setup watch",
+      "watching_other": "{{count}} coins on setup watch",
+      "mood": "Market mood {{n}} · {{label}}",
+      "moods": {
+        "extremeFear": "extreme fear",
+        "fear": "fear",
+        "neutral": "neutral",
+        "greed": "greed",
+        "extremeGreed": "extreme greed"
       }
+    },
+    "why": {
+      "bounce": "Bounce off a 12-bar low",
+      "aligned": "{{n}}/4 timeframes agree",
+      "rsiLow": "RSI {{rsi}}, room to run",
+      "rsiMid": "RSI {{rsi}}",
+      "rsiHot": "RSI {{rsi}}, running hot",
+      "deepLiq": "deep liquidity"
+    },
+    "entry": {
+      "under": "{{pct}} vs entry — under entry",
+      "near": "At entry",
+      "over": "{{pct}} over entry",
+      "chasing": "{{pct}} over entry — chasing"
+    },
+    "share": {
+      "button": "Share",
+      "caption": "${{symbol}} on MonkeTrades: {{pct}} 🍌",
+      "saved": "Saved to your gallery — attach it to your post.",
+      "failed": "Couldn't share that card."
+    },
+    "targets": {
+      "title": "Targets for ${{symbol}}",
+      "note": "Pick T1 / T2 as % from your average entry. The bot sells 15% at T1 and 33% at T2, then trails the rest. It checks the levels and replies in the bot DM.",
+      "show": "Show current targets"
     }
   }
 }

@@ -38,7 +38,11 @@ export type Signal = {
   id: string; kind: Kind; symbol: string; mint: string; ts: number; book?: string; score: number; band?: string;
   entry: number; t1: number; t2: number; stop: number; mcapUsd?: number; liqUsd?: number;
   status: Status; last?: number; lastTs?: number; peakPct?: number; resultPct?: number; resolvedTs?: number;
+  aligned?: number; rsi1h?: number; spark?: number[];
 };
+/** Quiet-day context: last card time, coins on setup watch, market mood 0–100. */
+export type FeedStatus = { lastSignalTs?: number; watching?: number; mood?: number };
+const MAX_SPARK = 40;
 export type RecordWindow = { signals: number; resolved: number; wins: number; winRate: number | null; avgPct: number | null; bestPct: number | null };
 /** realFills: the bot's own closed AutonoMonke fills (aggregate only — counts and %, never wallets or sizes). */
 export type PaperCard = {
@@ -46,8 +50,10 @@ export type PaperCard = {
   mcapUsd?: number; liqUsd?: number; monkeScore?: number; band?: string; book?: string; taScore?: number; aligned?: number; rsi1h?: number;
   nowPct?: number; peakPct?: number; resultPct?: number; exitReason?: string; walletLabels?: string[]; walletBuySol?: number;
   legs?: { delayS: number; pct: number | null }[]; entry?: number; t1?: number; t2?: number; stop?: number; last?: number; status?: Status;
-  scoreNote?: "curve" | "nochart"; hermes?: Hermes;
+  scoreNote?: "curve" | "nochart"; hermes?: Hermes; set?: CopySet;
 };
+type CopySet = "A" | "B" | "C";
+const SETS = new Set<CopySet>(["A", "B", "C"]);
 export type Hermes = { buyers?: number; buys1h?: number; sells1h?: number; ageMin?: number; chg1h?: number; peakX?: number; nowX?: number; dead?: boolean; devBuySol?: number; gradMin?: number };
 
 function parseHermes(v: unknown): Hermes | undefined {
@@ -62,12 +68,12 @@ function parseHermes(v: unknown): Hermes | undefined {
   if (r.dead === true) h.dead = true;
   return Object.keys(h).length ? h : undefined;
 }
-export type PaperRecord = { kind: "shadow" | "copy"; closed: number; wins: number; winRate: number | null; avgPct: number | null };
+export type PaperRecord = { kind: "shadow" | "copy"; set?: CopySet; closed: number; wins: number; winRate: number | null; avgPct: number | null };
 /** paper: research-only paper trades (TA shadow, copy study) — never carries a buy action. */
 export type Feed = {
   at: number; signals: Signal[];
-  record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow>; realFills?: { d7: RecordWindow; d30: RecordWindow } };
-  paper?: PaperCard[]; paperRecord?: PaperRecord[];
+  record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow>; realFills?: { d7: RecordWindow; d30: RecordWindow; curve?: number[] } };
+  paper?: PaperCard[]; paperRecord?: PaperRecord[]; status?: FeedStatus;
 };
 const MAX_PAPER = 80;
 
@@ -85,8 +91,12 @@ function parseSignal(r: Record<string, unknown>): Signal | null {
   const s: Signal = { id: `${kind}:${mint}:${Math.round(ts)}`, kind, symbol, mint, ts: Math.round(ts), score: Math.round(score), entry, t1, t2, stop, status };
   if (typeof r.book === "string" && BOOKS.has(r.book)) s.book = r.book;
   if (typeof r.band === "string" && /^[a-z_]{1,24}$/.test(r.band)) s.band = r.band;
-  const opt = { mcapUsd: num(r.mcapUsd, 0, 1e13), liqUsd: num(r.liqUsd, 0, 1e12), last: price(r.last), lastTs: num(r.lastTs, 0, 1e14), peakPct: num(r.peakPct, -100, 1e6), resultPct: num(r.resultPct, -100, 1e6), resolvedTs: num(r.resolvedTs, 0, 1e14) };
+  const opt = { mcapUsd: num(r.mcapUsd, 0, 1e13), liqUsd: num(r.liqUsd, 0, 1e12), last: price(r.last), lastTs: num(r.lastTs, 0, 1e14), peakPct: num(r.peakPct, -100, 1e6), resultPct: num(r.resultPct, -100, 1e6), resolvedTs: num(r.resolvedTs, 0, 1e14), aligned: num(r.aligned, 0, 4), rsi1h: num(r.rsi1h, 0, 100) };
   for (const [k, v] of Object.entries(opt)) if (v !== undefined) (s as Record<string, unknown>)[k] = v;
+  if (Array.isArray(r.spark)) {
+    const pts = (r.spark as unknown[]).slice(-MAX_SPARK).map(price).filter((x): x is number => x !== undefined);
+    if (pts.length >= 2) s.spark = pts;
+  }
   return s;
 }
 
@@ -115,7 +125,8 @@ function parsePaper(r: Record<string, unknown>): PaperCard | null {
   if (typeof r.book === "string" && BOOKS.has(r.book)) c.book = r.book;
   if (typeof r.status === "string" && STATUSES.has(r.status as Status)) c.status = r.status as Status;
   if (typeof r.exitReason === "string") c.exitReason = r.exitReason.replace(/[^\w %+.\-]/g, "").slice(0, 40);
-  if (Array.isArray(r.walletLabels)) c.walletLabels = r.walletLabels.filter((l): l is string => typeof l === "string" && /^(#\d{1,4}|B\d{1,3})$/.test(l)).slice(0, 3);
+  if (Array.isArray(r.walletLabels)) c.walletLabels = r.walletLabels.filter((l): l is string => typeof l === "string" && /^(#\d{1,4}|[BC]\d{1,3})$/.test(l)).slice(0, 3);
+  if (typeof r.set === "string" && SETS.has(r.set as CopySet)) c.set = r.set as CopySet;
   if (r.scoreNote === "curve" || r.scoreNote === "nochart") c.scoreNote = r.scoreNote;
   const hermes = parseHermes(r.hermes);
   if (hermes) c.hermes = hermes;
@@ -129,27 +140,32 @@ function parsePaperRecord(r: Record<string, unknown>): PaperRecord | null {
   const kind = r?.kind === "shadow" || r?.kind === "copy" ? r.kind : null;
   if (!kind) return null;
   return {
-    kind, closed: Math.round(num(r.closed, 0, 1e6) ?? 0), wins: Math.round(num(r.wins, 0, 1e6) ?? 0),
+    kind, ...(typeof r.set === "string" && SETS.has(r.set as CopySet) ? { set: r.set as CopySet } : {}), closed: Math.round(num(r.closed, 0, 1e6) ?? 0), wins: Math.round(num(r.wins, 0, 1e6) ?? 0),
     winRate: num(r.winRate, 0, 1) ?? null, avgPct: num(r.avgPct, -100, 1e6) ?? null,
   };
 }
 
 /** Only known fields, clamped; anything else in the body is dropped. */
 export function parseFeed(body: unknown): Feed | null {
-  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown>; paper?: unknown; paperRecord?: unknown } | null;
+  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown>; paper?: unknown; paperRecord?: unknown; status?: Record<string, unknown> } | null;
   if (!b || !Array.isArray(b.signals)) return null;
   const signals = (b.signals.slice(0, MAX_SIGNALS) as Record<string, unknown>[]).map(parseSignal).filter((s): s is Signal => !!s);
   const byBookIn = (b.record?.byBook ?? {}) as Record<string, unknown>;
   const byBook: Record<string, RecordWindow> = {};
   for (const k of ["established", "meme", "newToken", "bounce"]) if (byBookIn[k]) byBook[k] = parseWindow(byBookIn[k]);
-  const rf = b.record?.realFills as { d7?: unknown; d30?: unknown } | undefined;
-  const realFills = rf && typeof rf === "object" ? { d7: parseWindow(rf.d7), d30: parseWindow(rf.d30) } : undefined;
+  const rf = b.record?.realFills as { d7?: unknown; d30?: unknown; curve?: unknown } | undefined;
+  const curve = rf && Array.isArray(rf.curve) ? (rf.curve as unknown[]).slice(0, 60).map((v) => num(v, -1e5, 1e5) ?? 0) : undefined;
+  const realFills = rf && typeof rf === "object" ? { d7: parseWindow(rf.d7), d30: parseWindow(rf.d30), ...(curve?.length ? { curve } : {}) } : undefined;
+  const st = b.status && typeof b.status === "object" ? b.status : null;
+  const status: FeedStatus | undefined = st ? Object.fromEntries(Object.entries({
+    lastSignalTs: num(st.lastSignalTs, 0, 1e14), watching: num(st.watching, 0, 1000), mood: num(st.mood, 0, 100),
+  }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, Math.round(v as number)])) : undefined;
   const paper = Array.isArray(b.paper) ? (b.paper.slice(0, MAX_PAPER) as Record<string, unknown>[]).map(parsePaper).filter((c): c is PaperCard => !!c) : undefined;
-  const paperRecord = Array.isArray(b.paperRecord) ? (b.paperRecord.slice(0, 2) as Record<string, unknown>[]).map(parsePaperRecord).filter((x): x is PaperRecord => !!x) : undefined;
+  const paperRecord = Array.isArray(b.paperRecord) ? (b.paperRecord.slice(0, 4) as Record<string, unknown>[]).map(parsePaperRecord).filter((x): x is PaperRecord => !!x) : undefined;
   return {
     at: num(b.at, 0, 1e14) ?? Date.now(), signals,
     record: { d7: parseWindow(b.record?.d7), d30: parseWindow(b.record?.d30), byBook, ...(realFills ? { realFills } : {}) },
-    ...(paper ? { paper } : {}), ...(paperRecord ? { paperRecord } : {}),
+    ...(paper ? { paper } : {}), ...(paperRecord ? { paperRecord } : {}), ...(status ? { status } : {}),
   };
 }
 

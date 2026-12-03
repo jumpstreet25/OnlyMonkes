@@ -1,11 +1,11 @@
 /**
  * Small building blocks for the Trading screen. View-only (no SVG), brand colors from constants.
  */
-import React from "react";
-import { View, Text, StyleSheet, Pressable } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import { View, Text, StyleSheet, Pressable, Image, Animated, Easing, type LayoutChangeEvent } from "react-native";
 import { useTranslation } from "react-i18next";
 import { THEME, FONTS, MONKE_BLUE } from "@/lib/constants";
-import { fmtPct, fmtSol, pctFrom, railPos, type Signal, type SignalStatus, type RecordWindow } from "@/lib/trading/feed";
+import { fmtPct, fmtSol, pctFrom, railPos, tokenLogoUrl, type Signal, type SignalStatus, type RecordWindow } from "@/lib/trading/feed";
 
 export const BANANA = "#FFD54F";
 export const T = {
@@ -75,8 +75,16 @@ export function LevelRail({ s }: { s: Signal }) {
   const price = s.last ?? s.entry;
   const now = pctFrom(price, s.entry);
   const markerColor = now >= 0 ? T.up : T.down;
+  // The marker glides to the new price on each refresh (native driver, measured width).
+  const [w, setW] = useState(0);
+  const x = useRef(new Animated.Value(0)).current;
+  const target = railPos(price, s) * w;
+  useEffect(() => {
+    if (!w) return;
+    Animated.timing(x, { toValue: target, duration: 650, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }, [target, w, x]);
   return (
-    <View style={st.railWrap}>
+    <View style={st.railWrap} onLayout={(e: LayoutChangeEvent) => setW(e.nativeEvent.layout.width)}>
       <View style={st.rail}>
         <View style={{ width: `${entryW}%`, backgroundColor: T.down + "55" }} />
         <View style={{ width: `${t1W}%`, backgroundColor: "rgba(255,255,255,0.14)" }} />
@@ -84,7 +92,7 @@ export function LevelRail({ s }: { s: Signal }) {
       </View>
       <View style={[st.tick, { left: at(s.entry) }]} />
       <View style={[st.tick, { left: at(s.t1), backgroundColor: T.up }]} />
-      <View style={[st.marker, { left: at(price), backgroundColor: markerColor, shadowColor: markerColor }]} />
+      <Animated.View style={[st.marker, { left: 0, backgroundColor: markerColor, shadowColor: markerColor, transform: [{ translateX: x }] }, !w && { opacity: 0 }]} />
       <View style={st.railLabels}>
         <Level label="Stop" value={s.stop} pct={pctFrom(s.stop, s.entry)} color={T.down} />
         <Level label="Entry" value={s.entry} />
@@ -102,6 +110,69 @@ function Level({ label, value, pct, color, align }: { label: string; value: numb
       <Text style={st.levelValue} numberOfLines={1}>{fmtSol(value)}</Text>
     </View>
   );
+}
+
+/** Token logo from the mint, with a letter disc when there is none. */
+export function TokenLogo({ mint, symbol, size = 40, ring }: { mint: string; symbol: string; size?: number; ring?: string }) {
+  const [failed, setFailed] = useState(false);
+  const box = { width: size, height: size, borderRadius: size / 2 };
+  return (
+    <View style={[box, st.logo, ring ? { borderColor: ring } : null]}>
+      {failed ? (
+        <Text style={[st.logoLetter, { fontSize: size * 0.42 }]}>{(symbol[0] ?? "?").toUpperCase()}</Text>
+      ) : (
+        <Image source={{ uri: tokenLogoUrl(mint) }} style={box} onError={() => setFailed(true)} accessibilityIgnoresInvertColors />
+      )}
+    </View>
+  );
+}
+
+/**
+ * A small line chart from plain Views (segments rotated into place) — no SVG/Skia, so it renders the same on
+ * phones and the web. `base` draws a dashed reference line (entry price / zero).
+ */
+export function LineChart({ values, height = 36, color, base, fill = true }: { values: number[]; height?: number; color: string; base?: number; fill?: boolean }) {
+  const [w, setW] = useState(0);
+  const pts = values.filter((v) => Number.isFinite(v));
+  if (pts.length < 2) return null;
+  const lo = Math.min(...pts, base ?? Infinity), hi = Math.max(...pts, base ?? -Infinity);
+  const span = hi - lo || 1;
+  const y = (v: number) => height - 2 - ((v - lo) / span) * (height - 4);
+  const step = w / (pts.length - 1);
+  return (
+    <View style={{ height }} onLayout={(e) => setW(e.nativeEvent.layout.width)}>
+      {w > 0 && base !== undefined ? <View style={[st.base, { top: y(base) }]} /> : null}
+      {w > 0 && fill ? pts.map((v, i) => (
+        <View key={`f${i}`} style={{ position: "absolute", left: i * step - step / 2, width: Math.max(1, step), top: y(v), bottom: 0, backgroundColor: color + "14" }} />
+      )) : null}
+      {w > 0 ? pts.slice(1).map((v, i) => {
+        const x1 = i * step, y1 = y(pts[i]), x2 = (i + 1) * step, y2 = y(v);
+        const len = Math.hypot(x2 - x1, y2 - y1);
+        const ang = Math.atan2(y2 - y1, x2 - x1);
+        return (
+          <View key={i} style={{
+            position: "absolute", left: (x1 + x2) / 2 - len / 2, top: (y1 + y2) / 2 - 1, width: len, height: 2, borderRadius: 1,
+            backgroundColor: color, transform: [{ rotate: `${ang}rad` }],
+          }} />
+        );
+      }) : null}
+      {w > 0 ? <View style={[st.endDot, { left: w - 3, top: y(pts[pts.length - 1]) - 3, backgroundColor: color }]} /> : null}
+    </View>
+  );
+}
+
+/** Pulsing grey block for loading states. */
+export function Skeleton({ height, style }: { height: number; style?: object }) {
+  const o = useRef(new Animated.Value(0.35)).current;
+  useEffect(() => {
+    const loop = Animated.loop(Animated.sequence([
+      Animated.timing(o, { toValue: 0.7, duration: 700, useNativeDriver: true }),
+      Animated.timing(o, { toValue: 0.35, duration: 700, useNativeDriver: true }),
+    ]));
+    loop.start();
+    return () => loop.stop();
+  }, [o]);
+  return <Animated.View style={[{ height, borderRadius: 16, backgroundColor: "rgba(255,255,255,0.08)", opacity: o }, style]} />;
 }
 
 export function SegTabs<K extends string>({ value, items, onChange }: { value: K; items: { key: K; label: string }[]; onChange: (k: K) => void }) {
@@ -165,6 +236,10 @@ export const st = StyleSheet.create({
   chipText: { fontFamily: FONTS.mono, fontSize: 10, letterSpacing: 0.8 },
   score: { width: 40, height: 40, borderRadius: 20, borderWidth: 2, alignItems: "center", justifyContent: "center" },
   scoreNum: { fontFamily: FONTS.display, fontSize: 15 },
+  logo: { overflow: "hidden", alignItems: "center", justifyContent: "center", backgroundColor: "rgba(255,255,255,0.08)", borderWidth: 2, borderColor: "transparent" },
+  logoLetter: { fontFamily: FONTS.display, color: THEME.text },
+  base: { position: "absolute", left: 0, right: 0, height: 0, borderTopWidth: 1, borderStyle: "dashed", borderColor: "rgba(255,255,255,0.22)" },
+  endDot: { position: "absolute", width: 6, height: 6, borderRadius: 3 },
   railWrap: { marginTop: 12, paddingTop: 4 },
   rail: { height: 6, borderRadius: 3, overflow: "hidden", flexDirection: "row" },
   tick: { position: "absolute", top: 2, width: 2, height: 10, marginLeft: -1, borderRadius: 1, backgroundColor: "rgba(255,255,255,0.6)" },

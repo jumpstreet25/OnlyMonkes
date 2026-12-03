@@ -1235,7 +1235,13 @@
       "cardsTitle": "Niveles de las señales",
       "fills": "COMPRAS",
       "inProfit": "EN GANANCIA",
-      "fillsNote": "Compras reales de AutonoMonke que el bot hizo con estas señales y ya cerró. Aquí ganar significa cerrar con ganancia. Este es el número honesto."
+      "fillsNote": "Compras reales de AutonoMonke que el bot hizo con estas señales y ya cerró. Aquí ganar significa cerrar con ganancia. Este es el número honesto.",
+      "curveTitle": "FILLS DEL BOT · % ACUMULADO 30D",
+      "curveNote": "Cada fill cerrado cuenta igual, sumado día a día. Solo porcentajes, sin montos.",
+      "researchTitle": "Investigación · últimos 7 días",
+      "researchNote": "Señales de MonkeBrain frente a los libros en papel que el bot sigue pero nunca compra. Misma ventana, con comisiones en el estudio de copia.",
+      "closed": "CERRADAS",
+      "brainCards": "MonkeBrain"
     },
     "sheet": {
       "title": "Comprar ${{symbol}}",
@@ -1276,7 +1282,9 @@
       "asOf": "Datos del bot de hace {{ago}}",
       "loading": "Pidiendo tus bolsas al bot…",
       "none": "Toca Actualizar para cargar las bolsas que el bot tiene por ti.",
-      "worth": "Vale {{value}} SOL · abierta hace {{ago}}"
+      "worth": "Vale {{value}} SOL · abierta hace {{ago}}",
+      "houseMoney": "dinero de la casa",
+      "inOrders": "parte en órdenes límite"
     },
     "history": {
       "trades": "TRADES",
@@ -1335,7 +1343,50 @@
         "dead": "☠ muerta (sin pool)",
         "peak": "pico {{peak}} · ahora {{now}}",
         "dev": "el dev compró {{sol}} SOL"
+      },
+      "copySet": "Copia {{set}}"
+    },
+    "offline": "Sin conexión — mostrando la última actualización",
+    "updatedShort": "En vivo · hace {{ago}}",
+    "quiet": {
+      "title": "Mercado tranquilo",
+      "text": "No hay señales activas. MonkeBrain solo publica cuando una moneda pasa su filtro — un día tranquilo es el filtro funcionando, no el bot dormido.",
+      "last": "Última señal hace {{ago}}",
+      "watching_one": "{{count}} moneda en vigilancia",
+      "watching_other": "{{count}} monedas en vigilancia",
+      "mood": "Ánimo del mercado {{n}} · {{label}}",
+      "moods": {
+        "extremeFear": "miedo extremo",
+        "fear": "miedo",
+        "neutral": "neutral",
+        "greed": "codicia",
+        "extremeGreed": "codicia extrema"
       }
+    },
+    "why": {
+      "bounce": "Rebote desde un mínimo de 12 velas",
+      "aligned": "{{n}}/4 temporalidades de acuerdo",
+      "rsiLow": "RSI {{rsi}}, con recorrido",
+      "rsiMid": "RSI {{rsi}}",
+      "rsiHot": "RSI {{rsi}}, recalentada",
+      "deepLiq": "liquidez profunda"
+    },
+    "entry": {
+      "under": "{{pct}} vs entrada — bajo la entrada",
+      "near": "En la entrada",
+      "over": "{{pct}} sobre la entrada",
+      "chasing": "{{pct}} sobre la entrada — persiguiendo"
+    },
+    "share": {
+      "button": "Compartir",
+      "caption": "${{symbol}} en MonkeTrades: {{pct}} 🍌",
+      "saved": "Guardada en tu galería — adjúntala a tu post.",
+      "failed": "No se pudo compartir la señal."
+    },
+    "targets": {
+      "title": "Objetivos de ${{symbol}}",
+      "note": "Elige T1 / T2 como % desde tu entrada media. El bot vende 15% en T1 y 33% en T2, y sigue el resto. Revisa los niveles y responde en el DM del bot.",
+      "show": "Ver objetivos actuales"
     }
   }
 }
