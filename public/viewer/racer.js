@@ -96,15 +96,18 @@ const dailyUrl = () => { const q = new URLSearchParams(location.search); q.delet
 if (CUP && LEG > 1 && cupState().legs.length !== LEG - 1) location.replace(cupUrl(1));
 
 // ── Renderer ──
-// Quality (Phase 3): high = real sun shadow under the car, glow, full pixel ratio;
-// low = blob shadow, 1.25× pixels. Picked from the phone (?q=high|low overrides) and
-// dropped to low for good if the first seconds of a race run under ~40 fps.
-const QP = params.get("q");
-let HIGH = QP ? QP === "high" : (navigator.hardwareConcurrency || 4) > 4 && (navigator.deviceMemory || 4) > 3;
-try { if (!QP && localStorage.getItem("racer.q") === "low") HIGH = false; } catch {}
+// Quality (Phase 3; three steps since 2026-12-03): high = real sun shadow under the car, glow,
+// 2× pixels; mid = blob shadow, glow, 1.5× pixels; low = blob shadow, no glow, 1.25× pixels and
+// lighter scenery. Picked from the phone (?q=high|mid|low overrides). If the first seconds of a race
+// run under ~40 fps it steps down one level, measures again, and the level is kept on this device.
+const QP = ["high", "mid", "low"].includes(params.get("q")) ? params.get("q") : null;
+let QUAL = QP || ((navigator.hardwareConcurrency || 4) > 4 && (navigator.deviceMemory || 4) > 3 ? "high" : "low");
+try { const sq = localStorage.getItem("racer.q"); if (!QP && (sq === "low" || sq === "mid")) QUAL = sq; } catch {}
+let HIGH = QUAL !== "low"; // glow, full scenery
+const PIXELS = { high: 2, mid: 1.5, low: 1.25 };
 const view = document.getElementById("view");
 const renderer = new THREE.WebGLRenderer({ canvas: view, antialias: true, powerPreference: "high-performance" });
-renderer.setPixelRatio(Math.min(HIGH ? 2 : 1.25, window.devicePixelRatio || 1));
+renderer.setPixelRatio(Math.min(PIXELS[QUAL], window.devicePixelRatio || 1));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -129,6 +132,17 @@ function canvasTex(w, h, draw, repeat = true) {
   return t;
 }
 
+// Glow (Phase 2, 2026-12-03): soft additive halos instead of a bloom pass (a full-screen pass costs
+// a phone far more). Tunnel lamps, the boost flame and light pooling round the boost pads; mid and
+// high only — setLow() hides them.
+const halos = [];
+const haloTex = canvasTex(64, 64, (g, w, h) => {
+  const gr = g.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w / 2);
+  gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.35, "rgba(255,255,255,0.45)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+}, false);
+const halo = (o) => { o.visible = HIGH; halos.push(o); return o; };
+
 // Sky + light
 scene.background = canvasTex(4, 256, (g, w, h) => {
   const gr = g.createLinearGradient(0, 0, 0, h);
@@ -142,7 +156,16 @@ const SUN_DIR = sun.position.clone().normalize();
 sun.shadow.mapSize.set(1024, 1024);
 Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 22, bottom: -22, near: 1, far: 260 });
 sun.shadow.bias = -0.0008; sun.shadow.normalBias = 0.4;
-sun.castShadow = HIGH;
+sun.castShadow = QUAL === "high";
+// Reflections (Phase 2, 2026-12-03): a small sky-over-grass picture the kart's paint and chrome
+// mirror (Phong envMap, read directly: a PMREM bake for PBR materials cost ~0.15 s at load).
+// The scenery stays matte Lambert.
+const envTex = canvasTex(64, 32, (g, w, h) => {
+  const gr = g.createLinearGradient(0, 0, 0, h);
+  gr.addColorStop(0, TH.sky[0]); gr.addColorStop(0.42, TH.sky[1]); gr.addColorStop(0.5, TH.sky[2]); gr.addColorStop(0.53, TH.grass[2]); gr.addColorStop(1, TH.grass[0]);
+  g.fillStyle = gr; g.fillRect(0, 0, w, h);
+}, false);
+envTex.mapping = THREE.EquirectangularReflectionMapping;
 // Jungle skyline: a far ring of hills and canopy, outside the fog, so the horizon isn't bare.
 {
   const sky = canvasTex(1024, 128, (g, w, h) => {
@@ -350,12 +373,46 @@ function ribbon(off0, off1, y, mat, vScale) {
   g.setIndex(idx); g.computeVertexNormals();
   const m = new THREE.Mesh(g, mat); m.receiveShadow = true; scene.add(m); return m;
 }
-const roadTex = canvasTex(128, 256, (g, w, h) => {
-  g.fillStyle = "#4b4d55"; g.fillRect(0, 0, w, h);
-  for (let i = 0; i < 1800; i++) { g.fillStyle = R() < 0.5 ? "#55575f" : "#42444b"; g.fillRect(R() * w, R() * h, 2, 2); }
-  g.fillStyle = "#f4f4f0"; g.fillRect(3, 0, 4, h); g.fillRect(w - 7, 0, 4, h);
-  g.fillStyle = "#ffd23f"; g.fillRect(w / 2 - 2, 0, 4, h * 0.5);
+// Road surface (Phase 2, 2026-12-03: 4× the old 128×256 on mid/high): asphalt grain with light
+// stones, darker polished tyre lanes, patches and cracks, worn edge lines and centre dashes. Its own
+// random stream, so the scenery placed after it (R()) doesn't move. Tiles along the track.
+const roadTex = canvasTex(HIGH ? 512 : 256, HIGH ? 1024 : 512, (g, w, h) => {
+  // Grain is made once in a 128-pixel tile and repeated (a full-size per-pixel pass cost ~0.1 s at load).
+  const r = rng(0x70ad), T0 = 128, tile = document.createElement("canvas"); tile.width = tile.height = T0;
+  const tg = tile.getContext("2d"), img = tg.createImageData(T0, T0), d = img.data;
+  for (let k = 0; k < d.length; k += 4) {
+    let v = 77 + (r() - 0.5) * 20;
+    if (r() < 0.035) v += 22 + r() * 14; else if (r() < 0.03) v -= 16;
+    d[k] = v; d[k + 1] = v + 2; d[k + 2] = v + 9; d[k + 3] = 255;
+  }
+  tg.putImageData(img, 0, 0);
+  g.fillStyle = g.createPattern(tile, "repeat"); g.fillRect(0, 0, w, h);
+  // darker, polished tyre lanes
+  const lanes = g.createLinearGradient(0, 0, w, 0);
+  for (const [u, a] of [[0.18, 0], [0.3, 0.13], [0.42, 0], [0.58, 0], [0.7, 0.13], [0.82, 0]]) lanes.addColorStop(u, `rgba(18,18,24,${a})`);
+  g.fillStyle = lanes; g.fillRect(0, 0, w, h);
+  const S = w / 128;
+  // patches of newer, darker asphalt
+  for (let i = 0; i < 3; i++) { g.fillStyle = "rgba(30,32,38,0.12)"; g.fillRect(r() * w * 0.7, h * 0.1 + r() * h * 0.7, (14 + r() * 26) * S, (20 + r() * 60) * S); }
+  // hairline cracks (kept off the top/bottom edge so the tile still wraps)
+  g.strokeStyle = "rgba(20,20,24,0.3)"; g.lineWidth = Math.max(1, S * 0.35);
+  for (let i = 0; i < 4; i++) {
+    let x = r() * w, y = h * 0.1 + r() * h * 0.8; g.beginPath(); g.moveTo(x, y);
+    for (let j = 0; j < 6; j++) { x += (r() - 0.5) * 14 * S; y += (r() - 0.3) * 10 * S; g.lineTo(x, y); }
+    g.stroke();
+  }
+  // paint: edge lines and centre dashes, then worn spots knocked out of them
+  g.fillStyle = "#f4f4f0"; g.fillRect(3 * S, 0, 4 * S, h); g.fillRect(w - 7 * S, 0, 4 * S, h);
+  g.fillStyle = "#ffd23f"; g.fillRect(w / 2 - 2 * S, 0, 4 * S, h * 0.5);
+  for (let i = 0; i < 420 * S; i++) {
+    const side = r(), x = side < 0.4 ? 3 * S + r() * 4 * S : side < 0.8 ? w - 7 * S + r() * 4 * S : w / 2 - 2 * S + r() * 4 * S;
+    const y = side < 0.8 ? r() * h : r() * h * 0.5, c = 70 + r() * 20;
+    g.fillStyle = `rgba(${c},${c + 2},${c + 9},${0.35 + r() * 0.5})`; g.fillRect(x, y, S * (1 + r()), S * (1 + r() * 2));
+  }
 });
+// The old road drew 1,800 grains from R(); draw the same numbers so trees, bananas and rival paint
+// placed after this stay exactly where they were.
+for (let i = 0; i < 5400; i++) R(); // 3 per grain: colour, x, y
 ribbon(-ROAD_W / 2, ROAD_W / 2, 0.06, new THREE.MeshLambertMaterial({ map: roadTex }), ROAD_W * 2);
 const curbTex = canvasTex(16, 64, (g, w, h) => { g.fillStyle = "#e8e8e8"; g.fillRect(0, 0, w, h); g.fillStyle = "#e0312b"; g.fillRect(0, 0, w, h / 2); });
 const curbMat = new THREE.MeshLambertMaterial({ map: curbTex });
@@ -456,6 +513,8 @@ if (T.tunnel) {
   const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), e4 = new THREE.Euler(), v4 = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
   lamps.forEach(([x, y, z, a], k) => { m4.compose(v4.set(x, y, z), q4.setFromEuler(e4.set(0, -a, 0)), one); lampIm.setMatrixAt(k, m4); });
   scene.add(lampIm);
+  const lg = new THREE.BufferGeometry(); lg.setAttribute("position", new THREE.Float32BufferAttribute(lamps.flatMap(([x, y, z]) => [x, y - 0.5, z]), 3));
+  scene.add(halo(new THREE.Points(lg, new THREE.PointsMaterial({ map: haloTex, color: 0xffe6a8, size: 9, transparent: true, opacity: 0.8, blending: THREE.AdditiveBlending, depthWrite: false }))));
   // cap: a strip of mountain over the tube, as wide as the hole cut in the terrain
   const cap = [], cuv = [], cidx = [], W = CORR + 8;
   for (let s2 = 0; s2 <= L; s2++) {
@@ -512,6 +571,7 @@ const padTex = canvasTex(64, 64, (g, w, h) => {
 });
 padTex.repeat.set(1, 2);
 const padMat = new THREE.MeshBasicMaterial({ map: padTex, transparent: true, opacity: 0.95, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+const padGlow = new THREE.MeshBasicMaterial({ map: haloTex, color: 0xffc83a, transparent: true, opacity: 0.5, blending: THREE.AdditiveBlending, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
 // Each pad is a quad laid on the road surface (RV 3 roads climb and dip).
 for (const pad of T.pads) {
   const p = T.pts[pad.i], nn = T.nor[pad.i], t = T.tan[pad.i], pos = [];
@@ -524,6 +584,17 @@ for (const pad of T.pads) {
   g.setAttribute("uv", new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
   g.setIndex([0, 2, 1, 0, 3, 2]); g.computeVertexNormals();
   scene.add(new THREE.Mesh(g, padMat));
+  // light pooling round the pad (a bigger soft quad under it)
+  const gp = [];
+  for (const [f, sd] of [[-6, -7.5], [-6, 7.5], [6, 7.5], [6, -7.5]]) {
+    const x = p[0] + t[0] * f + nn[0] * (pad.off + sd), z = p[1] + t[1] * f + nn[1] * (pad.off + sd);
+    gp.push(x, heightAt(T, pad.i, x, z) + 0.1, z);
+  }
+  const gg = new THREE.BufferGeometry();
+  gg.setAttribute("position", new THREE.Float32BufferAttribute(gp, 3));
+  gg.setAttribute("uv", new THREE.Float32BufferAttribute([0, 1, 1, 1, 1, 0, 0, 0], 2));
+  gg.setIndex([0, 2, 1, 0, 3, 2]);
+  scene.add(halo(new THREE.Mesh(gg, padGlow)));
 }
 
 // Kicker ramps (RV 4): yellow and black stripes across the road up the ramp, a red lip line.
@@ -582,6 +653,20 @@ for (const h of T.hazards || []) {
   scene.add(g);
 }
 
+// Wind (Phase 2, 2026-12-03): canopies and grass tufts sway a little, per instance out of step.
+const sway = { value: 0 };
+function swayIt(m, amp = 0.07) {
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uSway = sway;
+    sh.vertexShader = "uniform float uSway;\n" + sh.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>
+#ifdef USE_INSTANCING
+  float swPh = instanceMatrix[3].x * 0.05 + instanceMatrix[3].z * 0.031;
+  transformed.x += sin(uSway * 1.4 + swPh) * ${amp.toFixed(3)} * (position.y + 1.0);
+  transformed.z += cos(uSway * 1.1 + swPh) * ${(amp * 0.7).toFixed(3)} * (position.y + 1.0);
+#endif`);
+  };
+  return m;
+}
 // Scenery: palm-ish trees and giant bananas, never on the track.
 function offTrack(x, z, clear) {
   for (let i = 0; i < T.N; i += 3) { const p = T.pts[i]; if ((p[0] - x) ** 2 + (p[1] - z) ** 2 < clear * clear) return false; }
@@ -599,19 +684,33 @@ function offTrack(x, z, clear) {
   const leafG = new THREE.IcosahedronGeometry(1, 0);
   const trunks = new THREE.InstancedMesh(trunkG, new THREE.MeshLambertMaterial({ color: TH.trunk }), spots.length);
   // White material so each canopy takes its own colour from the theme (mixed autumn leaves, snow caps).
-  const leaves = new THREE.InstancedMesh(leafG, new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), spots.length * 2);
-  const leafCol = new THREE.Color();
+  const leaves = new THREE.InstancedMesh(leafG, swayIt(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true })), spots.length * 2);
+  // Phase 2: about a third of the trees are pines (two stacked cones, always evergreen). Picked from
+  // their own random stream; the R() calls below run for every tree so nothing else moves.
+  const PR = rng(T.seed ^ 0x9e37), pine = spots.map(() => PR() < 0.33);
+  const coneG = new THREE.ConeGeometry(1, 1, 7); coneG.translate(0, 0.5, 0);
+  const pines = new THREE.InstancedMesh(coneG, swayIt(new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), 0.05), pine.filter(Boolean).length * 2);
+  const PINE = [0x2f5d34, 0x28502d, 0x3a6b3c];
+  const leafCol = new THREE.Color(), zero = new THREE.Matrix4().makeScale(0, 0, 0);
   const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
+  let pk = 0;
   spots.forEach(([x, z, s, r], i) => {
     const h = 14 * s;
     const gy = groundY(x, z);
     m4.compose(new THREE.Vector3(x, gy - 0.6, z), q.setFromEuler(e.set(0, r, 0)), new THREE.Vector3(s, h + 0.6, s)); trunks.setMatrixAt(i, m4);
-    m4.compose(new THREE.Vector3(x, gy + h + 3 * s, z), q.setFromEuler(e.set(R(), r, R())), new THREE.Vector3(7 * s, 4.5 * s, 7 * s)); leaves.setMatrixAt(i * 2, m4);
-    m4.compose(new THREE.Vector3(x + 2 * s, gy + h + 0.5 * s, z - 1.5 * s), q.setFromEuler(e.set(R(), r + 1, R())), new THREE.Vector3(5 * s, 3.5 * s, 5 * s)); leaves.setMatrixAt(i * 2 + 1, m4);
+    m4.compose(new THREE.Vector3(x, gy + h + 3 * s, z), q.setFromEuler(e.set(R(), r, R())), new THREE.Vector3(7 * s, 4.5 * s, 7 * s)); leaves.setMatrixAt(i * 2, pine[i] ? zero : m4);
+    m4.compose(new THREE.Vector3(x + 2 * s, gy + h + 0.5 * s, z - 1.5 * s), q.setFromEuler(e.set(R(), r + 1, R())), new THREE.Vector3(5 * s, 3.5 * s, 5 * s)); leaves.setMatrixAt(i * 2 + 1, pine[i] ? zero : m4);
     leaves.setColorAt(i * 2, leafCol.setHex(TH.leaves[Math.floor(R() * TH.leaves.length)]));
     leaves.setColorAt(i * 2 + 1, leafCol.setHex(TH.leaves[Math.floor(R() * TH.leaves.length)]));
+    if (pine[i]) {
+      m4.compose(new THREE.Vector3(x, gy + h * 0.45, z), q.setFromEuler(e.set(0, r, 0)), new THREE.Vector3(6 * s, 11 * s, 6 * s)); pines.setMatrixAt(pk, m4);
+      pines.setColorAt(pk++, leafCol.setHex(PINE[Math.floor(PR() * PINE.length)]));
+      m4.compose(new THREE.Vector3(x, gy + h * 0.45 + 6 * s, z), q.setFromEuler(e.set(0, r + 0.5, 0)), new THREE.Vector3(4.2 * s, 9 * s, 4.2 * s)); pines.setMatrixAt(pk, m4);
+      pines.setColorAt(pk++, leafCol.setHex(PINE[Math.floor(PR() * PINE.length)]));
+    }
   });
   scene.add(trunks, leaves);
+  if (pk) scene.add(pines);
   // a few giant bananas lying in the infield/outfield
   const banG = new THREE.TorusGeometry(10, 2.6, 8, 18, Math.PI * 0.75);
   const banM = new THREE.MeshLambertMaterial({ color: TH.banana, flatShading: true });
@@ -620,6 +719,49 @@ function offTrack(x, z, clear) {
     const x = (R() - 0.5) * 2 * ext * 0.8, z = (R() - 0.5) * 2 * ext * 0.8;
     if (!offTrack(x, z, ROAD_W / 2 + SHOULDER + 22)) continue;
     const b = new THREE.Mesh(banG, banM); b.position.set(x, groundY(x, z) + 2.6, z); b.rotation.set(Math.PI / 2, 0, R() * 6.28); scene.add(b); placed++;
+  }
+}
+// Grass tufts and flowers along the foot of the barriers (Phase 2, 2026-12-03): two crossed quads
+// each, instanced; half as many on low. Own random stream; none in the tunnel or on a viaduct.
+{
+  const tr = rng(T.seed ^ 0x7f1d);
+  const blades = (g, w, h, cols) => {
+    for (let i = 0; i < 26; i++) {
+      const x0 = 6 + tr() * (w - 12), tip = h * (0.12 + tr() * 0.4);
+      g.strokeStyle = cols[i % cols.length]; g.lineWidth = 3.5 + tr() * 2.5; g.lineCap = "round";
+      g.beginPath(); g.moveTo(x0, h); g.quadraticCurveTo(x0 + (tr() - 0.5) * 10, h * 0.6, x0 + (tr() - 0.5) * 22, tip); g.stroke();
+    }
+  };
+  const tuftTex = canvasTex(64, 64, (g, w, h) => blades(g, w, h, [TH.grass[1], TH.grass[2], TH.grass[3] || TH.grass[1]]), false);
+  const flowerTex = canvasTex(64, 64, (g, w, h) => {
+    blades(g, w, h, [TH.grass[2], TH.grass[3] || TH.grass[1]]);
+    const cols = ["#ff7ab6", "#ffd23f", "#ffffff", "#b98bff"];
+    for (let i = 0; i < 6; i++) { const x = 10 + tr() * (w - 20), y = 8 + tr() * h * 0.45; g.fillStyle = cols[i % cols.length]; g.beginPath(); g.arc(x, y, 4 + tr() * 2, 0, 6.28); g.fill(); g.fillStyle = "#ffcf3a"; g.beginPath(); g.arc(x, y, 1.6, 0, 6.28); g.fill(); }
+  }, false);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0, 0, 0, -0.5, 0, 0, 0.5, 0, 1, 0.5, 0, 1, -0.5], 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute([0, 0, 1, 0, 1, 1, 0, 1, 0, 0, 1, 0, 1, 1, 0, 1], 2));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(Array(8).fill([0, 1, 0]).flat(), 3));
+  geo.setIndex([0, 1, 2, 0, 2, 3, 4, 5, 6, 4, 6, 7]);
+  const tufts = [], flowers = [], m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+  const EDGE = ROAD_W / 2 + SHOULDER;
+  for (let i = 0; i < T.N; i += HIGH ? 2 : 4) for (const sg of [-1, 1]) {
+    if (inTunnel(T, i, 3)) continue;
+    const p = T.pts[i], nn = T.nor[i], inside = tr() < 0.45, d = inside ? EDGE - 0.8 - tr() * 1.4 : EDGE + 1.5 + tr() * 6;
+    const x = p[0] + nn[0] * sg * d, z = p[1] + nn[1] * sg * d;
+    const out = groundY(p[0] + nn[0] * sg * (EDGE + 3), p[1] + nn[1] * sg * (EDGE + 3));
+    if (out < T.y[i] - 3) continue; // viaduct: the ground falls away past the barrier
+    const y = inside ? T.y[i] + 0.02 : out - 0.05, s = 0.9 + tr() * 0.9; // flat ground just past the barrier
+    m4.compose(v.set(x, y, z), q.setFromEuler(e.set(0, tr() * 3.14, 0)), sc.set(1.7 * s, 1.3 * s, 1.7 * s));
+    (!TH.snow && tr() < 0.18 ? flowers : tufts).push(m4.clone());
+  }
+  for (const [list, tex] of [[tufts, tuftTex], [flowers, flowerTex]]) {
+    if (!list.length) continue;
+    // No mipmaps: a cut-out's clear pixels are black, and shrinking them in darkened the blades to black.
+    tex.generateMipmaps = false; tex.minFilter = THREE.LinearFilter;
+    const im = new THREE.InstancedMesh(geo, swayIt(new THREE.MeshLambertMaterial({ map: tex, alphaTest: 0.5, side: THREE.DoubleSide }), 0.06), list.length);
+    list.forEach((m, k) => im.setMatrixAt(k, m));
+    scene.add(im);
   }
 }
 
@@ -742,7 +884,9 @@ function buildCar(ghostCar, C = { hull: HULL, trim: TRIM, glow: GLOW }) {
   // root (position/heading) → wheels, and chassis (body on its springs: roll, pitch, heave).
   const g = new THREE.Group(), chassis = new THREE.Group(); g.add(chassis);
   const mat = (c) => ghostCar ? new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0.32, depthWrite: false }) : new THREE.MeshLambertMaterial({ color: c, flatShading: true });
-  const hull = mat(C.hull), trim = mat(C.trim), dark = mat(0x18181c), steel = mat(0x9aa0a8), glow = ghostCar ? hull : new THREE.MeshBasicMaterial({ color: C.glow });
+  // Phase 2: glossy paint and chrome — a sun highlight and the sky mirrored in them (envTex); tyres and tray stay matte.
+  const gloss = (c, shine, refl) => ghostCar ? mat(c) : new THREE.MeshPhongMaterial({ color: c, shininess: shine, specular: 0x555555, envMap: envTex, combine: THREE.MixOperation, reflectivity: refl, flatShading: true });
+  const hull = gloss(C.hull, 70, 0.14), trim = gloss(C.trim, 70, 0.14), dark = mat(0x18181c), steel = gloss(0xd4dae2, 120, 0.7), glow = ghostCar ? hull : new THREE.MeshBasicMaterial({ color: C.glow });
   const add = (geo, m, x, y, z, rx = 0, ry = 0, rz = 0) => { const o = new THREE.Mesh(geo, m); o.position.set(x, y, z); o.rotation.set(rx, ry, rz); chassis.add(o); return o; };
   const tube = (len, r = 0.16) => new THREE.CylinderGeometry(r, r, len, 6);
   // floor tray + tube rails
@@ -863,7 +1007,7 @@ function applyKit() {
   for (const wh of car.wheels) {
     const hub = wh.w.children[0];
     wh.w.material = new THREE.MeshLambertMaterial({ color: w ? w.tire : 0x18181c, flatShading: true });
-    hub.material = w ? (w.glow ? new THREE.MeshBasicMaterial({ color: w.hub }) : new THREE.MeshLambertMaterial({ color: w.hub, flatShading: true })) : wh.hub0;
+    hub.material = w ? (w.glow ? new THREE.MeshBasicMaterial({ color: w.hub }) : new THREE.MeshPhongMaterial({ color: w.hub, shininess: 120, specular: 0xffffff, envMap: envTex, combine: THREE.MixOperation, reflectivity: 0.6, flatShading: true })) : wh.hub0;
   }
   const hornBtn = document.getElementById("horn"); if (hornBtn) hornBtn.hidden = !worn("horn");
   const pj = KART[worn("paint")];
@@ -951,7 +1095,7 @@ const flameCols = () => { const f = KART[worn("flame")]; return f ? f.c : ["#ffb
 for (const wh of car.wheels) wh.hub0 = wh.w.children[0].material;
 // blob shadow
 const blob = new THREE.Mesh(new THREE.PlaneGeometry(11, 7), new THREE.MeshBasicMaterial({ map: canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 2, w / 2, h / 2, w / 2); gr.addColorStop(0, "rgba(0,0,0,0.55)"); gr.addColorStop(1, "rgba(0,0,0,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, false), transparent: true, depthWrite: false }));
-blob.rotation.x = -Math.PI / 2; blob.material.opacity = HIGH ? 0.45 : 1; scene.add(blob);
+blob.rotation.x = -Math.PI / 2; blob.material.opacity = QUAL === "high" ? 0.45 : 1; scene.add(blob);
 // underglow: the trim colour on the road under the car while boosting (additive)
 const glowTex = canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradient(w / 2, h / 2, 1, w / 2, h / 2, w / 2); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, w, h); }, false);
 const underglow = new THREE.Mesh(new THREE.PlaneGeometry(16, 10), new THREE.MeshBasicMaterial({ map: glowTex, color: GLOW, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
@@ -960,6 +1104,8 @@ underglow.rotation.x = -Math.PI / 2; scene.add(underglow);
 const flame = new THREE.Mesh(new THREE.ConeGeometry(0.9, 4, 8), new THREE.MeshBasicMaterial({ color: 0xffb030, transparent: true, opacity: 0.85 }));
 flame.rotation.z = Math.PI / 2; flame.position.set(-5.4, 1.6, -1.5); flame.scale.setScalar(0.7); flame.visible = false; car.chassis.add(flame);
 if (HIGH) flame.material.blending = THREE.AdditiveBlending;
+const flameHalo = halo(new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0xffb030, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })));
+flameHalo.position.set(-6.4, 1.6, -1.5); flameHalo.visible = false; car.chassis.add(flameHalo);
 // driver: the holder's 3D block monke
 let driver = null;
 loadImage(imageFor(n)).then(readGrid).then((grid) => {
@@ -1810,7 +1956,7 @@ function handle(events) {
   }
 }
 
-const perf = perfMeter("racer", () => (HIGH ? "high" : "low"));
+const perf = perfMeter("racer", () => QUAL);
 let kerbAt = 0;
 function frame(now) {
   perf.frame(now, state === "race" && !paused);
@@ -1925,7 +2071,7 @@ function drawCar(dt) {
   }
   spin += run.vf * dt / 1.35;
   for (const w of car.wheels) { w.w.rotation.z = -spin; if (w.front) w.pivot.rotation.y = -run.steer * 0.45; }
-  if (HIGH) { sun.position.set(run.x + SUN_DIR.x * 120, carY + SUN_DIR.y * 120, run.z + SUN_DIR.z * 120); sun.target.position.set(run.x, carY, run.z); }
+  if (sun.castShadow) { sun.position.set(run.x + SUN_DIR.x * 120, carY + SUN_DIR.y * 120, run.z + SUN_DIR.z * 120); sun.target.position.set(run.x, carY, run.z); }
   underglow.position.set(run.x, carY + 0.14, run.z); underglow.rotation.z = -run.a;
   // a worn underglow is always on (brighter on boost) in its own colour; stock: the shot colour, boost only
   const ug = KART[worn("glow")];
@@ -1934,9 +2080,16 @@ function drawCar(dt) {
   underglow.material.opacity += (ugOn - underglow.material.opacity) * Math.min(1, dt * 10);
   underglow.visible = underglow.material.opacity > 0.02;
   // Auto quality: average fps over the first 4 s of racing; under 40 drops to low for good.
-  if (HIGH && !QP && state === "race" && fpsT < 4) { fpsT += dt; fpsN++; if (fpsT >= 4 && fpsN / fpsT < 40) setLow(); }
+  if (QUAL !== "low" && !QP && state === "race" && fpsT < 4) {
+    fpsT += dt; fpsN++;
+    if (fpsT >= 4 && fpsN / fpsT < 40) { if (QUAL === "high") { setMid(); fpsT = 0; fpsN = 0; } else setLow(); }
+  }
   blob.position.set(run.x, carY + 0.15, run.z); blob.rotation.z = -run.a;
   flame.visible = run.boost > 0; if (flame.visible) { flame.scale.set(0.55, 0.45 + Math.random() * 0.35, 0.55); flame.material.color.set(flameCols()[run.boost > 1 ? 1 : 0]); }
+  flameHalo.visible = HIGH && flame.visible;
+  if (flameHalo.visible) { flameHalo.material.color.copy(flame.material.color); flameHalo.scale.setScalar(5 + Math.random() * 2.5); }
+  padGlow.opacity = 0.38 + 0.14 * Math.sin(performance.now() / 160);
+  sway.value = performance.now() / 1000;
   // drift smoke and spark colour by charge (blue → yellow → pink)
   const spd = speedOf(run), ca = Math.cos(run.a), sa = Math.sin(run.a);
   if (state === "race" && (run.drifting || (run.grass && spd > 20)) && Math.random() < 0.7) {
@@ -1969,9 +2122,14 @@ function drawCar(dt) {
   placeCamera(false);
 }
 
+function setMid() {
+  QUAL = "mid"; sun.castShadow = false; blob.material.opacity = 1;
+  renderer.setPixelRatio(Math.min(PIXELS.mid, window.devicePixelRatio || 1)); fit();
+  try { localStorage.setItem("racer.q", "mid"); } catch {}
+}
 function setLow() {
-  HIGH = false; sun.castShadow = false; blob.material.opacity = 1; flame.material.blending = NORMAL; flame.material.needsUpdate = true;
-  renderer.setPixelRatio(Math.min(1.25, window.devicePixelRatio || 1)); fit();
+  QUAL = "low"; HIGH = false; for (const h of halos) h.visible = false; sun.castShadow = false; blob.material.opacity = 1; flame.material.blending = NORMAL; flame.material.needsUpdate = true;
+  renderer.setPixelRatio(Math.min(PIXELS.low, window.devicePixelRatio || 1)); fit();
   try { localStorage.setItem("racer.q", "low"); } catch {}
 }
 
