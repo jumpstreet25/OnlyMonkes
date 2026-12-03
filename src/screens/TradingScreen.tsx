@@ -9,9 +9,10 @@
  * Presets (buy sizes, slippage, tab, filter) persist (lib/trading/prefs.ts).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, FlatList, ScrollView, RefreshControl, ActivityIndicator, Platform } from "react-native";
+import { View, Text, StyleSheet, Pressable, FlatList, ScrollView, RefreshControl, ActivityIndicator, Platform, Modal } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useTranslation } from "react-i18next";
+import type { TFunction } from "i18next";
 import * as Haptics from "expo-haptics";
 import { toast } from "sonner-native";
 import { THEME, FONTS, MONKE_BLUE } from "@/lib/constants";
@@ -21,10 +22,10 @@ import { SignalCard } from "@/components/trading/SignalCard";
 import { PaperCard } from "@/components/trading/PaperCard";
 import { TradeSheet } from "@/components/trading/TradeSheet";
 import { TradingSettingsSheet } from "@/components/trading/TradingSettingsSheet";
-import { FilterChips, RecordStrip, SegTabs, T, BANANA } from "@/components/trading/parts";
+import { FilterChips, LineChart, RecordStrip, SegTabs, Skeleton, T, BANANA, TokenLogo } from "@/components/trading/parts";
 import {
-  cachedFeed, fetchFeed, filterSignals, fmtAge, fmtPct, isFeedError, isOpen, sortSignals,
-  type Feed, type FeedError, type RecordWindow, type Signal, type SignalFilter,
+  cachedFeed, fetchFeed, filterSignals, fmtAge, fmtAgoShort, fmtPct, isFeedError, isOpen, sortSignals,
+  type CopySet, type Feed, type FeedError, type PaperRecord, type RecordWindow, type Signal, type SignalFilter,
 } from "@/lib/trading/feed";
 import { useTradingPrefs, type TradingTab } from "@/lib/trading/prefs";
 import { botCommand, botDmRoute, sendBotCommand } from "@/lib/trading/botActions";
@@ -52,6 +53,12 @@ export default function TradingScreen() {
   const [settings, setSettings] = useState(false);
   const inflight = useRef(false);
   const [wizard, setWizard] = useState(false);
+  // Every tap on My bags (and every return to the screen on that tab) asks the bot for a fresh /portfolio.
+  const [bagsTick, setBagsTick] = useState(0);
+  const tabRef = useRef(prefs.tab);
+  tabRef.current = prefs.tab;
+  const [, setClock] = useState(0);
+  useEffect(() => { const id = setInterval(() => setClock((n) => n + 1), 5000); return () => clearInterval(id); }, []);
   const automonkeStatus = useAppStore((s) => s.automonkeStatus);
   const [enrolledLocal, setEnrolledLocal] = useState(false);
   useEffect(() => {
@@ -80,6 +87,7 @@ export default function TradingScreen() {
 
   useFocusEffect(useCallback(() => {
     load();
+    if (tabRef.current === "bags") setBagsTick((n) => n + 1);
     const id = setInterval(() => load(), REFRESH_MS);
     return () => clearInterval(id);
   }, [load]));
@@ -127,13 +135,22 @@ export default function TradingScreen() {
   );
 
   const blocked = !feed && err && (err.reason === "not_holder" || err.reason === "no_proof" || err.reason === "auth");
+  const offline = !!(err && feed);
+  const onTab = (k: TradingTab) => {
+    if (k === "bags") setBagsTick((n) => n + 1);
+    prefs.set({ tab: k });
+  };
 
   return (
     <WorldScreenShell title="MonkeTrades" onBack={() => router.back()} headerRight={headerRight}>
       {blocked ? (
         <Blocked err={err!} onRetry={() => load({ canPrompt: true })} />
       ) : loading && !feed ? (
-        <View style={styles.center}><ActivityIndicator size="large" color={MONKE_BLUE} /></View>
+        <View style={[styles.list, { paddingTop: 12 }]}>
+          <Skeleton height={64} />
+          <Skeleton height={44} />
+          {[0, 1, 2].map((i) => <Skeleton key={i} height={190} />)}
+        </View>
       ) : (
         <View style={styles.body}>
           <View style={styles.top}>
@@ -160,8 +177,16 @@ export default function TradingScreen() {
                 <Text style={styles.autoHint}>{!enrolled ? t("trading.auto.setup") : paused ? t("trading.auto.resume") : t("trading.auto.manage")}</Text>
               </Pressable>
             ) : null}
-            <SegTabs value={prefs.tab} items={tabs} onChange={(k) => prefs.set({ tab: k })} />
-            {err && feed ? <Text style={styles.stale}>{err.error} · {t("trading.updated", { ago: fmtAge(feed.at) })}</Text> : null}
+            <SegTabs value={prefs.tab} items={tabs} onChange={onTab} />
+            {feed ? (
+              <View style={[styles.liveRow, offline && styles.offlineRow]}>
+                <View style={[styles.liveDot, { backgroundColor: offline ? "#F59E0B" : T.up }]} />
+                <Text style={[styles.liveText, offline && { color: "#F59E0B" }]} numberOfLines={1}>
+                  {offline ? `${t("trading.offline")} · ` : ""}{t("trading.updatedShort", { ago: fmtAgoShort(feed.at) })}
+                </Text>
+                {refreshing ? <ActivityIndicator size="small" color={MONKE_BLUE} /> : null}
+              </View>
+            ) : null}
           </View>
 
           {prefs.tab === "signals" ? (
@@ -184,6 +209,7 @@ export default function TradingScreen() {
                       { key: "bounce", label: t("trading.book.bounce") },
                     ]}
                   />
+                  {openCount === 0 ? <QuietCard feed={feed} cardStyle={cardStyle} /> : null}
                   <View style={styles.sizeRow}>
                     <Text style={styles.sizeLabel}>{t("trading.quickBuy")}</Text>
                     {prefs.buySizes.map((v, i) => (
@@ -204,7 +230,7 @@ export default function TradingScreen() {
           ) : prefs.tab === "paper" ? (
             <PaperTab feed={feed} cardStyle={cardStyle} refreshing={refreshing} onRefresh={() => load({ pull: true, canPrompt: true })} />
           ) : prefs.tab === "bags" ? (
-            <Bags cardStyle={cardStyle} runBot={runBot} onChart={(sym) => setChart(sym)} />
+            <Bags tick={bagsTick} cardStyle={cardStyle} runBot={runBot} onChart={(sym) => setChart(sym)} />
           ) : prefs.tab === "history" ? (
             <History cardStyle={cardStyle} />
           ) : (
@@ -221,10 +247,17 @@ export default function TradingScreen() {
   );
 }
 
+type PaperFilter = "all" | "shadow" | CopySet;
+const paperLabel = (t: TFunction, r: Pick<PaperRecord, "kind" | "set">) =>
+  r.kind === "shadow" ? t("trading.paper.shadow") : t("trading.paper.copySet", { set: r.set ?? "A" });
+
 function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | null; cardStyle: object; refreshing: boolean; onRefresh: () => void }) {
   const { t } = useTranslation();
-  const list = feed?.paper ?? [];
+  const [filter, setFilter] = useState<PaperFilter>("all");
+  const all = feed?.paper ?? [];
+  const list = filter === "all" ? all : filter === "shadow" ? all.filter((p) => p.kind === "shadow") : all.filter((p) => p.kind === "copy" && (p.set ?? "A") === filter);
   const recs = feed?.paperRecord ?? [];
+  const sets = (["A", "B", "C"] as const).filter((x) => all.some((p) => p.kind === "copy" && (p.set ?? "A") === x));
   return (
     <FlatList
       data={list}
@@ -234,9 +267,18 @@ function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | nul
       ListHeaderComponent={
         <View style={{ gap: 8 }}>
           <Text style={styles.sectionNote}>{t("trading.paper.intro")}</Text>
+          <FilterChips<PaperFilter>
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { key: "all", label: t("trading.filter.all") },
+              { key: "shadow", label: t("trading.paper.shadow") },
+              ...sets.map((x) => ({ key: x as PaperFilter, label: t("trading.paper.copySet", { set: x }) })),
+            ]}
+          />
           {recs.filter((r) => r.closed > 0).map((r) => (
-            <Text key={r.kind} style={styles.paperRec}>
-              {r.kind === "shadow" ? t("trading.paper.shadow") : t("trading.paper.copy")} · 7d: {t("trading.paper.rec", {
+            <Text key={`${r.kind}${r.set ?? ""}`} style={styles.paperRec}>
+              {paperLabel(t, r)} · 7d: {t("trading.paper.rec", {
                 n: r.closed, wr: r.winRate === null ? "—" : `${Math.round(r.winRate * 100)}%`, avg: fmtPct(r.avgPct),
               })}
             </Text>
@@ -247,6 +289,54 @@ function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | nul
       renderItem={({ item }) => <PaperCard p={item} cardStyle={cardStyle} />}
       ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
     />
+  );
+}
+
+function QuietCard({ feed, cardStyle }: { feed: Feed | null; cardStyle: object }) {
+  const { t } = useTranslation();
+  const st = feed?.status;
+  const mood = st?.mood;
+  const moodKey = mood === undefined ? null : mood < 25 ? "extremeFear" : mood < 45 ? "fear" : mood <= 55 ? "neutral" : mood <= 75 ? "greed" : "extremeGreed";
+  return (
+    <View style={[styles.quiet, cardStyle]}>
+      <Text style={styles.quietTitle}>🌙 {t("trading.quiet.title")}</Text>
+      <Text style={styles.quietText}>{t("trading.quiet.text")}</Text>
+      <View style={styles.quietFacts}>
+        {st?.lastSignalTs ? <Text style={styles.quietFact}>{t("trading.quiet.last", { ago: fmtAge(st.lastSignalTs) })}</Text> : null}
+        {st?.watching !== undefined ? <Text style={styles.quietFact}>{t("trading.quiet.watching", { count: st.watching })}</Text> : null}
+        {moodKey ? <Text style={styles.quietFact}>{t("trading.quiet.mood", { n: mood, label: t(`trading.quiet.moods.${moodKey}`) })}</Text> : null}
+      </View>
+    </View>
+  );
+}
+
+/** One-tap T1/T2 presets as % from the bag's average entry → `/targets MINT +15% +40%` (bot checks + confirms). */
+const TARGET_PRESETS: [number, number][] = [[10, 25], [15, 40], [25, 60], [50, 100]];
+
+function TargetsSheet({ bag, onClose, runBot }: { bag: ParsedPortfolioPosition | null; onClose: () => void; runBot: BotRun }) {
+  const { t } = useTranslation();
+  if (!bag) return null;
+  const send = (cmd: string) => { onClose(); runBot(cmd, "open"); };
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable style={styles.sheetBack} onPress={onClose}>
+        <Pressable style={styles.sheet} onPress={() => {}}>
+          <Text style={styles.sheetTitle}>🎯 {t("trading.targets.title", { symbol: bag.token })}</Text>
+          <Text style={styles.sectionNote}>{t("trading.targets.note")}</Text>
+          <View style={styles.presetGrid}>
+            {TARGET_PRESETS.map(([a, b]) => (
+              <Pressable key={a} onPress={() => send(`/targets ${bag.mint} +${a}% +${b}%`)} style={({ pressed }) => [styles.preset, pressed && { opacity: 0.7 }]}>
+                <Text style={styles.presetBig}>+{a}% / +{b}%</Text>
+                <Text style={styles.presetSmall}>T1 / T2</Text>
+              </Pressable>
+            ))}
+          </View>
+          <Pressable onPress={() => send(botCommand.targets(bag.mint))} style={styles.linkRow}>
+            <Text style={styles.link}>{t("trading.targets.show")}</Text>
+          </Pressable>
+        </Pressable>
+      </Pressable>
+    </Modal>
   );
 }
 
@@ -270,18 +360,19 @@ function Empty({ text }: { text: string }) {
 
 type BotRun = (text: string, mode: "yes" | "open" | "quiet") => void;
 
-/** Ask the bot for a fresh /portfolio at most this often from this screen. */
-const PORTFOLIO_REFRESH_MS = 5 * 60_000;
+/** A tap on My bags asks for a fresh /portfolio, at most once per this window (taps in between reuse it). */
+const PORTFOLIO_MIN_MS = 20_000;
 let lastPortfolioAsk = 0;
 
-function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: BotRun; onChart: (sym: string) => void }) {
+function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void }) {
   const { t } = useTranslation();
   // The bot's own /portfolio snapshot is the truth (the phone's TRADE_OPENED cache can hold ghosts).
   const portfolio = useTradesStore((s) => s.portfolioResponse);
   const [asking, setAsking] = useState(false);
+  const [targetsFor, setTargetsFor] = useState<ParsedPortfolioPosition | null>(null);
 
   const ask = useCallback((force: boolean) => {
-    if (!force && Date.now() - lastPortfolioAsk < PORTFOLIO_REFRESH_MS) return;
+    if (!force && Date.now() - lastPortfolioAsk < PORTFOLIO_MIN_MS) return;
     lastPortfolioAsk = Date.now();
     setAsking(true);
     runBot(botCommand.portfolio(), "quiet");
@@ -289,9 +380,8 @@ function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: BotRu
   }, [runBot]);
 
   useEffect(() => {
-    if (!BOT_DM_OK) return;
-    if (!portfolio || Date.now() - portfolio.ts > PORTFOLIO_REFRESH_MS) ask(false);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (BOT_DM_OK) ask(false);
+  }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setAsking(false); }, [portfolio?.ts]);
 
   if (!BOT_DM_OK) {
@@ -317,36 +407,45 @@ function Bags({ cardStyle, runBot, onChart }: { cardStyle: object; runBot: BotRu
         ? <Empty text={asking ? t("trading.bags.loading") : t("trading.bags.none")} />
         : bags.length === 0
           ? <Empty text={t("trading.empty.bags")} />
-          : bags.map((p) => <BagRow key={p.positionId} p={p} cardStyle={cardStyle} runBot={runBot} onChart={onChart} />)}
+          : bags.map((p) => <BagRow key={p.positionId} p={p} cardStyle={cardStyle} runBot={runBot} onChart={onChart} onTargets={setTargetsFor} />)}
       <Pressable onPress={() => router.push("/portfolio" as any)} style={styles.linkRow}>
         <Text style={styles.link}>{t("trading.bags.ownWallet")}</Text>
       </Pressable>
+      <TargetsSheet bag={targetsFor} onClose={() => setTargetsFor(null)} runBot={runBot} />
     </ScrollView>
   );
 }
 
-function BagRow({ p, cardStyle, runBot, onChart }: { p: ParsedPortfolioPosition; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void }) {
+function BagRow({ p, cardStyle, runBot, onChart, onTargets }: { p: ParsedPortfolioPosition; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void; onTargets: (p: ParsedPortfolioPosition) => void }) {
   const { t } = useTranslation();
   const up = p.pnlPct >= 0;
+  const tp = (v: number | undefined) => (v && p.entryPriceUsd > 0 ? fmtPct(((v - p.entryPriceUsd) / p.entryPriceUsd) * 100, 0) : null);
+  const t1 = tp(p.target1), t2 = tp(p.target2);
   return (
-    <View style={[styles.bag, cardStyle]}>
+    <View style={[styles.bag, cardStyle, { borderLeftWidth: 4, borderLeftColor: up ? T.up : T.down }]}>
       <View style={styles.bagTop}>
+        <TokenLogo mint={p.mint} symbol={p.token} size={34} />
         <Pressable onPress={() => onChart(p.token)} style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.bagSym} numberOfLines={1}>${p.token}</Text>
           <Text style={styles.meta}>{t("trading.bags.worth", { value: p.currentSolValue.toFixed(3), ago: fmtAge(p.openedAt) })}</Text>
         </Pressable>
         <View style={{ alignItems: "flex-end" }}>
-          <Text style={[styles.histPct, { color: up ? T.up : T.down }]}>{fmtPct(p.pnlPct)}</Text>
+          <Text style={[styles.bagPct, { color: up ? T.up : T.down }]}>{fmtPct(p.pnlPct)}</Text>
           <Text style={styles.meta}>{p.pnlSol >= 0 ? "+" : ""}{p.pnlSol.toFixed(3)} SOL</Text>
         </View>
       </View>
+      {t1 || t2 || p.tokensInSellOrders ? (
+        <Text style={styles.bagTargets}>
+          T1 {t1 ?? "—"}{p.t1Hit ? " ✓" : ""} · T2 {t2 ?? "—"}{p.t2Hit ? " ✓" : ""}{p.houseMoney ? ` · ${t("trading.bags.houseMoney")}` : ""}{p.tokensInSellOrders ? ` · ${t("trading.bags.inOrders")}` : ""}
+        </Text>
+      ) : null}
       <View style={styles.bagBtns}>
         {([25, 50, 100] as const).map((pct) => (
           <Pressable key={pct} onPress={() => runBot(botCommand.sell(p.mint, pct), "yes")} style={({ pressed }) => [styles.sell, pct === 100 && styles.sellAll, pressed && { opacity: 0.7 }]}>
             <Text style={[styles.sellText, pct === 100 && { color: "#fff" }]}>{t("trading.bags.sell", { pct })}</Text>
           </Pressable>
         ))}
-        <Pressable onPress={() => runBot(botCommand.targets(p.mint), "open")} style={({ pressed }) => [styles.sell, pressed && { opacity: 0.7 }]}>
+        <Pressable onPress={() => onTargets(p)} style={({ pressed }) => [styles.sell, pressed && { opacity: 0.7 }]}>
           <Text style={styles.sellText}>{t("trading.bags.targets")}</Text>
         </Pressable>
       </View>
@@ -440,6 +539,16 @@ function RecordTab({ feed, cardStyle }: { feed: Feed | null; cardStyle: object }
               </View>
             ))}
           </View>
+          {fills.curve && fills.curve.length >= 2 ? (
+            <View style={[styles.curve, cardStyle]}>
+              <View style={styles.curveHead}>
+                <Text style={styles.recHead}>{t("trading.record.curveTitle")}</Text>
+                <Text style={[styles.curveEnd, { color: fills.curve[fills.curve.length - 1] >= 0 ? T.up : T.down }]}>{fmtPct(fills.curve[fills.curve.length - 1], 0)}</Text>
+              </View>
+              <LineChart values={fills.curve} base={0} color={fills.curve[fills.curve.length - 1] >= 0 ? T.up : T.down} height={70} />
+              <Text style={styles.sectionNote}>{t("trading.record.curveNote")}</Text>
+            </View>
+          ) : null}
           <Text style={styles.sectionNote}>{t("trading.record.fillsNote")}</Text>
           <Text style={[styles.recTitle, { marginTop: 8 }]}>{t("trading.record.cardsTitle")}</Text>
         </>
@@ -463,6 +572,36 @@ function RecordTab({ feed, cardStyle }: { feed: Feed | null; cardStyle: object }
         ))}
       </View>
       <Text style={styles.sectionNote}>{t("trading.record.note")}</Text>
+      {(feed?.paperRecord ?? []).some((x) => x.closed > 0) ? (
+        <>
+          <Text style={[styles.recTitle, { marginTop: 8 }]}>{t("trading.record.researchTitle")}</Text>
+          <View style={[styles.recTable, cardStyle]}>
+            <View style={styles.recRow}>
+              <Text style={[styles.recHead, { flex: 1.4 }]}> </Text>
+              <Text style={styles.recHead}>{t("trading.record.closed")}</Text>
+              <Text style={styles.recHead}>{t("trading.record.hitRate")}</Text>
+              <Text style={styles.recHead}>{t("trading.record.avg")}</Text>
+            </View>
+            {r?.d7 ? (
+              <View style={styles.recRow}>
+                <Text style={[styles.recLabel, { color: MONKE_BLUE }]} numberOfLines={1}>{t("trading.record.brainCards")}</Text>
+                <Text style={styles.recCell}>{r.d7.resolved}</Text>
+                <Text style={styles.recCell}>{r.d7.winRate === null ? "—" : `${Math.round(r.d7.winRate * 100)}%`}</Text>
+                <Text style={[styles.recCell, { color: (r.d7.avgPct ?? 0) >= 0 ? T.up : T.down }]}>{fmtPct(r.d7.avgPct)}</Text>
+              </View>
+            ) : null}
+            {(feed?.paperRecord ?? []).filter((x) => x.closed > 0).map((x) => (
+              <View key={`${x.kind}${x.set ?? ""}`} style={styles.recRow}>
+                <Text style={[styles.recLabel, { color: "#A78BFA" }]} numberOfLines={1}>{paperLabel(t, x)}</Text>
+                <Text style={styles.recCell}>{x.closed}</Text>
+                <Text style={styles.recCell}>{x.winRate === null ? "—" : `${Math.round(x.winRate * 100)}%`}</Text>
+                <Text style={[styles.recCell, { color: (x.avgPct ?? 0) >= 0 ? T.up : T.down }]}>{fmtPct(x.avgPct)}</Text>
+              </View>
+            ))}
+          </View>
+          <Text style={styles.sectionNote}>{t("trading.record.researchNote")}</Text>
+        </>
+      ) : null}
       {feed?.at ? <Text style={styles.sectionNote}>{t("trading.updated", { ago: fmtAge(feed.at) })}</Text> : null}
     </ScrollView>
   );
@@ -479,7 +618,27 @@ const styles = StyleSheet.create({
   autoPillOn: { borderColor: MONKE_BLUE + "66", backgroundColor: MONKE_BLUE + "14" },
   autoText: { fontFamily: FONTS.bodySemi, fontSize: 13, color: THEME.text },
   autoHint: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted },
-  stale: { fontFamily: FONTS.mono, fontSize: 11, color: "#F59E0B" },
+  liveRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 2, minHeight: 18 },
+  offlineRow: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: "rgba(245,158,11,0.10)" },
+  liveDot: { width: 6, height: 6, borderRadius: 3 },
+  liveText: { flex: 1, fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted },
+  quiet: { borderRadius: 16, borderWidth: 0.75, padding: 14, gap: 6 },
+  quietTitle: { fontFamily: FONTS.bodySemi, fontSize: 14, color: THEME.text },
+  quietText: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted, lineHeight: 17 },
+  quietFacts: { flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 2, marginTop: 2 },
+  quietFact: { fontFamily: FONTS.mono, fontSize: 11, color: MONKE_BLUE },
+  sheetBack: { flex: 1, backgroundColor: "rgba(0,0,0,0.55)", justifyContent: "flex-end" },
+  sheet: { backgroundColor: THEME.bg, borderTopLeftRadius: 22, borderTopRightRadius: 22, padding: 20, paddingBottom: 32, gap: 10, borderWidth: 0.75, borderColor: "rgba(255,255,255,0.10)" },
+  sheetTitle: { fontFamily: FONTS.display, fontSize: 18, color: THEME.text },
+  presetGrid: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 4 },
+  preset: { width: "48%", flexGrow: 1, paddingVertical: 12, borderRadius: 12, alignItems: "center", backgroundColor: "rgba(108,180,238,0.10)", borderWidth: 1, borderColor: "rgba(108,180,238,0.25)" },
+  presetBig: { fontFamily: FONTS.bodySemi, fontSize: 15, color: T.up },
+  presetSmall: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textMuted, marginTop: 2 },
+  bagPct: { fontFamily: FONTS.display, fontSize: 19 },
+  bagTargets: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted },
+  curve: { borderRadius: 16, borderWidth: 0.75, padding: 12, gap: 8 },
+  curveHead: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  curveEnd: { fontFamily: FONTS.display, fontSize: 18 },
   sizeRow: { flexDirection: "row", alignItems: "center", gap: 6 },
   sizeLabel: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, letterSpacing: 0.6 },
   size: { paddingHorizontal: 12, paddingVertical: 6, borderRadius: 10, backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "transparent" },
