@@ -63,3 +63,25 @@ describe("paper cards", () => {
     expect(f.paperRecord).toEqual([{ kind: "copy", closed: 3, wins: 1, winRate: 0.333, avgPct: -2 }]);
   });
 });
+
+describe("screen v2 fields (2026-12-03)", () => {
+  test("spark, status, curve, sets and C labels pass; junk is dropped", () => {
+    const sig = { kind: "brain", symbol: "M", mint: MINT, ts: 5, score: 70, entry: 1, t1: 1.1, t2: 1.3, stop: 0.9, status: "live",
+      aligned: 3, rsi1h: 55, spark: [1, "x", 1.05, -2, 1.02], why: "free text" };
+    const f = parseFeed({
+      signals: [sig], record: { d7: win, d30: win, byBook: {}, realFills: { d7: win, d30: win, curve: [0, 2.5, "x", -3] } },
+      status: { lastSignalTs: 123.4, watching: 3, mood: 140, wallet: "7tLr" },
+      paper: [{ kind: "copy", symbol: "C", mint: MINT, ts: 1, open: true, walletLabels: ["C4", "D1"], set: "C" }, { kind: "copy", symbol: "D", mint: MINT, ts: 2, open: true, set: "Z" }],
+      paperRecord: [{ kind: "shadow", closed: 1, wins: 0 }, { kind: "copy", set: "A", closed: 2, wins: 1 }, { kind: "copy", set: "B", closed: 1, wins: 1 }, { kind: "copy", set: "C", closed: 0, wins: 0 }],
+    })!;
+    expect(f.signals[0].spark).toEqual([1, 1.05, 1.02]);
+    expect(f.signals[0]).toMatchObject({ aligned: 3, rsi1h: 55 });
+    expect((f.signals[0] as Record<string, unknown>).why).toBeUndefined();
+    expect(f.record.realFills!.curve).toEqual([0, 2.5, 0, -3]);
+    expect(f.status).toEqual({ lastSignalTs: 123, watching: 3, mood: 100 });
+    expect(f.paper![0]).toMatchObject({ walletLabels: ["C4"], set: "C" });
+    expect(f.paper![1].set).toBeUndefined();
+    expect(f.paperRecord!.map((r) => r.set ?? "-")).toEqual(["-", "A", "B", "C"]);
+  });
+});
+

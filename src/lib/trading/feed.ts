@@ -46,7 +46,16 @@ export interface Signal {
   peakPct?: number;
   resultPct?: number;
   resolvedTs?: number;
+  /** Timeframes aligned (0–4) and 1h RSI when the card posted. */
+  aligned?: number;
+  rsi1h?: number;
+  /** Price trail since the card (SOL), oldest first. */
+  spark?: number[];
 }
+
+export type CopySet = "A" | "B" | "C";
+/** Quiet-day context: when the last card posted, coins on setup watch, market mood 0–100. */
+export interface FeedStatus { lastSignalTs?: number; watching?: number; mood?: number }
 
 export interface RecordWindow {
   signals: number;
@@ -89,25 +98,28 @@ export interface PaperCard {
   status?: SignalStatus;
   /** No MonkeScore because: "curve" (no SOL pool yet) / "nochart" (too new to chart). */
   scoreNote?: "curve" | "nochart";
+  /** Copy study wallet set. */
+  set?: CopySet;
   /** Hermes runner-cohort facts. */
   hermes?: {
     buyers?: number; buys1h?: number; sells1h?: number; ageMin?: number; chg1h?: number;
     peakX?: number; nowX?: number; dead?: boolean; devBuySol?: number; gradMin?: number;
   };
 }
-export interface PaperRecord { kind: "shadow" | "copy"; closed: number; wins: number; winRate: number | null; avgPct: number | null }
+export interface PaperRecord { kind: "shadow" | "copy"; set?: CopySet; closed: number; wins: number; winRate: number | null; avgPct: number | null }
 
 export interface Feed {
   at: number;
   signals: Signal[];
   paper?: PaperCard[];
   paperRecord?: PaperRecord[];
+  status?: FeedStatus;
   record: {
     d7: RecordWindow;
     d30: RecordWindow;
     byBook: Partial<Record<SignalBook | "bounce", RecordWindow>>;
     /** The bot's own closed AutonoMonke fills; winRate = closed in profit. Absent from older bots. */
-    realFills?: { d7: RecordWindow; d30: RecordWindow };
+    realFills?: { d7: RecordWindow; d30: RecordWindow; curve?: number[] };
   };
 }
 
@@ -215,6 +227,40 @@ export const pctFrom = (price: number, entry: number) => ((price - entry) / entr
 export function railPos(price: number, s: Pick<Signal, "stop" | "t2">): number {
   if (!(s.t2 > s.stop)) return 0;
   return Math.min(1, Math.max(0, (price - s.stop) / (s.t2 - s.stop)));
+}
+
+/** Token logo by mint (DexScreener's CDN); callers fall back to a letter when it fails. */
+export const tokenLogoUrl = (mint: string) => `https://dd.dexscreener.com/ds-data/tokens/solana/${mint}.png`;
+
+export type EntryNote = { kind: "under" | "near" | "over" | "chasing"; pct: number };
+/** Pure: how far a live card's price is from its entry. Over +8% (or past half-way to T1) is chasing. */
+export function entryNote(s: Signal): EntryNote | null {
+  if (!isOpen(s) || !s.last) return null;
+  const pct = pctFrom(s.last, s.entry);
+  const t1Pct = pctFrom(s.t1, s.entry);
+  if (pct < -1) return { kind: "under", pct };
+  if (pct <= 2) return { kind: "near", pct };
+  if (pct >= 8 || (t1Pct > 0 && pct >= t1Pct / 2)) return { kind: "chasing", pct };
+  return { kind: "over", pct };
+}
+
+/** Pure: the card's one-line reason, as i18n keys + params (no bucket breakdown — that stays private). */
+export function whyParts(s: Signal): { key: string; params?: Record<string, string | number> }[] {
+  const out: { key: string; params?: Record<string, string | number> }[] = [];
+  if (s.kind === "bounce") out.push({ key: "bounce" });
+  if (s.aligned !== undefined && s.aligned >= 2) out.push({ key: "aligned", params: { n: s.aligned } });
+  if (s.rsi1h !== undefined) {
+    const r = Math.round(s.rsi1h);
+    out.push({ key: r < 40 ? "rsiLow" : r > 62 ? "rsiHot" : "rsiMid", params: { rsi: r } });
+  }
+  if (s.liqUsd && s.mcapUsd && s.liqUsd / s.mcapUsd >= 0.1) out.push({ key: "deepLiq" });
+  return out.slice(0, 3);
+}
+
+/** Pure: seconds-or-minutes since `ts`, for the "updated" line. */
+export function fmtAgoShort(ts: number, now = Date.now()): string {
+  const s = Math.max(0, Math.round((now - ts) / 1000));
+  return s < 60 ? `${s}s` : fmtAge(ts, now);
 }
 
 export function isOpen(s: Signal): boolean {
