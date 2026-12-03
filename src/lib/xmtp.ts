@@ -1384,6 +1384,8 @@ export interface ParsedPortfolioPosition {
   openedAt: number;
   durationMs: number;
   taComposite?: number;
+  /** Tokens resting in the user's own /limit sell orders (still the bag's, not in the wallet). */
+  tokensInSellOrders?: number;
 }
 
 /** Closed trade row in a /portfolio response — enriched with full ClosedTrade
@@ -1484,6 +1486,7 @@ export function parsePortfolioResponse(raw: string): ParsedPortfolioResponse | n
         openedAt,
         durationMs: Math.max(0, durationMs),
         taComposite: numOrNull(p?.taComposite) ?? undefined,
+        tokensInSellOrders: (numOrNull(p?.tokensInSellOrders) ?? 0) > 0 ? numOrNull(p?.tokensInSellOrders)! : undefined,
       });
     }
   }
