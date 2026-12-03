@@ -154,6 +154,22 @@ async function handleBananaBetNotificationData(data: Record<string, unknown> | u
     };
     useTradesStore.getState().addClosedTrade?.(trade);
     useAppStore.getState().setActiveTradeCloseCard(trade);
+  } else if (data.type === "trade_alert") {
+    // 2026-12-03: a new MonkeTrades card opens the MonkeTrades screen (Signals), not the channel.
+    // Same once-per-push guard as DMs (Android re-reports the launch push on later starts).
+    if (responseId) {
+      const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
+      if (await AsyncStorage.getItem(AK_LAST_DM_PUSH).catch(() => null) === responseId) return;
+      await AsyncStorage.setItem(AK_LAST_DM_PUSH, responseId).catch(() => {});
+    }
+    const { wallet, myInboxId } = useAppStore.getState();
+    if (wallet && myInboxId) {
+      const { router } = await import("expo-router");
+      router.push("/trading" as any);
+    } else {
+      const { holdLink } = await import("@/lib/deepLinks");
+      holdLink("/trading");
+    }
   } else if (data.type === "poll_result") {
     // 2026-07-20: same cold-start reconstruction pattern as banana_bet_settled
     // above. winningOption/tally arrive as JSON strings, not objects — FCM
