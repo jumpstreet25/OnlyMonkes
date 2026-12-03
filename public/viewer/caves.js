@@ -45,8 +45,10 @@ const TEX = 32;
 const view = document.getElementById("view");
 const ctx = view.getContext("2d");
 // Landscape draws 320×200; portrait a narrower, taller picture so the view
-// fills the phone instead of a thin strip (fit()).
-let W = 0, H = 0, frame, buf, zbuf;
+// fills the phone instead of a thin strip (fit()). SC multiplies both (2026-12-03): 2 draws
+// four times the pixels for smoother edges, and drops to 1.5 then 1 on its own when a phone
+// can't keep up (hdWatch). Every fixed pixel size in the drawing code is × SC.
+let W = 0, H = 0, SC = 1, frame, buf, zbuf;
 function setRes(w, h) {
   if (w === W && h === H) return;
   W = w; H = h; view.width = w; view.height = h;
@@ -269,16 +271,32 @@ function lightAt(wx, wy, f) {
   lg = (LG[i] * a + LG[i + 1] * b + LG[i + MW] * c + LG[i + MW + 1] * d) * f;
   lb = (LB[i] * a + LB[i + 1] * b + LB[i + MW] * c + LB[i + MW + 1] * d) * f;
 }
-const LMAX = 1.6;
+const LMAX = 1.6, LSPAN = 8;
 const shade3 = (c, r, g, b) => ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * Math.min(LMAX, b)) << 16 | Math.min(255, ((c >>> 8) & 255) * Math.min(LMAX, g)) << 8 | Math.min(255, (c & 255) * Math.min(LMAX, r))) >>> 0;
 let baseFloor = FLOOR, baseCeil = CEIL;
 
 // ── Sprites from character maps ──
+// Sprite smoothing (2026-12-03): every sprite is scaled up 4× once at load with a pixel-art
+// filter (Scale2x, twice), which rounds the stair-steps on diagonals and curves but keeps the
+// palette and the outlines. Drawing samples by w/h, so nothing else needs to know.
+// keepDots: a pixel with no same-colour neighbour (a pupil, a rivet) stays whole instead of being eaten.
+function scale2x({ w, h, data }, keepDots = false) {
+  const W2 = w * 2, out = new Uint32Array(W2 * h * 2), at = (x, y) => data[Math.min(h - 1, Math.max(0, y)) * w + Math.min(w - 1, Math.max(0, x))];
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const P = data[y * w + x], A = at(x, y - 1), B = at(x + 1, y), C = at(x - 1, y), D = at(x, y + 1);
+    let p1 = P, p2 = P, p3 = P, p4 = P;
+    if (A !== D && C !== B && !(keepDots && P !== A && P !== B && P !== C && P !== D)) { if (C === A) p1 = A; if (A === B) p2 = B; if (C === D) p3 = C; if (D === B) p4 = D; }
+    const o = y * 2 * W2 + x * 2;
+    out[o] = p1; out[o + 1] = p2; out[o + W2] = p3; out[o + W2 + 1] = p4;
+  }
+  return { w: W2, h: h * 2, data: out };
+}
+const smoothSprite = (spr) => ({ ...spr, ...scale2x(scale2x(spr, true)) });
 function makeSprite(rows, pal) {
   const h = rows.length, w = Math.max(...rows.map((r) => r.length));
   const data = new Uint32Array(w * h);
   rows.forEach((r, y) => { for (let x = 0; x < w; x++) { const c = pal[r[x]]; data[y * w + x] = c ? rgb(...c) : 0; } });
-  return { w, h, data };
+  return smoothSprite({ w, h, data });
 }
 const PAL = {
   k: [16, 14, 20], g: [46, 160, 80], G: [28, 104, 52], s: [240, 200, 160], r: [255, 40, 60], y: [255, 210, 63], Y: [196, 150, 30],
@@ -389,9 +407,10 @@ const SPR = {
 };
 
 // The held weapon comes from the player's monke (caves-weapons.js), set at start.
-let WEAPON = null, GUN = null, SHOT = null, GFX = gunFx(null), SST = shotStyle("bolt");
+// GUN keeps the weapon's own pixel grid (muzzle and glow spots are in it); GUN_HD is the smoothed copy that gets drawn.
+let WEAPON = null, GUN = null, GUN_HD = null, SHOT = null, GFX = gunFx(null), SST = shotStyle("bolt");
 function equip(n) {
-  WEAPON = weaponFor(n); GUN = heldSprite(WEAPON); GFX = gunFx(WEAPON); SST = shotStyle(WEAPON.shot.shape);
+  WEAPON = weaponFor(n); GUN = heldSprite(WEAPON); GUN_HD = smoothSprite(GUN); GFX = gunFx(WEAPON); SST = shotStyle(WEAPON.shot.shape);
   SHOT = shotMask(WEAPON.shot.shape);
 }
 
@@ -543,7 +562,12 @@ const settings = {
   tilt: ROYALE ? store.get("tilt2") !== "0" : store.get("tilt2") === "1",
   // Head bob, recoil kick, landing dip and hit shake (off for anyone who gets motion sick).
   motion: store.get("motion") !== "0",
+  // Sharp graphics (2026-12-03): draw at up to 2× and step down on a slow phone (hdWatch). Off = the classic picture.
+  sharp: store.get("sharp") !== "0",
 };
+const HD_STEPS = [2, 1.5, 1];
+let hdIx = Math.min(2, Math.max(0, parseInt(store.get("hd") || "0", 10) || 0));
+SC = settings.sharp ? HD_STEPS[hdIx] : 1;
 function unlockAudio() { if (!audio) try { audio = new AudioContext(); } catch { /* no audio */ } }
 function blip(freq, dur, type = "square", vol = 0.08, slide = 0) {
   if (!audio || muted) return;
@@ -901,7 +925,8 @@ function drawMap(now) {
   }
   const px = ox + player.x * cs, py = oy + player.y * cs, blink = Math.floor(now / 250) % 2 ? rgb(255, 210, 63) : rgb(255, 255, 255);
   for (let k = 0; k < cs * 2.5; k += 0.5) { const x = Math.round(px + player.dx * k), y = Math.round(py + player.dy * k); if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = blink; }
-  for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) buf[(Math.round(py) + j) * W + Math.round(px) + i] = blink;
+  const d = Math.max(1, Math.round(SC));
+  for (let j = -d; j <= d; j++) for (let i = -d; i <= d; i++) buf[(Math.round(py) + j) * W + Math.round(px) + i] = blink;
 }
 
 // ── Render ──
@@ -936,24 +961,24 @@ function gunGlow(gx, gy, G, now) {
   const c = shotColour(WEAPON.shot.color, now), kk = player.kick;
   for (const [x, y, r] of GUN.glows) glowAt(gx + x * G, gy + y * G, r * G * 0.8, c, 0.22 + 0.1 * Math.sin(now / 180) + 0.5 * kk);
   if (kk < 0.5) return;
-  const a = (kk - 0.5) / 0.5, mx = gx + GUN.muzzle[0] * G, my = gy + GUN.muzzle[1] * G, R = GFX.flashR * (0.7 + 0.5 * a), hot = [255, 240, 200];
+  const a = (kk - 0.5) / 0.5, mx = gx + GUN.muzzle[0] * G, my = gy + GUN.muzzle[1] * G, R = GFX.flashR * SC * (0.7 + 0.5 * a), hot = [255, 240, 200];
   const plot = (x, y, k, col = hot) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && x < W && y >= 0 && y < H) buf[y * W + x] = addLight(buf[y * W + x], col[0] * k, col[1] * k, col[2] * k); };
   if (GFX.flash === "slash") {
     // A white arc across the swing.
-    for (let i = 0; i <= 60; i++) { const t = i / 60, ang = Math.PI * (1.05 + 0.6 * t), rr = R * 2.2; for (let w = -2; w <= 2; w++) plot(W / 2 + 30 + Math.cos(ang) * (rr + w), H - 20 + Math.sin(ang) * (rr + w) * 0.7, a * (1 - Math.abs(w) / 3) * (0.4 + 0.6 * Math.sin(t * Math.PI)), w ? c : hot); }
+    for (let i = 0; i <= 60 * SC; i++) { const t = i / (60 * SC), ang = Math.PI * (1.05 + 0.6 * t), rr = R * 2.2; for (let w = -2 * SC; w <= 2 * SC; w++) plot(W / 2 + 30 * SC + Math.cos(ang) * (rr + w), H - 20 * SC + Math.sin(ang) * (rr + w) * 0.7, a * (1 - Math.abs(w) / (3 * SC)) * (0.4 + 0.6 * Math.sin(t * Math.PI)), w ? c : hot); }
     return;
   }
   glowAt(mx, my, R, c, 0.9 * a); glowAt(mx, my, R * 0.45, hot, a);
   if (GFX.flash === "star") for (let i = -R; i <= R; i++) { const k = a * (1 - Math.abs(i) / R); plot(mx + i, my, k); plot(mx, my + i * 0.8, k); }
   else if (GFX.flash === "spike") for (let i = 0; i < R * 1.6; i++) { const k = a * (1 - i / (R * 1.6)); plot(mx, my - i, k); plot(mx - 1, my - i * 0.9, k * 0.6, c); plot(mx + 1, my - i * 0.9, k * 0.6, c); }
   else if (GFX.flash === "burst") { for (let j = 0; j < 10; j++) { const ang = j / 10 * Math.PI * 2 + kk, l = R * (0.8 + 0.5 * ((j * 7) % 3) / 2); for (let i = R * 0.3; i < l; i++) plot(mx + Math.cos(ang) * i, my + Math.sin(ang) * i * 0.6, a * (1 - i / l), j % 2 ? c : hot); } }
-  else if (GFX.flash === "ring") { const rr = R * (1.4 - a * 0.6); for (let j = 0; j < 72; j++) { const ang = j / 72 * Math.PI * 2; for (let w = 0; w < 2; w++) plot(mx + Math.cos(ang) * (rr + w), my + Math.sin(ang) * (rr + w) * 0.7, a, c); } }
-  if (GFX.back) { glowAt(gx + 6, H - 4, 22, [200, 200, 200], 0.35 * a); glowAt(gx + GUN.w * G - 6, H - 4, 22, [200, 200, 200], 0.35 * a); }
+  else if (GFX.flash === "ring") { const rr = R * (1.4 - a * 0.6); for (let j = 0; j < 72 * SC; j++) { const ang = j / (72 * SC) * Math.PI * 2; for (let w = 0; w < 2 * SC; w++) plot(mx + Math.cos(ang) * (rr + w), my + Math.sin(ang) * (rr + w) * 0.7, a, c); } }
+  if (GFX.back) { glowAt(gx + 6 * SC, H - 4 * SC, 22 * SC, [200, 200, 200], 0.35 * a); glowAt(gx + GUN.w * G - 6 * SC, H - 4 * SC, 22 * SC, [200, 200, 200], 0.35 * a); }
 }
 const SHOT_NEAR = 0.9;
 function drawGlow(s, cx, cy, size, tY, fade = 1) {
   // Halo capped at 12% of the screen height: close up it used to wash out half the view.
-  const [r, g, b] = s.c, R = Math.max(1.6, Math.min(size * 0.9, H * 0.12));
+  const [r, g, b] = s.c, R = Math.max(1.6 * SC, Math.min(size * 0.9, H * 0.12));
   for (let y = Math.max(0, Math.floor(cy - R)); y < Math.min(H, cy + R); y++) for (let x = Math.max(0, Math.floor(cx - R)); x < Math.min(W, cx + R); x++) {
     if (tY >= zbuf[x]) continue;
     const k = s.k * fade * (1 - Math.hypot(x - cx, y - cy) / R); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], r * k, g * k, b * k);
@@ -997,7 +1022,7 @@ function feelTick(dt, now) {
   }
 }
 // Screen-edge glow on one side (dir: 0 top, 1 right, 2 bottom, 3 left).
-function edgeGlow(dir, r, g, b, k, depth = 18) {
+function edgeGlow(dir, r, g, b, k, depth = Math.round(18 * SC)) {
   for (let i = 0; i < depth; i++) {
     const kk = k * (1 - i / depth) ** 1.5;
     if (dir === 0 || dir === 2) { const y = dir === 0 ? i : H - 1 - i; for (let x = 0; x < W; x++) buf[y * W + x] = addLight(buf[y * W + x], r * kk, g * kk, b * kk); }
@@ -1015,7 +1040,7 @@ function render() {
   feelTick(Math.min(0.1, (now - (feel.last || now)) / 1000), now); feel.last = now;
   const mo = settings.motion && state === "play";
   // The horizon moves for the recoil kick and a hit's shake (a look up/down by shearing).
-  const half = (H >> 1) + (mo ? Math.round(-p.kick * GFX.horizon) + feel.sy : 0);
+  const half = (H >> 1) + (mo ? Math.round((-p.kick * GFX.horizon + feel.sy) * SC) : 0);
   // Eye height follows the floor (smoothly, so a step reads as a step, not a jump cut).
   const fz = floorH(p.x, p.y);
   if (camZ !== null && fz < camZ - 0.1) feel.falling = Math.max(feel.falling, camZ - fz);
@@ -1030,12 +1055,17 @@ function render() {
     const sx = dist * (r1x - r0x) / W, sy = dist * (r1y - r0y) / W;
     let fx = p.x + dist * r0x, fy = p.y + dist * r0y;
     const f = fog(dist);
-    for (let x = 0; x < W; x++) {
-      const ix = Math.floor(fx), iy = Math.floor(fy), tx = (TEX * (fx - ix)) & (TEX - 1), ty = (TEX * (fy - iy)) & (TEX - 1);
-      const ci = iy * MW + ix, ok = ix >= 0 && iy >= 0 && ix < MW && iy < MH;
-      lightAt(fx, fy, f);
-      buf[y * W + x] = shade3((ok ? ceilAt[ci] : baseCeil)[ty * TEX + tx], lr, lg, lb);
-      fx += sx; fy += sy;
+    // Light is looked up every LSPAN pixels and blended in between (it changes smoothly).
+    lightAt(fx, fy, f); let r = Math.min(LMAX, lr), g = Math.min(LMAX, lg), b = Math.min(LMAX, lb);
+    for (let xa = 0; xa < W; xa += LSPAN) {
+      const n = Math.min(LSPAN, W - xa);
+      lightAt(fx + sx * n, fy + sy * n, f); const dr = (Math.min(LMAX, lr) - r) / n, dg = (Math.min(LMAX, lg) - g) / n, db = (Math.min(LMAX, lb) - b) / n;
+      for (let x = xa; x < xa + n; x++) {
+        const ix = Math.floor(fx), iy = Math.floor(fy), tx = (TEX * (fx - ix)) & (TEX - 1), ty = (TEX * (fy - iy)) & (TEX - 1);
+        const ci = iy * MW + ix, ok = ix >= 0 && iy >= 0 && ix < MW && iy < MH, c = (ok ? ceilAt[ci] : baseCeil)[ty * TEX + tx];
+        buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
+        fx += sx; fy += sy; r += dr; g += dg; b += db;
+      }
     }
   }
   for (const s of shots) s.c = shotColour((s.w || WEAPON).shot.color, now);
@@ -1053,12 +1083,21 @@ function render() {
       // this cell's floor from d0 to d1 (only seen from above)
       if (hc < eye) {
         const k = (eye - hc) * H, yTop = Math.max(half + 1, Math.ceil(half + k / d1)), yBot = Math.min(yb, Math.ceil(half + k / d0));
+        // This stretch of floor is all this cell's: one texture, light blended every LSPAN rows
+        // (a stretch shorter than that takes one look-up from its middle).
+        const ft = floorAt[my * MW + mx] || baseFloor, flow = FLOWING.has(ft) ? flowY : 0;
+        let r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
+        if (yBot - yTop < LSPAN && yBot > yTop) { const dm = k / ((yTop + yBot) / 2 - half); lightAt(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
         for (let y = yTop; y < yBot; y++) {
           const d = k / (y - half), wx = p.x + d * rx, wy = p.y + d * ry;
-          const ix = Math.floor(wx), iy = Math.floor(wy), tx = (TEX * (wx - ix)) & (TEX - 1), ty = (TEX * (wy - iy)) & (TEX - 1);
-          const ci = iy * MW + ix, ft = floorAt[ci] || baseFloor;
-          lightAt(wx, wy, fog(d));
-          buf[y * W + x] = shade3(ft[(FLOWING.has(ft) ? (ty + flowY) & (TEX - 1) : ty) * TEX + tx], lr, lg, lb);
+          if (yBot - yTop >= LSPAN && (y - yTop) % LSPAN === 0) {
+            const n = Math.min(LSPAN, yBot - y), d2 = k / (y + n - half);
+            if (y === yTop) { lightAt(wx, wy, fog(d)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+            lightAt(p.x + d2 * rx, p.y + d2 * ry, fog(d2)); dr = (Math.min(LMAX, lr) - r) / n; dg = (Math.min(LMAX, lg) - g) / n; db = (Math.min(LMAX, lb) - b) / n;
+          }
+          const tx = (TEX * (wx - Math.floor(wx))) & (TEX - 1), ty = (TEX * (wy - Math.floor(wy)) + flow) & (TEX - 1), c = ft[ty * TEX + tx];
+          buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
+          r += dr; g += dg; b += db;
         }
         if (yTop < yb) yb = yTop;
       }
@@ -1114,7 +1153,8 @@ function render() {
     lightAt(hx - rx * 0.02, hy - ry * 0.02, fog(perp) * (side ? 0.78 : 1));
     let tpos = (top - yWall) * step;
     if (cell === "W") tpos -= (now / 30) % TEX;
-    for (let y = top; y <= bot; y++) { buf[y * W + x] = shade3(tex[(((tpos | 0) & (TEX - 1)) * TEX) + tx], lr, lg, lb); tpos += step; }
+    const wr = Math.min(LMAX, lr), wg = Math.min(LMAX, lg), wb = Math.min(LMAX, lb);
+    for (let y = top; y <= bot; y++) { const c = tex[(((tpos | 0) & (TEX - 1)) * TEX) + tx]; buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * wb) << 16 | Math.min(255, ((c >>> 8) & 255) * wg) << 8 | Math.min(255, (c & 255) * wr)) >>> 0; tpos += step; }
   }
   // sprites, far to near
   const sprites = [];
@@ -1195,63 +1235,65 @@ function render() {
     for (let yy = y - r; yy < y; yy++) for (let xx = x - (r >> 1); xx < x - (r >> 1) + r; xx++) if (xx >= 0 && xx < W && yy >= 0 && yy < H && tY < zbuf[xx]) buf[yy * W + xx] = c;
   }
   // launcher
-  const bob = Math.sin(performance.now() / 160) * (Math.abs(touch.mx) + Math.abs(touch.my) + Math.abs(gpad.mx) + Math.abs(gpad.my) + (keys.size ? 1 : 0) > 0 ? 2 : 0);
-  if (player.flash > 0) { const c = shotColour(WEAPON.shot.color, now); for (let y = H - 70; y < H; y++) for (let x = (W >> 1) - 40; x < (W >> 1) + 50; x++) { const k = 0.5 * (1 - Math.hypot(x - W / 2 - 6, y - H + 40) / 60); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k); } }
+  const bob = Math.sin(performance.now() / 160) * (Math.abs(touch.mx) + Math.abs(touch.my) + Math.abs(gpad.mx) + Math.abs(gpad.my) + (keys.size ? 1 : 0) > 0 ? 2 * SC : 0);
+  if (player.flash > 0) { const c = shotColour(WEAPON.shot.color, now); for (let y = Math.round(H - 70 * SC); y < H; y++) for (let x = Math.round(W / 2 - 40 * SC); x < W / 2 + 50 * SC; x++) { const k = 0.5 * (1 - Math.hypot(x - W / 2 - 6 * SC, y - H + 40 * SC) / (60 * SC)); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k); } }
   lightAt(p.x, p.y, 1); const gr = Math.max(0.55, lr), gg = Math.max(0.55, lg), gb = Math.max(0.55, lb);
   // Each type kicks its own way (GUN_FX): the cannon slams down, the staff thrusts, the blade swings.
-  const kk = player.kick, G = 2;
+  const kk = player.kick, G = 2 * SC;
   let kx = (GFX.kick?.[0] || 0) * kk, ky = (GFX.kick?.[1] || 0) * kk;
   if (GFX.jitter && kk > 0) { kx += (Math.random() * 2 - 1) * GFX.jitter * kk; ky += (Math.random() * 2 - 1) * GFX.jitter * kk; }
   if (GFX.swing) { const sw = Math.sin(kk * Math.PI); kx = -38 * sw; ky = -8 * sw; }
-  const gx = Math.round(W / 2 - GUN.w * G / 2 + 12 + kx), gy = H - GUN.h * G + 12 + Math.round(ky + bob);
-  for (let y = 0; y < GUN.h; y++) for (let x = 0; x < GUN.w; x++) {
-    const c0 = GUN.data[y * GUN.w + x]; if (!c0) continue;
-    const c = shade3(c0, gr, gg, gb);
-    for (let yy = 0; yy < G; yy++) for (let xx = 0; xx < G; xx++) {
-      const px = gx + x * G + xx, py = gy + y * G + yy;
-      if (px >= 0 && px < W && py >= 0 && py < H) buf[py * W + px] = c;
+  const gw = Math.round(GUN.w * G), gh = Math.round(GUN.h * G);
+  const gx = Math.round(W / 2 - gw / 2 + (12 + kx) * SC), gy = H - gh + Math.round((12 + ky) * SC + bob);
+  for (let y = Math.max(0, -gy); y < gh && gy + y < H; y++) {
+    const row = Math.floor(y * GUN_HD.h / gh) * GUN_HD.w, o = (gy + y) * W;
+    for (let x = Math.max(0, -gx); x < gw && gx + x < W; x++) {
+      const c0 = GUN_HD.data[row + Math.floor(x * GUN_HD.w / gw)]; if (c0) buf[o + gx + x] = shade3(c0, gr, gg, gb);
     }
   }
   gunGlow(gx, gy, G, now);
   if (player.slime > 0) {
     const k = Math.min(1, player.slime) * 0.55;
-    for (let i = 0; i < buf.length; i++) { const c = buf[i], x = i % W, y = (i / W) | 0; const drip = ((x * 7 + (y >> 2) * 13) % 23 === 0) || ((x >> 3) % 5 === 2 && y < (40 + ((x * 37) % 50)) * Math.min(1, player.slime)); const kk = drip ? Math.min(0.9, k * 1.8) : k;
+    for (let i = 0; i < buf.length; i++) { const c = buf[i], x = ((i % W) / SC) | 0, y = ((i / W | 0) / SC) | 0; const drip = ((x * 7 + (y >> 2) * 13) % 23 === 0) || ((x >> 3) % 5 === 2 && y < (40 + ((x * 37) % 50)) * Math.min(1, player.slime)); const kk = drip ? Math.min(0.9, k * 1.8) : k;
       buf[i] = ((255 << 24) | Math.round(((c >>> 16) & 255) * (1 - kk) + 40 * kk) << 16 | Math.round(((c >>> 8) & 255) * (1 - kk) + 220 * kk) << 8 | Math.round((c & 255) * (1 - kk) + 50 * kk)) >>> 0; }
   }
   if (player.hurt > 0) for (let i = 0; i < buf.length; i += 1) { const c = buf[i]; buf[i] = ((255 << 24) | ((c >>> 16) & 255) * 0.6 << 16 | ((c >>> 8) & 255) * 0.6 << 8 | Math.min(255, (c & 255) + 70)) >>> 0; }
   if (boss && boss.hp > 0 && boss.seen) {
     const bw = Math.floor(W * 0.6), bx = (W - bw) >> 1, fill = Math.floor(bw * boss.hp / boss.max);
-    for (let y = 6; y < 11; y++) for (let x = bx - 1; x <= bx + bw; x++) buf[y * W + x] = x - bx < fill && x >= bx && y > 6 && y < 10 ? rgb(235, 60, 80) : rgb(20, 16, 28);
+    const y0 = Math.round(6 * SC), y1 = Math.round(11 * SC), e = Math.max(1, Math.round(SC));
+    for (let y = y0; y < y1; y++) for (let x = bx - e; x < bx + bw + e; x++) buf[y * W + x] = x - bx < fill && x >= bx && y >= y0 + e && y < y1 - e ? rgb(235, 60, 80) : rgb(20, 16, 28);
   }
   // A Pop-up Ad up close covers part of the screen for a moment.
   if (player.popup > 0) {
     const bw = Math.floor(W * 0.55), bh = Math.floor(H * 0.42), bx = Math.floor((W - bw) * player.popupX), by = Math.floor(H * 0.18);
     for (let y = by; y < by + bh; y++) for (let x = bx; x < bx + bw; x++) {
-      const edge = x === bx || x === bx + bw - 1 || y === by || y === by + bh - 1, bar = y < by + 10, close = bar && x > bx + bw - 11;
-      const stripe = y > by + bh * 0.35 && y < by + bh * 0.6 && ((x - bx) >> 3) % 2;
+      const edge = x < bx + SC || x >= bx + bw - SC || y < by + SC || y >= by + bh - SC, bar = y < by + 10 * SC, close = bar && x > bx + bw - 11 * SC;
+      const stripe = y > by + bh * 0.35 && y < by + bh * 0.6 && (((x - bx) / (8 * SC)) | 0) % 2;
       buf[y * W + x] = edge ? rgb(16, 14, 20) : close ? rgb(225, 50, 60) : bar ? rgb(44, 96, 210) : stripe ? rgb(255, 210, 63) : rgb(245, 245, 250);
     }
   }
   if (showMap) drawMap(now);
   // Crosshair in the shot colour, dimmed.
-  if (state === "play") { const c = shotColour(WEAPON.shot.color, now), cx = W >> 1, cy = H >> 1; for (const [x, y] of [[-3, 0], [-2, 0], [2, 0], [3, 0], [0, -3], [0, -2], [0, 2], [0, 3]]) buf[(cy + y) * W + cx + x] = addLight(buf[(cy + y) * W + cx + x], c[0] * 0.7, c[1] * 0.7, c[2] * 0.7); }
+  if (state === "play") { const c = shotColour(WEAPON.shot.color, now), cx = W >> 1, cy = H >> 1; const d = Math.max(1, Math.round(SC)); for (const [x, y] of [[-3, 0], [-2, 0], [2, 0], [3, 0], [0, -3], [0, -2], [0, 2], [0, 3]]) for (let j = 0; j < d; j++) for (let i = 0; i < d; i++) { const q = (cy + y * d + j) * W + cx + x * d + i; buf[q] = addLight(buf[q], c[0] * 0.7, c[1] * 0.7, c[2] * 0.7); } }
   // Hit marker: the crosshair ticks white on a hit, red on a kill.
   if (state === "play" && feel.mark && now - feel.mark.t < (feel.mark.kill ? 220 : 120)) {
     const cx = W >> 1, cy = H >> 1, c = feel.mark.kill ? rgb(255, 70, 70) : rgb(255, 255, 255);
-    for (const [ax, ay] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) for (let i = 4; i <= (feel.mark.kill ? 7 : 6); i++) { const x = cx + ax * i, y = cy + ay * i; if (x >= 0 && x < W && y >= 0 && y < H) buf[y * W + x] = c; }
+    const d = Math.max(1, Math.round(SC));
+    for (const [ax, ay] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) for (let i = 4 * d; i <= (feel.mark.kill ? 7 : 6) * d + d - 1; i++) for (let w = 0; w < d; w++) { const x = cx + ax * i + w, y = cy + ay * i; if (x >= 0 && x < W && y >= 0 && y < H) buf[y * W + x] = c; }
   }
   // Where the hit came from: a red glow on that side (front = top, behind = bottom).
   if (state === "play" && feel.hurtDir && now - feel.hurtDir.t < 700) {
     const a = feel.hurtDir.ang, k = (1 - (now - feel.hurtDir.t) / 700) * (feel.hurtDir.big ? 0.9 : 0.6);
     edgeGlow(Math.abs(a) < 0.7 ? 0 : Math.abs(a) > 2.4 ? 2 : a > 0 ? 1 : 3, 255, 30, 20, k);
   }
-  if (state === "play" && feel.flash && now - feel.flash.t < 220) { const k = 0.35 * (1 - (now - feel.flash.t) / 220), [r, g, b] = feel.flash.c; for (let d = 0; d < 4; d++) edgeGlow(d, r, g, b, k, 10); }
+  if (state === "play" && feel.flash && now - feel.flash.t < 220) { const k = 0.35 * (1 - (now - feel.flash.t) / 220), [r, g, b] = feel.flash.c; for (let d = 0; d < 4; d++) edgeGlow(d, r, g, b, k, Math.round(10 * SC)); }
   // Low health: a red pulse at the edges.
   if (state === "play" && player.hp > 0 && player.hp < 30) {
     const k = 0.35 + 0.25 * Math.sin(now / 180);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const e = Math.min(x, W - 1 - x, y, H - 1 - y); if (e < 14) { const kk = k * (1 - e / 14); buf[y * W + x] = addLight(buf[y * W + x], 255 * kk, 0, 0); } }
+    const E = 14 * SC;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const e = Math.min(x, W - 1 - x, y, H - 1 - y); if (e < E) { const kk = k * (1 - e / E); buf[y * W + x] = addLight(buf[y * W + x], 255 * kk, 0, 0); } }
   }
-  ctx.putImageData(frame, mo ? feel.sx : 0, 0);
+  ctx.putImageData(frame, mo ? Math.round(feel.sx * SC) : 0, 0);
 
   $("hp").textContent = Math.max(0, Math.round(player.hp));
   $("ammo").textContent = player.ammo;
@@ -1274,8 +1316,8 @@ function fit() {
   const portrait = innerHeight > innerWidth * 1.15;
   // Portrait leaves room under the HUD for the stick and FIRE (touch only).
   const controls = portrait && isTouch ? 190 : 0;
-  if (portrait) setRes(240, Math.max(200, Math.min(400, Math.round(240 * (innerHeight - hudH - controls) / innerWidth))));
-  else setRes(320, 200);
+  if (portrait) setRes(Math.round(240 * SC), Math.round(Math.max(200, Math.min(400, Math.round(240 * (innerHeight - hudH - controls) / innerWidth))) * SC));
+  else setRes(Math.round(320 * SC), Math.round(200 * SC));
   const s = Math.min(innerWidth / W, (innerHeight - hudH - controls) / H);
   document.getElementById("wrap").style.justifyContent = controls ? "flex-start" : "center";
   view.style.width = `${Math.floor(W * s)}px`; view.style.height = `${Math.floor(H * s)}px`;
@@ -1400,7 +1442,7 @@ function monkeSprite(n) {
     for (let y = 16; y < h; y++) for (const x0 of [5, 9]) for (let x = x0; x < x0 + 2; x++) data[y * w + x] = y === h - 1 ? dark : leg;
     const wpn = weaponFor(n), body = hexToRgb(wpn.held.body), acc = hexToRgb(wpn.held.accent);
     for (let y = 12; y < 15; y++) for (let x = 11; x < 16; x++) data[y * w + x] = rgb(...(y === 13 && x === 15 ? acc : body));
-    monkeSprites.set(n, { w, h, data, weapon: wpn, mask: shotMask(wpn.shot.shape) });
+    monkeSprites.set(n, { ...smoothSprite({ w, h, data }), weapon: wpn, mask: shotMask(wpn.shot.shape) });
   }).catch(() => { /* drawn as a plate */ });
   return null;
 }
@@ -1659,6 +1701,12 @@ const toggle = (id, key, label, storeKey = key, onHint = "") => {
 toggle("m-assist", "assist", "Aim assist");
 toggle("m-tilt", "tilt", "Tilt to aim", "tilt2", "Tilts while your right thumb is down");
 toggle("m-motion", "motion", "Screen motion");
+toggle("m-sharp", "sharp", "Sharp graphics");
+document.getElementById("m-sharp").addEventListener("click", () => {
+  // Turning it back on retries full sharpness; hdWatch steps down again if the phone needs it.
+  if (settings.sharp) { hdIx = 0; store.set("hd", "0"); }
+  setScale(settings.sharp ? HD_STEPS[hdIx] : 1);
+});
 if (!isTouch) for (const id of ["m-assist", "m-tilt", "m-sensrow"]) document.getElementById(id).hidden = true;
 const soundBtn = document.getElementById("m-sound");
 const showSound = () => { soundBtn.textContent = muted ? "Sound: off" : "Sound: on"; };
@@ -1669,7 +1717,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false };
+if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;
@@ -1679,7 +1727,21 @@ function camSet(a, b, t) {
   // Same plane length as the level start (0.66): plane = (-dy, dx) · 0.66.
   player.dx = c; player.dy = sn; player.px = -sn * 0.66; player.py = c * 0.66;
 }
-const perf = perfMeter("caves");
+const perf = perfMeter("caves", () => (SC === 1 ? (settings.sharp ? "1" : "classic") : String(SC)));
+function setScale(sc) { if (sc === SC) return; SC = sc; W = H = 0; fit(); }
+// Auto quality: the time render() takes, averaged over 3 s of play after a 2 s warm-up. Over
+// HD_BUDGET_MS steps down one notch (2 → 1.5 → 1) and remembers it on this device.
+const HD_BUDGET_MS = 11;
+const hdWatch = { t: 0, ms: 0, n: 0 };
+function hdTick(ms, dtMs) {
+  if (!settings.sharp || hdIx >= HD_STEPS.length - 1 || state !== "play" || paused || replay || AUTO) { hdWatch.t = hdWatch.ms = hdWatch.n = 0; return; }
+  hdWatch.t += dtMs; if (hdWatch.t < 2000) return;
+  hdWatch.ms += ms; hdWatch.n++;
+  if (hdWatch.t < 5000) return;
+  if (hdWatch.ms / hdWatch.n > HD_BUDGET_MS) { hdIx++; store.set("hd", String(hdIx)); setScale(HD_STEPS[hdIx]); }
+  hdWatch.t = hdWatch.ms = hdWatch.n = 0;
+}
+let lastFrame = performance.now();
 function loop(now) {
   perf.frame(now, state === "play" && !paused);
   acc += Math.min(0.25, (now - last) / 1000); last = now;
@@ -1693,7 +1755,8 @@ function loop(now) {
   // player is put back right after, so the rules and replays never see the in-between view.
   const real = smooth() ? camNow() : null;
   if (real) camSet(camPrev, real, acc / TICK);
-  render(); if (window.__caves) window.__caves.frames++;
+  const r0 = performance.now(); render(); hdTick(performance.now() - r0, now - lastFrame); lastFrame = now;
+  if (window.__caves) window.__caves.frames++;
   if (real) Object.assign(player, real.exact); // the exact values back, bit for bit
   requestAnimationFrame(loop);
 }
