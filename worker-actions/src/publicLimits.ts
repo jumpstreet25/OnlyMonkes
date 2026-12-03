@@ -27,6 +27,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/racer\/cup$/, "racercup"], // KV reads: cup board GET, cup submit
   [/^\/api\/caves\/replay$/, "cavesreplay"], // KV get of a replay (top list + up to ~200 KB)
   [/^\/api\/floor$/, "floor"], // edge-cached; a miss asks the bot
+  [/^\/api\/testers\/(redeem|me)$/, "testers"], // tester key redeem (KV writes) + seat check
   [/^\/api\/games\/perf$/, "gameperf"], // frame-time reports (in-memory sums, KV read on GET)
 ];
 

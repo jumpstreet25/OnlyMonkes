@@ -29,6 +29,9 @@
  *                      racer:cupprize:<week>:<id>
  *                      racer:paid:<day>:<id>
  *                      (<bday> = v<RV>:<day> from RV 2; <day> alone for RV 1)
+ *                      Tester book (2026-12-03, testers.ts): racer:tday/ttop/tcupt/tcuptop — the same
+ *                      shapes for tester-key seats ({ kind: "tester" } proof); never paid, no cup
+ *                      prizes; GET /board and /cup take ?board=testers.
  */
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
@@ -36,6 +39,7 @@ import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
+import { testerFromProof, type Tester } from "./testers";
 
 /** racer-sim.js RV. Bump both together when the physics or track builder changes.
  *  RV 6 (2026-11-24): oil is a slide, taller hills, longer tunnels (new tracks, TRACK_V 5). */
@@ -126,7 +130,8 @@ export function runProblem(r: Record<string, unknown>, now = Date.now()): string
   if (!dayIsLive(course, now)) return "not today's track";
   return lapsProblem(r.ms, r.laps);
 }
-async function who(env: Env, proof: any, action: string): Promise<{ wallet: string } | { error: string; status: number }> {
+async function who(env: Env, proof: any, action: string): Promise<{ wallet: string } | Tester | { error: string; status: number }> {
+  if (proof?.kind === "tester") return testerFromProof(env, proof);
   if (proof?.kind === "holder") {
     const c = await holderClaimsFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
     if (!c) return { error: "sign in again", status: 401 };
@@ -149,30 +154,33 @@ type TopRow = Entry & { id: string };
 /** Board and best-time keys carry the game version from RV 2 on (each RV has its own
  *  track for the day); the daily banana key does not, so a version change never pays twice. */
 const boardDay = (day: string) => (RACER_VERSION === 1 ? day : `v${RACER_VERSION}:${day}`);
-const topKey = (day: string) => `racer:top:${boardDay(day)}`;
+/** Board book: "" holders, "t" tester-key seats (testers.ts) — separate keys, never mixed. */
+type Book = "" | "t";
+const topKey = (day: string, book: Book = "") => `racer:${book}top:${boardDay(day)}`;
 const nameOf = (r: { name: string; n: number | null }) => r.name || (r.n ? `Monke #${r.n}` : "A Saga Monke holder");
 const shown = (r: Entry) => ({ name: nameOf(r), n: r.n, t: r.t });
 
-async function readTop(env: Env, day: string): Promise<TopRow[]> {
-  try { return JSON.parse((await env.COMMUNITY_DATA.get(topKey(day))) ?? "[]") as TopRow[]; } catch { return []; }
+async function readTop(env: Env, day: string, book: Book = ""): Promise<TopRow[]> {
+  try { return JSON.parse((await env.COMMUNITY_DATA.get(topKey(day, book))) ?? "[]") as TopRow[]; } catch { return []; }
 }
 
 /** Proof → released → one submit per 10 s. Returns the holder id or a refusal. */
-async function admit(env: Env, proof: unknown, action: string, now: number): Promise<{ holder: string } | Response> {
+async function admit(env: Env, proof: unknown, action: string, now: number): Promise<{ holder: string; book: Book; seat: Tester | null } | Response> {
   const mode = env.RACER_BOARD ?? "off";
   const id = await who(env, proof, action);
   if ("error" in id) return json({ error: id.error }, id.status);
+  const seat = "tester" in id ? id : null;
   if (mode !== "on") {
     const testers = (env.RACER_TESTERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-    if (mode !== "testers" || !testers.includes(await sha256Hex(enc.encode(id.wallet)))) return json({ error: "not released" }, 404);
+    if (mode !== "testers" || seat || !testers.includes(await sha256Hex(enc.encode((id as { wallet: string }).wallet)))) return json({ error: "not released" }, 404);
   }
-  const holder = await idFor(id.wallet);
+  const holder = seat ? seat.tester : await idFor((id as { wallet: string }).wallet);
   const kv = env.COMMUNITY_DATA;
   const lastKey = `racer:last:${holder}`;
   const last = parseInt((await kv.get(lastKey)) ?? "0", 10) || 0;
   if (now - last < 10_000) return json({ error: "slow down" }, 429);
   await kv.put(lastKey, String(now), { expirationTtl: 60 });
-  return { holder };
+  return { holder, book: seat ? "t" : "", seat };
 }
 
 /** A top-3 finish in one of the last two finished cup weeks, not paid yet: paid now (phone only). */
@@ -192,10 +200,12 @@ async function cupPrize(env: Env, holder: string, now: number): Promise<{ week: 
   return null;
 }
 
-const cupTopKey = (week: string) => `racer:cuptop:v${RACER_VERSION}:${week}`;
-async function readCupTop(env: Env, week: string): Promise<TopRow[]> {
-  try { return JSON.parse((await env.COMMUNITY_DATA.get(cupTopKey(week))) ?? "[]") as TopRow[]; } catch { return []; }
+const cupTopKey = (week: string, book: Book = "") => `racer:${book}cuptop:v${RACER_VERSION}:${week}`;
+async function readCupTop(env: Env, week: string, book: Book = ""): Promise<TopRow[]> {
+  try { return JSON.parse((await env.COMMUNITY_DATA.get(cupTopKey(week, book))) ?? "[]") as TopRow[]; } catch { return []; }
 }
+/** Look and name on a board row: a tester's come from their seat, a holder's from the page. */
+const rowWho = (seat: Tester | null, body: any) => seat ? { n: seat.n, name: seat.name } : { n: monkeImageForNumber(Number(body.n)) ? Number(body.n) : null, name: cleanName(body.name) };
 
 async function submitCup(env: Env, body: any, now = Date.now()): Promise<Response> {
   const bad = cupProblem(body ?? {}, now);
@@ -204,21 +214,20 @@ async function submitCup(env: Env, body: any, now = Date.now()): Promise<Respons
   const t = Math.round((body.legs as { ms: number }[]).reduce((a, l) => a + l.ms, 0));
   const ok = await admit(env, body?.proof, `cup:${week}:${t}`, now);
   if (ok instanceof Response) return ok;
-  const { holder } = ok, kv = env.COMMUNITY_DATA;
-  const prize = body.pay === true ? await cupPrize(env, holder, now) : null;
-  const key = `racer:cupt:v${RACER_VERSION}:${week}:${holder}`;
+  const { holder, book, seat } = ok, kv = env.COMMUNITY_DATA;
+  const prize = body.pay === true && !seat ? await cupPrize(env, holder, now) : null;
+  const key = `racer:${book}cupt:v${RACER_VERSION}:${week}:${holder}`;
   const prev = JSON.parse((await kv.get(key)) ?? "null") as Entry | null;
-  let top = await readCupTop(env, week);
+  let top = await readCupTop(env, week, book);
   const reply = (best: number, improved: boolean) => {
     const at = top.findIndex((r) => r.id === holder);
     return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), paid: 0, prize });
   };
   if (prev && prev.t <= t) return reply(prev.t, false);
-  const n = monkeImageForNumber(Number(body.n)) ? Number(body.n) : null;
-  const entry: Entry = { t, n, name: cleanName(body.name), at: now };
+  const entry: Entry = { t, ...rowWho(seat, body), at: now };
   await kv.put(key, JSON.stringify(entry), { expirationTtl: 21 * 86_400 });
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
-  await kv.put(cupTopKey(week), JSON.stringify(top), { expirationTtl: 60 * 86_400 });
+  await kv.put(cupTopKey(week, book), JSON.stringify(top), { expirationTtl: 60 * 86_400 });
   return reply(t, true);
 }
 
@@ -229,31 +238,30 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const t = Math.round(body.ms);
   const ok = await admit(env, body?.proof, `run:${day}:${t}`, now);
   if (ok instanceof Response) return ok;
-  const { holder } = ok, kv = env.COMMUNITY_DATA;
+  const { holder, book, seat } = ok, kv = env.COMMUNITY_DATA;
 
   let paid = 0;
-  if (body.pay === true) {
+  if (body.pay === true && !seat) {
     const paidKey = `racer:paid:${day}:${holder}`;
     if (!(await kv.get(paidKey))) {
       paid = DAILY_BANANAS;
       await kv.put(paidKey, String(paid), { expirationTtl: 3 * 86_400 });
     }
   }
-  const prize = body.pay === true ? await cupPrize(env, holder, now) : null;
+  const prize = body.pay === true && !seat ? await cupPrize(env, holder, now) : null;
 
-  const key = `racer:day:${boardDay(day)}:${holder}`;
+  const key = `racer:${book}day:${boardDay(day)}:${holder}`;
   const prev = JSON.parse((await kv.get(key)) ?? "null") as Entry | null;
-  let top = await readTop(env, day);
+  let top = await readTop(env, day, book);
   const reply = (best: number, improved: boolean) => {
     const at = top.findIndex((r) => r.id === holder);
     return json({ ok: true, day, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), paid, prize });
   };
   if (prev && prev.t <= t) return reply(prev.t, false);
-  const n = monkeImageForNumber(Number(body.n)) ? Number(body.n) : null;
-  const entry: Entry = { t, n, name: cleanName(body.name), at: now };
+  const entry: Entry = { t, ...rowWho(seat, body), at: now };
   await kv.put(key, JSON.stringify(entry), { expirationTtl: 8 * 86_400 });
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
-  await kv.put(topKey(day), JSON.stringify(top), { expirationTtl: 35 * 86_400 });
+  await kv.put(topKey(day, book), JSON.stringify(top), { expirationTtl: 35 * 86_400 });
   return reply(t, true);
 }
 
@@ -274,13 +282,15 @@ export async function handleRacer(request: Request, env: Env, path: string): Pro
     if (env.RACER_BOARD !== "on") return json({ error: "not released" }, 404);
     const wq = new URL(request.url).searchParams.get("week") ?? "";
     const week = WEEK_RE.test(wq) ? wq : cupWeek(dayId(Date.now()));
-    return json({ week, top: (await readCupTop(env, week)).map(shown) }, 200, "public, max-age=60");
+    const book: Book = new URL(request.url).searchParams.get("board") === "testers" ? "t" : "";
+    return json({ week, ...(book ? { board: "testers" } : {}), top: (await readCupTop(env, week, book)).map(shown) }, 200, "public, max-age=60");
   }
   const q = new URL(request.url).searchParams.get("day") ?? "";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : dayId(Date.now());
   if (path === "/api/racer/board" && request.method === "GET") {
     if (env.RACER_BOARD !== "on") return json({ error: "not released" }, 404);
-    return json({ day, top: (await readTop(env, day)).map(shown) }, 200, "public, max-age=60");
+    const book: Book = new URL(request.url).searchParams.get("board") === "testers" ? "t" : "";
+    return json({ day, ...(book ? { board: "testers" } : {}), top: (await readTop(env, day, book)).map(shown) }, 200, "public, max-age=60");
   }
   return json({ error: "not found" }, 404);
 }
