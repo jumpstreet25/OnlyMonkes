@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="robots" content="noindex" />
+<title>OnlyMonkes · Game tester</title>
+<!--
+  Game tester keys (2026-12-03, tester.js + worker-actions/src/testers.ts). Enter a key to take a
+  seat, then play MonkeCaves and MonkeKart in full. #t=<token> is a tester's personal link.
+-->
+<style>
+  :root { --bg: #07070b; --card: #12101a; --line: #2a2436; --text: #EDEDF3; --muted: #9a9ab0; --banana: #FFD23F; --accent: #E91671; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; min-height: 100%; background: radial-gradient(circle at 50% 0%, #1d1530, var(--bg) 60%); color: var(--text); font: 15px/1.45 ui-monospace, Menlo, Consolas, monospace; }
+  main { max-width: 440px; margin: 0 auto; padding: max(28px, env(safe-area-inset-top)) 18px 40px; display: grid; gap: 16px; }
+  h1 { margin: 0; color: var(--banana); font-size: 22px; letter-spacing: 2px; text-align: center; }
+  .sub { color: var(--muted); font-size: 13px; text-align: center; margin: -8px 0 0; }
+  .card { background: var(--card); border: 2px solid var(--line); border-radius: 14px; padding: 16px; display: grid; gap: 12px; }
+  label { display: grid; gap: 6px; font-size: 12px; color: var(--muted); letter-spacing: 1px; }
+  input { font: 700 16px ui-monospace, monospace; padding: 12px; border-radius: 10px; border: 2px solid var(--line); background: #0b0a10; color: var(--text); text-transform: none; }
+  input#key { text-transform: uppercase; letter-spacing: 1px; }
+  button, a.btn { font: 800 15px/1 ui-monospace, monospace; padding: 14px; border-radius: 10px; border: 2px solid var(--line); background: #1c2a20; color: var(--text); text-align: center; text-decoration: none; cursor: pointer; }
+  button.go, a.go { background: var(--banana); color: #1a1408; border-color: var(--banana); }
+  button:disabled { opacity: .6; }
+  .err { color: #ff7a88; font-size: 13px; min-height: 1em; }
+  .me { display: flex; gap: 12px; align-items: center; }
+  .me img { width: 64px; height: 64px; border-radius: 12px; image-rendering: pixelated; background: #2a2436; }
+  .me b { font-size: 18px; } .me div { display: grid; gap: 2px; } .dim { color: var(--muted); font-size: 12px; }
+  .play { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .link { display: flex; gap: 8px; } .link input { flex: 1; min-width: 0; font-size: 12px; }
+  ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: grid; gap: 6px; }
+  .forget { background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; padding: 4px; justify-self: center; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>GAME TESTER</h1>
+  <p class="sub">MonkeCaves + MonkeKart, the full games</p>
+
+  <section class="card" id="enter">
+    <label>TESTER KEY<input id="key" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="OMT-XXXX-XXXX-XXXX" maxlength="40" /></label>
+    <label>YOUR NAME ON THE BOARD<input id="name" autocomplete="nickname" maxlength="16" placeholder="Letters, numbers . _ -" /></label>
+    <button class="go" id="start">START TESTING</button>
+    <div class="err" id="err"></div>
+    <div class="dim">Each key has 10 seats. Taking one gives you a personal link to keep your progress.</div>
+  </section>
+
+  <section class="card" id="seat" hidden>
+    <div class="me"><img id="pfp" alt="" /><div><b id="who"></b><span class="dim" id="until"></span></div></div>
+    <div class="play">
+      <a class="btn go" href="/viewer/caves">MONKECAVES</a>
+      <a class="btn go" href="/viewer/racer">MONKEKART</a>
+    </div>
+    <label>YOUR PERSONAL LINK
+      <div class="link"><input id="link" readonly /><button id="copy">COPY</button></div>
+    </label>
+    <div class="dim">Open it on another phone or computer to carry on there. Don't post it: it's your seat.</div>
+    <div class="err" id="seaterr"></div>
+  </section>
+
+  <section class="card" id="tips" hidden>
+    <ul>
+      <li>Portrait or landscape: just turn your phone. On Android, ↻ in a game goes full screen.</li>
+      <li>All 10 caves unlock one by one, and the daily kart track and weekly cup count.</li>
+      <li>Your times go on the TESTERS board, separate from Saga Monke holders.</li>
+      <li>Found a bug or have an idea? Tell whoever gave you the key.</li>
+    </ul>
+  </section>
+  <button class="forget" id="forget" hidden>Remove the seat from this browser</button>
+</main>
+<script type="module">
+  import { adoptLink, testerSeat, redeemKey, refreshSeat, personalLink, forget } from "/viewer/tester.js";
+  const $ = (id) => document.getElementById(id);
+  // Seats get a standard monke (#1–8888), all in this arweave folder.
+  const pfp = (n) => (Number.isInteger(n) ? `https://arweave.net/8bJFg1KcX8M_ahz3wJplqdG4-8we_Ts1pTSi5wephHE/${n}.png` : "");
+
+  function show(seat, note = "") {
+    $("enter").hidden = !!seat; $("seat").hidden = !seat; $("tips").hidden = !seat; $("forget").hidden = !seat;
+    if (!seat) { $("err").textContent = note; return; }
+    $("who").textContent = seat.name;
+    $("until").textContent = [seat.label, seat.exp ? `until ${new Date(seat.exp).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}` : ""].filter(Boolean).join(" · ");
+    const src = pfp(seat.n); if (src) $("pfp").src = src;
+    $("link").value = personalLink(seat.token);
+    $("seaterr").textContent = note;
+  }
+
+  adoptLink();
+  show(testerSeat());
+  if (localStorage.getItem("om:tester")) refreshSeat().then((r) => {
+    if (r.seat) show(r.seat);
+    else if (r.gone) { forget(); show(null, r.error); }
+    else show(testerSeat(), r.error === "no connection" ? "" : r.error);
+  });
+
+  $("start").addEventListener("click", async () => {
+    const key = $("key").value.trim();
+    if (!key) { $("err").textContent = "Enter your tester key"; return; }
+    $("start").disabled = true; $("err").textContent = "";
+    const r = await redeemKey(key, $("name").value.trim());
+    $("start").disabled = false;
+    if (r.seat) show(r.seat); else $("err").textContent = r.error;
+  });
+  $("key").addEventListener("keydown", (e) => { if (e.key === "Enter") $("name").focus(); });
+  $("name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("start").click(); });
+  $("copy").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText($("link").value); $("copy").textContent = "COPIED"; }
+    catch { $("link").select(); $("copy").textContent = "SELECTED"; }
+    setTimeout(() => { $("copy").textContent = "COPY"; }, 1500);
+  });
+  $("forget").addEventListener("click", () => {
+    if (!confirm("Remove the tester seat from this browser? Keep your personal link to get it back.")) return;
+    forget(); show(null);
+  });
+</script>
+</body>
+</html>
