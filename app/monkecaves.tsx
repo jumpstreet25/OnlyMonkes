@@ -21,6 +21,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { WebView } from "react-native-webview";
+import { GAME_PAGE_JS, useGameFullscreen } from "@/lib/gameFullscreen";
 import { FONTS, THEME } from "@/lib/constants";
 import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
@@ -56,10 +57,12 @@ export default function MonkeCavesRoute() {
     return q ? `${GAME_URL}?${q}` : GAME_URL;
   }, [verifiedNft, allNfts, royale]);
   const web = useRef<WebView>(null);
+  const onFullscreen = useGameFullscreen(web);
   const onMessage = useCallback((e: { nativeEvent: { data: string } }) => {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (d?.type !== "caves") return;
+    if (onFullscreen(d)) return;
     if (d.event === "royale-paid") { void collectRoyaleBananas(true); return; }
     if (d.event === "clear") {
       void submitCavesRun(d).then((r) => {
@@ -81,7 +84,7 @@ export default function MonkeCavesRoute() {
     if (d.event !== "royale-auth") return;
     const reply = (msg: object) => web.current?.postMessage(JSON.stringify({ type: "royaleProof", ...msg }));
     royaleProof().then((proof) => reply({ proof })).catch((err) => reply({ error: String(err?.message ?? "no holder proof").slice(0, 120) }));
-  }, []);
+  }, [onFullscreen]);
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <View style={styles.header}>
@@ -100,7 +103,9 @@ export default function MonkeCavesRoute() {
           source={{ uri }}
           // Tells the page it is inside OnlyMonkes. Any React Native WebView (wallet browsers too)
           // has window.ReactNativeWebView, so the page no longer trusts that alone (demo leak).
-          injectedJavaScriptBeforeContentLoaded="window.__ONLYMONKES_APP=1;true;"
+          injectedJavaScriptBeforeContentLoaded={GAME_PAGE_JS}
+          // Lets the page go fullscreen, which is also what lets the phone turn to landscape.
+          allowsFullscreenVideo
           onMessage={onMessage}
           style={styles.viewer}
           bounces={false}
