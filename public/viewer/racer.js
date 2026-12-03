@@ -11,6 +11,7 @@ import { weaponFor } from "/viewer/caves-weapons.js";
 import { perfMeter } from "/viewer/perf.js";
 import { themeFor } from "/viewer/racer-themes.js";
 import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/viewer/racer-rivals.js";
+import { landscapeButton } from "/viewer/landscape.js";
 import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, cupTracks, cupMonday, CUP_TRACKS, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
 const params = new URLSearchParams(location.search);
@@ -1381,7 +1382,7 @@ function title() {
     <div class="how">${isTouch ? HOW[ctrl] : "← → steer · Shift drift (let go to boost)<br>↓ brake · Esc pause<br>🎮 stick steer · A / RB / RT drift · B / LT brake · Start pause"}</div>
     <div class="dim">${LAPS} laps${best ? ` · your best ${fmt(best)}` : ""}</div>
     <div class="dim" id="medaltargets">${medalLine()}</div>
-    <div class="dim">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels (spin) and oil (no steering) before bends</div>
+    <div class="dim longtip">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels (spin) and oil (no steering) before bends</div>
     ${CUP ? cupLine() : ""}
     ${!DEMO && !CUP ? `<div class="dim">Finish today's track for bananas · fastest time tops the daily board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
     ${DEMO && !CUP ? `<div class="dim">The daily track, leaderboard and bananas are for Saga Monke holders · ${GET_APP}</div>` : ""}
@@ -1680,6 +1681,7 @@ const CTRL_NAME = { pads: "Buttons", tilt: "Tilt", swipe: "Swipe (old)" };
 function renderMenu() { $("restart").textContent = CUP ? "Restart cup" : "Restart race"; $("sound").textContent = `Sound: ${soundOn ? "on" : "off"}`; $("ctrlbtn").textContent = `Controls: ${CTRL_NAME[ctrl]}`; $("rivalsbtn").textContent = `Rival karts: ${rivalsOn ? "on" : "off"}`; $("ctrlbtn").hidden = !isTouch; }
 $("ctrlbtn").addEventListener("click", () => { ctrl = CTRLS[(CTRLS.indexOf(ctrl) + 1) % CTRLS.length]; store.set("rc:ctrl", ctrl); zeroTilt(); renderMenu(); setHint(); });
 $("pause").addEventListener("click", openMenu);
+landscapeButton($("landbtn"), "racer");
 $("resume").addEventListener("click", resume);
 $("restart").addEventListener("click", () => { if (CUP && LEG > 1) { location.href = cupUrl(1); return; } menu.hidden = true; paused = false; if (CUP) saveCup({ week: CUP, legs: [] }); countdown(); });
 $("rivalsbtn").addEventListener("click", () => { rivalsOn = !rivalsOn; store.set("rc:rivals", rivalsOn ? "1" : "0"); renderMenu(); toast(`RIVALS ${rivalsOn ? "ON" : "OFF"}`, "from the next race"); });
