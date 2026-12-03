@@ -5,7 +5,7 @@ jest.mock("@/lib/deviceAttest", () => ({}));
 jest.mock("@/lib/deviceReverify", () => ({}));
 jest.mock("@/lib/constants", () => ({ BOT_INBOX_IDS: ["bot-inbox"] }));
 
-import { filterSignals, fmtAge, fmtPct, fmtSol, fmtUsd, isOpen, railPos, sortSignals, type Signal } from "@/lib/trading/feed";
+import { entryNote, filterSignals, fmtAge, fmtAgoShort, fmtPct, fmtSol, fmtUsd, isOpen, railPos, sortSignals, tokenLogoUrl, whyParts, type Signal } from "@/lib/trading/feed";
 import { parseBuySize } from "@/lib/trading/prefs";
 import { botCommand } from "@/lib/trading/botActions";
 
@@ -72,5 +72,30 @@ describe("presets + bot commands", () => {
     expect(botCommand.buy(MINT, 0.1)).toBe(`/buy ${MINT} 0.1`);
     expect(botCommand.sell(MINT, 50)).toBe(`/sell ${MINT} 50`);
     expect(botCommand.targets(MINT)).toBe(`/targets ${MINT}`);
+  });
+});
+
+describe("screen v2 helpers (2026-12-03)", () => {
+  test("entryNote: under / at / over / chasing, only on open cards", () => {
+    const base = { entry: 1, t1: 1.3, t2: 1.6, stop: 0.9 };
+    expect(entryNote(sig({ ...base, last: 0.95 }))?.kind).toBe("under");
+    expect(entryNote(sig({ ...base, last: 1.01 }))?.kind).toBe("near");
+    expect(entryNote(sig({ ...base, last: 1.05 }))?.kind).toBe("over");
+    expect(entryNote(sig({ ...base, last: 1.09 }))?.kind).toBe("chasing");
+    expect(entryNote(sig({ ...base, entry: 1, t1: 1.08, last: 1.05 }))?.kind).toBe("chasing"); // past half-way to a close T1
+    expect(entryNote(sig({ ...base, last: 1.2, status: "t2", resolvedTs: 5 }))).toBeNull();
+    expect(entryNote(sig({ ...base, last: undefined }))).toBeNull();
+  });
+
+  test("whyParts: generic reasons only, max 3", () => {
+    expect(whyParts(sig({ aligned: 3, rsi1h: 35.4, liqUsd: 200_000, mcapUsd: 1_000_000 })).map((w) => w.key)).toEqual(["aligned", "rsiLow", "deepLiq"]);
+    expect(whyParts(sig({ kind: "bounce", aligned: 1, rsi1h: 70 })).map((w) => w.key)).toEqual(["bounce", "rsiHot"]);
+    expect(whyParts(sig({}))).toEqual([]);
+  });
+
+  test("fmtAgoShort and logo url", () => {
+    expect(fmtAgoShort(0, 12_000)).toBe("12s");
+    expect(fmtAgoShort(0, 5 * 60_000)).toBe("5m");
+    expect(tokenLogoUrl("abc")).toBe("https://dd.dexscreener.com/ds-data/tokens/solana/abc.png");
   });
 });
