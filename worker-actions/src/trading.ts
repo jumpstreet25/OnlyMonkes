@@ -115,7 +115,7 @@ function parsePaper(r: Record<string, unknown>): PaperCard | null {
   if (typeof r.book === "string" && BOOKS.has(r.book)) c.book = r.book;
   if (typeof r.status === "string" && STATUSES.has(r.status as Status)) c.status = r.status as Status;
   if (typeof r.exitReason === "string") c.exitReason = r.exitReason.replace(/[^\w %+.\-]/g, "").slice(0, 40);
-  if (Array.isArray(r.walletLabels)) c.walletLabels = r.walletLabels.filter((l): l is string => typeof l === "string" && /^#\d{1,4}$/.test(l)).slice(0, 3);
+  if (Array.isArray(r.walletLabels)) c.walletLabels = r.walletLabels.filter((l): l is string => typeof l === "string" && /^(#\d{1,4}|B\d{1,3})$/.test(l)).slice(0, 3);
   if (r.scoreNote === "curve" || r.scoreNote === "nochart") c.scoreNote = r.scoreNote;
   const hermes = parseHermes(r.hermes);
   if (hermes) c.hermes = hermes;
