@@ -9,7 +9,7 @@ jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn(async ()
 jest.mock("../src/referrals", () => ({ cleanName: (s: unknown) => String(s ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 16) }));
 jest.mock("../src/shareCard", () => ({ monkeImageForNumber: (n: number) => (Number.isInteger(n) && n >= 1 && n <= 9999 ? "x" : null) }));
 
-import { __test, cupProblem, cupWeek, dayId, handleRacer, runProblem, RACER_VERSION, DAILY_BANANAS, CUP_PRIZES } from "../src/racer";
+import { __test, cupProblem, cupWeek, dayId, handleRacer, runProblem, trackIsOpen, weekCloses, weekDays, RACER_VERSION, DAILY_BANANAS, CUP_PRIZES, FINISH_BANANAS } from "../src/racer";
 import { publicLimitName } from "../src/publicLimits";
 
 if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
@@ -35,15 +35,17 @@ describe("runProblem", () => {
   test("refuses impossible or wrong-day races", () => {
     expect(runProblem(run(), T)).toBeNull();
     expect(runProblem(run({ v: 0 }), T)).toBe("old game version");
-    expect(runProblem(run({ course: "demo" }), T)).toBe("only the daily track counts");
-    expect(runProblem(run({ course: "2026-11-23" }), T)).toBe("not today's track");
-    // before the First Snow hold ends everyone races 2026-11-15 (2026-11-14 was still live somewhere)
-    expect(runProblem(run({ course: "2026-11-15" }), Date.UTC(2026, 10, 14, 23))).toBeNull();
-    // Mon Nov 16 10:00 UTC: NY/Tokyo race the 16th, Hawaii still the 15th; by 14:00 UTC Kiribati (UTC+14) is on the 17th
-    expect(runProblem(run({ course: "2026-11-15" }), Date.UTC(2026, 10, 16, 10))).toBeNull();
+    expect(runProblem(run({ course: "demo" }), T)).toBe("only the week's tracks count");
+    // week cup: Wed Nov 25 — Monday's and Tuesday's tracks still count, Thursday's hasn't started anywhere
+    expect(runProblem(run({ course: "2026-11-23" }), T)).toBeNull();
+    expect(runProblem(run({ course: "2026-11-26" }), T)).toBeNull(); // 15:00 UTC = Thu 5am in Kiribati (UTC+14)
+    expect(runProblem(run({ course: "2026-11-27" }), T)).toBe("not this week's track");
+    // Sundays bring no track
+    expect(runProblem(run({ course: "2026-11-29" }), Date.UTC(2026, 10, 29, 15))).toBe("not this week's track");
+    // Mon Nov 16 14:00 UTC: Kiribati (UTC+14) is on the 17th; the 18th hasn't started; last week has closed
     expect(runProblem(run({ course: "2026-11-17" }), Date.UTC(2026, 10, 16, 14))).toBeNull();
-    expect(runProblem(run({ course: "2026-11-18" }), Date.UTC(2026, 10, 16, 10))).toBe("not today's track");
-    expect(runProblem(run({ course: "2026-11-14" }), Date.UTC(2026, 10, 17, 10))).toBe("not today's track");
+    expect(runProblem(run({ course: "2026-11-18" }), Date.UTC(2026, 10, 16, 10))).toBe("not this week's track");
+    expect(runProblem(run({ course: "2026-11-14" }), Date.UTC(2026, 10, 17, 10))).toBe("not this week's track");
     expect(runProblem(run({ ms: 27_000 }), T)).toBe("faster than possible");
     expect(runProblem(run({ laps: [30_000, 30_000] }), T)).toBe("bad laps");
     expect(runProblem(run({ laps: [30_000, 30_000, 31_000] }), T)).toBe("laps don't add up");
@@ -60,7 +62,7 @@ describe("runProblem", () => {
     expect(dayId(Date.UTC(2026, 10, 20, 9))).toBe("2026-11-21");
     expect(dayId(Date.UTC(2026, 10, 19, 9))).toBe("2026-11-19");
     expect(runProblem(run({ course: "2026-11-21" }), Date.UTC(2026, 10, 21, 2))).toBeNull();
-    expect(runProblem(run({ course: "2026-11-20" }), Date.UTC(2026, 10, 21, 2))).toBe("not today's track");
+    expect(runProblem(run({ course: "2026-11-20" }), Date.UTC(2026, 10, 21, 2))).toBeNull(); // same week
   });
   test("cup week = racer-sim cupWeek (ISO)", () => {
     expect(cupWeek("2026-11-23")).toBe("2026-W48");
@@ -116,7 +118,7 @@ describe("submit", () => {
     expect((await handleRacer(req, { COMMUNITY_DATA: kv(), RACER_BOARD: "testers" } as any, "/api/racer/board")).status).toBe(404);
     expect((await handleRacer(req, on(), "/api/racer/board")).status).toBe(200);
   });
-  test("cup route is rate limited", () => expect(publicLimitName("/api/racer/cup")).toBe("racercup"));
+  test("cup routes are rate limited", () => { expect(publicLimitName("/api/racer/cup")).toBe("racercup"); expect(publicLimitName("/api/racer/week")).toBe("racerweek"); });
 });
 
 describe("weekly cup", () => {
@@ -147,4 +149,61 @@ describe("weekly cup", () => {
     // still inside the week: no prize yet
     expect((await body(await __test.submit(on(), run(), T))).prize).toBeNull();
   });
+});
+
+describe("week cup (2026-12-04)", () => {
+  const W = "2026-W50", DAYS = ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12"];
+  const SAT = Date.UTC(2026, 11, 12, 20);
+  const as = (tok: string, n: number) => ({ proof: { kind: "holder", token: tok }, n });
+  test("six days Monday–Saturday, closes Monday 3am New York", () => {
+    expect(weekDays(W)).toEqual(DAYS);
+    expect(weekCloses(W)).toBe(Date.UTC(2026, 11, 14, 8)); // EST
+    expect(weekCloses("2026-W27")).toBe(Date.UTC(2026, 6, 6, 7)); // EDT (Mon Jul 6)
+    // open through Sunday and the grace after the close, then shut
+    expect(trackIsOpen("2026-12-07", Date.UTC(2026, 11, 13, 22))).toBe(true);
+    expect(trackIsOpen("2026-12-07", Date.UTC(2026, 11, 14, 9))).toBe(true);
+    expect(trackIsOpen("2026-12-07", Date.UTC(2026, 11, 14, 10, 1))).toBe(false);
+    // Tokyo's Monday morning (Sun evening NY): the new week's first track is already open
+    expect(trackIsOpen("2026-12-14", Date.UTC(2026, 11, 13, 22))).toBe(true);
+  });
+  test("cup time = sum of track bests, all six ranked above partials; one daily payment per NY day", async () => {
+    const env = on();
+    let at = SAT;
+    const go = async (who: Record<string, unknown>, course: string, ms: number) => body(await __test.submit(env, run({ ...who, course, ms }), (at += 11_000)));
+    for (const d of DAYS) await go(as("good", 8982), d, 90_000);
+    let r = await go(as("good", 8982), DAYS[0], 85_000);
+    expect(r.week).toEqual({ id: W, t: 535_000, done: 6, rank: 1, of: 6 });
+    for (const d of DAYS.slice(0, 4)) await go(as("other", 1), d, 60_000);
+    const b = await body(await handleRacer(new Request(`https://x/api/racer/week?week=${W}`), env, "/api/racer/week"));
+    expect(b.top.map((x: any) => [x.t, x.done])).toEqual([[535_000, 6], [240_000, 4]]);
+    expect(b.finishers).toBe(1);
+    expect(b.days).toEqual(DAYS);
+    expect(b.tracks[DAYS[0]].map((x: any) => x.t)).toEqual([60_000, 85_000]);
+    expect(JSON.stringify(b)).not.toContain(HOLDER);
+    // the old cup path shows only finishers; its POST is closed
+    const c = await body(await handleRacer(new Request(`https://x/api/racer/cup?week=${W}`), env, "/api/racer/cup"));
+    expect(c.top.map((x: any) => x.t)).toEqual([535_000]);
+    expect((await __test.submitCup(env, cup(), SAT)).status).toBe(410);
+    // all those Saturday races were one New York day: bananas once
+    expect([...env.COMMUNITY_DATA.m.keys()].filter((k: string) => k.startsWith("racer:paid:")).length).toBe(2);
+  });
+  test("closed week: top 3 finishers' prize + finisher bananas, once, phone only", async () => {
+    const env = on();
+    let at = SAT;
+    for (const d of DAYS) await __test.submit(env, run({ course: d, ms: 90_000 }), (at += 11_000));
+    for (const d of DAYS.slice(0, 5)) await __test.submit(env, run({ ...as("other", 1), course: d, ms: 60_000 }), (at += 11_000));
+    const next = Date.UTC(2026, 11, 16, 15);
+    let r = await body(await __test.submit(env, run({ course: "2026-12-16", pay: false }), next));
+    expect(r).toMatchObject({ prize: null, finisher: null, paid: 0 });
+    r = await body(await __test.submit(env, run({ course: "2026-12-16" }), next + 11_000));
+    expect(r.prize).toEqual({ week: W, rank: 1, bananas: CUP_PRIZES[0] }); // 5/6 never ranks
+    expect(r.finisher).toEqual({ week: W, bananas: FINISH_BANANAS });
+    expect(r.paid).toBe(DAILY_BANANAS + FINISH_BANANAS);
+    expect(r.paid).toBeLessThanOrEqual(100); // the 3.4 app credits paid up to 100
+    r = await body(await __test.submit(env, run({ course: "2026-12-16", ms: 80_000 }), next + 22_000));
+    expect(r).toMatchObject({ prize: null, finisher: null, paid: 0 });
+    r = await body(await __test.submit(env, run({ ...as("other", 1), course: "2026-12-16" }), next + 33_000));
+    expect(r).toMatchObject({ prize: null, finisher: null });
+  });
+
 });
