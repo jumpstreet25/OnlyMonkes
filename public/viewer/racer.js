@@ -3,8 +3,8 @@
 // boost pads, start gate), trees, the player's go-kart (colours from caves-weapons.js
 // weaponFor(n), looks only) with their 3D block monke in the seat. No ghosts (owner 2026-11-23).
 // Rival karts (2026-11-27, racer-rivals.js): four computer-driven karts with other Saga Monkes in the seat.
-// RV 5: air tricks, banana peels + oil slicks, the weekly cup (three tracks in a row, ?cup=1&leg=k,
-// legs kept in sessionStorage) and the garage (wheels / trails / horns bought with bananas in the app).
+// RV 5: air tricks, banana peels + oil slicks, the week cup (2026-12-04: six tracks Mon–Sat, all open
+// until Monday 3am New York, ?day= picks one) and the garage (wheels / trails / horns bought with bananas in the app).
 import * as THREE from "three";
 import { imageFor, loadImage, readGrid, buildMonke } from "/viewer/monkeModel.js";
 import { weaponFor } from "/viewer/caves-weapons.js";
@@ -13,7 +13,7 @@ import { themeFor } from "/viewer/racer-themes.js";
 import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/viewer/racer-rivals.js";
 import { landscapeButton } from "/viewer/landscape.js";
 import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
-import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, cupTracks, cupMonday, CUP_TRACKS, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
+import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, weekDays, openDays, isSunday, addDays, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
 const params = new URLSearchParams(location.search);
 // Only our own app counts (its WebView sets __ONLYMONKES_APP; wallet in-app browsers also have a
@@ -43,12 +43,18 @@ const GLOW = looks.shot.color === "rainbow" ? "#ff4fd8" : looks.shot.color;
 // track and nothing else, owner 2026-11-23).
 const LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
 const PREVIEW = DEMO && LOCAL && /^\d{4}-\d{2}-\d{2}$/.test(params.get("track") || "") ? params.get("track") : null;
-// Weekly cup: ?cup=1&leg=1..3 — this week's three cup tracks back to back, one combined time.
-const CUP = params.get("cup") === "1" && (!DEMO || LOCAL) ? cupWeek(todayId()) : null;
-const LEG = CUP ? Math.max(1, Math.min(CUP_TRACKS, parseInt(params.get("leg") || "1", 10) || 1)) : 0;
-const COURSE = CUP ? cupTracks(CUP)[LEG - 1] : PREVIEW || (DEMO ? "demo" : todayId());
-const TH = themeFor(CUP ? cupMonday(CUP) : COURSE);
-const COURSE_NAME = CUP ? `WEEKLY CUP · TRACK ${LEG}/${CUP_TRACKS}` : DEMO && !PREVIEW ? "DEMO TRACK" : `DAILY · ${new Date(`${COURSE}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })} · ${TH.name}`;
+// Week cup (2026-12-04, owner: races should last more than a day): Monday–Saturday each bring a
+// track, and every track of the week stays open until Monday 3am New York (Sunday = catch-up day).
+// ?day=YYYY-MM-DD races one of this week's open tracks (default: the newest). The cup time is the
+// sum of your best on each of the six (worker racer.ts). ?cup=1 (the old three-track cup) opens the cup board.
+const WEEK = DEMO ? null : cupWeek(todayId());
+const OPEN = WEEK ? openDays() : [];
+const PICK = OPEN.includes(params.get("day")) ? params.get("day") : null;
+const COURSE = PREVIEW || (DEMO ? "demo" : PICK || OPEN[OPEN.length - 1]);
+let cupBoardFirst = !DEMO && params.get("cup") === "1";
+const TH = themeFor(COURSE);
+const wdName = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" }).toUpperCase();
+const COURSE_NAME = DEMO && !PREVIEW ? "DEMO TRACK" : `${wdName(COURSE)} ${new Date(`${COURSE}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })} · ${TH.name}`;
 const T = buildTrack(COURSE);
 
 // ── Storage (per device, never required) ──
@@ -56,7 +62,7 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* full or private */ } },
 };
-const K = { best: `rc:best:${RV}:${COURSE}`, splits: `rc:splits:${RV}:${COURSE}`, lap: `rc:lap:${RV}:${COURSE}`, cupBest: `rc:cupbest:${RV}:${CUP}` };
+const K = { best: `rc:best:${RV}:${COURSE}`, splits: `rc:splits:${RV}:${COURSE}`, lap: `rc:lap:${RV}:${COURSE}` };
 let best = Number(store.get(K.best)) || null, bestLap = Number(store.get(K.lap)) || null;
 // Medals (2026-11-26): par = the autopilot's time on this track (racer-sim.js is deterministic, so
 // it's the same on every device; check-kart-replay.mjs pins it per RV). Gold beats it, silver is
@@ -87,13 +93,7 @@ const opt = {
   shake: store.get("rc:shake") !== "0",
   vibe: store.get("rc:vibe") !== "0",
 };
-// Cup legs so far ({ week, legs: [{ course, ms, laps }] }), for this tab only.
-const cupState = () => { try { const c = JSON.parse(sessionStorage.getItem("rc:cup") || "null"); return c && c.week === CUP && Array.isArray(c.legs) ? c : { week: CUP, legs: [] }; } catch { return { week: CUP, legs: [] }; } };
-const saveCup = (c) => { try { sessionStorage.setItem("rc:cup", JSON.stringify(c)); } catch { /* private mode */ } };
-const cupUrl = (leg) => { const q = new URLSearchParams(location.search); q.set("cup", "1"); q.set("leg", String(leg)); return `${location.pathname}?${q}`; };
-const dailyUrl = () => { const q = new URLSearchParams(location.search); q.delete("cup"); q.delete("leg"); const t = q.toString(); return t ? `${location.pathname}?${t}` : location.pathname; };
-// A cup leg opened out of order (or a new week) starts the cup over.
-if (CUP && LEG > 1 && cupState().legs.length !== LEG - 1) location.replace(cupUrl(1));
+const dayUrl = (d) => { const q = new URLSearchParams(location.search); q.delete("cup"); q.delete("leg"); q.set("day", d); return `${location.pathname}?${q}`; };
 
 // ── Renderer ──
 // Quality (Phase 3; three steps since 2026-12-03): high = real sun shadow under the car, glow,
@@ -1565,14 +1565,16 @@ function newRace() {
   updateHud();
 }
 
-// The day's track is fixed when the page loads (COURSE). A page left open past 00:00 UTC kept
+// The track is fixed when the page loads (COURSE). A page left open past 00:00 UTC kept
 // yesterday's track (owner 2026-11-14: "hasn't switched tracks yet"), so off the race the page
-// reloads onto the new day, and the title says when the next track arrives.
-const newDay = () => !DEMO && !CUP && todayId() !== COURSE;
+// reloads when a new track arrives (on the default track) or the picked track's week is over.
+const newDay = () => !DEMO && (PICK ? !openDays().includes(PICK) : openDays().at(-1) !== COURSE);
 function nextTrackLine() {
-  const next = nextTrackAt(COURSE), m = Math.max(1, Math.round((next - Date.now()) / 60000));
+  const today = todayId(), sun = isSunday(today), next = nextTrackAt(isSunday(addDays(today, 1)) ? addDays(today, 1) : today);
+  const m = Math.max(1, Math.round((next - Date.now()) / 60000));
   const at = new Date(next).toLocaleString(undefined, m > 20 * 60 ? { weekday: "short", hour: "numeric", minute: "2-digit" } : { hour: "numeric", minute: "2-digit" });
-  return `New track in ${m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`} (${at})`;
+  const dur = m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`;
+  return sun ? `Catch-up day: no new track · new week in ${dur}` : `New track in ${dur} (${at})`;
 }
 const offRace = () => state === "title" || state === "board" || state === "garage";
 setInterval(() => {
@@ -1593,38 +1595,46 @@ function title() {
     <div class="dim">${LAPS} laps${best ? ` · your best ${fmt(best)}` : ""}</div>
     <div class="dim" id="medaltargets">${medalLine()}</div>
     <div class="dim longtip">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels (spin) and oil (no steering) before bends</div>
-    ${CUP ? cupLine() : ""}
     ${TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : ""}
-    ${!DEMO && !CUP ? `<div class="dim">${TESTER ? "Your times go on the TESTERS board" : "Finish today's track for bananas"} · fastest time tops the daily board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
-    ${DEMO && !CUP ? `<div class="dim">The daily track, leaderboard and bananas are for Saga Monke holders · ${GET_APP} · <a href="/viewer/tester">Tester key?</a></div>` : ""}
-    <div class="row"><button class="go" data-act="go">RACE</button>${CUP ? `<button data-act="cupboard">CUP BOARD</button><button data-act="daily">DAILY</button>` : `<button data-act="board">BOARD</button>${DEMO ? "" : `<button data-act="cup">CUP</button>`}`}<button data-act="garage">GARAGE</button></div>
+    ${WEEK ? weekPicker() : ""}
+    ${WEEK ? `<div class="dim">${TESTER ? "Your times go on the TESTERS board" : `Your first race each day pays ${DAILY_PAY} 🍌`} · fastest time tops each track's board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
+    ${DEMO ? `<div class="dim">The week's tracks, leaderboards and bananas are for Saga Monke holders · ${GET_APP} · <a href="/viewer/tester">Tester key?</a></div>` : ""}
+    <div class="row"><button class="go" data-act="go">RACE</button><button data-act="board">BOARD</button>${DEMO ? "" : `<button data-act="cup">CUP</button>`}<button data-act="garage">GARAGE</button></div>
   `, (act) => {
     if (newDay()) location.reload();
-    else if (act === "go") { if (CUP && LEG === 1) saveCup({ week: CUP, legs: [] }); countdown(); }
+    else if (act === "go") countdown();
     else if (act === "board") boardCard();
-    else if (act === "cup") location.href = cupUrl(1);
-    else if (act === "daily") location.href = dailyUrl();
-    else if (act === "cupboard") cupBoardCard();
+    else if (act === "cup") cupBoardCard();
+    else if (act.startsWith("day::")) { const d = act.slice(5); if (d !== COURSE && OPEN.includes(d)) location.href = dayUrl(d); }
     else if (act === "garage") garageCard();
   });
+  if (cupBoardFirst) { cupBoardFirst = false; cupBoardCard(); }
 }
 function medalLine() {
   if (!par) return "";
   const got = store.get(MEDAL_KEY);
   return `Medals: gold ${fmt(medalCut("g"))} · silver ${fmt(medalCut("s"))} · bronze ${fmt(medalCut("b"))}${MEDALS[got] ? ` · yours: ${MEDALS[got].toLowerCase()}` : ""}`;
 }
-function cupLine() {
-  const c = cupState(), so = c.legs.reduce((a, l) => a + l.ms, 0), cb = Number(store.get(K.cupBest)) || null;
-  return `<div class="dim">Weekly cup ${esc(CUP)}: ${CUP_TRACKS} tracks in a row, one combined time${LEG > 1 ? ` · so far ${fmt(so)}` : ""}${cb ? ` · your best ${fmt(cb)}` : ""}</div>${!DEMO && !TESTER ? `<div class="dim">Top 3 of the week win 300 / 150 / 75 🍌 (paid on your next race after the week ends)</div>` : ""}`;
+const DAILY_PAY = 20, WEEK_N = 6;
+// The week's six tracks: your best on each (this device), tap an open one to race it.
+function weekPicker() {
+  const days = weekDays(WEEK), bests = days.map((d) => Number(store.get(`rc:best:${RV}:${d}`)) || 0), got = bests.filter(Boolean);
+  const chips = days.map((d, i) => {
+    const open = OPEN.includes(d);
+    return `<button class="wkd${d === COURSE ? " on" : ""}${bests[i] ? " done" : ""}" ${open ? `data-act="day::${d}"` : "disabled"}><span>${wdName(d)}</span><b>${bests[i] ? fmt(bests[i]) : open ? "RACE" : "soon"}</b></button>`;
+  }).join("");
+  return `<div class="wk">${chips}</div><div class="dim">WEEK CUP · your best on all ${WEEK_N} tracks added up${got.length ? ` · ${got.length}/${WEEK_N}${got.length === WEEK_N ? ` · ${fmt(got.reduce((a, b) => a + b, 0))}` : ""}` : ""} · closes Mon 3am Eastern${TESTER ? "" : `<br>Top 3 win 300 / 150 / 75 🍌 · finish all ${WEEK_N} for 50 🍌`}</div>`;
 }
-// This week's cup board (worker racer.ts GET /api/racer/cup).
+// This week's cup standings (worker racer.ts GET /api/racer/week): all six first, then by total.
 function cupBoardCard() {
-  showCard(`<h1>CUP BOARD</h1><div class="tag">${esc(CUP)}</div><div class="stats" id="boardrows"><span>Loading…</span><b></b></div><div class="row"><button class="go" data-act="back">BACK</button></div>`, () => title());
-  fetch(`/api/racer/cup?week=${CUP}${BOARD_Q}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+  showCard(`<h1>WEEK CUP</h1><div class="tag">${esc(WEEK)}</div><div class="dim" id="cupnote">Your best on each of the ${WEEK_N} tracks, added up</div><div class="stats" id="boardrows"><span>Loading…</span><b></b></div><div class="row"><button class="go" data-act="back">BACK</button></div>`, () => title());
+  fetch(`/api/racer/week?week=${WEEK}${BOARD_Q}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     const rows = document.getElementById("boardrows"); if (!rows) return;
     const top = Array.isArray(d?.top) ? d.top : null;
-    rows.innerHTML = !top ? `<span>Board not open yet</span><b></b>` : !top.length ? `<span>No cup times yet this week — be first</span><b></b>`
-      : top.slice(0, 10).map((r, i) => `<span>${i + 1}. ${esc(r.name || "Monke")}${r.n === n ? " (you)" : ""}</span><b>${fmt(r.t)}</b>`).join("");
+    const note = document.getElementById("cupnote");
+    if (note && Number.isFinite(d?.closes)) note.textContent = `Your best on each of the ${WEEK_N} tracks, added up · closes ${new Date(d.closes).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}`;
+    rows.innerHTML = !top ? `<span>Board not open yet</span><b></b>` : !top.length ? `<span>No times yet this week, be first</span><b></b>`
+      : top.slice(0, 10).map((r, i) => `<span>${i + 1}. ${esc(r.name || "Monke")}${OWN_MONKE && r.n === n ? " (you)" : ""}</span><b>${(r.done ?? WEEK_N) < WEEK_N ? `<span class="dim">${r.done}/${WEEK_N}</span> ` : ""}${fmt(r.t)}</b>`).join("");
   }).catch(() => { const rows = document.getElementById("boardrows"); if (rows) rows.innerHTML = `<span>Couldn't load the board</span><b></b>`; });
 }
 // Garage: pick a look per slot from what you own; buying happens in the app (bananas live there).
@@ -1667,10 +1677,10 @@ if (inApp) post({ event: "garage" });
 // Today's daily board (worker racer.ts, public GET while RACER_BOARD is "on").
 const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 function boardCard() {
-  const day = todayId();
+  const day = COURSE;
   showCard(`
     <div class="hd"><span>${esc(COURSE_NAME)}</span><span class="pill">BOARD</span></div>
-    <div class="lb" style="border-top:0"><div class="lbh"><span>${TESTER ? "TESTERS · TOP 10" : "TODAY'S TOP 10"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+    <div class="lb" style="border-top:0"><div class="lbh"><span>${TESTER ? "TESTERS · TOP 10" : "TRACK TOP 10"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
     ${par ? `<div class="foot">${medalLine()}</div>` : ""}
     <div class="acts"><button class="go" data-act="back">BACK</button></div>`, () => (state === "done" && result ? resultsBack() : title()));
   card.classList.add("res");
@@ -1756,7 +1766,6 @@ function finish(ms) {
   prevBestMs = best;
   if (isBest) { best = ms; store.set(K.best, String(ms)); splits = run.cpTimes.slice(); store.set(K.splits, JSON.stringify(splits)); }
   if (!bestLap || lapBest < bestLap) { bestLap = lapBest; store.set(K.lap, String(lapBest)); }
-  if (CUP) return finishCupLeg(ms, isBest, lapBest);
   post({ event: "clear", course: COURSE, ms, laps: run.laps, n });
   computePar();
   const medal = medalFor(ms), prevBest = isBest ? prevBestMs : best;
@@ -1785,7 +1794,7 @@ function resultsCard(ms, medal, isBest, prevBest, lapBest) {
     <div class="laps">${run.laps.map((l, i) => `<div class="lap${l === lapBest ? " top" : ""}">LAP ${i + 1}<b>${fmt(l)}${l === lapBest ? " ★" : ""}</b></div>`).join("")}</div>
     <div class="lb" id="lb">${DEMO
       ? `<div class="lbmsg">The daily leaderboard and bananas are for Saga Monke holders<br>${GET_APP}</div>`
-      : `<div class="lbh"><span>${TESTER ? "TESTERS · TODAY" : "TODAY'S BOARD"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>`}</div>
+      : `<div class="lbh"><span>${TESTER ? "TESTERS · THIS TRACK" : "TRACK BOARD"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>`}</div>
     <div class="earn" id="earn"></div>
     <div class="acts"><button class="go" data-act="again">RACE AGAIN</button>${canShare ? `<button data-act="share">SHARE</button>` : ""}<button data-act="board" ${canShare ? "" : 'style="grid-column:1/-1"'}>FULL BOARD</button></div>
   `, (act) => {
@@ -1800,7 +1809,7 @@ function resultsCard(ms, medal, isBest, prevBest, lapBest) {
 }
 // No reply from the app (offline, board closed): show the public board without our rank.
 function fallbackBoard() {
-  fetch(`/api/racer/board?day=${todayId()}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+  fetch(`/api/racer/board?day=${COURSE}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     if (!document.getElementById("lbrows")?.querySelector(".skel")) return;
     renderBoard(Array.isArray(d?.top) ? d.top : [], 0, null);
   }).catch(() => renderBoard(null, 0, null));
@@ -1808,35 +1817,15 @@ function fallbackBoard() {
 function renderBoard(top, rank, best) {
   const rows = document.getElementById("lbrows"); if (!rows) return;
   if (!top) { rows.innerHTML = `<div class="lbmsg">Couldn't load the board</div>`; return; }
-  if (!top.length) { rows.innerHTML = `<div class="lbmsg">No times yet today — you're the first</div>`; return; }
+  if (!top.length) { rows.innerHTML = `<div class="lbmsg">No times yet on this track, you're the first</div>`; return; }
   const row = (r, i, me) => {
     const img = imageFor(r.n);
     return `<div class="lbrow p${i + 1}${me ? " me" : ""}" style="animation-delay:${Math.min(i, 10) * 40}ms"><span class="rk">${i + 1}</span>${img ? `<img src="${img}" alt="" loading="lazy">` : `<span class="av"></span>`}<span class="nm">${esc(r.name || `Monke #${r.n || "?"}`)}</span><span class="tm">${fmt(r.t)}</span></div>`;
   };
   let html = top.slice(0, 10).map((r, i) => row(r, i, rank === i + 1)).join("");
-  if (!rank && best) html += `<div class="lbgap">···</div><div class="lbrow me"><span class="rk">—</span>${imageFor(n) ? `<img src="${imageFor(n)}" alt="">` : `<span class="av"></span>`}<span class="nm">Your best today</span><span class="tm">${fmt(best)}</span></div>`;
+  if (!rank && best) html += `<div class="lbgap">···</div><div class="lbrow me"><span class="rk">—</span>${imageFor(n) ? `<img src="${imageFor(n)}" alt="">` : `<span class="av"></span>`}<span class="nm">Your best</span><span class="tm">${fmt(best)}</span></div>`;
   rows.innerHTML = html;
   const me = document.getElementById("lbme"); if (me) me.textContent = rank ? `YOU #${rank}` : best ? "TOP 10 MAKE IT" : "";
-}
-
-function finishCupLeg(ms, isBest, lapBest) {
-  const c = cupState(); c.legs = c.legs.slice(0, LEG - 1); c.legs.push({ course: COURSE, ms, laps: run.laps.slice() }); saveCup(c);
-  const total = c.legs.reduce((a, l) => a + l.ms, 0), last = LEG === CUP_TRACKS;
-  let cupNew = false;
-  if (last) {
-    const cb = Number(store.get(K.cupBest)) || null; cupNew = !cb || total < cb; if (cupNew) store.set(K.cupBest, String(total));
-    post({ event: "cup", week: CUP, legs: c.legs, ms: total, n });
-  }
-  setTimeout(() => { showCard(`
-    <h1>${last ? "CUP DONE" : `TRACK ${LEG} DONE`}</h1>
-    <div class="dim">${COURSE_NAME}</div>
-    <div class="big">${fmt(last ? total : ms)}</div>
-    ${last ? (cupNew ? `<div class="tag">NEW CUP BEST</div>` : `<div class="dim">Cup best ${fmt(Number(store.get(K.cupBest)))}</div>`) : `<div class="dim">Cup so far ${fmt(total)}</div>`}
-    <div class="stats">${c.legs.map((l, i) => `<span>Track ${i + 1}</span><b>${fmt(l.ms)}</b>`).join("")}</div>
-    <div id="board"></div>
-    ${DEMO && last ? `<div class="dim">The cup board and prizes are for Saga Monke holders<br>${GET_APP}</div>` : ""}
-    <div class="row">${last ? `<button class="go" data-act="again">NEW CUP RUN</button><button data-act="daily">DAILY</button>` : `<button class="go" data-act="next">NEXT TRACK</button><button data-act="again">RESTART CUP</button>`}</div>
-  `, (act) => { if (act === "next") location.href = cupUrl(LEG + 1); else if (act === "daily") location.href = dailyUrl(); else location.href = cupUrl(1); }); if (lastReply) showBoard(lastReply); }, finFx ? 2400 : 1400);
 }
 
 // Daily board: the app sends the race (worker racer.ts) and hands back
@@ -1848,7 +1837,8 @@ function showBoard(d) {
     if (result) { result.reply = d; if (d.rank) result.rank = d.rank; }
     renderBoard(Array.isArray(d.top) ? d.top : [], d.rank || 0, d.best);
     const earn = document.getElementById("earn");
-    if (earn) earn.innerHTML = `${d.paid > 0 ? `<span>+${d.paid} 🍌 daily bananas</span>` : ""}${d.prize?.bananas > 0 ? `<span>+${d.prize.bananas} 🍌 cup prize · #${d.prize.rank}</span>` : ""}`;
+    const fin = d.finisher?.bananas > 0 ? d.finisher.bananas : 0, wk = d.week && typeof d.week === "object" ? d.week : null;
+    if (earn) earn.innerHTML = `${d.paid - fin > 0 ? `<span>+${d.paid - fin} 🍌 daily bananas</span>` : ""}${fin ? `<span>+${fin} 🍌 finished the week cup</span>` : ""}${d.prize?.bananas > 0 ? `<span>+${d.prize.bananas} 🍌 cup prize · #${d.prize.rank}</span>` : ""}${wk ? `<span>Week cup ${wk.done}/${wk.of || WEEK_N}${wk.done >= (wk.of || WEEK_N) ? ` · ${fmt(wk.t)}` : ""}${wk.rank ? ` · #${wk.rank}` : ""}</span>` : ""}`;
     return;
   }
   const slot = document.getElementById("board");
@@ -1859,10 +1849,11 @@ function showBoard(d) {
   if (d.paid > 0) slot.append(el("div", "tag", `+${d.paid} 🍌 DAILY BANANAS`));
   if (d.prize?.bananas > 0) slot.append(el("div", "tag", `+${d.prize.bananas} 🍌 CUP PRIZE · #${d.prize.rank} in ${d.prize.week}`));
   const board = el("div", "stats");
-  board.append(el("span", null, d.week ? "THIS WEEK'S CUP" : "TODAY'S BOARD"), el("b"));
+  const oldCup = typeof d.week === "string";
+  board.append(el("span", null, oldCup ? "THIS WEEK'S CUP" : "TRACK BOARD"), el("b"));
   d.top.slice(0, 5).forEach((r, i) => board.append(el("span", null, `${i + 1}. ${r.name}`), el("b", null, fmt(r.t))));
   slot.append(board, el("div", d.improved && d.rank ? "tag" : "dim",
-    d.week ? (d.rank ? `${d.improved ? "NEW WEEK BEST · " : ""}#${d.rank} this week · best ${fmt(d.best)}` : `Your best this week ${fmt(d.best)} · top 10 make the board`)
+    oldCup ? (d.rank ? `${d.improved ? "NEW WEEK BEST · " : ""}#${d.rank} this week · best ${fmt(d.best)}` : `Your best this week ${fmt(d.best)} · top 10 make the board`)
       : d.rank ? `${d.improved ? "NEW DAY BEST · " : ""}#${d.rank} today · best ${fmt(d.best)}` : `Your best today ${fmt(d.best)} · top 10 make the board`));
 }
 if (inApp || TESTER) {
@@ -1871,7 +1862,6 @@ if (inApp || TESTER) {
     let d = e.data;
     if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
     if (d?.type === "racerRun" && d.ok && Array.isArray(d.top) && d.day === COURSE) showBoard(d);
-    if (d?.type === "racerCup" && d.ok && Array.isArray(d.top) && d.week === CUP && LEG === CUP_TRACKS) showBoard(d);
     if (d?.type === "racerGarage" && Array.isArray(d.owned)) {
       garage = { owned: d.owned.filter((id) => typeof id === "string" && KART[id]), balance: Number.isFinite(d.balance) ? d.balance : null, prices: d.prices && typeof d.prices === "object" ? d.prices : {}, usd: Number.isFinite(d.usd) && d.usd > 0 ? d.usd : 0, skrOff: Number.isFinite(d.skrOff) ? Math.max(0, Math.min(0.5, d.skrOff)) : 0, canBuy: !!d.canBuy,
         setOff: Number.isFinite(d.setOff) ? Math.max(0, Math.min(0.5, d.setOff)) : 0,
@@ -1894,7 +1884,7 @@ function renderMenu() {
   const onTitle = state === "title";
   $("menuh").textContent = onTitle ? "SETTINGS" : "PAUSED";
   $("resume").textContent = onTitle ? "Back" : "Resume"; $("restart").hidden = onTitle;
-  $("restart").textContent = CUP ? "Restart cup" : "Restart race"; $("sound").textContent = `Sound: ${soundOn ? "on" : "off"}`;
+  $("restart").textContent = "Restart race"; $("sound").textContent = `Sound: ${soundOn ? "on" : "off"}`;
   $("ctrlbtn").textContent = `Controls: ${CTRL_NAME[ctrl]}`; $("rivalsbtn").textContent = `Rival karts: ${rivalsOn ? "on" : "off"}`;
   $("ctrlbtn").hidden = !isTouch;
   $("sensrow").hidden = !isTouch || ctrl === "swipe"; $("sens").value = String(opt.sens); $("sensv").textContent = `${opt.sens.toFixed(1)}×`;
@@ -1915,7 +1905,7 @@ $("shakebtn").addEventListener("click", () => { opt.shake = !opt.shake; store.se
 $("pause").addEventListener("click", openMenu);
 landscapeButton($("landbtn"), "racer");
 $("resume").addEventListener("click", resume);
-$("restart").addEventListener("click", () => { if (CUP && LEG > 1) { location.href = cupUrl(1); return; } menu.hidden = true; paused = false; if (CUP) saveCup({ week: CUP, legs: [] }); countdown(); });
+$("restart").addEventListener("click", () => { menu.hidden = true; paused = false; countdown(); });
 $("rivalsbtn").addEventListener("click", () => { rivalsOn = !rivalsOn; store.set("rc:rivals", rivalsOn ? "1" : "0"); renderMenu(); toast(`RIVALS ${rivalsOn ? "ON" : "OFF"}`, "from the next race"); });
 $("sound").addEventListener("click", () => { soundOn = !soundOn; store.set("rc:sound", soundOn ? "1" : "0"); renderMenu(); });
 document.addEventListener("visibilitychange", () => { if (document.hidden && (state === "race" || state === "count")) openMenu(); });
