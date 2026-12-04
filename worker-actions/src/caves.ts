@@ -52,7 +52,7 @@ import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
-export const CAVES_VERSION = 11;
+export const CAVES_VERSION = 12;
 /** Older game versions still accepted for the caves they didn't change (v2 → v3 rebuilt cave 2 only;
  *  v3 → v4 added Data Center as cave 3 and moved Big Tech HQ to cave 4), so a page cached through
  *  the deploy doesn't lose a run. A v3 "cave 3" run was Big Tech HQ, so it isn't accepted as cave 3;
@@ -64,8 +64,11 @@ export const CAVES_VERSION = 11;
  *  counted for cave 1 only; v9 → v10 made enemies smarter in every cave, so v6–v9 count for none.
  *  v10 → v11 (2026-12-02) added caves 5–9 and moved Big Tech HQ to cave 10; caves 1–4 play tick for tick
  *  the same (checked by re-simulating v11 runs on the v10 rules), so v10 counts for caves 1–4. A v10
- *  "cave 5" run was Big Tech HQ, so it isn't accepted as the new cave 5. */
-const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 10: [1, 2, 3, 4] };
+ *  "cave 5" run was Big Tech HQ, so it isn't accepted as the new cave 5. v11 → v12 (2026-12-04) rebuilt
+ *  caves 1–2 and swapped some secrets in caves 3–10 for monke eyes and lookalike walls; the main routes
+ *  of caves 3–10 are the same walls (the autopilot, which never takes a secret, clears them all), so v11
+ *  counts for caves 3–10 and v10 for none (its caves 1–2 are gone). */
+const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 11: [3, 4, 5, 6, 7, 8, 9, 10] };
 /**
  * Fastest possible clear per cave (ms), a little under the shortest walkable route at full
  * speed (3.2 cells/s, secret walls and doors counted open) plus the boss kill. v2 (Lost Temple
@@ -77,9 +80,10 @@ const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3],
  * the Banana Phone (40 hits × 0.32 s, partly shot on the approach) → 80 s. v11 (2026-12-02), shortest
  * route through the three badges, ×0.8 like the others: The Feed 250 cells (78 s) → 62 s, Ad Factory 305
  * (95 s) → 76 s, Notification Center 219 (68 s) → 54 s, The Cloud 314 (98 s) → 78 s, The Basement 324
- * (101 s) → 80 s; Big Tech HQ (now cave 10) unchanged.
+ * (101 s) → 80 s; Big Tech HQ (now cave 10) unchanged. v12 (2026-12-04) rebuilt caves 1–2: Lost Temple
+ * 176 cells (55 s) → 44 s, Paper Hands Alley 196 cells (61 s) → 49 s + the bear → 52 s.
  */
-export const MIN_MS: Record<number, number> = { 1: 40_000, 2: 62_000, 3: 48_000, 4: 92_000, 5: 62_000, 6: 76_000, 7: 54_000, 8: 78_000, 9: 80_000, 10: 80_000 };
+export const MIN_MS: Record<number, number> = { 1: 44_000, 2: 52_000, 3: 48_000, 4: 92_000, 5: 62_000, 6: 76_000, 7: 54_000, 8: 78_000, 9: 80_000, 10: 80_000 };
 const MAX_MS = 60 * 60_000;
 /** Biggest replay kept (an hour-long run with constant turning is ~150 KB; 2 minutes is ~5 KB). */
 export const REPLAY_MAX_CHARS = 200_000;

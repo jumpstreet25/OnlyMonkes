@@ -41,7 +41,7 @@ describe("runProblem", () => {
     expect(runProblem(run({ kills: 201 }))).toBe("bad kills");
   });
   test("v3 rebuilt cave 2: new floor, old v2 runs only for cave 1", () => {
-    expect(runProblem(run({ cave: 2, timeMs: 61_000 }))).toBe("faster than possible");
+    expect(runProblem(run({ cave: 2, timeMs: 51_000 }))).toBe("faster than possible");
     expect(runProblem(run({ cave: 2, timeMs: 90_000, kills: 66 }))).toBeNull();
     expect(runProblem(run({ v: 2, cave: 2, timeMs: 90_000 }))).toBe("old game version");
     expect(runProblem(run({ v: 2, cave: 1 }))).toBeNull();
@@ -77,10 +77,19 @@ describe("runProblem", () => {
     expect(runProblem(run({ cave: 5, timeMs: 200_000, kills: 77 }))).toBeNull();
     expect(runProblem(run({ cave: 7, timeMs: 53_000 }))).toBe("faster than possible");
     expect(runProblem(run({ cave: 9, timeMs: 300_000, kills: 102 }))).toBeNull();
-    expect(runProblem(run({ v: 10, cave: 4, timeMs: 300_000 }))).toBeNull();
-    expect(runProblem(run({ v: 10, cave: 1 }))).toBeNull();
     expect(runProblem(run({ v: 10, cave: 5, timeMs: 300_000 }))).toBe("old game version"); // that was Big Tech HQ
     expect(runProblem(run({ v: 10, cave: 10, timeMs: 300_000 }))).toBe("old game version");
+  });
+  test("v12 rebuilds caves 1–2; v11 runs count for caves 3–10 only, v10 for none", () => {
+    expect(runProblem(run({ cave: 1, timeMs: 43_000 }))).toBe("faster than possible");
+    expect(runProblem(run({ cave: 2, timeMs: 51_000 }))).toBe("faster than possible");
+    expect(runProblem(run({ cave: 2, timeMs: 200_000, kills: 59 }))).toBeNull();
+    expect(runProblem(run({ v: 11, cave: 1 }))).toBe("old game version");
+    expect(runProblem(run({ v: 11, cave: 2, timeMs: 200_000 }))).toBe("old game version");
+    expect(runProblem(run({ v: 11, cave: 3, timeMs: 300_000 }))).toBeNull();
+    expect(runProblem(run({ v: 11, cave: 10, timeMs: 300_000 }))).toBeNull();
+    expect(runProblem(run({ v: 10, cave: 1 }))).toBe("old game version");
+    expect(runProblem(run({ v: 10, cave: 4, timeMs: 300_000 }))).toBe("old game version");
   });
 });
 
