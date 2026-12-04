@@ -24,6 +24,7 @@ import { FOE_ROWS, FOE_PAL, AD_PAL2, XSHOT, BEAM, PLAY_SHOT, HEART_LIT, FOE_INTR
 import { ARENAS } from "/viewer/caves-arenas.js";
 import { createMatch, VS, ROYALE_VERSION } from "/viewer/caves-royale.js";
 import { landscapeButton } from "/viewer/landscape.js";
+import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
 
 // ?mode=royale: Jungle Royale (versus, caves-royale.js). Saga Monke holders only:
 // it plays only inside the OnlyMonkes app, which proves holder status to the match
@@ -36,7 +37,11 @@ const ROYALE = inApp && new URLSearchParams(location.search).get("mode") === "ro
 // The demo: cave 1 only, any monke look. Every link opened outside the app is the demo
 // (old Jungle Royale links too); all caves and Jungle Royale are for holders in the app.
 // ?mode=demo forces it.
-const DEMO = new URLSearchParams(location.search).get("mode") === "demo" || !inApp;
+// A tester key (tester.js, 2026-12-03) opens the full game in a plain browser; its times go to the
+// TESTERS board only. The page plays the host itself (testerPost), never bananas.
+const TESTER = !inApp && new URLSearchParams(location.search).get("mode") !== "demo" ? testerSeat() : null;
+const DEMO = (new URLSearchParams(location.search).get("mode") === "demo" || !inApp) && !TESTER;
+const BOARD_Q = TESTER ? "board=testers" : "";
 const GET_APP = `<a href="https://onlymonkes.app/get" target="_blank" rel="noopener">Get OnlyMonkes</a>`;
 let royale = null, me = null;
 const hosted = inApp;
@@ -698,7 +703,7 @@ function showBoard(d) {
       : el("div", "dim", d.today >= cap ? `Daily cave bananas reached (${cap})` : "This cave already paid bananas today"), cta);
   }
 }
-if (inApp) {
+if (inApp || TESTER) {
   const onHost = (e) => {
     if (!window.ReactNativeWebView && e.origin !== location.origin) return;
     let d = e.data;
@@ -717,7 +722,9 @@ let state = "title", clearTime = 0, paused = 0;
 // Saved as "beaten" until Big Tech HQ moved from cave 5 to cave 10 (2026-12-02): a 5 then meant
 // HQ, so it comes over as 4 (caves 5–9 are new to everyone).
 if (store.get("beaten10") === null && store.get("beaten") !== null) store.set("beaten10", String(Math.min(4, parseInt(store.get("beaten"), 10) || 0)));
-let beaten = DEMO ? 0 : parseInt(store.get("beaten10") || "0", 10) || 0, picked = false;
+// A tester's progress is kept apart from a holder's on the same browser (the web app shares this storage).
+const BEATEN_KEY = TESTER ? "beaten10t" : "beaten10";
+let beaten = DEMO ? 0 : parseInt(store.get(BEATEN_KEY) || "0", 10) || 0, picked = false;
 const met = new Set((store.get("met") || "").split(",").filter(Boolean));
 // Clear grade: time vs par 40 pts, kills 30, secrets 20, items 10 → S 90+ · A 75+ · B 55+ · C 35+ · D.
 function grade(ms, par, kills, secs, items) {
@@ -728,6 +735,7 @@ function grade(ms, par, kills, secs, items) {
 // The last clear the player can share (in the app, as their own monke): { cave, grade, tenths }.
 let lastClear = null;
 function post(m) {
+  if (TESTER) { testerPost("caves", m); return; }
   const s = JSON.stringify({ type: "caves", ...m });
   if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
   else if (parent !== window) parent.postMessage(s, location.origin);
@@ -1330,9 +1338,9 @@ fit();
 // ── Start ──
 const params = new URLSearchParams(location.search);
 if (params.has("debug") && params.has("auto")) { AUTO = makeAutopilot(); AUTO_CAVE = Math.max(0, Math.min(LEVELS.length, parseInt(params.get("cave") || "0", 10) || 0)); }
-let n = parseInt(params.get("n") || "", 10);
-// Only a monke the app handed us (?n=) gets a share card, never the random stand-in.
-const OWN_MONKE = !!imageFor(n);
+let n = TESTER?.n ?? parseInt(params.get("n") || "", 10);
+// Only a monke the app handed us (?n=) gets a share card, never the random stand-in (or a tester's look).
+const OWN_MONKE = !TESTER && !!imageFor(n);
 if (!imageFor(n)) { do n = 1 + Math.floor(Math.random() * 8888); while (!imageFor(n)); }
 loadImage(imageFor(n)).then(readGrid).then(setFace).catch(() => { /* face stays blank */ });
 equip(n);
@@ -1351,14 +1359,15 @@ if (ROYALE) {
   `<div class="dim">MONKE #${n}</div>`,
   `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
   `<div class="dim">Hunt the jeets · find the pink exit<br>The full game (${LEVELS.length} caves) is for Saga Monke holders</div>`,
+  `<div class="dim"><a href="/viewer/tester">Have a tester key?</a></div>`,
   `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start</div>`,
 ]);
-else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp) post({ event: "progress" }); }
+else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp || TESTER) post({ event: "progress" }); }
 // The all-time #1 per cave on the start card (worker caves.ts, public GET once CAVES_BOARD is "on").
-if (!ROYALE && !DEMO) fetch("/api/caves/board").then((r) => (r.ok ? r.json() : null)).then((d) => {
+if (!ROYALE && !DEMO) fetch(`/api/caves/board${BOARD_Q ? `?${BOARD_Q}` : ""}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
   const box = document.getElementById("weektop"); if (!box || state !== "title" || !d?.caves) return;
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  box.innerHTML = `<span>ALL-TIME FASTEST</span><b></b>` + LEVELS.slice(0, unlocked()).map((_, i) => {
+  box.innerHTML = `<span>${TESTER ? "TESTERS · ALL-TIME" : "ALL-TIME FASTEST"}</span><b></b>` + LEVELS.slice(0, unlocked()).map((_, i) => {
     const r = (d.caves[i + 1] || [])[0];
     const watch = r?.rp ? ` <button class="watch" data-watch-week="${esc(d.week)}" data-watch-cave="${i + 1}" data-watch-rank="1" data-watch-name="${esc(r.name || "Monke")}" data-watch-from="title">▶</button>` : "";
     return `<span>Cave ${i + 1} · ${r ? esc(r.name || "Monke") : "open"}${watch}</span><b>${r ? fmtRun(r.t) : "--"}</b>`;
@@ -1371,7 +1380,7 @@ msg.addEventListener("pointerdown", (e) => {
   e.stopPropagation(); e.preventDefault();
   const { watchWeek: week, watchCave: cave, watchRank: rank, watchName: name, watchFrom: from } = b.dataset;
   b.disabled = true;
-  fetch(`/api/caves/replay?week=${encodeURIComponent(week)}&cave=${encodeURIComponent(cave)}&rank=${encodeURIComponent(rank)}`)
+  fetch(`/api/caves/replay?week=${encodeURIComponent(week)}&cave=${encodeURIComponent(cave)}&rank=${encodeURIComponent(rank)}${BOARD_Q ? `&${BOARD_Q}` : ""}`)
     .then((r) => (r.ok ? r.text() : null))
     .then((t) => { b.disabled = false; if (t && (state === "title" || state === "clear" || state === "won")) startReplay(t, from === "title" ? "title" : "clear", `#${rank} ${name}`); })
     .catch(() => { b.disabled = false; });
@@ -1386,7 +1395,7 @@ setTimeout(() => document.getElementById("help").classList.add("gone"), 6000);
 function unlocked() { return DEMO ? 1 : Math.max(1, Math.min(LEVELS.length, beaten + 1)); }
 function noteBeaten(c) {
   if (DEMO || ROYALE || !(c > beaten)) return;
-  beaten = Math.min(LEVELS.length, c); store.set("beaten10", String(beaten));
+  beaten = Math.min(LEVELS.length, c); store.set(BEATEN_KEY, String(beaten));
   if (state === "title") { if (!picked) { levelIx = unlocked() - 1; loadLevel(); } titleCard(); }
 }
 function pickCave(i) {
@@ -1401,10 +1410,11 @@ function titleCard() {
     + (open < LEVELS.length ? `<button disabled>${open + 1} · LOCKED · beat cave ${open}${more > 0 ? ` · ${more} more after it` : ""}</button>` : "");
   const box = document.getElementById("weektop"), keep = box && box.style.display !== "none" ? box.outerHTML : `<div class="stats" id="weektop" style="display:none"></div>`;
   card("MONKECAVES", [
+    TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : "",
     `<div class="dim">MONKE #${n}</div>`,
     `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
     `<div class="pick${open > 5 ? " wide" : ""}">${caves}</div>`,
-    `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>Clears pay bananas once per cave a day</div>`,
+    `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>${TESTER ? "Your times go on the TESTERS board" : "Clears pay bananas once per cave a day"}</div>`,
     keep,
     `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to play cave ${levelIx + 1}</div>`,
   ]);

@@ -12,6 +12,7 @@ import { perfMeter } from "/viewer/perf.js";
 import { themeFor } from "/viewer/racer-themes.js";
 import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/viewer/racer-rivals.js";
 import { landscapeButton } from "/viewer/landscape.js";
+import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
 import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, cupTracks, cupMonday, CUP_TRACKS, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
 const params = new URLSearchParams(location.search);
@@ -19,15 +20,19 @@ const params = new URLSearchParams(location.search);
 // ReactNativeWebView) or our web app's same-origin frame. Anything else is the demo: demo track,
 // no board, no bananas, no cup times.
 const inApp = (() => { if (window.ReactNativeWebView && window.__ONLYMONKES_APP === 1) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
-const DEMO = !inApp || params.get("mode") === "demo";
+// A tester key (tester.js, 2026-12-03) opens the daily track and the cup in a plain browser; times go
+// to the TESTERS board only (?board=testers), never bananas. The page plays the host itself (testerPost).
+const TESTER = !inApp && params.get("mode") !== "demo" ? testerSeat() : null;
+const DEMO = (!inApp || params.get("mode") === "demo") && !TESTER;
+const BOARD_Q = TESTER ? "&board=testers" : "";
 const GET_APP = `<a href="https://onlymonkes.app/get" target="_blank" rel="noopener">Get OnlyMonkes</a>`;
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const AUTO = params.has("auto");
 
 // ── Pilot ──
-let n = parseInt(params.get("n") || "", 10);
-// Only a monke the app handed us (?n=) gets a share card, never the random stand-in.
-const OWN_MONKE = !!imageFor(n);
+let n = TESTER?.n ?? parseInt(params.get("n") || "", 10);
+// Only a monke the app handed us (?n=) gets a share card, never the random stand-in (or a tester's look).
+const OWN_MONKE = !TESTER && !!imageFor(n);
 if (!imageFor(n)) { do n = 1 + Math.floor(Math.random() * 8888); while (!imageFor(n)); }
 const looks = weaponFor(n);
 const HULL = looks.held.body, TRIM = looks.held.accent;
@@ -1206,6 +1211,7 @@ function countPop(text) { const el = $("count"); el.textContent = text; el.class
 function post(m) {
   // A demo race never reaches a board (owner 2026-11-23: demos don't count); the garage may still ask.
   if (DEMO && (m.event === "clear" || m.event === "cup")) return;
+  if (TESTER) { testerPost("racer", { v: RV, ...m }); return; }
   const s = JSON.stringify({ type: "racer", v: RV, ...m });
   if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
   else if (parent !== window) parent.postMessage(s, location.origin);
@@ -1442,8 +1448,9 @@ function title() {
     <div class="dim" id="medaltargets">${medalLine()}</div>
     <div class="dim longtip">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels (spin) and oil (no steering) before bends</div>
     ${CUP ? cupLine() : ""}
-    ${!DEMO && !CUP ? `<div class="dim">Finish today's track for bananas · fastest time tops the daily board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
-    ${DEMO && !CUP ? `<div class="dim">The daily track, leaderboard and bananas are for Saga Monke holders · ${GET_APP}</div>` : ""}
+    ${TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : ""}
+    ${!DEMO && !CUP ? `<div class="dim">${TESTER ? "Your times go on the TESTERS board" : "Finish today's track for bananas"} · fastest time tops the daily board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
+    ${DEMO && !CUP ? `<div class="dim">The daily track, leaderboard and bananas are for Saga Monke holders · ${GET_APP} · <a href="/viewer/tester">Tester key?</a></div>` : ""}
     <div class="row"><button class="go" data-act="go">RACE</button>${CUP ? `<button data-act="cupboard">CUP BOARD</button><button data-act="daily">DAILY</button>` : `<button data-act="board">BOARD</button>${DEMO ? "" : `<button data-act="cup">CUP</button>`}`}<button data-act="garage">GARAGE</button></div>
   `, (act) => {
     if (newDay()) location.reload();
@@ -1462,12 +1469,12 @@ function medalLine() {
 }
 function cupLine() {
   const c = cupState(), so = c.legs.reduce((a, l) => a + l.ms, 0), cb = Number(store.get(K.cupBest)) || null;
-  return `<div class="dim">Weekly cup ${esc(CUP)}: ${CUP_TRACKS} tracks in a row, one combined time${LEG > 1 ? ` · so far ${fmt(so)}` : ""}${cb ? ` · your best ${fmt(cb)}` : ""}</div>${!DEMO ? `<div class="dim">Top 3 of the week win 300 / 150 / 75 🍌 (paid on your next race after the week ends)</div>` : ""}`;
+  return `<div class="dim">Weekly cup ${esc(CUP)}: ${CUP_TRACKS} tracks in a row, one combined time${LEG > 1 ? ` · so far ${fmt(so)}` : ""}${cb ? ` · your best ${fmt(cb)}` : ""}</div>${!DEMO && !TESTER ? `<div class="dim">Top 3 of the week win 300 / 150 / 75 🍌 (paid on your next race after the week ends)</div>` : ""}`;
 }
 // This week's cup board (worker racer.ts GET /api/racer/cup).
 function cupBoardCard() {
   showCard(`<h1>CUP BOARD</h1><div class="tag">${esc(CUP)}</div><div class="stats" id="boardrows"><span>Loading…</span><b></b></div><div class="row"><button class="go" data-act="back">BACK</button></div>`, () => title());
-  fetch(`/api/racer/cup?week=${CUP}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+  fetch(`/api/racer/cup?week=${CUP}${BOARD_Q}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     const rows = document.getElementById("boardrows"); if (!rows) return;
     const top = Array.isArray(d?.top) ? d.top : null;
     rows.innerHTML = !top ? `<span>Board not open yet</span><b></b>` : !top.length ? `<span>No cup times yet this week — be first</span><b></b>`
@@ -1517,11 +1524,11 @@ function boardCard() {
   const day = todayId();
   showCard(`
     <div class="hd"><span>${esc(COURSE_NAME)}</span><span class="pill">BOARD</span></div>
-    <div class="lb" style="border-top:0"><div class="lbh"><span>TODAY'S TOP 10</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+    <div class="lb" style="border-top:0"><div class="lbh"><span>${TESTER ? "TESTERS · TOP 10" : "TODAY'S TOP 10"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
     ${par ? `<div class="foot">${medalLine()}</div>` : ""}
     <div class="acts"><button class="go" data-act="back">BACK</button></div>`, () => (state === "done" && result ? resultsBack() : title()));
   card.classList.add("res");
-  fetch(`/api/racer/board?day=${day}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+  fetch(`/api/racer/board?day=${day}${BOARD_Q}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     const top = Array.isArray(d?.top) ? d.top : null;
     if (!top && document.getElementById("lbrows")) { document.getElementById("lbrows").innerHTML = `<div class="lbmsg">Board not open yet</div>`; return; }
     const mine = OWN_MONKE ? top.findIndex((r) => r.n === n) + 1 : 0;
@@ -1632,7 +1639,7 @@ function resultsCard(ms, medal, isBest, prevBest, lapBest) {
     <div class="laps">${run.laps.map((l, i) => `<div class="lap${l === lapBest ? " top" : ""}">LAP ${i + 1}<b>${fmt(l)}${l === lapBest ? " ★" : ""}</b></div>`).join("")}</div>
     <div class="lb" id="lb">${DEMO
       ? `<div class="lbmsg">The daily leaderboard and bananas are for Saga Monke holders<br>${GET_APP}</div>`
-      : `<div class="lbh"><span>TODAY'S BOARD</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>`}</div>
+      : `<div class="lbh"><span>${TESTER ? "TESTERS · TODAY" : "TODAY'S BOARD"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>`}</div>
     <div class="earn" id="earn"></div>
     <div class="acts"><button class="go" data-act="again">RACE AGAIN</button>${canShare ? `<button data-act="share">SHARE</button>` : ""}<button data-act="board" ${canShare ? "" : 'style="grid-column:1/-1"'}>FULL BOARD</button></div>
   `, (act) => {
@@ -1712,7 +1719,7 @@ function showBoard(d) {
     d.week ? (d.rank ? `${d.improved ? "NEW WEEK BEST · " : ""}#${d.rank} this week · best ${fmt(d.best)}` : `Your best this week ${fmt(d.best)} · top 10 make the board`)
       : d.rank ? `${d.improved ? "NEW DAY BEST · " : ""}#${d.rank} today · best ${fmt(d.best)}` : `Your best today ${fmt(d.best)} · top 10 make the board`));
 }
-if (inApp) {
+if (inApp || TESTER) {
   const onHost = (e) => {
     if (!window.ReactNativeWebView && e.origin !== location.origin) return;
     let d = e.data;
