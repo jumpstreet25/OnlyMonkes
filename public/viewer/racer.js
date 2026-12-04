@@ -72,6 +72,16 @@ const medalRank = (m) => ({ g: 3, s: 2, b: 1 })[m] || 0;
 // Checkpoint splits of the best race on this track (the ± at each checkpoint).
 let splits = null; try { splits = JSON.parse(store.get(K.splits) || "null"); } catch { splits = null; }
 let soundOn = store.get("rc:sound") !== "0";
+// Batch 1 options (2026-12-03, ‖ menu, kept on this device): steering sensitivity (stick, tilt, arrows),
+// left-handed buttons, button size, camera distance, camera shake, vibration.
+const opt = {
+  sens: Math.max(0.5, Math.min(2, parseFloat(store.get("rc:sens") || "1") || 1)),
+  lefty: store.get("rc:lefty") === "1",
+  bsize: ["s", "m", "l"].includes(store.get("rc:bsize")) ? store.get("rc:bsize") : "m",
+  cam: ["normal", "near", "far", "low"].includes(store.get("rc:cam")) ? store.get("rc:cam") : "normal",
+  shake: store.get("rc:shake") !== "0",
+  vibe: store.get("rc:vibe") !== "0",
+};
 // Cup legs so far ({ week, legs: [{ course, ms, laps }] }), for this tab only.
 const cupState = () => { try { const c = JSON.parse(sessionStorage.getItem("rc:cup") || "null"); return c && c.week === CUP && Array.isArray(c.legs) ? c : { week: CUP, legs: [] }; } catch { return { week: CUP, legs: [] }; } };
 const saveCup = (c) => { try { sessionStorage.setItem("rc:cup", JSON.stringify(c)); } catch { /* private mode */ } };
@@ -157,9 +167,16 @@ if (TH.snow) {
   for (let i = 0; i < n; i++) { pos[i * 3] = (sr() - 0.5) * SB * 2; pos[i * 3 + 1] = sr() * 90; pos[i * 3 + 2] = (sr() - 0.5) * SB * 2; }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
   const flake = canvasTex(16, 16, (c, w, h) => { const gr = c.createRadialGradient(8, 8, 0, 8, 8, 8); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(1, "rgba(255,255,255,0)"); c.fillStyle = gr; c.fillRect(0, 0, w, h); }, false);
-  const pts = new THREE.Points(g, new THREE.PointsMaterial({ map: flake, size: 1.6, transparent: true, depthWrite: false, fog: true }));
+  const snowMat = new THREE.PointsMaterial({ map: flake, size: 1.6, transparent: true, depthWrite: false, fog: true });
+  // Flakes right in front of the lens were drawn screen-sized (white smudges): fade them out up close.
+  snowMat.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader.replace("void main() {", "varying float vCamD;\nvoid main() {").replace("#include <project_vertex>", "#include <project_vertex>\nvCamD = -mvPosition.z;");
+    sh.fragmentShader = sh.fragmentShader.replace("void main() {", "varying float vCamD;\nvoid main() {").replace("#include <fog_fragment>", "gl_FragColor.a *= smoothstep(5.0, 16.0, vCamD);\n#include <fog_fragment>");
+  };
+  const pts = new THREE.Points(g, snowMat);
   pts.frustumCulled = false; scene.add(pts);
   snowFx = (dt) => {
+    snowMat.opacity = 1 - tunK; // no snow inside the tunnel (flakes fell through its roof)
     const a = g.attributes.position.array, cx = camera.position.x, cz = camera.position.z;
     for (let i = 0; i < n; i++) {
       const k = i * 3;
@@ -215,6 +232,8 @@ const coarse = []; for (let i = 0; i < T.N; i += 4) coarse.push(T.pts[i]);
 function trackDist(x, z) { let m = Infinity; for (const p of coarse) { const d = (p[0] - x) ** 2 + (p[1] - z) ** 2; if (d < m) m = d; } return Math.sqrt(m); }
 const tun = T.tunnel ? Array.from({ length: T.tunnel.len + 1 }, (_, k) => (T.tunnel.a + k) % T.N) : [];
 const tunTop = (i) => T.y[i] + TUNNEL_H + 5;
+// Bounding box of the tunnel points: farther than the mountain's reach from it, the search below can't change the height.
+const tunBox = tun.length ? tun.reduce((b, i) => { const p = T.pts[i]; return [Math.min(b[0], p[0]), Math.max(b[1], p[0]), Math.min(b[2], p[1]), Math.max(b[3], p[1])]; }, [Infinity, -Infinity, Infinity, -Infinity]) : null;
 let river = null;
 if (T.river) {
   let lo = Infinity;
@@ -228,7 +247,8 @@ function farHeight(x, z, dTrack) {
   const ridge = Math.abs(Math.sin(x * 0.0072 + GR.seed0) * Math.cos(z * 0.0064 - GR.seed0)) + 0.35 * Math.abs(Math.sin(x * 0.021 + z * 0.017));
   const m = MOUNT * smoothstep(170, 540, dTrack) * (0.3 + 0.7 * Math.min(1, ridge));
   h += Math.max(0, m);
-  if (tun.length) {
+  const reach = tun.length ? T.tunnel.len * 2 + 260 : 0;
+  if (tun.length && Math.hypot(Math.max(tunBox[0] - x, 0, x - tunBox[1]), Math.max(tunBox[2] - z, 0, z - tunBox[3])) < reach) {
     let dt = Infinity; for (let k = 0; k < tun.length; k += 2) { const p = T.pts[tun[k]]; dt = Math.min(dt, Math.hypot(p[0] - x, p[1] - z)); }
     const top = tunTop(tun[tun.length >> 1]) + 48; // RV 6: a real mountain over the (longer) tunnel
     h = Math.max(h, top * (1 - smoothstep(T.tunnel.len * 2 + 40, T.tunnel.len * 2 + 260, dt)) + h * smoothstep(T.tunnel.len * 2 + 40, T.tunnel.len * 2 + 260, dt));
@@ -1167,7 +1187,11 @@ const sfx = {
   },
   land: (k) => { tone(90, 40, 0.16 + k * 0.1, "triangle", 0.1 + k * 0.06); },
 };
-const buzz = (ms) => { try { navigator.vibrate?.(ms); } catch { /* not allowed */ } };
+const buzz = (ms) => {
+  if (!opt.vibe) return;
+  try { navigator.vibrate?.(ms); } catch { /* not allowed */ }
+  try { gamepad()?.vibrationActuator?.playEffect?.("dual-rumble", { duration: Math.min(250, ms * 2), strongMagnitude: Math.min(1, ms / 60), weakMagnitude: Math.min(1, ms / 25) })?.catch?.(() => {}); } catch { /* no rumble */ }
+};
 
 // ── HUD ──
 const $ = (id) => document.getElementById(id);
@@ -1188,11 +1212,13 @@ function post(m) {
 }
 const card = $("card"), menu = $("menu");
 const HOW = {
+  arrows: "<b>◀ ▶</b> under your left thumb to steer.<br>Right thumb: hold <b>DRIFT</b> in a turn, let go to <b>boost</b> · <b>BRAKE</b> above it.<br>Controls can be changed in the ‖ menu",
   pads: "Left thumb: slide to <b>steer</b>.<br>Right thumb: hold <b>DRIFT</b> in a turn, let go to <b>boost</b> · <b>BRAKE</b> above it.<br>Controls can be changed in the ‖ menu",
   tilt: "<b>Tilt</b> the phone to steer.<br>Hold <b>DRIFT</b> in a turn, let go to <b>boost</b> · <b>BRAKE</b> above it.<br>Hold the phone how you'll race when the countdown starts",
   swipe: "Drag left / right anywhere to steer.<br>Drag far to <b>drift</b> · let go of a drift for a <b>boost</b>.<br>Two fingers = brake · ⚡ pads boost",
 };
 const HINT = {
+  arrows: "◀ ▶ to steer · hold DRIFT in a turn, let go to boost · tap DRIFT right before GO for a start boost",
   pads: "Slide left thumb to steer · hold DRIFT in a turn, let go to boost · tap DRIFT right before GO for a start boost",
   tilt: "Tilt to steer · hold DRIFT in a turn, let go to boost · tap DRIFT right before GO for a start boost",
   swipe: "Drag left / right to steer · drag far to drift · hold a drift longer for a bigger boost · tap right before GO for a start boost",
@@ -1209,19 +1235,27 @@ function showCard(html, onAct) {
 //         stick follows the thumb past full lock); right side = DRIFT and BRAKE buttons.
 //   tilt  tilt the phone to steer (zeroed at the countdown); same DRIFT/BRAKE buttons.
 //   swipe the old scheme: drag anywhere, drag far = drift, two fingers = brake.
+//   arrows (2026-12-03) ◀ ▶ buttons under the left thumb (steering eases in, so a tap is a small
+//         correction); same DRIFT/BRAKE buttons. Left-handed mirrors all of it (‖ menu).
 // Before this, steering hard always started a drift and the brake was an invisible second finger.
 const input = { steer: 0, gas: 1, brake: 0, drift: false };
 const keys = new Set();
 const touches = new Map(); let steerId = null, steerX0 = 0;
-const wheel = $("wheel"), pads = $("pads"), driftBtn = $("drift"), brakeBtn = $("brake");
+const wheel = $("wheel"), pads = $("pads"), arrows = $("arrows"), driftBtn = $("drift"), brakeBtn = $("brake");
 let hornAt = 0;
 function honk() { const id = worn("horn"); if (!id || performance.now() - hornAt < 700) return; hornAt = performance.now(); audio(); sfx.horn(id); }
 $("horn").addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); honk(); });
 const STEER_SPAN = () => Math.min(innerWidth, 520) * 0.2;
-const CTRLS = ["pads", "tilt", "swipe"];
+const CTRLS = ["pads", "arrows", "tilt", "swipe"];
 let ctrl = CTRLS.includes(store.get("rc:ctrl")) ? store.get("rc:ctrl") : "pads";
 setHint();
-const held = { drift: new Set(), brake: new Set() };
+const held = { drift: new Set(), brake: new Set(), left: new Set(), right: new Set() };
+let arrowSteer = 0;
+function applyLayout() {
+  document.body.classList.toggle("lefty", opt.lefty);
+  document.body.style.setProperty("--bs", String({ s: 0.82, m: 1, l: 1.2 }[opt.bsize]));
+}
+applyLayout();
 const DEAD = 0.08, curve = (d) => { const a = Math.abs(d); return a < DEAD ? 0 : Math.sign(d) * Math.min(1, ((a - DEAD) / (1 - DEAD)) ** 1.25); };
 let tiltG = null, tilt0 = 0;
 addEventListener("deviceorientation", (e) => {
@@ -1231,17 +1265,25 @@ addEventListener("deviceorientation", (e) => {
   tiltG = ang === 90 ? e.beta : ang === 270 || ang === -90 ? -e.beta : e.gamma;
 });
 const zeroTilt = () => { tilt0 = tiltG ?? 0; };
-function showPads() { pads.hidden = !(isTouch && ctrl !== "swipe" && (state === "race" || state === "count")); }
+function showPads() {
+  const on = isTouch && (state === "race" || state === "count");
+  pads.hidden = !(on && ctrl !== "swipe"); arrows.hidden = !(on && ctrl === "arrows");
+  document.body.classList.toggle("arrowson", !arrows.hidden);
+}
 function setStick(dx) { wheel.firstElementChild.style.transform = `translateX(${Math.max(-1, Math.min(1, dx)) * 26}px)`; }
-for (const [btn, set] of [[driftBtn, held.drift], [brakeBtn, held.brake]]) {
-  btn.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); audio(); notePress(); set.add(e.pointerId); btn.classList.add("on"); btn.setPointerCapture?.(e.pointerId); if (set === held.brake) buzz(5); });
+for (const [btn, set] of [[driftBtn, held.drift], [brakeBtn, held.brake], [$("left"), held.left], [$("right"), held.right]]) {
+  btn.addEventListener("pointerdown", (e) => { e.stopPropagation(); e.preventDefault(); audio(); notePress(); set.add(e.pointerId); btn.classList.add("on"); try { btn.setPointerCapture?.(e.pointerId); } catch { /* pointer already gone */ } if (set === held.brake) buzz(5); });
   const up = (e) => { set.delete(e.pointerId); if (!set.size) btn.classList.remove("on"); };
   btn.addEventListener("pointerup", up); btn.addEventListener("pointercancel", up); btn.addEventListener("lostpointercapture", up);
 }
 view.addEventListener("pointerdown", (e) => {
   audio(); notePress();
   touches.set(e.pointerId, e);
-  const steerZone = ctrl === "swipe" || (ctrl === "pads" && e.clientX < innerWidth * 0.62);
+  // The stick lives on the side away from the buttons (left normally, right when left-handed).
+  const stickSide = opt.lefty ? e.clientX > innerWidth * 0.38 : e.clientX < innerWidth * 0.62;
+  const steerZone = ctrl === "swipe" || (ctrl === "pads" && stickSide);
+  // Tilt: a tap on the open screen makes the current angle straight ahead.
+  if (ctrl === "tilt" && (state === "race" || state === "count") && touches.size === 1) { zeroTilt(); toast("TILT CENTRED"); }
   if (steerId === null && steerZone) { steerId = e.pointerId; steerX0 = e.clientX; wheel.style.display = "block"; wheel.style.left = `${e.clientX}px`; wheel.style.top = `${e.clientY}px`; setStick(0); }
   view.setPointerCapture?.(e.pointerId);
 });
@@ -1280,6 +1322,7 @@ function pollPadButtons() {
   else if (down(9) && state !== "title") menu.hidden ? openMenu() : resume();
   padPrev = now;
 }
+const DRIFT_COMMIT = 0.42;
 function readInput() {
   let steer = 0, brake = 0, drift = false;
   const st = touches.get(steerId);
@@ -1287,8 +1330,14 @@ function readInput() {
     if (st) { const dx = (st.clientX - steerX0) / STEER_SPAN(); steer = Math.max(-1, Math.min(1, dx)); drift = Math.abs(dx) > 0.82; }
     if (touches.size >= 2) brake = 1;
   } else {
-    if (ctrl === "pads" && st) steer = curve((st.clientX - steerX0) / STEER_SPAN());
-    if (ctrl === "tilt" && tiltG != null) steer = curve((tiltG - tilt0) / 24);
+    if (ctrl === "pads" && st) steer = curve((st.clientX - steerX0) / STEER_SPAN() * opt.sens);
+    if (ctrl === "tilt" && tiltG != null) steer = curve((tiltG - tilt0) / 24 * opt.sens);
+    if (ctrl === "arrows") {
+      const want = (held.right.size ? 1 : 0) - (held.left.size ? 1 : 0);
+      // Eases toward full lock (about 0.2 s at 1×; quicker with more sensitivity), back to straight a bit faster.
+      arrowSteer += (want - arrowSteer) * Math.min(1, DT * (want ? 6 : 10) * opt.sens);
+      steer = Math.abs(arrowSteer) < 0.01 ? 0 : arrowSteer;
+    }
     if (held.drift.size) drift = true;
     if (held.brake.size) brake = 1;
   }
@@ -1305,6 +1354,9 @@ function readInput() {
     if (PAD_BRAKE.some((i) => btn(pad, i))) brake = 1;
     if (PAD_DRIFT.some((i) => btn(pad, i))) drift = true;
   }
+  // DRIFT only starts past about a third of full lock (racer-sim.js), so a press in a gentle bend did
+  // nothing. Holding DRIFT while steering at all now commits to that much lock in the same direction.
+  if (drift && ctrl !== "swipe" && Math.abs(steer) > 0.06 && Math.abs(steer) < DRIFT_COMMIT) steer = Math.sign(steer) * DRIFT_COMMIT;
   input.steer = Math.max(-1, Math.min(1, steer)); input.brake = brake; input.drift = drift; input.gas = brake ? 0 : 1;
   return input;
 }
@@ -1321,7 +1373,10 @@ const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 // the camera turns on its own eased heading (half way toward where the kart is travelling, so a drift
 // doesn't swing it), sits further back and higher in portrait (the kart filled half the screen and hid
 // the road ahead), and no longer shakes all the time near top speed — only wall hits and a boost kick.
-let lastCamT = 0, camYaw = null;
+let lastCamT = 0, camYaw = null, tunK = 0;
+// Camera choices (‖ menu): distance back, height, and where it looks, as factors on the normal camera.
+const CAM = { normal: [1, 1, 1], near: [0.78, 0.85, 1], far: [1.22, 1.15, 1.06], low: [0.9, 0.6, 0.86] };
+const CAM_NAME = { normal: "Normal", near: "Near", far: "Far", low: "Low" };
 function placeCamera(snap) {
   if (window.__rcFreeCam) return; // ?debug test shots aim the camera themselves
   const now = performance.now(), dt = Math.min(0.05, (now - (lastCamT || now)) / 1000); lastCamT = now;
@@ -1330,14 +1385,17 @@ function placeCamera(snap) {
   else camYaw += Math.atan2(Math.sin(travel - camYaw), Math.cos(travel - camYaw)) * (1 - Math.exp(-dt * 6));
   const a = camYaw, fx = Math.cos(a), fz = Math.sin(a), spd = speedOf(run), kv = Math.min(1.3, spd / V_MAX);
   const portrait = innerHeight > innerWidth;
-  const back = (portrait ? 21 : 14) + kv * 2, up = portrait ? 11 : 7.5;
+  // In a tunnel the high portrait camera saw mostly ceiling: drop lower and closer while inside.
+  tunK += ((run && inTunnel(T, run.idx, 2) ? 1 : 0) - tunK) * (snap ? 1 : 1 - Math.exp(-dt * 3));
+  const [cb, cu] = CAM[opt.cam];
+  const back = ((portrait ? 21 : 14) + kv * 2) * cb * (1 - 0.18 * tunK), up = (portrait ? 11 : 7.5) * cu * (1 - (portrait ? 0.45 : 0.3) * tunK);
   const want = new THREE.Vector3(run.x - fx * back, carY + up, run.z - fz * back);
-  const look = new THREE.Vector3(run.x + fx * (portrait ? 30 : 24), (carY + T.y[(run.idx + 8) % T.N]) / 2 + 1, run.z + fz * (portrait ? 30 : 24));
+  const look = new THREE.Vector3(run.x + fx * (portrait ? 30 : 24), (carY + T.y[(run.idx + 8) % T.N]) / 2 + 1 - (1 - CAM[opt.cam][2]) * up, run.z + fz * (portrait ? 30 : 24));
   if (snap) { camPos.copy(want); camLook.copy(look); }
   else { camPos.lerp(want, 1 - Math.exp(-dt * 7)); camLook.lerp(look, 1 - Math.exp(-dt * 12)); }
   camera.position.copy(camPos);
   const shake = wallFx + (run.boost > 0 ? 0.05 : 0);
-  if (shake > 0 && state === "race") camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6, (Math.random() - 0.5) * shake));
+  if (opt.shake && shake > 0 && state === "race") camera.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6, (Math.random() - 0.5) * shake));
   camera.lookAt(camLook);
   // Portrait screens are narrow: a wider vertical view keeps the road and corners in sight.
   const fov = (portrait ? 78 : 60) + kv * 12 + (run.boost > 0 ? 9 : 0);
@@ -1675,11 +1733,32 @@ if (inApp) {
   addEventListener("message", onHost); document.addEventListener("message", onHost);
 }
 
-function openMenu() { if (state === "title") return; paused = true; touches.clear(); held.drift.clear(); held.brake.clear(); driftBtn.classList.remove("on"); brakeBtn.classList.remove("on"); steerId = null; wheel.style.display = "none"; renderMenu(); menu.hidden = false; }
-function resume() { menu.hidden = true; paused = false; lastT = performance.now(); }
-const CTRL_NAME = { pads: "Buttons", tilt: "Tilt", swipe: "Swipe (old)" };
-function renderMenu() { $("restart").textContent = CUP ? "Restart cup" : "Restart race"; $("sound").textContent = `Sound: ${soundOn ? "on" : "off"}`; $("ctrlbtn").textContent = `Controls: ${CTRL_NAME[ctrl]}`; $("rivalsbtn").textContent = `Rival karts: ${rivalsOn ? "on" : "off"}`; $("ctrlbtn").hidden = !isTouch; }
+// The ‖ menu also opens on the title (settings before a race); Resume reads "Back" there.
+function openMenu() { paused = true; touches.clear(); held.drift.clear(); held.brake.clear(); driftBtn.classList.remove("on"); brakeBtn.classList.remove("on"); steerId = null; wheel.style.display = "none"; renderMenu(); menu.hidden = false; }
+function resume() { menu.hidden = true; paused = false; lastT = performance.now(); showPads(); }
+const CTRL_NAME = { pads: "Stick", arrows: "Arrows ◀ ▶", tilt: "Tilt", swipe: "Swipe (old)" };
+function renderMenu() {
+  const onTitle = state === "title";
+  $("menuh").textContent = onTitle ? "SETTINGS" : "PAUSED";
+  $("resume").textContent = onTitle ? "Back" : "Resume"; $("restart").hidden = onTitle;
+  $("restart").textContent = CUP ? "Restart cup" : "Restart race"; $("sound").textContent = `Sound: ${soundOn ? "on" : "off"}`;
+  $("ctrlbtn").textContent = `Controls: ${CTRL_NAME[ctrl]}`; $("rivalsbtn").textContent = `Rival karts: ${rivalsOn ? "on" : "off"}`;
+  $("ctrlbtn").hidden = !isTouch;
+  $("sensrow").hidden = !isTouch || ctrl === "swipe"; $("sens").value = String(opt.sens); $("sensv").textContent = `${opt.sens.toFixed(1)}×`;
+  $("recentre").hidden = !isTouch || ctrl !== "tilt";
+  $("leftybtn").hidden = !isTouch || ctrl === "swipe"; $("leftybtn").textContent = `Buttons: ${opt.lefty ? "left hand" : "right hand"}`;
+  $("bsizebtn").hidden = !isTouch || ctrl === "swipe"; $("bsizebtn").textContent = `Button size: ${opt.bsize.toUpperCase()}`;
+  $("vibebtn").textContent = `Vibration: ${opt.vibe ? "on" : "off"}`;
+  $("cambtn").textContent = `Camera: ${CAM_NAME[opt.cam]}`; $("shakebtn").textContent = `Camera shake: ${opt.shake ? "on" : "off"}`;
+}
 $("ctrlbtn").addEventListener("click", () => { ctrl = CTRLS[(CTRLS.indexOf(ctrl) + 1) % CTRLS.length]; store.set("rc:ctrl", ctrl); zeroTilt(); renderMenu(); setHint(); });
+$("sens").addEventListener("input", () => { opt.sens = Math.max(0.5, Math.min(2, parseFloat($("sens").value) || 1)); store.set("rc:sens", String(opt.sens)); $("sensv").textContent = `${opt.sens.toFixed(1)}×`; });
+$("recentre").addEventListener("click", () => { zeroTilt(); toast("TILT CENTRED"); });
+$("leftybtn").addEventListener("click", () => { opt.lefty = !opt.lefty; store.set("rc:lefty", opt.lefty ? "1" : "0"); applyLayout(); renderMenu(); });
+$("bsizebtn").addEventListener("click", () => { opt.bsize = { s: "m", m: "l", l: "s" }[opt.bsize]; store.set("rc:bsize", opt.bsize); applyLayout(); renderMenu(); });
+$("vibebtn").addEventListener("click", () => { opt.vibe = !opt.vibe; store.set("rc:vibe", opt.vibe ? "1" : "0"); renderMenu(); buzz(20); });
+$("cambtn").addEventListener("click", () => { const ks = Object.keys(CAM); opt.cam = ks[(ks.indexOf(opt.cam) + 1) % ks.length]; store.set("rc:cam", opt.cam); renderMenu(); });
+$("shakebtn").addEventListener("click", () => { opt.shake = !opt.shake; store.set("rc:shake", opt.shake ? "1" : "0"); renderMenu(); });
 $("pause").addEventListener("click", openMenu);
 landscapeButton($("landbtn"), "racer");
 $("resume").addEventListener("click", resume);
@@ -1725,6 +1804,7 @@ function handle(events) {
 }
 
 const perf = perfMeter("racer", () => (HIGH ? "high" : "low"));
+let kerbAt = 0;
 function frame(now) {
   perf.frame(now, state === "race" && !paused);
   pollPadButtons();
@@ -1745,6 +1825,11 @@ function frame(now) {
       }
     }
     updateHud();
+    // Kerb rumble: a light buzz every ~0.1 s while a wheel is on the red-and-white kerb at speed.
+    if (state === "race" && !run.air && speedOf(run) > 30) {
+      const sd = Math.abs(sideOf(T, run.idx, run.x, run.z));
+      if (sd > ROAD_W / 2 - 1.2 && sd < ROAD_W / 2 + 2.4 && now - kerbAt > 110) { kerbAt = now; buzz(6); }
+    }
   }
   // RV 6: draw the kart between the last two physics steps (120 Hz sim, 60/90/120 Hz screens judder otherwise)
   let real = null;
@@ -1884,10 +1969,20 @@ function setLow() {
 }
 
 // ── Start ──
+// Shaders compile in the background before the first frame (compileAsync uses the GPU driver's
+// parallel compile where there is one) — the first render used to freeze the page ~0.5 s. Hidden
+// pieces (drift smoke, sparks, flames, kit parts) are shown for the compile so their first
+// appearance mid-race doesn't stall a frame either.
 newRace();
 $("loading").remove();
 title();
-requestAnimationFrame(frame);
+async function warmShaders() {
+  const hidden = [];
+  scene.traverse((o) => { if (!o.visible) { hidden.push(o); o.visible = true; } });
+  try { if (renderer.compileAsync) await renderer.compileAsync(scene, camera); else renderer.compile(scene, camera); } catch { /* the first frame compiles instead */ }
+  for (const o of hidden) o.visible = false;
+}
+warmShaders().finally(() => requestAnimationFrame(frame));
 // Par for the medals, once the title is up (about 0.1 s of CPU; cached per track after that).
 if (!par) setTimeout(() => { computePar(); const el = document.getElementById("medaltargets"); if (el) el.innerHTML = medalLine(); }, 500);
 if (AUTO) setTimeout(() => card.querySelector("button.go")?.click(), 600);
