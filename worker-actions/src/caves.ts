@@ -34,6 +34,9 @@
  *                      caves:earned:<id> / caves:paid:<id>  running totals; only submit writes
  *                      earned and only collect writes paid, so the two never overwrite each other
  *                      caves:rp:<week>:c<cave>:<id>  the replay of each holder's best (2026-11-23)
+ *                      Tester book (2026-12-03, testers.ts): caves:twk:… caves:ttop:… caves:trp:… — the
+ *                      same shapes for tester-key seats ({ kind: "tester" } proof), all-time only, no
+ *                      bananas; GET /board and /replay take ?board=testers.
  *
  * Replays (2026-11-23): the game runs in fixed 60 Hz ticks and records its inputs, so a run is
  * its replay (caves.js startReplay). A clear sends its replay; the holder's best keeps it and the
@@ -46,6 +49,7 @@ import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
+import { testerFromProof, type Tester } from "./testers";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
 export const CAVES_VERSION = 11;
@@ -104,10 +108,11 @@ async function readMax(kv: KVNamespace, holder: string): Promise<{ max: number; 
   return { max: prog.l === 2 ? prog.max : Math.min(prog.max, 4), stored: prog.l === 2 };
 }
 
-async function recordClear(kv: KVNamespace, holder: string, cave: number, now: number): Promise<{ max: number; bananas: number; today: number }> {
+async function recordClear(kv: KVNamespace, holder: string, cave: number, now: number, tester = false): Promise<{ max: number; bananas: number; today: number }> {
   const prog = await readMax(kv, holder);
   const max = Math.max(prog.max, cave);
   if (max !== prog.max || !prog.stored) await kv.put(`caves:prog:${holder}`, JSON.stringify({ max, l: 2 }));
+  if (tester) return { max, bananas: 0, today: 0 }; // testers save progress, never earn bananas
   const dayKey = `caves:day:${holder}:${utcDay(now)}`;
   const day = (JSON.parse((await kv.get(dayKey)) ?? "null") as { caves: number[]; total: number } | null) ?? { caves: [], total: 0 };
   if (day.caves.includes(cave)) return { max, bananas: 0, today: day.total };
@@ -121,7 +126,7 @@ async function recordClear(kv: KVNamespace, holder: string, cave: number, now: n
 async function progress(env: Env, body: any, now = Date.now()): Promise<Response> {
   const id = await who(env, body?.proof, "progress");
   if ("error" in id) return json({ error: id.error }, id.status);
-  const holder = await idFor(id.wallet), kv = env.COMMUNITY_DATA;
+  const holder = await holderId(id), kv = env.COMMUNITY_DATA;
   const { max } = await readMax(kv, holder);
   const day = JSON.parse((await kv.get(`caves:day:${holder}:${utcDay(now)}`)) ?? "null") as { total: number } | null;
   return json({ max, today: day?.total ?? 0, cap: DAILY_BANANAS });
@@ -130,7 +135,8 @@ async function progress(env: Env, body: any, now = Date.now()): Promise<Response
 async function collect(env: Env, body: any, now = Date.now()): Promise<Response> {
   const id = await who(env, body?.proof, "collect");
   if ("error" in id) return json({ error: id.error }, id.status);
-  const holder = await idFor(id.wallet), kv = env.COMMUNITY_DATA;
+  if ("tester" in id) return json({ bananas: 0 });
+  const holder = await holderId(id), kv = env.COMMUNITY_DATA;
   const lastKey = `caves:collect:${holder}`;
   if (now - ((await num(kv, lastKey)) || 0) < 10_000) return json({ bananas: 0 });
   await kv.put(lastKey, String(now), { expirationTtl: 60 });
@@ -158,6 +164,8 @@ export function isoWeek(ms: number): string {
 const enc = new TextEncoder();
 const idFor = async (wallet: string) => (await sha256Hex(enc.encode(`om-caves:${wallet}`))).slice(0, 40);
 const walletHash = async (wallet: string) => sha256Hex(enc.encode(wallet));
+type Who = { wallet: string } | Tester;
+const holderId = async (id: Who) => ("tester" in id ? id.tester : idFor(id.wallet));
 
 /** Server-side checks on a submitted run. Returns the reason it's refused, or null. */
 export function runProblem(r: { v?: unknown; cave?: unknown; timeMs?: unknown; kills?: unknown }): string | null {
@@ -184,7 +192,8 @@ export function replayFor(r: { v?: unknown; cave?: unknown; timeMs?: unknown; re
   return r.replay;
 }
 
-async function who(env: Env, proof: any, action: string): Promise<{ wallet: string } | { error: string; status: number }> {
+async function who(env: Env, proof: any, action: string): Promise<Who | { error: string; status: number }> {
+  if (proof?.kind === "tester") return testerFromProof(env, proof);
   if (proof?.kind === "holder") {
     const c = await holderClaimsFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
     if (!c) return { error: "sign in again", status: 401 };
@@ -208,12 +217,15 @@ type TopRow = Entry & { id: string };
 const EDITION: Record<number, string> = { 2: "v3", 3: "v4", 4: "v5", 5: "v11" };
 const SLOT: Record<number, string> = { 10: "c5v6" };
 const caveSlot = (cave: number) => SLOT[cave] ?? `c${cave}${EDITION[cave] ?? ""}`;
-const topKey = (week: string, cave: number) => `caves:top:${week}:${caveSlot(cave)}`;
+/** Board book: "" holders, "t" tester-key seats (testers.ts) — separate keys, never mixed. */
+type Book = "" | "t";
+const topKey = (week: string, cave: number, book: Book = "") => `caves:${book}top:${week}:${caveSlot(cave)}`;
+const entryKey = (week: string, cave: number, holder: string, book: Book = "") => `caves:${book}wk:${week}:${caveSlot(cave)}:${holder}`;
 const shown = (r: Entry) => ({ name: r.name || (r.n ? `Monke #${r.n}` : "A Saga Monke holder"), n: r.n, t: r.t, ...(r.rp ? { rp: true as const } : {}) });
-const replayKey = (week: string, cave: number, holder: string) => `caves:rp:${week}:${caveSlot(cave)}:${holder}`;
+const replayKey = (week: string, cave: number, holder: string, book: Book = "") => `caves:${book}rp:${week}:${caveSlot(cave)}:${holder}`;
 
-async function readTop(env: Env, week: string, cave: number): Promise<TopRow[]> {
-  try { return JSON.parse((await env.COMMUNITY_DATA.get(topKey(week, cave))) ?? "[]") as TopRow[]; } catch { return []; }
+async function readTop(env: Env, week: string, cave: number, book: Book = ""): Promise<TopRow[]> {
+  try { return JSON.parse((await env.COMMUNITY_DATA.get(topKey(week, cave, book))) ?? "[]") as TopRow[]; } catch { return []; }
 }
 
 /** The all-time board's period key (stored in place of an ISO week; never expires). */
@@ -247,7 +259,7 @@ async function ensureAllTime(env: Env, cave: number, now = Date.now()): Promise<
     }
     const row: TopRow = { ...r, ...(rp ? { rp } : {}) };
     if (!rp) delete row.rp;
-    await kv.put(`caves:wk:${ALL_TIME}:${caveSlot(cave)}:${r.id}`, JSON.stringify({ t: row.t, n: row.n, name: row.name, at: row.at, ...(row.rp ? { rp: true } : {}) }));
+    await kv.put(entryKey(ALL_TIME, cave, r.id), JSON.stringify({ t: row.t, n: row.n, name: row.name, at: row.at, ...(row.rp ? { rp: true } : {}) }));
     top.push(row);
   }
   await kv.put(topKey(ALL_TIME, cave), JSON.stringify(top));
@@ -260,45 +272,48 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   if (bad) return json({ error: bad }, 400);
   const id = await who(env, body?.proof, `run:${body.cave}:${body.timeMs}`);
   if ("error" in id) return json({ error: id.error }, id.status);
+  const tester = "tester" in id, book: Book = tester ? "t" : "";
   if (mode !== "on") {
     const testers = (env.CAVES_TESTERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
-    if (mode !== "testers" || !testers.includes(await walletHash(id.wallet))) return json({ error: "not released" }, 404);
+    if (mode !== "testers" || tester || !testers.includes(await walletHash(id.wallet))) return json({ error: "not released" }, 404);
   }
-  const holder = await idFor(id.wallet);
+  const holder = await holderId(id);
   const kv = env.COMMUNITY_DATA;
   const lastKey = `caves:last:${holder}`;
   const last = parseInt((await kv.get(lastKey)) ?? "0", 10) || 0;
   if (now - last < 10_000) return json({ error: "slow down" }, 429);
   await kv.put(lastKey, String(now), { expirationTtl: 60 });
 
-  const cleared = await recordClear(kv, holder, body.cave as number, now);
+  const cleared = await recordClear(kv, holder, body.cave as number, now, tester);
   const week = ALL_TIME;
   const cave = body.cave as number;
-  let top = await ensureAllTime(env, cave, now);
-  const key = `caves:wk:${week}:${caveSlot(cave)}:${holder}`;
+  let top = tester ? await readTop(env, week, cave, book) : await ensureAllTime(env, cave, now);
+  const key = entryKey(week, cave, holder, book);
   const stored = JSON.parse((await kv.get(key)) ?? "null") as Entry | null;
   const prev = stored ?? top.find((r) => r.id === holder) ?? null;
-  const n = monkeImageForNumber(Number(body.n)) ? Number(body.n) : null;
+  // A tester's look and name are the seat's (testers.ts), not what the page sends.
+  const n = tester ? (id as Tester).n : monkeImageForNumber(Number(body.n)) ? Number(body.n) : null;
   const t = Math.round(body.timeMs);
   const reply = (best: number, improved: boolean) => {
     const at = top.findIndex((r) => r.id === holder);
-    return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, bananas: cleared.bananas, today: cleared.today, cap: DAILY_BANANAS });
+    const pay = tester ? { tester: true } : { bananas: cleared.bananas, today: cleared.today, cap: DAILY_BANANAS };
+    return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, ...pay });
   };
   if (prev && prev.t <= t) return reply(prev.t, false);
   const replay = replayFor(body);
-  const entry: Entry = { t, n, name: cleanName(body.name), at: now, ...(replay ? { rp: true as const } : {}) };
+  const entry: Entry = { t, n, name: tester ? (id as Tester).name : cleanName(body.name), at: now, ...(replay ? { rp: true as const } : {}) };
   // All-time: no expiry. The replay goes first so a board row never points at a missing one.
-  if (replay) await kv.put(replayKey(week, cave, holder), replay);
+  if (replay) await kv.put(replayKey(week, cave, holder, book), replay);
   await kv.put(key, JSON.stringify(entry));
   // Two holders improving in the same instant can drop one from the top list until their next run.
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
-  await kv.put(topKey(week, cave), JSON.stringify(top));
+  await kv.put(topKey(week, cave, book), JSON.stringify(top));
   return reply(t, true);
 }
 
-export async function board(env: Env, week: string = ALL_TIME): Promise<Record<number, ReturnType<typeof shown>[]>> {
+export async function board(env: Env, week: string = ALL_TIME, book: Book = ""): Promise<Record<number, ReturnType<typeof shown>[]>> {
   const out: Record<number, ReturnType<typeof shown>[]> = {};
-  for (const cave of Object.keys(MIN_MS).map(Number)) out[cave] = (week === ALL_TIME ? await ensureAllTime(env, cave) : await readTop(env, week, cave)).map(shown);
+  for (const cave of Object.keys(MIN_MS).map(Number)) out[cave] = (book ? await readTop(env, ALL_TIME, cave, book) : week === ALL_TIME ? await ensureAllTime(env, cave) : await readTop(env, week, cave)).map(shown);
   return out;
 }
 
@@ -316,9 +331,10 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
   if (path === "/api/caves/board" && request.method === "GET") {
     // Testers see the board in their run replies; the public board waits for "on".
     if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
-    const q = new URL(request.url).searchParams.get("week") ?? "";
-    const week = PERIOD_RE.test(q) ? q : ALL_TIME; // default: all-time (old weeks stay readable while stored)
-    return new Response(JSON.stringify({ week, caves: await board(env, week) }), {
+    const sp = new URL(request.url).searchParams, q = sp.get("week") ?? "";
+    const book: Book = sp.get("board") === "testers" ? "t" : "";
+    const week = book ? ALL_TIME : PERIOD_RE.test(q) ? q : ALL_TIME; // default: all-time (old weeks stay readable while stored)
+    return new Response(JSON.stringify({ week, ...(book ? { board: "testers" } : {}), caves: await board(env, week, book) }), {
       headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
     });
   }
@@ -326,9 +342,10 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
     if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
     const q = new URL(request.url).searchParams;
     const week = q.get("week") ?? "", cave = Number(q.get("cave")), rank = Number(q.get("rank") ?? "1");
+    const book: Book = q.get("board") === "testers" ? "t" : "";
     if (!PERIOD_RE.test(week) || !MIN_MS[cave] || !Number.isInteger(rank) || rank < 1 || rank > TOP) return json({ error: "bad request" }, 400);
-    const row = (await readTop(env, week, cave))[rank - 1];
-    const replay = row?.rp ? await env.COMMUNITY_DATA.get(replayKey(week, cave, row.id)) : null;
+    const row = (await readTop(env, week, cave, book))[rank - 1];
+    const replay = row?.rp ? await env.COMMUNITY_DATA.get(replayKey(week, cave, row.id, book)) : null;
     if (!replay) return json({ error: "no replay" }, 404);
     return new Response(replay, { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" } });
   }

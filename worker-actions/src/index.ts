@@ -107,6 +107,7 @@ import { handleReferral, isReferralPath } from "./referrals";
 import { handleLive, isLivePath } from "./liveEvent";
 import { handleCaves, isCavesPath } from "./caves";
 import { handleRacer, isRacerPath } from "./racer";
+import { handleTesters, isTestersPath } from "./testers";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
 import { handleTraders, isTradersPath } from "./traders";
 import { handleTrading, isTradingPath } from "./trading";
@@ -192,6 +193,8 @@ export interface Env {
   CAVES_TESTERS?: string;
   /** MonkeKart daily board, weekly cup + bananas (racer.ts): "off" (default) | "testers" | "on". */
   RACER_BOARD?: string;
+  /** Game tester keys (testers.ts): JSON [{ id, label, hash, exp, seats?, off? }], a secret. */
+  TESTER_KEYS?: string;
   /** Comma-separated sha256 hex of tester wallets (RACER_BOARD=testers). */
   RACER_TESTERS?: string;
   // MonkeGlobe/MonkeEvents public web repo backend — see community.ts.
@@ -3861,6 +3864,7 @@ export default {
     if (isReferralPath(path)) return handleReferral(path, request, env, ctx);
     if (isCavesPath(path)) return handleCaves(request, env, path);
     if (isRacerPath(path)) return handleRacer(request, env, path);
+    if (isTestersPath(path)) return handleTesters(request, env, path);
     if (isGamePerfPath(path)) return handleGamePerf(request, env, ctx, CORS_HEADERS);
     if (isTradersPath(path)) return handleTraders(request, env, CORS_HEADERS);
     if (isTradingPath(path)) return handleTrading(path, request, env, CORS_HEADERS);
