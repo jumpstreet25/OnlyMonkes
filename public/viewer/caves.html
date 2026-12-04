@@ -39,7 +39,9 @@
   #score { position: fixed; top: 44px; left: 8px; font-size: 11px; line-height: 15px; color: var(--muted); background: rgba(12,10,18,0.6); padding: 4px 7px; pointer-events: none; white-space: pre; }
   #score .me { color: var(--banana); }
   #feed { position: fixed; top: 44px; right: 8px; font-size: 11px; line-height: 15px; color: #fff; text-align: right; pointer-events: none; text-shadow: 0 1px 0 #000; }
-  #msg.card { top: 30%; min-width: 230px; max-width: calc(100vw - 48px); padding: 16px 18px 14px; background: rgba(12,10,18,0.88); border: 2px solid #3a3150; box-shadow: 0 0 0 2px #000, 0 8px 0 rgba(0,0,0,0.5); display: grid; gap: 8px; justify-items: center; }
+  /* fitCard() (caves.js) places a card between the corner buttons and the status bar; one taller
+     than that space scrolls inside itself (2026-12-04: on a short website pane the top was cut off). */
+  #msg.card { top: 30%; min-width: 230px; max-width: calc(100vw - 48px); box-sizing: border-box; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; padding: 16px 18px 14px; background: rgba(12,10,18,0.88); border: 2px solid #3a3150; box-shadow: 0 0 0 2px #000, 0 8px 0 rgba(0,0,0,0.5); display: grid; gap: 8px; justify-items: center; }
   #msg.card h1 { margin: 0; }
   #msg .big { font-size: 34px; font-weight: 700; color: #fff; letter-spacing: 1px; }
   #msg a { pointer-events: auto; color: var(--banana); font-weight: 700; }
@@ -55,6 +57,13 @@
   #msg .pick button:disabled { color: var(--muted); opacity: 0.6; cursor: default; }
   #msg .stats { display: grid; grid-template-columns: auto auto; gap: 2px 18px; color: var(--muted); }
   #msg .stats b { color: #fff; text-align: right; }
+  #msg .stats .bt { grid-column: 1 / -1; pointer-events: auto; font: inherit; color: var(--muted); background: none; border: 0; padding: 2px 4px; cursor: pointer; letter-spacing: 1px; }
+  #msg .stats.shut .r { display: none; }
+  @media (max-height: 620px) {
+    #msg.card { gap: 5px; padding: 10px 14px; }
+    #msg.card h1 { font-size: 22px; }
+    #msg .pick button { padding: 6px 8px; }
+  }
   #msg .weapon { display: flex; align-items: center; gap: 8px; font-size: 15px; color: #fff; }
   #msg .weapon i { width: 14px; height: 14px; border: 2px solid #000; box-shadow: 0 0 8px currentColor; }
   #msg .grade { display: flex; align-items: center; gap: 10px; }
@@ -70,7 +79,7 @@
   .landbtn[hidden] { display: none; }
   .landtip { position: fixed; left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 52px); transform: translateX(-50%); max-width: calc(100vw - 40px); padding: 8px 12px; background: rgba(0,0,0,0.78); color: #fff; font: 600 13px/1.35 ui-monospace, monospace; text-align: center; border-radius: 8px; z-index: 9; pointer-events: none; }
   .landtip[hidden] { display: none; }
-  #landbtn { right: calc(max(8px, env(safe-area-inset-right)) + 104px); }
+  #landbtn, #fsbtn { right: calc(max(8px, env(safe-area-inset-right)) + 104px); }
   /* A phone on its side (2026-12-03): cards centred and tighter so the title fits. */
   @media (max-height: 480px) { #msg, #msg.card { top: 46%; } #msg.card { max-height: calc(100vh - 12px); padding: 8px 14px; gap: 4px; overflow: hidden; } #msg h1 { font-size: 22px; } }
   #mapbtn { position: fixed; top: max(8px, env(safe-area-inset-top)); right: calc(max(8px, env(safe-area-inset-right)) + 48px); height: 40px; padding: 0 8px; border: 2px solid rgba(255,255,255,0.2); background: rgba(12,10,18,0.6); color: #fff; font: 700 12px/1 ui-monospace, monospace; z-index: 3; touch-action: none; }
@@ -116,6 +125,7 @@
 <button id="pause" aria-label="Pause">II</button>
 <button id="mapbtn" aria-label="Map">MAP</button>
 <button id="landbtn" class="landbtn" aria-label="Landscape" hidden>↻</button>
+<button id="fsbtn" class="landbtn" aria-label="Full screen" title="Full screen (F)" hidden>⛶</button>
 <div id="menu" hidden><div>
   <h1>PAUSED</h1>
   <button id="m-resume">Resume</button>

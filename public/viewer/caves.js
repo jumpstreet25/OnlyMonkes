@@ -450,7 +450,7 @@ const keys = new Set();
 const touch = { mx: 0, my: 0, turn: 0, fire: false };
 const isTouch = matchMedia("(pointer: coarse)").matches;
 if (!isTouch) document.body.classList.add("desktop");
-document.getElementById("help").textContent = isTouch ? "Left thumb anywhere: move · drag right side or FIRE: turn · hold FIRE to shoot · MAP" : "WASD move · mouse / ← → turn · click or space: fire · M map · click to lock the mouse · or use a controller";
+document.getElementById("help").textContent = isTouch ? "Left thumb anywhere: move · drag right side or FIRE: turn · hold FIRE to shoot · MAP" : "WASD move · mouse / ← → turn · click or space: fire · M map · F full screen · click to lock the mouse · or use a controller";
 addEventListener("keydown", (e) => { keys.add(e.code); if (e.code === "Space") e.preventDefault(); unlockAudio(); });
 addEventListener("keyup", (e) => keys.delete(e.code));
 view.addEventListener("click", () => { unlockAudio(); if (!isTouch && document.pointerLockElement !== view) view.requestPointerLock?.(); });
@@ -571,8 +571,9 @@ const settings = {
   // Sharp graphics (2026-12-03): draw at up to 2× and step down on a slow phone (hdWatch). Off = the classic picture.
   sharp: store.get("sharp") !== "0",
 };
-const HD_STEPS = [2, 1.5, 1];
-let hdIx = Math.min(2, Math.max(0, parseInt(store.get("hd") || "0", 10) || 0));
+// A computer gets a 3× step (960×600) for a big window or full screen (fit() caps a small one at 2×).
+const HD_STEPS = isTouch ? [2, 1.5, 1] : [3, 2, 1.5, 1], HD_KEY = isTouch ? "hd" : "hdD";
+let hdIx = Math.min(HD_STEPS.length - 1, Math.max(0, parseInt(store.get(HD_KEY) || "0", 10) || 0));
 SC = settings.sharp ? HD_STEPS[hdIx] : 1;
 function unlockAudio() { if (!audio) try { audio = new AudioContext(); } catch { /* no audio */ } }
 function blip(freq, dur, type = "square", vol = 0.08, slide = 0) {
@@ -678,7 +679,19 @@ Object.assign(fx, {
 });
 const say = (title, line = "") => { msg.className = ""; msg.innerHTML = title ? `<h1>${title}</h1><p>${line}</p>` : ""; };
 // A framed card for the title and cave-clear screens (our own strings only, never user text).
-const card = (title, lines) => { msg.className = "card"; msg.innerHTML = `<h1>${title}</h1>${lines.join("")}`; };
+const card = (title, lines) => { msg.className = "card"; msg.innerHTML = `<h1>${title}</h1>${lines.join("")}`; fitCard(); };
+// A card sits between the corner buttons and the status bar, centred there when it fits and
+// scrolling inside itself when it doesn't (a short website pane used to cut its top off, cave 1 and all).
+function fitCard() {
+  if (msg.className !== "card") { msg.style.top = msg.style.maxHeight = msg.style.transform = msg.style.pointerEvents = ""; return; }
+  const top = 56, bottom = Math.max(top + 120, document.getElementById("hud").getBoundingClientRect().top - 8);
+  msg.style.maxHeight = `${bottom - top}px`; msg.style.transform = "translateX(-50%)";
+  const h = msg.offsetHeight, mid = top + (bottom - top) * 0.45;
+  msg.style.top = `${Math.round(Math.max(top, Math.min(bottom - h, mid - h / 2)))}px`;
+  // Only a card that scrolls takes the pointer (wheel / drag); its buttons always do.
+  msg.style.pointerEvents = msg.scrollHeight > msg.clientHeight + 1 ? "auto" : "";
+}
+addEventListener("resize", () => fitCard());
 
 // Speed-run board: after a clear the app sends the time (holders, worker caves.ts) and hands
 // back { type: "cavesRun", best, improved, rank, top } — shown on the clear card it belongs to.
@@ -725,6 +738,8 @@ if (store.get("beaten10") === null && store.get("beaten") !== null) store.set("b
 // A tester's progress is kept apart from a holder's on the same browser (the web app shares this storage).
 const BEATEN_KEY = TESTER ? "beaten10t" : "beaten10";
 let beaten = DEMO ? 0 : parseInt(store.get(BEATEN_KEY) || "0", 10) || 0, picked = false;
+// The start card's all-time board, kept and drawn by titleCard() so it grows when the progress arrives after it.
+let boardData = null;
 const met = new Set((store.get("met") || "").split(",").filter(Boolean));
 // Clear grade: time vs par 40 pts, kills 30, secrets 20, items 10 → S 90+ · A 75+ · B 55+ · C 35+ · D.
 function grade(ms, par, kills, secs, items) {
@@ -1325,8 +1340,10 @@ function fit() {
   const portrait = innerHeight > innerWidth * 1.15;
   // Portrait leaves room under the HUD for the stick and FIRE (touch only).
   const controls = portrait && isTouch ? 190 : 0;
-  if (portrait) setRes(Math.round(240 * SC), Math.round(Math.max(200, Math.min(400, Math.round(240 * (innerHeight - hudH - controls) / innerWidth))) * SC));
-  else setRes(Math.round(320 * SC), Math.round(200 * SC));
+  // 3× only pays off on a big picture; a window under ~1000 px wide draws at 2×.
+  const k = SC > 2 && Math.min(innerWidth, (innerHeight - hudH) * 1.6) < 1000 ? 2 : SC;
+  if (portrait) setRes(Math.round(240 * k), Math.round(Math.max(200, Math.min(400, Math.round(240 * (innerHeight - hudH - controls) / innerWidth))) * k));
+  else setRes(Math.round(320 * k), Math.round(200 * k));
   const s = Math.min(innerWidth / W, (innerHeight - hudH - controls) / H);
   document.getElementById("wrap").style.justifyContent = controls ? "flex-start" : "center";
   view.style.width = `${Math.floor(W * s)}px`; view.style.height = `${Math.floor(H * s)}px`;
@@ -1364,18 +1381,32 @@ if (ROYALE) {
 ]);
 else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp || TESTER) post({ event: "progress" }); }
 // The all-time #1 per cave on the start card (worker caves.ts, public GET once CAVES_BOARD is "on").
-if (!ROYALE && !DEMO) fetch(`/api/caves/board${BOARD_Q ? `?${BOARD_Q}` : ""}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
-  const box = document.getElementById("weektop"); if (!box || state !== "title" || !d?.caves) return;
+function boardHtml() {
+  const d = boardData; if (!d?.caves) return `<div class="stats" id="weektop" style="display:none"></div>`;
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-  box.innerHTML = `<span>${TESTER ? "TESTERS · ALL-TIME" : "ALL-TIME FASTEST"}</span><b></b>` + LEVELS.slice(0, unlocked()).map((_, i) => {
+  // Folded behind its title on a short screen (or when the holder folded it); open on a tall one.
+  const shut = store.get("board") ? store.get("board") === "0" : innerHeight < 700;
+  return `<div class="stats${shut ? " shut" : ""}" id="weektop"><button class="bt" data-board>${TESTER ? "TESTERS · ALL-TIME" : "ALL-TIME FASTEST"} ${shut ? "▸" : "▾"}</button>` + LEVELS.slice(0, unlocked()).map((_, i) => {
     const r = (d.caves[i + 1] || [])[0];
     const watch = r?.rp ? ` <button class="watch" data-watch-week="${esc(d.week)}" data-watch-cave="${i + 1}" data-watch-rank="1" data-watch-name="${esc(r.name || "Monke")}" data-watch-from="title">▶</button>` : "";
-    return `<span>Cave ${i + 1} · ${r ? esc(r.name || "Monke") : "open"}${watch}</span><b>${r ? fmtRun(r.t) : "--"}</b>`;
-  }).join("");
-  box.style.display = "";
+    return `<span class="r">Cave ${i + 1} · ${r ? esc(r.name || "Monke") : "no time yet"}${watch}</span><b class="r">${r ? fmtRun(r.t) : "--"}</b>`;
+  }).join("") + `</div>`;
+}
+if (!ROYALE && !DEMO) fetch(`/api/caves/board${BOARD_Q ? `?${BOARD_Q}` : ""}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+  if (!d?.caves) return;
+  boardData = d;
+  if (state === "title") titleCard();
 }).catch(() => {});
 // ▶ on a board row: fetch that week's run from the board (same origin) and play it.
 msg.addEventListener("pointerdown", (e) => {
+  const bt = e.target.closest?.("button[data-board]");
+  if (bt) {
+    e.stopPropagation(); e.preventDefault();
+    const box = bt.parentElement, shut = !box.classList.contains("shut");
+    box.classList.toggle("shut", shut); store.set("board", shut ? "0" : "1");
+    bt.textContent = bt.textContent.replace(/[▸▾]$/, shut ? "▸" : "▾"); fitCard(); return;
+  }
+  if (msg.style.pointerEvents === "auto" && !e.target.closest?.("button, a")) { e.stopPropagation(); return; } // scrolling the card
   const b = e.target.closest?.("button[data-watch-cave]"); if (!b) return;
   e.stopPropagation(); e.preventDefault();
   const { watchWeek: week, watchCave: cave, watchRank: rank, watchName: name, watchFrom: from } = b.dataset;
@@ -1408,14 +1439,13 @@ function titleCard() {
   const open = unlocked(), more = LEVELS.length - open - 1;
   const caves = LEVELS.slice(0, open).map((lv, i) => `<button data-cave="${i}" class="${i === levelIx ? "on" : ""}">${i + 1} · ${esc(lv.name)}${i < beaten ? " ✓" : ""}</button>`).join("")
     + (open < LEVELS.length ? `<button disabled>${open + 1} · LOCKED · beat cave ${open}${more > 0 ? ` · ${more} more after it` : ""}</button>` : "");
-  const box = document.getElementById("weektop"), keep = box && box.style.display !== "none" ? box.outerHTML : `<div class="stats" id="weektop" style="display:none"></div>`;
   card("MONKECAVES", [
     TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : "",
     `<div class="dim">MONKE #${n}</div>`,
     `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
     `<div class="pick${open > 5 ? " wide" : ""}">${caves}</div>`,
     `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>${TESTER ? "Your times go on the TESTERS board" : "Clears pay bananas once per cave a day"}</div>`,
-    keep,
+    boardHtml(),
     `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to play cave ${levelIx + 1}</div>`,
   ]);
   msg.querySelectorAll("button[data-cave]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); pickCave(+b.dataset.cave); }));
@@ -1699,6 +1729,19 @@ document.getElementById("pause").addEventListener("pointerdown", (e) => { e.stop
 addEventListener("keydown", (e) => { if (e.code === "KeyP" || e.code === "Escape") setPaused(!paused); if (e.code === "KeyM" || e.code === "Tab") { e.preventDefault(); showMap = !showMap; } });
 document.getElementById("mapbtn").addEventListener("pointerdown", (e) => { e.stopPropagation(); showMap = !showMap; });
 landscapeButton(document.getElementById("landbtn"), "caves");
+// Full screen on a computer (2026-12-04): ⛶ or F; Esc comes back. Inside the website it needs the
+// frame's fullscreen permission (src/web/shims/webview.tsx); without it the button stays hidden.
+{
+  const fs = document.getElementById("fsbtn");
+  if (!isTouch && document.fullscreenEnabled && document.documentElement.requestFullscreen) {
+    fs.hidden = false;
+    const toggleFs = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: "hide" })).catch(() => {});
+    fs.addEventListener("pointerdown", (e) => e.stopPropagation());
+    fs.addEventListener("click", (e) => { e.stopPropagation(); fs.blur(); toggleFs(); });
+    addEventListener("keydown", (e) => { if (e.code === "KeyF" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement)) toggleFs(); });
+    document.addEventListener("fullscreenchange", () => { fs.textContent = document.fullscreenElement ? "✕" : "⛶"; fs.setAttribute("aria-label", document.fullscreenElement ? "Leave full screen" : "Full screen"); });
+  }
+}
 document.addEventListener("visibilitychange", () => { if (document.hidden) setPaused(true); });
 const sensEl = document.getElementById("m-sens"), sensVal = document.getElementById("m-sensv");
 sensEl.value = String(settings.sens); sensVal.textContent = `${settings.sens.toFixed(1)}×`;
@@ -1716,7 +1759,7 @@ toggle("m-motion", "motion", "Screen motion");
 toggle("m-sharp", "sharp", "Sharp graphics");
 document.getElementById("m-sharp").addEventListener("click", () => {
   // Turning it back on retries full sharpness; hdWatch steps down again if the phone needs it.
-  if (settings.sharp) { hdIx = 0; store.set("hd", "0"); }
+  if (settings.sharp) { hdIx = 0; store.set(HD_KEY, "0"); }
   setScale(settings.sharp ? HD_STEPS[hdIx] : 1);
 });
 if (!isTouch) for (const id of ["m-assist", "m-tilt", "m-sensrow"]) document.getElementById(id).hidden = true;
@@ -1750,7 +1793,7 @@ function hdTick(ms, dtMs) {
   hdWatch.t += dtMs; if (hdWatch.t < 2000) return;
   hdWatch.ms += ms; hdWatch.n++;
   if (hdWatch.t < 5000) return;
-  if (hdWatch.ms / hdWatch.n > HD_BUDGET_MS) { hdIx++; store.set("hd", String(hdIx)); setScale(HD_STEPS[hdIx]); }
+  if (hdWatch.ms / hdWatch.n > HD_BUDGET_MS) { hdIx++; store.set(HD_KEY, String(hdIx)); setScale(HD_STEPS[hdIx]); }
   hdWatch.t = hdWatch.ms = hdWatch.n = 0;
 }
 let lastFrame = performance.now();
