@@ -7,7 +7,8 @@
 <title>OnlyMonkes · Game tester</title>
 <!--
   Game tester keys (2026-12-03, tester.js + worker-actions/src/testers.ts). Enter a key to take a
-  seat, then play MonkeCaves and MonkeKart in full. #t=<token> is a tester's personal link.
+  seat, then play MonkeCaves and MonkeKart in full. #t=<token> is a tester's personal link;
+  #k=<key> fills in a key (the links handed out with each key).
 -->
 <style>
   :root { --bg: #07070b; --card: #12101a; --line: #2a2436; --text: #EDEDF3; --muted: #9a9ab0; --banana: #FFD23F; --accent: #E91671; }
@@ -87,6 +88,9 @@
   }
 
   adoptLink();
+  // A key link (/viewer/tester#k=OMT-…) fills in the key; the # part never reaches a server.
+  const km = /(?:^#|&)k=([A-Za-z0-9-]{4,40})/.exec(location.hash);
+  if (km) { history.replaceState(null, "", location.pathname + location.search); if (!testerSeat()) { $("key").value = km[1].toUpperCase(); setTimeout(() => $("name").focus(), 50); } }
   show(testerSeat());
   if (localStorage.getItem("om:tester")) refreshSeat().then((r) => {
     if (r.seat) show(r.seat);
