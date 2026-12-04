@@ -111,6 +111,7 @@ import { handleTesters, isTestersPath } from "./testers";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
 import { handleTraders, isTradersPath } from "./traders";
 import { handleTrading, isTradingPath } from "./trading";
+import { handleVideo, isVideoPath } from "./videoJobs";
 import { liveFloor } from "./floor";
 import { handleLivekitAuthorize, INTERNAL_HOST } from "./livekitAuth";
 import { handleApkDownload, isApkDownloadPath } from "./apkDownloads";
@@ -213,6 +214,8 @@ export interface Env {
   // should be a fine-grained PAT scoped to just this one repo, Contents:
   // read/write, nothing else.
   ADMIN_WALLET_PUBKEY?: string;
+  /** Owner PC video renderer (videoJobs.ts). */
+  VIDEO_RENDER_SECRET?: string;
   ADMIN_GITHUB_PAT?: string;
   // Web app RPC proxy (webRpc.ts): comma-separated allowed browser origins
   // ([vars] in wrangler.toml) and an optional per-IP rate-limit binding.
@@ -3868,6 +3871,7 @@ export default {
     if (isGamePerfPath(path)) return handleGamePerf(request, env, ctx, CORS_HEADERS);
     if (isTradersPath(path)) return handleTraders(request, env, CORS_HEADERS);
     if (isTradingPath(path)) return handleTrading(path, request, env, CORS_HEADERS);
+    if (isVideoPath(path)) return handleVideo(path, request, env as any, CORS_HEADERS);
     if (isJupProxyPath(path)) return handleJupProxy(request, env, CORS_HEADERS, path);
     // /monke/<number>[/card.png]: share page + pixel card (shareCard.ts); /monke/<mint> below.
     if (isShareCardPath(path)) return handleShareCard(path, request, ctx);
