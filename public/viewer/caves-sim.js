@@ -12,7 +12,7 @@ import { TECH_DECOR_LETTERS } from "./caves-tech.js";
 import { FEED_DECOR_LETTERS } from "./caves-feed.js";
 import { FACTORY_DECOR_LETTERS } from "./caves-factory.js";
 
-export const CAVES_VERSION = 11; // 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
+export const CAVES_VERSION = 12; // 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
@@ -112,6 +112,16 @@ export function bump(x, y) {
   map[Math.floor(y)][Math.floor(x)] = "."; secretsFound++; fx.sfx("secret");
   fx.say("SECRET!", `${secretsFound}/${secrets} found`, 1200);
 }
+// Monke eyes (v12, 2026-12-04): a glowing eye carved into a wall (O). Shoot it and every sealed wall
+// (U) within EYE_REACH cells slides open; the eye goes dark (o). One secret per eye.
+export const EYE_REACH = 10;
+function shootEye(x, y) {
+  map[y][x] = "o";
+  for (let j = Math.max(0, y - EYE_REACH); j <= Math.min(MH - 1, y + EYE_REACH); j++)
+    for (let i = Math.max(0, x - EYE_REACH); i <= Math.min(MW - 1, x + EYE_REACH); i++) if (map[j][i] === "U") map[j][i] = ".";
+  flowCell = -1; secretsFound++; fx.sfx("secret");
+  fx.say("SECRET!", `${secretsFound}/${secrets} found · something rumbled open`, 1600);
+}
 export function lineOfSight(ax, ay, bx, by) {
   const d = dhypot(bx - ax, by - ay), steps = Math.ceil(d / 0.15);
   for (let i = 1; i < steps; i++) { const t = i / steps; if (wallAt(ax + (bx - ax) * t, ay + (by - ay) * t)) return false; }
@@ -176,7 +186,7 @@ export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
           : { kind: "bear", x: cx, y: cy, hp: 18, max: 18, cool: 0, seen: false, phase: 0 };
         things.push(boss); c = ".";
       }
-      else if (c === "S") secrets++;
+      else if (c === "S" || c === "O") secrets++;
       else if (c === "I") { things.push({ kind: "idol", x: cx, y: cy }); c = "."; }
       else if (decorOf[c]) { const d = decorOf[c]; things.push({ kind: "decor", d, x: cx, y: cy }); if (BLOCKING_DECOR.has(d)) blockers.add(y * MW + x); c = "."; }
       else if (c === "b") { things.push({ kind: "banana", x: cx, y: cy }); c = "."; }
@@ -244,7 +254,9 @@ export function simPlay(inp, dt = TICK) {
   for (let i = shots.length - 1; i >= 0; i--) {
     const s = shots[i];
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
-    let dead = s.life <= 0 || !!wallAt(s.x, s.y), onFoe = false;
+    const hitWall = wallAt(s.x, s.y);
+    let dead = s.life <= 0 || !!hitWall, onFoe = false;
+    if (hitWall === "O" && s.life > 0) shootEye(Math.floor(s.x), Math.floor(s.y));
     for (const e of things) {
       if (dead || !isFoe(e) || e.hp <= 0) continue;
       if (dhypot(e.x - s.x, e.y - s.y) < (e.kind === "bear" ? 0.8 : FOES[e.kind]?.r ?? 0.42)) {
