@@ -745,6 +745,13 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                     onPress={() => { onClose(); setTimeout(() => router.push('/old-history' as any), 300); }}
                   />
                 )}
+                {isGroupAdminForMeme && (
+                  <GridButton
+                    iconName="images"
+                    label="Video Studio"
+                    onPress={() => { onClose(); setTimeout(() => router.push('/admin-video' as any), 300); }}
+                  />
+                )}
                 {isSuperAdmin && (
                   <GridButton
                     iconName="monketools"
