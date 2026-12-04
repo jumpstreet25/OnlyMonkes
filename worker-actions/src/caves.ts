@@ -218,7 +218,8 @@ type TopRow = Entry & { id: string };
  *  cave 3 became Data Center in v4, cave 4 became Walled Garden in v5, cave 5 rebuilt full size in v6).
  *  v11: Big Tech HQ moved to cave 10 and plays exactly as before, so cave 10 keeps its slot (c5v6:
  *  times, replays and the all-time board come along); the new cave 5 (The Feed) starts fresh. */
-const EDITION: Record<number, string> = { 2: "v3", 3: "v4", 4: "v5", 5: "v11" };
+// v12 (2026-12-04, owner: "fresh boards"): caves 1–2 rebuilt, new slots; the old times stay stored.
+const EDITION: Record<number, string> = { 1: "v12", 2: "v12", 3: "v4", 4: "v5", 5: "v11" };
 const SLOT: Record<number, string> = { 10: "c5v6" };
 const caveSlot = (cave: number) => SLOT[cave] ?? `c${cave}${EDITION[cave] ?? ""}`;
 /** Board book: "" holders, "t" tester-key seats (testers.ts) — separate keys, never mixed. */
