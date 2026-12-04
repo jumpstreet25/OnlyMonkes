@@ -41,7 +41,7 @@ describe("runProblem", () => {
     expect(runProblem(run({ kills: 201 }))).toBe("bad kills");
   });
   test("v3 rebuilt cave 2: new floor, old v2 runs only for cave 1", () => {
-    expect(runProblem(run({ cave: 2, timeMs: 61_000 }))).toBe("faster than possible");
+    expect(runProblem(run({ cave: 2, timeMs: 51_000 }))).toBe("faster than possible");
     expect(runProblem(run({ cave: 2, timeMs: 90_000, kills: 66 }))).toBeNull();
     expect(runProblem(run({ v: 2, cave: 2, timeMs: 90_000 }))).toBe("old game version");
     expect(runProblem(run({ v: 2, cave: 1 }))).toBeNull();
@@ -77,10 +77,28 @@ describe("runProblem", () => {
     expect(runProblem(run({ cave: 5, timeMs: 200_000, kills: 77 }))).toBeNull();
     expect(runProblem(run({ cave: 7, timeMs: 53_000 }))).toBe("faster than possible");
     expect(runProblem(run({ cave: 9, timeMs: 300_000, kills: 102 }))).toBeNull();
-    expect(runProblem(run({ v: 10, cave: 4, timeMs: 300_000 }))).toBeNull();
-    expect(runProblem(run({ v: 10, cave: 1 }))).toBeNull();
     expect(runProblem(run({ v: 10, cave: 5, timeMs: 300_000 }))).toBe("old game version"); // that was Big Tech HQ
     expect(runProblem(run({ v: 10, cave: 10, timeMs: 300_000 }))).toBe("old game version");
+  });
+  test("v12 rebuilds caves 1–2; v11 runs count for caves 3–10 only, v10 for none", () => {
+    expect(runProblem(run({ cave: 1, timeMs: 43_000 }))).toBe("faster than possible");
+    expect(runProblem(run({ cave: 2, timeMs: 51_000 }))).toBe("faster than possible");
+    expect(runProblem(run({ cave: 2, timeMs: 200_000, kills: 59 }))).toBeNull();
+    expect(runProblem(run({ v: 11, cave: 1 }))).toBe("old game version");
+    expect(runProblem(run({ v: 11, cave: 2, timeMs: 200_000 }))).toBe("old game version");
+    expect(runProblem(run({ v: 11, cave: 3, timeMs: 300_000 }))).toBeNull();
+    expect(runProblem(run({ v: 11, cave: 10, timeMs: 300_000 }))).toBeNull();
+    expect(runProblem(run({ v: 10, cave: 1 }))).toBe("old game version");
+    expect(runProblem(run({ v: 10, cave: 4, timeMs: 300_000 }))).toBe("old game version");
+  });
+  test("v12 caves 1–2 start fresh boards; the old times stay stored, unshown", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" }; const m = env.COMMUNITY_DATA.m;
+    m.set(`caves:top:${ALL_TIME}:c1`, JSON.stringify([{ id: "old", t: 400_000, n: 1, name: "old map", at: 1 }]));
+    m.set(`caves:top:${ALL_TIME}:c2v3`, JSON.stringify([{ id: "old", t: 700_000, n: 1, name: "old map", at: 1 }]));
+    const b = await board(env);
+    expect(b[1]).toEqual([]);
+    expect(b[2]).toEqual([]);
+    expect(m.get(`caves:top:${ALL_TIME}:c1`)).toContain("old map");
   });
 });
 
@@ -137,20 +155,20 @@ describe("all-time board (2026-11-30)", () => {
     const now = T + 10 * 86_400_000;
     const thisWk = isoWeek(now), lastWk = isoWeek(now - 7 * 86_400_000);
     const m = env.COMMUNITY_DATA.m;
-    m.set(`caves:top:${lastWk}:c1`, JSON.stringify([{ id: "a", t: 40_000, n: 1, name: "fast", at: 1, rp: true }, { id: "b", t: 70_000, n: 2, name: "slow", at: 2 }]));
-    m.set(`caves:top:${thisWk}:c1`, JSON.stringify([{ id: "b", t: 65_000, n: 2, name: "slow", at: 3 }, { id: "a", t: 45_000, n: 1, name: "fast", at: 4 }]));
-    m.set(`caves:rp:${lastWk}:c1:a`, "REPLAY-A");
+    m.set(`caves:top:${lastWk}:c1v12`, JSON.stringify([{ id: "a", t: 40_000, n: 1, name: "fast", at: 1, rp: true }, { id: "b", t: 70_000, n: 2, name: "slow", at: 2 }]));
+    m.set(`caves:top:${thisWk}:c1v12`, JSON.stringify([{ id: "b", t: 65_000, n: 2, name: "slow", at: 3 }, { id: "a", t: 45_000, n: 1, name: "fast", at: 4 }]));
+    m.set(`caves:rp:${lastWk}:c1v12:a`, "REPLAY-A");
     expect((await board(env))[1]).toEqual([{ name: "fast", n: 1, t: 40_000, rp: true }, { name: "slow", n: 2, t: 65_000 }]);
-    expect(m.get(`caves:rp:${ALL_TIME}:c1:a`)).toBe("REPLAY-A");
+    expect(m.get(`caves:rp:${ALL_TIME}:c1v12:a`)).toBe("REPLAY-A");
     // a seeded holder's slower run doesn't overwrite their all-time best
-    m.set(`caves:top:${lastWk}:c1`, JSON.stringify([])); // seeding runs once
+    m.set(`caves:top:${lastWk}:c1v12`, JSON.stringify([])); // seeding runs once
     expect((await board(env))[1][0].t).toBe(40_000);
   });
   test("a slower run than your seeded best is not an improvement", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
     const first = await (await __test.submit(env, run({ timeMs: 50_000 }), T)).json();
     expect(first).toMatchObject({ improved: true, best: 50_000 });
-    env.COMMUNITY_DATA.m.delete(`caves:wk:${ALL_TIME}:c1:${(first.top as unknown[]).length ? [...env.COMMUNITY_DATA.m.keys()].find((k: string) => k.startsWith(`caves:wk:${ALL_TIME}:c1:`))!.split(":").pop() : ""}`);
+    env.COMMUNITY_DATA.m.delete(`caves:wk:${ALL_TIME}:c1v12:${(first.top as unknown[]).length ? [...env.COMMUNITY_DATA.m.keys()].find((k: string) => k.startsWith(`caves:wk:${ALL_TIME}:c1v12:`))!.split(":").pop() : ""}`);
     expect(await (await __test.submit(env, run({ timeMs: 70_000 }), T + 20_000)).json()).toMatchObject({ improved: false, best: 50_000 });
   });
   test("a run in a later week still counts against the same all-time board", async () => {
