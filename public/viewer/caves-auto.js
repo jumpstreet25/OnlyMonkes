@@ -108,12 +108,27 @@ export function makeAutopilot() {
       if (!route || tick - routeAt > 30) { route = goalPath(); routeAt = tick; }
       if (route) {
         // Aim at the furthest path cell still in plain sight (cuts corners, avoids zigzags).
-        const here = Math.floor(p.y) * MW + Math.floor(p.x), cells = route.p;
+        // Never across a step too high to climb, nor off a ledge that isn't on the route, checked a
+        // body-width either side of the line: a sight line ignores floor heights, and cutting a corner
+        // over a ledge walks into its face or falls off it (caves 1–2 since v12 are full of them).
+        const here = Math.floor(p.y) * MW + Math.floor(p.x), cells = route.p, on = new Set(cells);
+        const overRoute = (cx, cy) => {
+          const len = dhypot(cx - p.x, cy - p.y) || 1, n = Math.ceil(len * 4), ox = -(cy - p.y) / len * 0.3, oy = (cx - p.x) / len * 0.3;
+          for (const o of [0, 1, -1]) {
+            let h = floorH(p.x + ox * o, p.y + oy * o);
+            for (let t = 1; t <= n; t++) {
+              const x = p.x + (cx - p.x) * t / n + ox * o, y = p.y + (cy - p.y) * t / n + oy * o, h2 = floorH(x, y);
+              if (h2 - h > STEP + 1e-9 || (h - h2 > STEP + 1e-9 && !on.has(Math.floor(y) * MW + Math.floor(x)))) return false;
+              h = h2;
+            }
+          }
+          return true;
+        };
         let k = Math.max(0, cells.indexOf(here));
         let tx = null, ty = null;
         for (let j = k + 1; j < Math.min(cells.length, k + 7); j++) {
           const cx = (cells[j] % MW) + 0.5, cy = ((cells[j] / MW) | 0) + 0.5;
-          if (j > k + 1 && !lineOfSight(p.x, p.y, cx, cy)) break;
+          if (j > k + 1 && (!lineOfSight(p.x, p.y, cx, cy) || !overRoute(cx, cy))) break;
           tx = cx; ty = cy;
         }
         // On the last cell: step onto the item / into the exit itself.

@@ -184,6 +184,81 @@ const THEMES = {
 const DECOR_SCALE = { tree: 1.05, cabinet: 1.0, torch: 0.7, pylon: 0.72, topiary: 0.8, lamppost: 0.95, plant: 0.62, pylon_hq: 0.8, cooler: 0.55, phonepole: 1.0, ringlight: 0.85, likes: 0.4, drum: 0.6, worklamp: 0.9, cones: 0.45 };
 let wallFrames = {};
 let floorAt = new Array(1), ceilAt = new Array(1);
+// Ceilings (2026-12-04): each cell has its own ceiling height (level `roof` rows: "." = 1 wall,
+// "2"–"6" walls), so halls and temples tower over the tunnels between them. A sunlit cell (ceil "o")
+// on a theme with a panorama shows a real sky above its walls instead of a textured plane. Drawing
+// only: the rules (caves-sim.js) never read it.
+let roofH = new Float32Array(1), skyCell = new Uint8Array(1), pano = null;
+// Props under a tall ceiling are drawn as blocks this tall (a crate is waist-high, not a tower): the
+// ray sees over them like a raised floor. They still block walking and shots (rules unchanged).
+const BLOCK_H = { B: 0.75, C: 1.1 };
+let blockH = new Float32Array(1), isBlock = new Uint8Array(1), looks = new Map(), eyes = {};
+// Monke eye (v12): the level's own wall with a big carved eye that glows (2 frames), dark once shot.
+// Built from the wall texture without the seeded noise (the textures above stay the same).
+function eyeTex(base, glow, k) {
+  const t = new Uint32Array(TEX * TEX);
+  for (let y = 0; y < TEX; y++) for (let x = 0; x < TEX; x++) {
+    const i = y * TEX + x, dx = (x - 15.5) / 11, dy = (y - 16) / 6.5, e = dx * dx + dy * dy, pupil = (x - 15.5) ** 2 + (y - 16) ** 2 < 14;
+    let c = base[i];
+    if (e < 1.25 && e > 0.95) c = 0xff1a1614;
+    else if (e <= 0.95) {
+      const [r, g, b] = pupil ? [20, 14, 10] : glow.map((v) => v * k * (0.75 + 0.25 * (1 - e)));
+      c = (255 << 24 | Math.min(255, b) << 16 | Math.min(255, g) << 8 | Math.min(255, r)) >>> 0;
+    }
+    t[i] = c;
+  }
+  return t;
+}
+const PANO_W = 1024, PANO_H = 256;
+// A 360° sky: gradient, clouds or stars, and a skyline along the horizon. Own random stream (the
+// seeded texture noise above stays the same).
+function makePano(o) {
+  let sd = o.seed >>> 0; const r = () => ((sd = (sd * 1664525 + 1013904223) >>> 0) / 4294967296);
+  const px = new Uint32Array(PANO_W * PANO_H), mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
+  const sil = new Float32Array(PANO_W), sil2 = new Float32Array(PANO_W);
+  for (let pass = 0; pass < 2; pass++) {
+    const out = pass ? sil : sil2, scale = pass ? 1 : 0.6;
+    let x = 0;
+    while (x < PANO_W) {
+      const w = o.sky === "city" ? 10 + r() * 34 : o.sky === "chimneys" ? 18 + r() * 40 : 6 + r() * 22, h = (o.sky === "city" ? 14 + r() * 46 : o.sky === "chimneys" ? 10 + r() * 22 : 16 + r() * 34) * scale;
+      for (let i = 0; i < w && x < PANO_W; i++, x++) {
+        const t = i / w;
+        out[x] = o.sky === "city" ? h : o.sky === "chimneys" ? (Math.abs(t - 0.5) < 0.08 ? h + 34 * scale : h * 0.55) : o.sky === "hills" ? h * (0.6 + 0.4 * Math.sin(t * Math.PI)) : h * Math.sqrt(Math.max(0, 1 - (2 * t - 1) ** 2)) + (r() < 0.2 ? 3 : 0);
+      }
+    }
+  }
+  for (let x = 0; x < PANO_W; x++) for (let y = 0; y < PANO_H; y++) {
+    const e = 1 - y / PANO_H; // 1 = straight up, 0 = horizon
+    let c = e > 0.45 ? mix(o.mid, o.top, (e - 0.45) / 0.55) : mix(o.hor, o.mid, e / 0.45);
+    const fromBot = PANO_H - y;
+    if (o.sky !== "none" && fromBot < sil[x]) c = o.sil;
+    else if (o.sky !== "none" && fromBot < sil2[x] + 22) c = mix(c, o.sil2 || o.sil, 0.55);
+    px[y * PANO_W + x] = (255 << 24 | Math.round(c[2]) << 16 | Math.round(c[1]) << 8 | Math.round(c[0])) >>> 0;
+  }
+  // clouds (soft blobs high up) or stars
+  for (let k = 0; k < (o.stars ? 520 : o.clouds || 0); k++) {
+    const cx = r() * PANO_W, cy = 18 + r() * (PANO_H * 0.55);
+    if (o.stars) { const i = Math.floor(cy) * PANO_W + Math.floor(cx); if ((px[i] & 0xffffff) !== ((o.sil[2] << 16) | (o.sil[1] << 8) | o.sil[0])) px[i] = r() < 0.15 ? 0xffd8f0ff : 0xffe8e0d8; continue; }
+    const rw = 14 + r() * 40, rh = 4 + r() * 9;
+    for (let dy = -rh; dy <= rh; dy++) for (let dx = -rw; dx <= rw; dx++) {
+      const q = (dx / rw) ** 2 + (dy / rh) ** 2; if (q > 1) continue;
+      const x = ((Math.floor(cx + dx) % PANO_W) + PANO_W) % PANO_W, y = Math.floor(cy + dy); if (y < 0 || y >= PANO_H) continue;
+      const i = y * PANO_W + x, a = (1 - q) * 0.75, b = px[i];
+      const cr = (b & 255) + (o.cloud[0] - (b & 255)) * a, cg = ((b >> 8) & 255) + (o.cloud[1] - ((b >> 8) & 255)) * a, cb = ((b >> 16) & 255) + (o.cloud[2] - ((b >> 16) & 255)) * a;
+      px[i] = (255 << 24 | Math.round(cb) << 16 | Math.round(cg) << 8 | Math.round(cr)) >>> 0;
+    }
+  }
+  return px;
+}
+const PANOS = {
+  jungle: () => makePano({ seed: 11, top: [70, 140, 220], mid: [130, 190, 235], hor: [210, 230, 200], cloud: [250, 252, 255], clouds: 70, sky: "trees", sil: [24, 70, 38], sil2: [70, 120, 90] }),
+  cloud: () => makePano({ seed: 13, top: [60, 130, 230], mid: [140, 195, 245], hor: [235, 242, 250], cloud: [255, 255, 255], clouds: 140, sky: "hills", sil: [225, 232, 245], sil2: [200, 215, 238] }),
+  hq: () => makePano({ seed: 17, top: [6, 8, 26], mid: [22, 20, 60], hor: [80, 40, 90], stars: 1, sky: "city", sil: [10, 10, 22], sil2: [36, 26, 60] }),
+  factory: () => makePano({ seed: 19, top: [60, 40, 36], mid: [130, 80, 50], hor: [210, 130, 70], cloud: [90, 70, 60], clouds: 90, sky: "chimneys", sil: [30, 24, 26], sil2: [80, 56, 46] }),
+  garden: () => makePano({ seed: 23, top: [150, 190, 250], mid: [190, 215, 255], hor: [250, 225, 240], cloud: [255, 255, 255], clouds: 60, sky: "hills", sil: [90, 170, 110], sil2: [150, 205, 160] }),
+  feed: () => makePano({ seed: 29, top: [40, 16, 70], mid: [110, 40, 140], hor: [240, 110, 170], cloud: [255, 170, 220], clouds: 50, sky: "city", sil: [30, 10, 50], sil2: [80, 30, 110] }),
+};
+const panoCache = {};
 // ── Light (2026-11-23) ── coloured, per cell, blended smoothly between cell centres. Ambient
 // (sky or rock, tinted per theme) + lamps (each lights only the cells it can see; torches
 // flicker, some tech/HQ lights are broken and blink) + moving lights each frame (shots, the
@@ -228,6 +303,17 @@ function buildLight(lv, theme) {
     const h = (x0 * 73 + y0 * 151) % 97;
     lamps.push({ cells: Int32Array.from(cells), w: Float32Array.from(w), c: L.c, flicker: L.flicker, pulse: L.pulse, broken: (t.d === "pylon" || t.d === "pylon_hq") && h % 6 === 0, phase: h });
   }
+  // Monke eyes glow onto the floor in front of them until they're shot.
+  const eyeC = lv.theme === "jungle" || !lv.theme ? [0.45, 1.0, 0.45] : [1.0, 0.82, 0.3];
+  for (let y0 = 0; y0 < MH; y0++) for (let x0 = 0; x0 < MW; x0++) {
+    if (map[y0][x0] !== "O") continue;
+    const cells = [], w = [];
+    for (let y = Math.max(0, y0 - 4); y <= Math.min(MH - 1, y0 + 4); y++) for (let x = Math.max(0, x0 - 4); x <= Math.min(MW - 1, x0 + 4); x++) {
+      const d = Math.hypot(x - x0, y - y0); if (d >= 4 || !openCell[y * MW + x]) continue;
+      cells.push(y * MW + x); w.push(0.7 * (1 - d / 4) ** 1.25);
+    }
+    lamps.push({ cells: Int32Array.from(cells), w: Float32Array.from(w), c: eyeC, pulse: 1, phase: x0 * 7 + y0, eye: y0 * MW + x0 });
+  }
 }
 function addLamp(cx, cy, R, r, g, b, k, los = true) {
   const x0 = Math.floor(cx), y0 = Math.floor(cy), ri = Math.ceil(R);
@@ -241,6 +327,7 @@ function addLamp(cx, cy, R, r, g, b, k, los = true) {
 function updateLight(now) {
   LR.set(AR); LG.set(AG); LB.set(AB);
   for (const L of lamps) {
+    if (L.eye !== undefined && map[(L.eye / MW) | 0][L.eye % MW] !== "O") continue;
     let f = 1;
     if (L.flicker) f = 0.86 + 0.08 * Math.sin(now * 0.011 + L.phase) + 0.06 * Math.sin(now * 0.029 + L.phase * 3) + (Math.sin(now * 0.13 + L.phase * 7) > 0.97 ? -0.18 : 0);
     else if (L.pulse) f = 0.9 + 0.1 * Math.sin(now * 0.002 + L.phase);
@@ -434,7 +521,12 @@ function loadLevel(keepStats = false) {
   const lv = currentLevel(), theme = THEMES[lv.theme] || null;
   Object.assign(TEXTURES, JUNGLE_WALLS, theme ? theme.walls : ROCK);
   baseFloor = theme ? theme.floor : FLOOR; baseCeil = theme ? theme.ceil : CEIL;
-  wallFrames = theme ? theme.frames : {};
+  wallFrames = { ...(theme ? theme.frames : {}) };
+  const eyeGlow = lv.theme === "jungle" || !lv.theme ? [120, 255, 120] : [255, 210, 63];
+  TEXTURES.U = TEXTURES["#"];
+  eyes = {};
+  for (const base of new Set(["#", ...(lv.looks || []).map((l) => l[2])])) if (TEXTURES[base]) eyes[base] = [eyeTex(TEXTURES[base], eyeGlow, 1), eyeTex(TEXTURES[base], eyeGlow, 0.62), eyeTex(TEXTURES[base], [60, 60, 60], 1)];
+  looks = new Map((lv.looks || []).map(([x, y, ch]) => [y * (lv.rows[0]?.length || 0) + x, ch]));
   simLoad(lv, levelIx, { keepStats, royale: ROYALE });
   seen = new Uint8Array(MW * MH);
   // Per-cell floor/ceiling textures; light is buildLight (sky clearings bright, tunnels dim, lamps).
@@ -442,6 +534,15 @@ function loadLevel(keepStats = false) {
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const i = y * MW + x, fc = lv.floor?.[y]?.[x], cc = lv.ceil?.[y]?.[x];
     floorAt[i] = FLOORS[fc] || baseFloor; ceilAt[i] = cc === "o" ? (theme ? theme.lit : SKY) : baseCeil;
+  }
+  pano = PANOS[lv.theme] ? (panoCache[lv.theme] ??= PANOS[lv.theme]()) : null;
+  roofH = new Float32Array(MW * MH); skyCell = new Uint8Array(MW * MH); blockH = new Float32Array(MW * MH); isBlock = new Uint8Array(MW * MH);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    const i = y * MW + x, rc = lv.roof?.[y]?.[x];
+    roofH[i] = rc >= "2" && rc <= "9" ? rc.charCodeAt(0) - 48 : 1;
+    const bh = BLOCK_H[lv.rows[y][x]];
+    if (bh && roofH[i] > 1) { blockH[i] = (fh[i] || 0) + bh; isBlock[i] = 1; floorAt[i] = TEXTURES[lv.rows[y][x]]; }
+    skyCell[i] = pano && lv.ceil?.[y]?.[x] === "o" ? 1 : 0;
   }
   buildLight(lv, theme);
 }
@@ -1057,6 +1158,54 @@ function edgeGlow(dir, r, g, b, k, depth = Math.round(18 * SC)) {
 const CLIPS = 12;
 let clipD = new Float32Array(1), clipY = new Int16Array(1), clipN = new Uint8Array(1), camZ = null;
 const LEDGE = makeTex((x, y) => { const n = 0.55 + rnd() * 0.35, lip = y < 3 ? 1.25 : 1; return rgb(110 * n * lip, 96 * n * lip, 84 * n * lip); });
+const panoAt = (u, y, half) => pano[Math.max(0, Math.min(PANO_H - 1, PANO_H - 1 - Math.floor((half - y) / (H * 0.62) * PANO_H))) * PANO_W + u];
+// One column of a ceiling plane at height eye + k/H: rows yTop..yBot, light blended every LSPAN rows.
+// One column of floor at height eye − k/H: rows yTop..yBot (a stretch shorter than LSPAN takes one
+// light look-up from its middle).
+function floorSpan(x, yTop, yBot, k, ft, flow, rx, ry, half) {
+  const p = player; let r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
+  if (yBot - yTop < LSPAN && yBot > yTop) { const dm = k / ((yTop + yBot) / 2 - half); lightAt(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+  for (let y = yTop; y < yBot; y++) {
+    const d = k / (y - half), wx = p.x + d * rx, wy = p.y + d * ry;
+    if (yBot - yTop >= LSPAN && (y - yTop) % LSPAN === 0) {
+      const n = Math.min(LSPAN, yBot - y), d2 = k / (y + n - half);
+      if (y === yTop) { lightAt(wx, wy, fog(d)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+      lightAt(p.x + d2 * rx, p.y + d2 * ry, fog(d2)); dr = (Math.min(LMAX, lr) - r) / n; dg = (Math.min(LMAX, lg) - g) / n; db = (Math.min(LMAX, lb) - b) / n;
+    }
+    const tx = (TEX * (wx - Math.floor(wx))) & (TEX - 1), ty = (TEX * (wy - Math.floor(wy)) + flow) & (TEX - 1), c = ft[ty * TEX + tx];
+    buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
+    r += dr; g += dg; b += db;
+  }
+}
+function ceilSpan(x, yTop, yBot, k, ct, rx, ry, half) {
+  const p = player; let r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
+  if (yBot - yTop < LSPAN) { const dm = k / (half - (yTop + yBot) / 2); lightAt(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+  for (let y = yTop; y < yBot; y++) {
+    const d = k / (half - y), wx = p.x + d * rx, wy = p.y + d * ry;
+    if (yBot - yTop >= LSPAN && (y - yTop) % LSPAN === 0) {
+      const n = Math.min(LSPAN, yBot - y), d2 = k / Math.max(0.5, half - (y + n));
+      if (y === yTop) { lightAt(wx, wy, fog(d)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+      lightAt(p.x + d2 * rx, p.y + d2 * ry, fog(d2)); dr = (Math.min(LMAX, lr) - r) / n; dg = (Math.min(LMAX, lg) - g) / n; db = (Math.min(LMAX, lb) - b) / n;
+    }
+    const tx = (TEX * (wx - Math.floor(wx))) & (TEX - 1), ty = (TEX * (wy - Math.floor(wy))) & (TEX - 1), c = ct[ty * TEX + tx];
+    buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
+    r += dr; g += dg; b += db;
+  }
+}
+// The wall face above a lower opening (rows yT..yB at distance d), in the level's main wall.
+function wallSpan(x, yT, yB, d, side, rx, ry, low, sky) {
+  const p = player, half0 = rowOf0(low, d), step = TEX * d / H;
+  let wx = side === 0 ? p.y + d * ry : p.x + d * rx; wx -= Math.floor(wx);
+  const tx = Math.floor(wx * TEX) & (TEX - 1), tex = TEXTURES["#"];
+  lightAt(p.x + (d - 0.02) * rx, p.y + (d - 0.02) * ry, fog(d) * (side ? 0.7 : 0.88));
+  const fk = sky ? 0 : d / H * 0.32;
+  let v = (yT - half0) * step;
+  for (let y = yT; y < yB; y++) {
+    const c = tex[((((v | 0) % TEX) + TEX) % TEX) * TEX + tx], f = Math.max(0.3, 1 - (half0 - y) * fk * 0.6); v += step;
+    buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * lb * f) << 16 | Math.min(255, ((c >>> 8) & 255) * lg * f) << 8 | Math.min(255, (c & 255) * lr * f)) >>> 0;
+  }
+}
+let rowOf0 = () => 0;
 function render() {
   // Whole pixels: on an odd-height canvas H / 2 lands between rows, and the floor rows
   // were then written half a row (= half the screen) to the side.
@@ -1072,28 +1221,10 @@ function render() {
   if (camZ === null || Math.abs(fz - camZ) > 1.2) camZ = fz; else camZ += (fz - camZ) * 0.22;
   const eye = camZ + 0.5 + (mo ? feel.bobZ - feel.dip : 0);
   updateLight(now);
-  // ceiling (always at height 1), row by row
   const r0x = p.dx - p.px, r0y = p.dy - p.py, r1x = p.dx + p.px, r1y = p.dy + p.py;
-  for (let y = 0; y < half; y++) {
-    const dist = (1 - eye) * H / (half - y);
-    const sx = dist * (r1x - r0x) / W, sy = dist * (r1y - r0y) / W;
-    let fx = p.x + dist * r0x, fy = p.y + dist * r0y;
-    const f = fog(dist);
-    // Light is looked up every LSPAN pixels and blended in between (it changes smoothly).
-    lightAt(fx, fy, f); let r = Math.min(LMAX, lr), g = Math.min(LMAX, lg), b = Math.min(LMAX, lb);
-    for (let xa = 0; xa < W; xa += LSPAN) {
-      const n = Math.min(LSPAN, W - xa);
-      lightAt(fx + sx * n, fy + sy * n, f); const dr = (Math.min(LMAX, lr) - r) / n, dg = (Math.min(LMAX, lg) - g) / n, db = (Math.min(LMAX, lb) - b) / n;
-      for (let x = xa; x < xa + n; x++) {
-        const ix = Math.floor(fx), iy = Math.floor(fy), tx = (TEX * (fx - ix)) & (TEX - 1), ty = (TEX * (fy - iy)) & (TEX - 1);
-        const ci = iy * MW + ix, ok = ix >= 0 && iy >= 0 && ix < MW && iy < MH, c = (ok ? ceilAt[ci] : baseCeil)[ty * TEX + tx];
-        buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
-        fx += sx; fy += sy; r += dr; g += dg; b += db;
-      }
-    }
-  }
   for (const s of shots) s.c = shotColour((s.w || WEAPON).shot.color, now);
   const rowOf = (h, d) => half + (eye - h) * H / d; // screen row of height h at distance d
+  rowOf0 = rowOf;
   // walls + floors, column by column, near to far
   for (let x = 0; x < W; x++) {
     const cam = 2 * x / W - 1, rx = p.dx + p.px * cam, ry = p.dy + p.py * cam;
@@ -1102,32 +1233,38 @@ function render() {
     const stx = rx < 0 ? -1 : 1, sty = ry < 0 ? -1 : 1;
     let sdx = (rx < 0 ? p.x - mx : mx + 1 - p.x) * ddx, sdy = (ry < 0 ? p.y - my : my + 1 - p.y) * ddy;
     let side = 0, cell = null, doorHit = null, d0 = 1e-4, hc = fh[my * MW + mx] || 0, yb = H, nClip = 0;
+    let ci0 = my * MW + mx, cc = roofH[ci0] || 1, cs = skyCell[ci0], yt = 0;
+    const pu = pano ? ((Math.floor((Math.atan2(ry, rx) / (2 * Math.PI) + 1) * PANO_W) % PANO_W)) : 0;
     for (let i = 0; i < 160; i++) {
       const d1 = Math.min(sdx, sdy);
+      // this cell's ceiling (or sky) from d0 to d1 (only seen from below)
+      if (cc > eye && yt < half) {
+        const k = (cc - eye) * H, yTop = Math.max(yt, Math.floor(half - k / d0)), yBot = Math.min(half, yb, Math.floor(half - k / d1));
+        if (cs) for (let y = yTop; y < yBot; y++) buf[y * W + x] = panoAt(pu, y, half);
+        else if (yBot > yTop) ceilSpan(x, yTop, yBot, k, ceilAt[my * MW + mx] || baseCeil, rx, ry, half);
+        if (yBot > yt) yt = yBot;
+      }
       // this cell's floor from d0 to d1 (only seen from above)
       if (hc < eye) {
         const k = (eye - hc) * H, yTop = Math.max(half + 1, Math.ceil(half + k / d1)), yBot = Math.min(yb, Math.ceil(half + k / d0));
-        // This stretch of floor is all this cell's: one texture, light blended every LSPAN rows
-        // (a stretch shorter than that takes one look-up from its middle).
-        const ft = floorAt[my * MW + mx] || baseFloor, flow = FLOWING.has(ft) ? flowY : 0;
-        let r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
-        if (yBot - yTop < LSPAN && yBot > yTop) { const dm = k / ((yTop + yBot) / 2 - half); lightAt(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
-        for (let y = yTop; y < yBot; y++) {
-          const d = k / (y - half), wx = p.x + d * rx, wy = p.y + d * ry;
-          if (yBot - yTop >= LSPAN && (y - yTop) % LSPAN === 0) {
-            const n = Math.min(LSPAN, yBot - y), d2 = k / (y + n - half);
-            if (y === yTop) { lightAt(wx, wy, fog(d)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
-            lightAt(p.x + d2 * rx, p.y + d2 * ry, fog(d2)); dr = (Math.min(LMAX, lr) - r) / n; dg = (Math.min(LMAX, lg) - g) / n; db = (Math.min(LMAX, lb) - b) / n;
-          }
-          const tx = (TEX * (wx - Math.floor(wx))) & (TEX - 1), ty = (TEX * (wy - Math.floor(wy)) + flow) & (TEX - 1), c = ft[ty * TEX + tx];
-          buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
-          r += dr; g += dg; b += db;
-        }
+        // This stretch of floor is all this cell's: one texture, light blended every LSPAN rows.
+        const ft = floorAt[my * MW + mx] || baseFloor;
+        floorSpan(x, yTop, yBot, k, ft, FLOWING.has(ft) ? flowY : 0, rx, ry, half);
         if (yTop < yb) yb = yTop;
       }
       if (sdx < sdy) { sdx += ddx; mx += stx; side = 0; } else { sdy += ddy; my += sty; side = 1; }
       cell = map[my]?.[mx];
-      let open = cell === ".";
+      const bi = my * MW + mx, blk = mx >= 0 && my >= 0 && mx < MW && my < MH && isBlock[bi] === 1;
+      let open = cell === "." || blk;
+      // A lower ceiling ahead: the wall face hanging above the opening (the lintel).
+      if ((open || DOOR_CHARS.has(cell)) && my >= 0 && my < MH && mx >= 0 && mx < MW) {
+        const ni = my * MW + mx, cn = roofH[ni] || 1;
+        if (cn < cc && yt < yb) {
+          const yT = Math.max(yt, Math.floor(rowOf(cc, d1))), yB = Math.min(yb, Math.ceil(rowOf(cn, d1)));
+          if (yB > yT) { wallSpan(x, yT, yB, d1, side, rx, ry, cn, cs); yt = yB; }
+        }
+        cc = cn; cs = skyCell[ni];
+      }
       if (!open && DOOR_CHARS.has(cell)) {
         // Hit the door slab in the middle of the cell, unless the ray passes the open part.
         const dr = doors.get(my * MW + mx);
@@ -1143,16 +1280,17 @@ function render() {
       }
       if (!open) break;
       // a step up: draw its face; a drop: the edge hides what's below it
-      const hn = fh[my * MW + mx] || 0;
+      const hn = blk ? blockH[bi] : fh[my * MW + mx] || 0;
       if (hn !== hc) {
         if (hn > hc) {
-          const yT = Math.max(0, Math.floor(rowOf(hn, d1))), yB = Math.min(yb, Math.ceil(rowOf(hc, d1)));
+          const yT = Math.max(yt, Math.floor(rowOf(hn, d1))), yB = Math.min(yb, Math.ceil(rowOf(hc, d1)));
           if (yT < yB) {
             let wx = side === 0 ? p.y + d1 * ry : p.x + d1 * rx; wx -= Math.floor(wx);
             const tx = Math.floor(wx * TEX) & (TEX - 1), st = TEX * d1 / H;
             lightAt(p.x + (d1 - 0.02) * rx, p.y + (d1 - 0.02) * ry, fog(d1) * (side ? 0.62 : 0.8));
             let v = (yT - rowOf(hn, d1)) * st;
-            for (let y = yT; y < yB; y++) { buf[y * W + x] = shade3(LEDGE[((v | 0) & (TEX - 1)) * TEX + tx], lr, lg, lb); v += st; }
+            const face = blk ? TEXTURES[cell] : LEDGE;
+            for (let y = yT; y < yB; y++) { buf[y * W + x] = shade3(face[((v | 0) & (TEX - 1)) * TEX + tx], lr, lg, lb); v += st; }
             yb = yT;
           }
         }
@@ -1165,20 +1303,45 @@ function render() {
     if (mx >= 0 && my >= 0 && mx < MW && my < MH) seen[my * MW + mx] = 1;
     const perp = doorHit ? doorHit.t : side === 0 ? sdx - ddx : sdy - ddy;
     zbuf[x] = perp;
-    // the wall from the ceiling (1) down to the floor in front of it
-    const yWall = rowOf(1, perp), top = Math.max(0, Math.floor(yWall)), bot = Math.min(yb, Math.ceil(rowOf(hc, perp))) - 1;
+    // the wall from the ceiling down to the floor in front of it
+    const yWall = rowOf(cc, perp), top = Math.max(yt, Math.floor(yWall)), bot = Math.min(yb, Math.ceil(rowOf(hc, perp))) - 1;
+    if (doorHit && hc < eye) { // a door slab sits mid-cell: the doorway's floor in front of it
+      const k = (eye - hc) * H, fy = Math.max(half + 1, Math.ceil(half + k / perp));
+      if (fy < yb) { const ft = floorAt[my * MW + mx] || baseFloor; floorSpan(x, fy, yb, k, ft, 0, rx, ry, half); yb = fy; }
+    }
+    if (top > yt && cc > eye) { // ... and the ceiling between the doorway and it
+      if (cs) for (let y = yt; y < top; y++) buf[y * W + x] = panoAt(pu, y, half);
+      else ceilSpan(x, yt, Math.min(top, half), (cc - eye) * H, ceilAt[my * MW + mx] || baseCeil, rx, ry, half);
+    }
     let wx = side === 0 ? p.y + perp * ry : p.x + perp * rx; wx -= Math.floor(wx);
     let tx = Math.floor(wx * TEX); if ((side === 0 && rx > 0) || (side === 1 && ry < 0)) tx = TEX - tx - 1;
     if (doorHit) tx = Math.min(TEX - 1, Math.floor(doorHit.u * TEX));
-    const fr = wallFrames[cell], tex = fr ? fr[(Math.floor(now / 380) + mx * 7 + my * 13) % fr.length] : TEXTURES[cell] || TEXTURES["#"];
+    // An eye or the exit is one wall tall; above it, the plain wall it's set in (looks: that wall).
+    const isEye = cell === "O" || cell === "o", lowOnly = isEye || cell === "D";
+    const look = cell === "S" || cell === "U" || lowOnly ? looks.get(my * MW + mx) || (lowOnly ? "#" : cell) : cell;
+    const fr = wallFrames[look];
+    let tex = fr ? fr[(Math.floor(now / 380) + mx * 7 + my * 13) % fr.length] : TEXTURES[look] || TEXTURES["#"];
+    // An eye is one carving at eye level; the wall above it is the plain wall it's cut into.
+    const eyeTexNow = isEye ? (eyes[look] || eyes["#"])[cell === "o" ? 2 : Math.floor(now / 380) % 2] : cell === "D" ? TEXTURES.D : null, eyeRow = lowOnly ? rowOf(hc + 1, perp) : 0;
     const hx = p.x + perp * rx, hy = p.y + perp * ry;
     const step = TEX * perp / H;
     // Light just in front of the wall face (shots and lamps included: see updateLight).
     lightAt(hx - rx * 0.02, hy - ry * 0.02, fog(perp) * (side ? 0.78 : 1));
     let tpos = (top - yWall) * step;
-    if (cell === "W") tpos -= (now / 30) % TEX;
+    if (look === "W") tpos -= (now / 30) % TEX;
     const wr = Math.min(LMAX, lr), wg = Math.min(LMAX, lg), wb = Math.min(LMAX, lb);
-    for (let y = top; y <= bot; y++) { const c = tex[(((tpos | 0) & (TEX - 1)) * TEX) + tx]; buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * wb) << 16 | Math.min(255, ((c >>> 8) & 255) * wg) << 8 | Math.min(255, (c & 255) * wr)) >>> 0; tpos += step; }
+    // Above head height an indoor wall fades into the dark (a tall hall reads as tall); a wall under
+    // the open sky stays lit to the top.
+    const fadeTo = !cs && cc > 1.5 ? rowOf(1.25, perp) : -1, fadeK = perp / H * 0.32;
+    // A secret wall that looks like the wall around it gives itself away only by a faint warm glow
+    // along its foot that slowly breathes.
+    const glowRow = cell === "S" && looks.has(my * MW + mx) ? rowOf(hc + 0.14, perp) : H + 1, glow = 0.5 + 0.5 * Math.sin(now / 600);
+    for (let y = top; y <= bot; y++) {
+      const c = (eyeTexNow && y >= eyeRow ? eyeTexNow : tex)[(((tpos | 0) & (TEX - 1)) * TEX) + tx]; tpos += step;
+      const f = y < fadeTo ? Math.max(0.28, 1 - (fadeTo - y) * fadeK) : 1;
+      if (y >= glowRow) { const g = 1 + 0.55 * glow; buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * wb * 0.7 + 10) << 16 | Math.min(255, ((c >>> 8) & 255) * wg * g + 18 * glow) << 8 | Math.min(255, (c & 255) * wr * g + 30 * glow)) >>> 0; continue; }
+      buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * wb * f) << 16 | Math.min(255, ((c >>> 8) & 255) * wg * f) << 8 | Math.min(255, (c & 255) * wr * f)) >>> 0;
+    }
   }
   // sprites, far to near
   const sprites = [];
@@ -1772,7 +1935,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
+if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { buf.fill(0xffff00ff); camZ = null; render(); let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;
@@ -1810,6 +1973,7 @@ function loop(now) {
   // player is put back right after, so the rules and replays never see the in-between view.
   const real = smooth() ? camNow() : null;
   if (real) camSet(camPrev, real, acc / TICK);
+  if (window.__caves?.freeze) { requestAnimationFrame(loop); return; }
   const r0 = performance.now(); render(); hdTick(performance.now() - r0, now - lastFrame); lastFrame = now;
   if (window.__caves) window.__caves.frames++;
   if (real) Object.assign(player, real.exact); // the exact values back, bit for bit

@@ -47,10 +47,21 @@ class Cave:
         self.fl = [["."] * w for _ in range(h)]   # floor texture per cell ("." = level default)
         self.sky = [["."] * w for _ in range(h)]  # "o" = open sky
         self.ht = [[0] * w for _ in range(h)]     # floor height in eighths of a wall
+        self.roof = [[1] * w for _ in range(h)]   # ceiling height in walls (1–6), 2026-12-04
+        self.carved = [[False] * w for _ in range(h)]  # ever floor (a wall letter there now is a prop)
+        self.looks = {}                           # secret wall (x, y) → the wall letter it looks like
         self.rng = random.Random(seed)
 
+    def _raise(self, cells, roof, sky, size):
+        """Ceilings only go up where rooms overlap. Default by size: a hall is 1, a room 5+ across 2,
+        9+ across 3; a sunlit room's walls rise at least 3 before the sky."""
+        r = roof if roof is not None else (3 if size >= 9 else 2 if size >= 5 else 1)
+        if sky: r = max(r, 3)
+        for i, j in cells:
+            self.roof[j][i] = max(self.roof[j][i], r)
+
     def _mark(self, i, j, floor, sky, ht=None):
-        self.g[j][i] = "."
+        self.g[j][i] = "."; self.carved[j][i] = True
         if ht is not None: self.ht[j][i] = ht
         if floor: self.fl[j][i] = floor
         if sky: self.sky[j][i] = "o"
@@ -62,7 +73,7 @@ class Cave:
                     if 0 < i + di < self.w - 1 and 0 < j + dj < self.h - 1 and self.g[j + dj][i + di] == "#":
                         self.g[j + dj][i + di] = wall
 
-    def blob(self, cx, cy, rx, ry, wall=None, floor=None, sky=False, ht=None):
+    def blob(self, cx, cy, rx, ry, wall=None, floor=None, sky=False, ht=None, roof=None):
         """A natural cave or clearing: an ellipse with a wobbly edge."""
         k = [self.rng.uniform(-0.18, 0.18) for _ in range(6)]
         cells = []
@@ -74,12 +85,14 @@ class Cave:
                 if dx * dx + dy * dy < edge * edge:
                     self._mark(i, j, floor, sky, ht); cells.append((i, j))
         if wall: self._ring(cells, wall)
+        self._raise(cells, roof, sky, 2 * min(rx, ry))
         return self
 
-    def room(self, x, y, w, h, wall=None, floor=None, sky=False, ht=None):
+    def room(self, x, y, w, h, wall=None, floor=None, sky=False, ht=None, roof=None):
         for j in range(y, y + h):
             for i in range(x, x + w):
                 self._mark(i, j, floor, sky, ht)
+        self._raise([(i, j) for j in range(y, y + h) for i in range(x, x + w)], roof, sky, min(w, h))
         if wall:  # retexture the rock ring around the room
             for j in range(y - 1, y + h + 1):
                 for i in range(x - 1, x + w + 1):
@@ -87,17 +100,19 @@ class Cave:
                         self.g[j][i] = wall
         return self
 
-    def hall(self, pts, width=2, floor=None, sky=False, ht=None):
+    def hall(self, pts, width=2, floor=None, sky=False, ht=None, roof=None):
+        cells = []
         for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
             assert x0 == x1 or y0 == y1, f"{self.name}: hall {pts} not axis-aligned"
             for j in range(min(y0, y1), max(y0, y1) + 1):
                 for i in range(min(x0, x1), max(x0, x1) + 1):
                     for k in range(width):
-                        if x0 == x1: self._mark(i + k, j, floor, sky, ht)
-                        else: self._mark(i, j + k, floor, sky, ht)
+                        c = (i + k, j) if x0 == x1 else (i, j + k)
+                        self._mark(*c, floor, sky, ht); cells.append(c)
+        if roof or sky: self._raise(cells, roof or 1, sky, 0)
         return self
 
-    def stairs(self, x, y, w, h, frm, to, along="x", floor=None, sky=False):
+    def stairs(self, x, y, w, h, frm, to, along="x", floor=None, sky=False, roof=None):
         """A flight of steps over a rectangle: height goes frm → to (eighths) across it, one
         step per cell along `along` ("x" = west→east, "y" = north→south), at most 2 per step."""
         n = (w if along == "x" else h) - 1
@@ -106,6 +121,23 @@ class Cave:
                 k = (i - x) if along == "x" else (j - y)
                 self._mark(i, j, floor, sky, round(frm + (to - frm) * k / n) if n else to)
         assert n == 0 or abs(to - frm) / n <= 2, f"{self.name}: stairs at {(x, y)} too steep"
+        if roof or sky: self._raise([(i, j) for j in range(y, y + h) for i in range(x, x + w)], roof or 1, sky, 0)
+        return self
+
+    def secret(self, x, y, look=None):
+        """A secret wall: walk into it and it slides open. Looks like stone with a small banana carved
+        in it, unless `look` names another wall (W waterfall, V vines, …): then the place is the hint."""
+        self.g[y][x] = "S"
+        if look: self.looks[(x, y)] = look
+        return self
+
+    def eye(self, x, y):
+        """A monke eye carved in a wall (O): shoot it and every sealed wall (U) within EYE_REACH opens."""
+        self.g[y][x] = "O"
+        return self
+
+    def seal(self, *cells):
+        for x, y in cells: self.g[y][x] = "U"
         return self
 
     def lift(self, x, y, w, h, ht):
@@ -149,6 +181,24 @@ class Cave:
         return self
 
     def rows(self):
+        # A secret or sealed wall (or the exit) is walked through: its floor is the lowest beside it.
+        for j in range(1, self.h - 1):
+            for i in range(1, self.w - 1):
+                if self.g[j][i] in "SUD":
+                    hs = [self.ht[j + dj][i + di] for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)) if self.carved[j + dj][i + di]]
+                    if hs: self.ht[j][i] = min(hs)
+                    self.roof[j][i] = max([self.roof[j + dj][i + di] for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1)) if self.carved[j + dj][i + di]] or [1])
+                    self.carved[j][i] = True
+        # A sealed wall or an eye wears the wall around it (a plain stone stripe in a wall of carved
+        # heads would give the seal away).
+        for j in range(1, self.h - 1):
+            for i in range(1, self.w - 1):
+                if self.g[j][i] in "UOD" and (i, j) not in self.looks:
+                    near = [self.g[j + dj][i + di] for di, dj in ((1, 0), (-1, 0), (0, 1), (0, -1))]
+                    near = [c for c in near if c not in FLOORISH and c not in "SUOd789D.YFM"]
+                    if near:
+                        top = max(set(near), key=near.count)
+                        if top != "#": self.looks[(i, j)] = top
         for i in range(self.w):
             for j in (0, self.h - 1):
                 if self.g[j][i] in FLOORISH: self.g[j][i] = "#"
@@ -174,7 +224,7 @@ class Cave:
                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     nx, ny = x + dx, y + dy
                     c = rows[ny][nx]
-                    ok = (c in FLOORISH or c in "Sd" or (c in DOOR_OF and DOOR_OF[c] in have)) and ht[ny][nx] - ht[y][x] <= 2
+                    ok = (c in FLOORISH or c in "SUd" or (c in DOOR_OF and DOOR_OF[c] in have)) and ht[ny][nx] - ht[y][x] <= 2
                     if c == "D": seen.add((nx, ny))
                     if ok and (nx, ny) not in seen:
                         seen.add((nx, ny)); q.append((nx, ny))
@@ -188,7 +238,7 @@ class Cave:
         assert exits[0] in reach(have), f"{self.name}: exit unreachable with every badge"
         floor = reach(have)
         # No traps: from every floor you can reach, the exit is still reachable (steps count).
-        walk = lambda c: c in FLOORISH or c in "SdD" or c in DOOR_OF
+        walk = lambda c: c in FLOORISH or c in "SUdD" or c in DOOR_OF
         back, q = {exits[0]}, deque([exits[0]])
         while q:
             x, y = q.popleft()
@@ -198,8 +248,18 @@ class Cave:
                     back.add((nx, ny)); q.append((nx, ny))
         trapped = [p for p in floor if p not in back]
         assert not trapped, f"{self.name}: no way back out from {sorted(trapped)[:5]}"
-        bad = [(i, j) for j in range(self.h) for i in range(self.w) if rows[j][i] in FLOORISH and not -8 <= ht[j][i] <= 3]
-        assert not bad, f"{self.name}: floor height out of range at {bad[:5]}"
+        # Floors go down to 4 walls below 0 and up to where the eye (half a wall over the floor) still
+        # clears the ceiling with an eighth to spare.
+        bad = [(i, j) for j in range(self.h) for i in range(self.w) if rows[j][i] in FLOORISH and not -32 <= ht[j][i] <= self.roof[j][i] * 8 - 5]
+        assert not bad, f"{self.name}: floor height out of range (or too close to the ceiling) at {[(i, j, ht[j][i], self.roof[j][i]) for i, j in bad[:5]]}"
+        # Monke eyes: each can be shot from floor in front of it and opens something; each seal has an eye.
+        EYE = 10
+        for x, y in find("O"):
+            assert any((x + dx, y + dy) in floor for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))), f"{self.name}: eye at {(x, y)} can't be shot from the floor"
+            assert any(max(abs(u - x), abs(v - y)) <= EYE for u, v in find("U")), f"{self.name}: eye at {(x, y)} opens nothing"
+        for u, v in find("U"):
+            n = sum(max(abs(u - x), abs(v - y)) <= EYE for x, y in find("O"))
+            assert n == 1, f"{self.name}: seal at {(u, v)} is in reach of {n} eyes (needs exactly one)"
         stray = [(i, j, rows[j][i]) for j, r in enumerate(rows) for i, c in enumerate(r)
                  if c in THINGS and (i, j) not in floor]
         assert not stray, f"{self.name}: things off the reachable floor {stray[:5]}"
@@ -214,7 +274,7 @@ class Cave:
             assert any(rows[y + dy][x + dx] in FLOORISH for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))), f"{self.name}: decor at {(x, y)} is buried in rock"
         count = lambda s: sum(r.count(ch) for r in rows for ch in s)
         return {"enemies": count(FOE_CH), "health": count("hH"), "ammo": count("q") * 10 + count("Q") * 40,
-                "bananas": count("b"), "idols": count("I"), "secrets": count("S"), "floor": len(floor)}
+                "bananas": count("b"), "idols": count("I"), "secrets": count("S") + count("O"), "floor": len(floor)}
 
     def level(self):
         lv = {"name": self.name}
@@ -222,220 +282,267 @@ class Cave:
         if self.theme: lv["theme"] = self.theme
         if self.par: lv["par"] = self.par
         if getattr(self, "face", None) is not None: lv["face"] = self.face
+        if self.looks: lv["looks"] = [[x, y, ch] for (x, y), ch in sorted(self.looks.items())]
         lv.update(getattr(self, "extra", {}))
         lv["rows"] = self.rows()
         if any(any(r) for r in self.ht):
             lv["height"] = ["".join("." if k == 0 else chr(105 + k) for k in r) for r in self.ht]
+        if any(r > 1 for row in self.roof for r in row):
+            # Rock carries no ceiling; a prop (a wall letter on carved floor: crate, stall, pillar) keeps
+            # its room's, so the renderer can draw a crate as a block under it.
+            lv["roof"] = ["".join(str(self.roof[j][i]) if self.carved[j][i] and self.roof[j][i] > 1 else "." for i in range(self.w)) for j in range(self.h)]
         if self.theme:
             lv["floor"] = ["".join(r) for r in self.fl]
             lv["ceil"] = ["".join(r) for r in self.sky]
         return lv
 
 
+WALLISH = lambda ch: ch not in FLOORISH and ch not in "SUOodD789YFM"
+
+
+def mix_secrets(c, eyes=(1, 4), lookalike=(2, 5)):
+    """Caves 3–10 (2026-12-04, v12): their closets stay where they are, but not every secret is a wall
+    with a banana carved in it any more. Taken in map order: `eyes` become sealed walls opened by a
+    monke eye on a wall of the room in front (within sight of the seal, 3–9 cells away), `lookalike`
+    become walls identical to the wall around them with only a faint glow at their foot; the rest stay
+    banana walls."""
+    rows = c.g
+    secrets = sorted(((x, y) for y in range(c.h) for x in range(c.w) if rows[y][x] == "S"), key=lambda p: (p[1], p[0]))
+    flr = lambda x, y: rows[y][x] in FLOORISH
+    openness = lambda x, y: sum(flr(x + i, y + j) for j in range(-2, 3) for i in range(-2, 3) if 0 < x + i < c.w - 1 and 0 < y + j < c.h - 1)
+    def sight(a, b):
+        n = max(abs(b[0] - a[0]), abs(b[1] - a[1])) * 3 or 1
+        return all(flr(round(a[0] + (b[0] - a[0]) * t / n), round(a[1] + (b[1] - a[1]) * t / n)) for t in range(n + 1))
+    seals = []
+    for k, (sx, sy) in enumerate(secrets):
+        if k in eyes:
+            front = max(((sx + dx, sy + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if flr(sx + dx, sy + dy)), key=lambda p: openness(*p))
+            best = None
+            for y in range(max(1, sy - 9), min(c.h - 1, sy + 10)):
+                for x in range(max(1, sx - 9), min(c.w - 1, sx + 10)):
+                    d = max(abs(x - sx), abs(y - sy))
+                    if d < 3 or not WALLISH(rows[y][x]) or any(max(abs(x - u), abs(y - v)) <= 10 for u, v in seals): continue
+                    if any(rows[y + j][x + i] in "d789DSUO" for j in (-1, 0, 1) for i in (-1, 0, 1)): continue
+                    for e in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                        if flr(*e) and openness(*e) >= 12 and sight(e, front):
+                            score = (d, openness(*e), -x, -y)
+                            if not best or score > best[0]: best = (score, x, y)
+            assert best, f"{c.name}: no wall for the eye of the secret at {(sx, sy)}"
+            rows[sy][sx] = "U"; seals.append((sx, sy)); rows[best[2]][best[1]] = "O"
+        elif k in lookalike:
+            near = [rows[sy + j][sx + i] for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)) if WALLISH(rows[sy + j][sx + i])]
+            c.looks[(sx, sy)] = max(set(near), key=near.count) if near else "#"
+    return c
+
+
 def lost_temple():
-    """Cave 1: the lost Monke temple. Learn the game; Big Tech is already digging in.
+    """Cave 1: the lost Monke temple (rebuilt 2026-12-04, v12). Learn the game; Big Tech is digging in.
 
-    Built to Romero's checklist: the first clearing is the prettiest place in the cave
-    and offers two ways on; the hub courtyard shows the locked blue gate before you
-    find the badge; you come back through the hub with it; sunlit clearings alternate
-    with dark torch-lit tunnels; a few rooms have nobody in them; five secrets, each
-    behind a wall with a small banana scratched into it."""
-    c = Cave("LOST TEMPLE", 60, 60, theme="jungle", par=150, seed=7)
-    c.face = 90  # start looking south at the waterfall
+    You start on a sunlit cliff over a river gorge: the temple's carved front is across the water, the
+    waterfall roars on the right, and an idol glints on a ledge at the top of the falls. Walk the
+    ledge path down, or just drop (faster). The great hall is the landmark: five walls tall, a shaft of
+    sun in the middle, pillars of carved monke heads, a gallery along one side and a giant monke face
+    on the far wall with one glowing eye. The blue gate is on the dais; the badge is down in the
+    flooded crypt, and the crypt's stairwell climbs back up to the gallery, so you come out above the
+    hall's fight. Six secrets, four kinds: behind the waterfall, a vine curtain (to the top of the
+    falls), the monke eye (shoot it), and three stone walls with a banana carved in them."""
+    c = Cave("LOST TEMPLE", 60, 60, theme="jungle", par=160, seed=7)
+    c.face = 0  # look east over the gorge
 
-    # 1. Start clearing (sun, grass) with a waterfall pool. Two ways north.
-    c.blob(10, 46, 7.5, 5, wall="V", floor="g", sky=True)
-    c.room(5, 49, 11, 4, floor="w", sky=True, ht=-2)                      # the pool under the falls, sunk a step
-    c.put("W", *[(x, 53) for x in range(5, 16) if x != 13])
-    c.room(12, 54, 4, 3, floor="s").put("S", (13, 53))                     # secret 1: behind the falls
-    c.hall([(6, 31), (6, 42)], floor="m")                                  # west: vine tunnel (dark)
-    c.room(12, 33, 9, 7, wall="Z", floor="g", sky=True)                    # east: bamboo grove
-    c.hall([(15, 40), (15, 45)], floor="g", sky=True).hall([(15, 31), (15, 32)], floor="g", sky=True)
+    # 1. The cliff (start) and the gorge below it, two walls down, with the river and the falls.
+    c.blob(27, 50, 10.5, 6.5, wall="V", floor="g", sky=True, ht=-16)        # the gorge
+    c.room(33, 45, 6, 10, floor="g", sky=True, ht=-16)                      # its east end, flat to the falls
+    c.room(17, 51, 22, 3, floor="w", sky=True, ht=-18)                      # the river, a step lower
+    c.blob(8, 50, 6, 4.5, wall="V", floor="g", sky=True, ht=0)              # the cliff top
+    c.room(13, 43, 5, 10, floor="g", sky=True, ht=0)                        # the cliff lip
+    c.stairs(18, 43, 12, 2, 0, -16, along="x", floor="s", sky=True)         # the ledge path down
+    c.put("W", *[(39, y) for y in range(45, 56)])                           # the falls, five walls tall
+    c.room(40, 48, 4, 5, floor="s", ht=-16, roof=2).secret(39, 50, look="W")  # secret 1: behind the falls
+    for x in range(33, 39): c.fl[50][x] = "s"                               # stepping stones to it
 
-    # 2. Hub: temple ruins courtyard. The blue gate is on its east side.
-    c.room(4, 20, 21, 11, floor="s", sky=True)
-    c.room(10, 23, 9, 5, floor="s", sky=True, ht=2).room(12, 24, 5, 3, floor="s", sky=True, ht=3)  # the temple dais
-    c.put("T", (9, 23), (9, 27), (19, 23), (19, 27))
-    c.hall([(25, 25), (26, 25)], width=1).put("7", (25, 25))
+    # 2. The temple stair and the courtyard in front of the carved temple front.
+    c.stairs(30, 33, 4, 11, 0, -16, along="y", floor="s", sky=True)
+    c.room(18, 24, 21, 9, wall="T", floor="s", sky=True)
+    c.hall([(28, 22), (28, 23)], width=1).put("d", (28, 23))
+    # secret 2: a vine curtain on the courtyard's east wall, a tunnel to the top of the falls
+    c.secret(39, 30, look="V").hall([(40, 30), (41, 30), (41, 45), (39, 45)], width=1, floor="m")
+    c.room(35, 44, 4, 3, floor="s", sky=True, ht=0)
 
-    # 3. North: root cellar (dark, mud) and the shrine with the blue badge.
-    c.hall([(14, 17), (14, 18)], width=1).put("d", (14, 19))
-    c.blob(9, 10, 5.5, 6, floor="m")
-    c.hall([(11, 14), (14, 14), (14, 17)], width=1)
-    c.hall([(14, 10), (17, 10)], width=1).put("d", (16, 10))
-    c.room(18, 4, 11, 9, wall="T", floor="s")
-    c.room(30, 7, 3, 3, floor="s").put("S", (29, 8))                       # secret 2: shrine alcove
+    # 3. The antechamber and the great hall.
+    c.room(25, 19, 7, 3, floor="s", roof=2)
+    c.hall([(27, 18), (29, 18)], width=1, roof=2)
+    c.room(15, 4, 25, 14, floor="s", roof=5)
+    c.room(25, 9, 5, 4, floor="s", sky=True, roof=5)                        # the sun shaft
+    for x in range(15, 40): c.g[3][x] = "T"                                 # the giant face wall
+    c.put("T", (19, 7), (19, 13), (35, 7), (35, 13), (23, 10), (31, 10))   # pillars of carved heads
+    c.lift(35, 5, 5, 7, 2).lift(36, 6, 3, 5, 3)                             # the dais, east end (2-high rim)
+    c.hall([(40, 8), (41, 8)], width=1).put("7", (40, 8))                   # the blue gate
+    c.eye(22, 3).room(26, 1, 4, 2, floor="s", roof=2).seal((27, 3), (28, 3))  # secret 3: the eye
+    c.lift(15, 4, 3, 8, 12)                                                 # the gallery, 1½ walls up
+    c.room(15, 1, 3, 2, floor="s", ht=12, roof=3).secret(16, 3)             # secret 4: gallery nook
 
-    # 4. Behind the blue gate: the great hall (torches), the flooded crypt, the sun well.
-    c.room(27, 20, 15, 13, floor="s")
-    # The fighting pit: drop in anywhere (half a wall), climb out only by the east steps.
-    c.room(31, 24, 7, 5, floor="s", ht=-4).room(38, 25, 1, 3, floor="s", ht=-2)
-    c.put("T", (30, 23), (30, 29), (38, 23), (38, 29))
-    c.room(32, 15, 5, 4, floor="s").put("S", (34, 19))                     # secret 3: above the hall
-    c.hall([(34, 33), (34, 34)], width=1, ht=-2).put("d", (34, 33))
-    c.room(28, 35, 15, 11, wall="V", floor="w", ht=-4)                     # flooded crypt, half a wall down
-    c.room(24, 39, 3, 3, floor="m", ht=-4).put("S", (27, 40))              # secret 4: crypt closet
-    c.ht[40][27] = -4
-    c.hall([(42, 26), (46, 26)], width=1).put("d", (42, 26))
-    c.blob(50, 25, 6, 7, wall="V", floor="g", sky=True)                    # sun well
-    c.hall([(43, 40), (49, 40), (49, 31)], floor="m")                      # crypt → sun well loop
-    c.stairs(43, 40, 4, 2, -4, 0, along="x", floor="m")                    # up out of the crypt
+    # 4. West: the flooded crypt (badge on the altar island), the pit, the stairwell to the gallery.
+    c.hall([(13, 15), (14, 15)], width=1).put("d", (14, 15))
+    c.room(2, 13, 11, 15, wall="V", floor="w", ht=-4, roof=2)
+    c.stairs(10, 14, 3, 3, -4, 0, along="x", floor="s", roof=2)
+    c.room(5, 19, 3, 3, floor="s", ht=-2, roof=2)                           # the altar island
+    c.room(9, 24, 3, 3, floor="m", ht=-12, roof=2)                          # the pit
+    c.stairs(8, 23, 4, 1, -4, -10, along="x", floor="s", roof=2)
+    c.room(9, 28, 3, 2, floor="m", ht=-12, roof=2).secret(10, 27)           # secret 5: under the crypt
+    c.stairs(5, 4, 2, 9, 12, -4, along="y", floor="s", roof=3)              # the stairwell
+    c.hall([(7, 4), (14, 4)], width=1, floor="s", ht=12, roof=3)
 
-    # 5. North-east: the Big Tech dig site and the way out.
-    c.hall([(50, 14), (50, 19)], width=1).put("d", (50, 15))
-    c.room(40, 4, 15, 10, floor="m")
-    c.put("B", (43, 7), (44, 7), (43, 8), (51, 10), (52, 10), (47, 11))
-    c.room(56, 7, 2, 3, floor="s").put("S", (55, 8))                       # secret 5: dig site stash
-    c.put("D", (47, 3))
+    # 5. Behind the blue gate: the sanctum, then Big Tech's dig site and the shaft out.
+    c.room(42, 4, 8, 9, wall="T", floor="s", roof=3)
+    c.hall([(46, 13), (46, 17)], width=1).put("d", (46, 14))
+    c.blob(50, 24, 7, 8, floor="m", roof=3)
+    c.put("B", (46, 20), (47, 20), (46, 21), (53, 19), (54, 19), (54, 20), (49, 27), (50, 27), (51, 27), (55, 26))
+    c.hall([(55, 19), (55, 9)], width=2, floor="m", roof=2)
+    c.room(52, 3, 5, 6, floor="m", sky=True)
+    c.put("D", (54, 2))
+    c.room(49, 14, 3, 2, floor="m", roof=2).secret(50, 16)                 # secret 6: Big Tech's stash
 
-    # Start: two batteries, a banana, nobody in sight. Torches and trees.
-    c.put("P", (10, 45)).put("q", (8, 43)).put("b", (12, 47))
-    c.put("Y", (4, 43), (17, 47), (13, 34), (19, 38), (46, 21), (54, 29), (53, 21))
-    c.put("F", (7, 33), (5, 24), (23, 24), (18, 5), (28, 5), (27, 21), (41, 21), (27, 31), (41, 31),
-          (40, 5), (54, 5), (8, 6), (29, 36), (42, 44))
-    c.put("M", (12, 9), (6, 13), (31, 43), (40, 37), (36, 44))
-    # Secrets: idols, a Seeker phone or two, a big health.
-    c.put("I", (14, 56)).put("Q", (12, 55))
-    c.put("I", (31, 8)).put("H", (32, 9))
-    c.put("I", (34, 16)).put("q", (33, 16), (35, 17))
-    c.put("I", (25, 40)).put("H", (24, 41))
-    c.put("I", (57, 8)).put("Q", (56, 9))
+    # Start: a battery and a banana, nobody close.
+    c.put("P", (6, 50)).put("q", (9, 47)).put("b", (11, 52))
+    c.put("Y", (4, 47), (5, 54), (12, 46), (19, 25), (37, 25), (19, 31), (36, 31), (16, 46), (22, 55), (34, 55))
+    c.put("F", (25, 19), (31, 19), (16, 5), (39, 5), (16, 16), (39, 16), (42, 4), (49, 4), (42, 12), (49, 12),
+          (3, 14), (11, 26), (6, 5), (44, 22), (56, 17), (40, 31))
+    c.put("M", (9, 25), (11, 26), (3, 26), (6, 16), (10, 29))
+    c.g[26][11] = "."; c.put("M", (11, 25))
+    # Secrets' prizes.
+    c.put("I", (42, 50)).put("Q", (41, 49)).put("b", (43, 51))             # behind the falls
+    c.put("I", (37, 45)).put("H", (35, 45))                                # top of the falls
+    c.put("I", (27, 1)).put("Q", (28, 2)).put("H", (29, 1))                # the eye's alcove
+    c.put("I", (16, 1)).put("q", (15, 2), (17, 2))                         # gallery nook
+    c.put("I", (10, 28)).put("Q", (9, 29))                                 # under the crypt
+    c.put("I", (50, 14)).put("H", (49, 15)).put("Q", (51, 15))             # Big Tech's stash
 
-    # Grove: first fight, cookies. Vine tunnel: a quiet walk with one bat.
-    c.put("c", (16, 35), (17, 36), (18, 35), (14, 36)).put("b", (19, 34)).put("q", (13, 38), (20, 36))
-    c.put("n", (7, 35)).put("b", (6, 38))
-    # Hub: jeets among the ruins; ammo and health on the way to the gate.
-    c.put("J", (12, 22), (17, 28), (21, 21), (7, 28)).put("c", (11, 25), (12, 26), (16, 24))
-    c.put("q", (5, 21), (23, 29), (13, 29)).put("h", (22, 22)).put("b", (14, 25), (20, 25))
-    # Root cellar: dark, bats and cookies.
-    c.put("n", (8, 7), (11, 13)).put("c", (6, 9), (7, 10), (10, 11), (12, 6), (13, 7)).put("J", (9, 14))
-    c.put("q", (5, 12), (12, 12)).put("h", (4, 7)).put("b", (10, 5))
-    # Shrine: the blue badge on the altar, guarded.
-    c.put("1", (23, 6)).put("J", (20, 10), (27, 6)).put("G", (24, 11)).put("c", (21, 7), (25, 7))
-    c.put("h", (19, 11)).put("q", (27, 11))
-    # Great hall: the big fight.
-    c.put("J", (31, 21), (36, 21), (40, 25), (37, 30)).put("G", (35, 24))
-    c.put("c", (32, 30), (33, 31), (34, 31), (35, 30)).put("n", (34, 22)).put("h", (28, 31), (23, 27))
-    c.put("q", (28, 21), (40, 31)).put("Q", (35, 28)).put("b", (34, 25))
-    # Flooded crypt: bats over the water, a goblin.
-    c.put("n", (38, 38), (35, 42), (41, 43)).put("J", (29, 44)).put("G", (36, 40))
-    c.put("q", (30, 40), (41, 39)).put("h", (37, 45)).put("b", (33, 38), (39, 44))
-    # Sun well: a breather, then jeets at the far side.
-    c.put("J", (52, 19), (55, 25)).put("c", (48, 30), (49, 30), (50, 31))
-    c.put("H", (47, 24)).put("q", (52, 27)).put("b", (50, 22), (54, 23))
-    # Dig site: Big Tech's front line.
-    c.put("J", (42, 5), (48, 6), (53, 7), (45, 12)).put("G", (49, 9))
-    c.put("c", (41, 10), (42, 11), (53, 9)).put("n", (45, 5)).put("h", (51, 20))
-    c.put("q", (41, 12)).put("b", (44, 10), (53, 12))
+    # Gorge: the first fight across the river.
+    c.put("c", (24, 47), (26, 48), (28, 47), (31, 55)).put("J", (33, 47), (24, 54)).put("n", (27, 45))
+    c.put("q", (19, 47), (29, 55)).put("h", (36, 48)).put("b", (24, 50))
+    # Courtyard: jeets among the ruins.
+    c.put("J", (22, 27), (34, 26), (25, 31), (31, 29)).put("c", (28, 26), (29, 27), (20, 30))
+    c.put("q", (19, 28), (37, 29)).put("h", (33, 31)).put("b", (28, 30))
+    # Antechamber: quiet. Great hall: the big fight, with two jeets up on the gallery.
+    c.put("q", (26, 20)).put("b", (30, 20))
+    c.put("J", (21, 6), (28, 15), (33, 9), (37, 15), (24, 14)).put("G", (30, 6)).put("n", (27, 11), (21, 12))
+    c.put("c", (32, 14), (33, 15), (25, 6)).put("J", (16, 6), (16, 10))
+    c.put("q", (18, 16), (38, 13)).put("h", (34, 16)).put("b", (27, 7))
+    # Crypt: bats over the water; the badge on the island.
+    c.put("1", (6, 20)).put("n", (4, 15), (9, 18), (4, 24)).put("G", (8, 21)).put("J", (3, 18))
+    c.put("q", (7, 15), (3, 22)).put("h", (5, 26)).put("b", (6, 22))
+    c.put("q", (5, 9)).put("h", (6, 7))                                    # the stairwell
+    # Sanctum and dig site: Big Tech's front line.
+    c.put("J", (44, 6), (48, 9), (45, 11)).put("G", (47, 5)).put("c", (43, 9), (44, 10))
+    c.put("h", (49, 6)).put("q", (43, 5)).put("b", (48, 11))
+    c.put("J", (47, 23), (52, 18), (55, 23), (49, 30), (45, 26)).put("G", (52, 25), (48, 18))
+    c.put("c", (51, 21), (52, 22), (50, 29)).put("n", (50, 24))
+    c.put("H", (56, 24)).put("q", (45, 23), (53, 29)).put("b", (51, 24))
+    c.put("J", (54, 5), (55, 11)).put("q", (53, 7))
     return c
 
 
 def paper_hands_alley():
-    """Cave 2: the buried trading post where paper hands panic-sold. Harder than the temple:
-    more enemies per room, less health, pop-up ads that shoot from range, two badges.
+    """Cave 2: the buried trading town where paper hands panic-sold (rebuilt 2026-12-04, v12).
 
-    Flow: a dark drop into the cave → the sunlit market square (hub, crates and chart
-    walls for cover) shows both locked gates → the order-book vault (east) holds the blue
-    badge → the blue gate opens the exchange hall → its west tunnel drops into the
-    bagholder cellars and the rug pit, where the pink badge sits on an island → back
-    through the hall, the pink gate opens the bear market canyon (ads on the ridges) →
-    the bear's den, where the bear holds the exit. Six secrets, each behind a wall with
-    a banana scratched into it; two rooms are quiet on purpose (the cellar stairs, the
-    canyon spring)."""
-    c = Cave("PAPER HANDS ALLEY", 60, 60, theme="jungle", boss="bear", par=210, seed=23)
-    c.face = 0  # start looking east down the tunnel
+    You drop into a dark tunnel and come out on a balcony over the Market Cavern: a sinkhole open to
+    the sky, five walls deep, stalls and crates on its floor, both locked gates in view. The blue badge
+    is on the safe in the Order Book Vault. The blue gate opens the Exchange: you come in on a ring
+    around a trading pit two walls deep (pop-up ads shoot from the ring). Under the pit, the bagholder
+    cellars lead to the flooded Rug Pit, where the pink badge sits on an island; a long stair climbs
+    back to a ledge over the market (you can drop off it, not climb onto it, so the blue badge can't be
+    skipped). The pink gate opens Bear Canyon, terraces stepping down to the bear's den. Seven secrets:
+    a vine curtain (to a perch over the market), two monke eyes, a waterfall, three banana walls."""
+    c = Cave("PAPER HANDS ALLEY", 60, 60, theme="jungle", boss="bear", par=220, seed=23)
+    c.face = 0  # look east down the tunnel
 
-    # 1. The drop: a dark landing under the hole from cave 1. One way on.
-    c.blob(7, 7, 4.5, 4, floor="m")
-    c.room(7, 12, 3, 2, floor="m").put("S", (8, 11))                         # secret 1: under the rope
-    c.hall([(11, 6), (17, 6)], floor="m")
+    # 1. The drop and the tunnel to the balcony.
+    c.blob(6, 5, 3.5, 2.5, floor="m")
+    c.room(5, 9, 3, 2, floor="m").secret(6, 8)                                # secret 1: under the rope
+    c.hall([(10, 5), (16, 5)], floor="m")
 
-    # 2. Hub: the market square, open sky. Crates and chart walls make cover.
-    c.room(18, 3, 22, 13, floor="s", sky=True)
-    c.put("C", (23, 7), (24, 7), (33, 7), (34, 7), (23, 12), (24, 12), (33, 12), (34, 12))
-    c.put("B", (20, 13), (21, 13), (20, 14), (37, 4), (38, 4), (38, 5), (29, 10))
-    c.hall([(28, 16), (28, 19)], width=1).put("7", (28, 17))                 # blue gate, south
+    # 2. The Market Cavern (hub), the balcony you arrive on, the stair down, the perch.
+    c.blob(30, 14, 12.5, 9, wall="V", floor="g", sky=True, ht=-8, roof=4)
+    c.room(18, 7, 14, 4, floor="g", sky=True, ht=-8, roof=4)                  # the market under it
+    c.room(16, 4, 9, 3, floor="s", sky=True, ht=0, roof=4)                    # the balcony
+    c.stairs(16, 7, 2, 7, 0, -8, along="y", floor="s", sky=True, roof=4)      # the stair down
+    c.secret(20, 3, look="V").hall([(20, 2), (40, 2)], width=1, floor="m", ht=0)  # secret 2: vine curtain
+    c.room(38, 3, 6, 4, floor="s", sky=True, ht=0, roof=4)                    # ... to the whale's perch
+    c.put("C", (23, 11), (24, 11), (25, 11), (34, 11), (35, 11), (36, 11), (23, 17), (24, 17), (34, 17), (35, 17))
+    c.put("B", (28, 8), (29, 8), (28, 9), (31, 19), (32, 19), (20, 15), (40, 15), (40, 16))
+    c.lift(27, 12, 6, 4, -6)                                                  # the raised plaza
 
-    # 3. East: the ticker tunnel and the order-book vault (blue badge).
-    c.hall([(40, 9), (43, 9)], width=1).put("d", (41, 9))
-    c.room(44, 3, 12, 12, wall="C", floor="s")
-    c.put("B", (46, 5), (47, 5), (46, 12), (53, 12), (54, 12))
-    c.room(57, 5, 1, 4, floor="s").put("S", (56, 7))                         # secret 2: vault closet
+    # 3. West: the Order Book Vault (blue badge on the safe) and its eye.
+    c.hall([(14, 18), (21, 18)], width=1, ht=-8).put("d", (15, 18))
+    c.room(3, 14, 11, 12, wall="C", floor="s", ht=-8, roof=3)
+    c.lift(7, 15, 5, 5, -6).lift(8, 16, 3, 3, -4)                             # the safe
+    c.eye(6, 13).room(9, 10, 3, 3, floor="s", ht=-8, roof=2).seal((10, 13))  # secret 3: the dark pool
 
-    # 4. Behind the blue gate: the exchange hall (torches, pillars).
-    c.room(18, 20, 22, 12, floor="s")
-    c.put("T", (22, 23), (22, 28), (35, 23), (35, 28))
-    c.room(14, 23, 3, 3, floor="s").put("S", (17, 24))                       # secret 3: trading desk stash
-    c.hall([(40, 25), (45, 25)], width=1).put("8", (41, 25))                 # pink gate, east
+    # 4. East: the Exchange behind the blue gate: a ring around the trading pit.
+    c.hall([(43, 14), (45, 14)], width=1, ht=-8).put("7", (44, 14))
+    c.room(46, 4, 12, 19, wall="C", floor="s", ht=-8, roof=3)
+    c.room(48, 6, 8, 15, floor="s", ht=-24, roof=3)                           # the pit
+    c.stairs(52, 6, 2, 8, -10, -24, along="y", floor="s", roof=3)
 
-    # 5. West of the hall: cellar stairs (quiet), the bagholder cellars, the rug pit.
-    c.hall([(12, 30), (17, 30)], width=1).put("d", (17, 30))
-    c.hall([(12, 30), (12, 35)], width=2, floor="m")
-    c.blob(13, 41, 7, 5, floor="m")
-    c.room(4, 47, 12, 7, wall="V", floor="w")                                # the rug pit, flooded
-    c.room(8, 49, 3, 3, floor="s")                                           # the island
-    c.hall([(10, 45), (10, 47)], width=2, floor="m")
-    c.room(22, 38, 3, 3, floor="m").put("S", (21, 39))                       # secret 4: dumped bags
+    # 5. Under the pit: the bagholder cellars and the Rug Pit (pink badge), the climb back.
+    c.hall([(52, 21), (52, 26)], width=2, floor="m", ht=-24, roof=2)
+    c.blob(50, 30, 5.5, 4, floor="m", ht=-24, roof=2)
+    c.room(57, 29, 2, 3, floor="m", ht=-24, roof=2).secret(56, 30)           # secret 4: dumped bags
+    c.room(31, 30, 14, 12, wall="V", floor="w", ht=-26, roof=3)
+    c.hall([(44, 31), (46, 31)], width=2, floor="m", ht=-24, roof=2)
+    c.room(36, 34, 3, 3, floor="s", ht=-24, roof=3)                           # the island
+    c.put("W", *[(x, 42) for x in range(32, 44)])
+    c.room(36, 43, 5, 3, floor="s", ht=-26, roof=2).secret(38, 42, look="W")  # secret 5: behind the falls
+    c.stairs(30, 25, 1, 10, -7, -25, along="y", floor="s", roof=3)            # the climb back
+    c.room(30, 22, 1, 3, floor="s", ht=-5, roof=4)                            # ... to a ledge (drop only)
 
-    # 6. Behind the pink gate: the bear market canyon (sun, ads on the ridges).
-    c.blob(49, 31, 6.5, 9, wall="V", floor="g", sky=True)
-    c.room(54, 36, 3, 4, floor="w", sky=True)                                # the spring
-    c.room(58, 28, 1, 3, floor="g").put("S", (57, 29))                       # secret 5: ridge cache
-    c.hall([(49, 36), (49, 44)], width=1).put("d", (49, 42))
+    # 6. South-west: the pink gate, Bear Canyon's terraces, the bear's den and the exit.
+    c.hall([(23, 22), (19, 22), (19, 30)], width=1, ht=-8).put("8", (19, 25))
+    c.blob(14, 36, 9, 8, wall="V", floor="g", sky=True, ht=-8, roof=3)
+    c.lift(5, 34, 19, 5, -14).lift(5, 39, 19, 6, -20)                         # the terraces
+    c.room(3, 33, 3, 3, floor="g", ht=-14, roof=2).secret(6, 34)             # secret 6: the spring
+    c.hall([(14, 44), (14, 46)], width=1, ht=-20).put("d", (14, 45))
+    c.room(5, 46, 20, 11, wall="T", floor="m", ht=-20, roof=4)
+    c.lift(10, 47, 9, 2, -18)                                                 # the bear's dais
+    c.eye(8, 45).room(2, 49, 2, 4, floor="m", ht=-20, roof=2).seal((4, 50), (4, 51))  # secret 7
+    c.put("D", (14, 57))
 
-    # 7. The bear's den. The bear holds the exit.
-    c.room(30, 45, 26, 11, wall="T", floor="m")
-    c.put("B", (40, 47), (41, 47), (40, 48), (46, 52), (47, 52), (34, 49))
-    c.room(26, 50, 3, 3, floor="m").put("S", (29, 51))                       # secret 6: den bones
-    c.put("D", (31, 56))
+    # Start: a battery and a banana, nobody close.
+    c.put("P", (6, 5)).put("q", (8, 6)).put("b", (4, 4))
+    c.put("F", (3, 6), (13, 6), (16, 4), (23, 4), (3, 14), (13, 14), (3, 25), (13, 25), (46, 4), (57, 4), (46, 22), (57, 22),
+          (5, 46), (24, 46), (5, 56), (24, 56), (49, 27), (51, 33))
+    c.put("Y", (21, 9), (38, 9), (22, 20), (37, 21), (8, 30), (20, 31), (7, 41), (21, 42))
+    c.put("M", (33, 31), (43, 31), (32, 40), (43, 40), (37, 33), (47, 30), (54, 28))
+    # Secrets' prizes.
+    c.put("I", (6, 10)).put("q", (5, 9))                                     # under the rope
+    c.put("I", (41, 4)).put("H", (39, 4)).put("b", (42, 5))                  # the whale's perch
+    c.put("I", (10, 11)).put("Q", (9, 10)).put("b", (11, 10))                # the dark pool
+    c.put("I", (57, 30)).put("Q", (58, 31))                                  # dumped bags
+    c.put("I", (38, 44)).put("H", (36, 44)).put("q", (40, 43))               # behind the falls
+    c.put("I", (3, 34)).put("Q", (4, 35))                                    # the spring
+    c.put("H", (2, 50)).put("Q", (3, 52)).put("I", (2, 52))                  # behind the bear
 
-    # Start: a battery and a banana, nobody in sight.
-    c.put("P", (6, 7)).put("q", (8, 9)).put("b", (5, 5))
-    # Light: torches in the tunnels, trees and mushrooms in the open.
-    c.put("F", (3, 6), (10, 9), (18, 3), (39, 3), (44, 3), (55, 3), (18, 20), (39, 20), (18, 31), (39, 31),
-          (30, 45), (55, 45), (30, 55), (55, 55), (11, 37), (18, 43))
-    c.put("Y", (19, 9), (38, 14), (46, 30), (53, 26), (47, 38))
-    c.put("M", (9, 10), (13, 33), (10, 42), (17, 40), (45, 50), (52, 54))
-    # Secrets: idols, Seeker phones, a big health.
-    c.put("I", (8, 13)).put("q", (7, 12))
-    c.put("I", (57, 6)).put("Q", (57, 8))
-    c.put("I", (15, 24)).put("H", (14, 25))
-    c.put("I", (23, 39)).put("Q", (24, 40))
-    c.put("I", (58, 28)).put("H", (58, 30))
-    c.put("I", (27, 51)).put("Q", (26, 52))
-
-    # Market square: the first real fight, jeets behind the stalls, cookies in the open.
-    c.put("J", (22, 5), (31, 4), (36, 9), (26, 14), (35, 14)).put("G", (29, 8))
-    c.put("c", (25, 9), (26, 10), (31, 11), (32, 10)).put("n", (28, 4))
-    c.put("q", (19, 4), (38, 13)).put("h", (21, 10)).put("b", (27, 6), (30, 13))
-    # Vault: the blue badge behind the order book, ads on guard.
-    c.put("1", (53, 8)).put("a", (49, 4), (54, 10)).put("J", (47, 8), (51, 12), (45, 13)).put("G", (52, 6))
-    c.put("c", (48, 10), (49, 11)).put("q", (45, 4)).put("h", (54, 4)).put("b", (50, 8))
-    # Exchange hall: the big fight.
-    c.put("J", (20, 22), (27, 21), (32, 22), (38, 26), (24, 30), (33, 30)).put("G", (29, 25), (36, 30))
-    c.put("a", (37, 21)).put("n", (25, 25), (31, 28)).put("c", (21, 26), (22, 26), (34, 25), (35, 26))
-    c.put("q", (19, 21), (38, 30)).put("Q", (28, 28)).put("h", (19, 30)).put("b", (28, 22))
-    # Cellar stairs: quiet. Cellars: bats in the dark, goblins stealing bananas.
-    c.put("q", (13, 32)).put("b", (12, 34))
-    c.put("n", (9, 39), (16, 38), (12, 44)).put("G", (8, 41), (18, 42)).put("J", (14, 40), (11, 43))
-    c.put("c", (15, 43), (16, 43), (10, 38)).put("q", (7, 40), (19, 40)).put("h", (13, 38)).put("b", (17, 44))
-    # Rug pit: the pink badge on the island, goblins and bats over the water.
-    c.put("2", (9, 50)).put("G", (5, 48), (14, 52)).put("n", (6, 52), (13, 48)).put("J", (12, 50))
-    c.put("h", (5, 53)).put("q", (14, 48)).put("b", (7, 49))
-    # Bear market canyon: ads on the ridges, jeets in the grass.
-    c.put("a", (44, 27), (54, 29), (46, 35)).put("J", (47, 24), (52, 33), (45, 31), (50, 37))
-    c.put("c", (49, 28), (50, 28), (48, 33)).put("n", (51, 24))
-    c.put("H", (55, 37)).put("q", (48, 26), (53, 35)).put("b", (50, 30))
-    # Den: the bear and its jeets. Health and phones round the edge.
-    c.put("X", (37, 51)).put("J", (33, 47), (50, 47), (44, 54)).put("c", (52, 49), (53, 50))
-    c.put("h", (54, 46), (31, 54)).put("Q", (54, 54)).put("q", (32, 46), (48, 50))
-    # Heights (2026-11-23): stalls on a raised square, a sunken trading floor, the rug pit half a
-    # wall down (the island a step up from the water), the canyon below the ridges, the bear's dais.
-    c.lift(22, 6, 14, 7, 2)
-    c.lift(21, 23, 16, 6, -2)
-    c.lift(4, 47, 12, 7, -4).lift(8, 49, 3, 3, -2).ramp(10, 45, 2, 2, -1, -2, along="y")
-    c.lift(42, 21, 14, 20, -2)
-    c.lift(35, 48, 9, 6, 2)
+    # Market: the first real fight; jeets behind the stalls.
+    c.put("J", (22, 9), (37, 8), (26, 19), (35, 19), (30, 10)).put("G", (33, 14))
+    c.put("c", (25, 14), (26, 15), (36, 14), (37, 13)).put("n", (30, 7), (21, 13))
+    c.put("q", (22, 14), (41, 12), (29, 16)).put("h", (24, 20)).put("b", (30, 13), (38, 18))
+    # Vault: the blue badge on the safe, ads on guard.
+    c.put("1", (9, 17)).put("a", (4, 15), (12, 24)).put("J", (5, 22), (11, 21), (6, 18)).put("G", (12, 16))
+    c.put("c", (8, 23), (9, 24)).put("q", (4, 24)).put("h", (12, 19)).put("b", (6, 20))
+    # Exchange: ads on the ring, jeets and goblins in the pit.
+    c.put("a", (47, 5), (56, 12)).put("J", (56, 5))
+    c.put("J", (49, 9), (54, 17), (55, 8)).put("G", (49, 15)).put("c", (51, 16), (52, 17)).put("n", (52, 10))
+    c.put("q", (57, 8), (49, 19)).put("Q", (55, 19)).put("h", (57, 20), (47, 9)).put("b", (51, 7))
+    # Cellars: bats in the dark. Rug Pit: the pink badge on the island.
+    c.put("n", (47, 29), (53, 31), (50, 33)).put("G", (46, 31)).put("J", (52, 28), (54, 32)).put("c", (49, 31), (50, 31))
+    c.put("q", (48, 33)).put("h", (55, 29)).put("b", (51, 29))
+    c.put("2", (37, 35)).put("G", (33, 33), (42, 38)).put("n", (35, 39), (41, 32)).put("J", (40, 36))
+    c.put("h", (32, 38)).put("q", (43, 34), (31, 31)).put("b", (36, 36))
+    # Canyon: ads up on the terraces, jeets below. Den: the bear and its jeets.
+    c.put("a", (8, 31), (18, 30), (12, 36)).put("J", (9, 36), (17, 37), (10, 42), (18, 41)).put("c", (12, 40), (13, 40), (15, 42))
+    c.put("H", (20, 36)).put("q", (7, 33), (16, 43)).put("Q", (15, 33), (21, 39)).put("b", (13, 32))
+    c.put("X", (14, 51)).put("J", (7, 48), (22, 48), (19, 54)).put("c", (9, 54), (10, 54))
+    c.put("h", (23, 55), (6, 55)).put("Q", (23, 51)).put("q", (6, 50), (20, 50))
     return c
 
 
@@ -1251,8 +1358,8 @@ def png(rows, path, cs=8):
 
 
 def main():
-    caves = [lost_temple(), paper_hands_alley(), data_center(), walled_garden(),
-             the_feed(), ad_factory(), notification_center(), the_cloud(), the_basement(), big_tech_hq()]
+    caves = [lost_temple(), paper_hands_alley()] + [mix_secrets(f()) for f in (
+        data_center, walled_garden, the_feed, ad_factory, notification_center, the_cloud, the_basement, big_tech_hq)]
     levels = []
     for c in caves:
         stats = c.check()
