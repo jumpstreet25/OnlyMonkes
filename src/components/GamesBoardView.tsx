@@ -3,6 +3,8 @@
  * yesterday's track as separate boards (48 h), top 5 / top 3 with "See all" for each top 10.
  * MonkeCaves: the all-time #1 per cave, tap a cave for its top 10. Read from the public GETs in
  * worker-actions/src/racer.ts and caves.ts (404 "not released" until a board is "on"). Read-only.
+ * HOLDERS | TESTERS switch (owner 2026-12-03): tester-key players (worker testers.ts) have their own
+ * boards (?board=testers), never mixed with holders'.
  */
 import React, { useCallback, useEffect, useState } from "react";
 import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
@@ -61,8 +63,11 @@ function RaceBoard({ title, b, shown, cardStyle, keyPrefix }: { title: string; b
   );
 }
 
+type Book = "holders" | "testers";
+
 export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
   const cardStyle = useWorldGlassCardStyle();
+  const [book, setBook] = useState<Book>("holders");
   const [racer, setRacer] = useState<Racer>(null);
   const [racerPrev, setRacerPrev] = useState<Racer>(null);
   const [caves, setCaves] = useState<Caves>(null);
@@ -71,11 +76,12 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
 
   const load = useCallback(async () => {
     // The player's own race day (local date, 3am→3am), the same track the game shows them, and the day before.
-    const today = raceDay(), prev = prevRaceDay(today);
+    const today = raceDay(), prev = prevRaceDay(today), t = book === "testers";
+    setLoading(true); setOpenCave(null);
     const [r, rp, c] = await Promise.all([
-      getJson(`/api/racer/board?day=${today}`),
-      prev ? getJson(`/api/racer/board?day=${prev}`) : Promise.resolve(null),
-      getJson("/api/caves/board"),
+      getJson(`/api/racer/board?day=${today}${t ? "&board=testers" : ""}`),
+      prev ? getJson(`/api/racer/board?day=${prev}${t ? "&board=testers" : ""}`) : Promise.resolve(null),
+      getJson(`/api/caves/board${t ? "?board=testers" : ""}`),
     ]);
     setRacer(racerFrom(r));
     setRacerPrev(racerFrom(rp));
@@ -83,13 +89,21 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
       ? Object.fromEntries(Object.entries(c.caves).map(([k, v]) => [k, cleanRows(v, 10)]))
       : null);
     setLoading(false);
-  }, []);
+  }, [book]);
   useEffect(() => { void load(); }, [load, refreshKey]);
 
   const caveKeys = caves ? Object.keys(caves).sort((a, b) => Number(a) - Number(b)) : [];
 
   return (
     <>
+      <View style={styles.tabs} accessibilityRole="tablist">
+        {(["holders", "testers"] as const).map((b) => (
+          <Pressable key={b} onPress={() => setBook(b)} style={[styles.tab, book === b && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: book === b }} hitSlop={4}>
+            <Text style={[styles.tabText, book === b && styles.tabTextOn]}>{b === "holders" ? "🎮 HOLDERS" : "🧪 TESTERS"}</Text>
+          </Pressable>
+        ))}
+      </View>
+      {book === "testers" ? <Text style={styles.hint}>Players with a tester key · their own boards, never mixed with holders</Text> : null}
       <Text style={[styles.section, styles.spaced]}>🏎️ MONKEKART · TODAY{racer?.day ? ` · ${racer.day}` : ""}</Text>
       {loading ? <Text style={styles.empty}>Loading…</Text>
         : !racer ? <Text style={styles.empty}>Board opens soon</Text>
@@ -102,6 +116,7 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
       <Text style={[styles.section, styles.spaced]}>🎯 MONKECAVES · ALL-TIME</Text>
       {loading ? <Text style={styles.empty}>Loading…</Text>
         : !caves ? <Text style={styles.empty}>Board opens soon</Text>
+        : book === "testers" && caveKeys.every((k) => caves[k].length === 0) ? <Text style={styles.empty}>No tester clears yet</Text>
         : caveKeys.map((k) => {
           const rows = caves[k];
           const open = openCave === k;
@@ -137,6 +152,11 @@ function TodayBoard({ b, cardStyle }: { b: NonNullable<Racer>; cardStyle: object
 }
 
 const styles = StyleSheet.create({
+  tabs: { flexDirection: "row", gap: 8, marginTop: 20, alignSelf: "center" },
+  tab: { paddingVertical: 7, paddingHorizontal: 14, borderRadius: 12, backgroundColor: "rgba(255,255,255,0.06)" },
+  tabOn: { backgroundColor: "rgba(255,213,79,0.18)" },
+  tabText: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, fontWeight: "700", letterSpacing: 1 },
+  tabTextOn: { color: "#FFD54F" },
   section: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textMuted, letterSpacing: 1.5, fontWeight: "700", marginBottom: 8 },
   spaced: { marginTop: 16 },
   cave: { fontFamily: FONTS.mono, fontSize: 10, color: "#FFD54F", letterSpacing: 1.2, marginTop: 6, marginBottom: 6 },
