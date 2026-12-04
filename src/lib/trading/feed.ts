@@ -174,7 +174,8 @@ async function phoneSession(canPrompt: boolean, retried = false): Promise<Sessio
   }
 }
 
-async function bearer(canPrompt: boolean): Promise<string | FeedError> {
+/** Bearer for the actions worker: web holder token or the phone's 24h trading session (also used by the admin Video screen). */
+export async function tradingBearer(canPrompt: boolean): Promise<string | FeedError> {
   if (Platform.OS === "web") {
     const s = await readSecure<{ token: string; expiresAt: number }>(WEB_TOKEN_KEY);
     if (!s || s.expiresAt <= Math.floor(Date.now() / 1000) + 60) return { error: "Connect your wallet to see MonkeTrades.", reason: "auth" };
@@ -190,7 +191,7 @@ export async function clearTradingSession(): Promise<void> {
 
 /** Fetch the live feed. canPrompt: a user tap may ask the wallet to re-verify the phone. */
 export async function fetchFeed(opts: { canPrompt?: boolean } = {}, retried = false): Promise<Feed | FeedError> {
-  const token = await bearer(opts.canPrompt ?? false);
+  const token = await tradingBearer(opts.canPrompt ?? false);
   if (isFeedError(token)) return token;
   try {
     const res = await fetch(`${BASE}/api/trading/feed`, { headers: { Authorization: `Bearer ${token}` } });
