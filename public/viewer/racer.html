@@ -73,6 +73,11 @@
   .card .tag { background: var(--banana); color: #1a1408; font-weight: 800; padding: 2px 8px; letter-spacing: 1px; border-radius: 3px; }
   .card .stats { display: grid; grid-template-columns: auto auto; gap: 3px 18px; color: var(--muted); } .card .stats b { color: #fff; text-align: right; }
   .card .row { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+  .card .wk { display: grid; grid-template-columns: repeat(6, 1fr); gap: 4px; width: min(100%, 360px); }
+  .card .wk .wkd { padding: 6px 2px; display: grid; gap: 3px; font-size: 10px; letter-spacing: 1px; border-radius: 8px; }
+  .card .wk .wkd b { font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .card .wk .wkd.done b { color: #fff; } .card .wk .wkd.on { border-color: var(--banana); }
+  .card .wk .wkd:disabled { opacity: .45; }
   .card button, #menu button { font: 800 14px/1 ui-monospace, monospace; padding: 12px 16px; background: #183022; color: var(--text); border: 2px solid var(--line); border-radius: 8px; }
   .card button.go { background: var(--banana); color: #1a1408; border-color: #000; }
   .card .how { font-size: 12px; line-height: 1.55; }

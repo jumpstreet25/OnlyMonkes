@@ -93,6 +93,13 @@ export function cupMonday(week) {
   const [y, w] = week.split("-W").map(Number), j4 = new Date(Date.UTC(y, 0, 4)), wd = j4.getUTCDay() || 7;
   return new Date(j4.getTime() + ((w - 1) * 7 + 1 - wd) * 86400000).toISOString().slice(0, 10);
 }
+/** Week cup (2026-12-04): Monday–Saturday of a cup week, one track each; Sunday is the catch-up
+ *  day. All six stay open until Monday 3am New York. Keep in step with worker racer.ts weekDays. */
+export const addDays = (id, k) => new Date(Date.parse(`${id}T12:00:00Z`) + k * 86400000).toISOString().slice(0, 10);
+export const weekDays = (week) => Array.from({ length: 6 }, (_, k) => addDays(cupMonday(week), k));
+export const isSunday = (id) => new Date(`${id}T12:00:00Z`).getUTCDay() === 0;
+/** This week's tracks open on this device: Monday up to today (all six on Sunday). */
+export const openDays = (today = todayId()) => weekDays(cupWeek(today)).filter((d) => d <= today);
 
 // ── Track ──
 function catmull(p0, p1, p2, p3, t) {
