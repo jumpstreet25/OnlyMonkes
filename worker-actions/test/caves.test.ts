@@ -95,6 +95,9 @@ describe("runProblem", () => {
     for (const cave of [1, 2, 3, 7, 10]) expect(runProblem(run({ v: 12, cave, timeMs: 300_000, kills: 20 }))).toBeNull();
     expect(runProblem(run({ v: 12, cave: 1, timeMs: 43_000 }))).toBe("faster than possible");
   });
+  test("v14 only closed open secrets and added steps: v13 runs count for every cave", () => {
+    for (const cave of [1, 2, 5, 10]) expect(runProblem(run({ v: 13, cave, timeMs: 300_000, kills: 20 }))).toBeNull();
+  });
   test("v12 caves 1–2 start fresh boards; the old times stay stored, unshown", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" }; const m = env.COMMUNITY_DATA.m;
     m.set(`caves:top:${ALL_TIME}:c1`, JSON.stringify([{ id: "old", t: 400_000, n: 1, name: "old map", at: 1 }]));
