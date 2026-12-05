@@ -20,18 +20,27 @@
  *   POST /api/racer/cup   { proof, v, week, legs: [{ course, ms, laps }×3], n?, name?, pay? }
  *                         → { ok, week, best, improved, rank, top, paid, prize? }
  *   GET  /api/racer/cup   ?week= → { week, top }             (only when "on")
- * Weekly cup (RV 5, 2026-11-23): this ISO week's three cup tracks (<week>-1..3, racer-sim.js
- * cupTracks) raced back to back, one combined time. The top 3 of a finished week win
- * CUP_PRIZES bananas, paid in the reply to that holder's next phone race (`pay: true`, daily
- * or cup) within two weeks; marked paid before the reply.
+ * Week cup (2026-12-04, owner: "hold races for more than a day … all tracks combined for one
+ * race time"): Monday–Saturday each bring a track (the date's track, as before) and every track of
+ * the ISO week stays open until the cup closes, Monday 3am New York (+ the 2 h grace); Sunday
+ * brings none, it's the catch-up day. A holder's cup time is the sum of their best time on each
+ * of the six tracks; standings rank tracks done first, then the total. When a week closes, the
+ * three fastest who finished all six win CUP_PRIZES and everyone who finished all six gets
+ * FINISH_BANANAS, paid in the reply to that holder's next phone race within two weeks (the
+ * finisher bananas ride in `paid`, which the 3.4 app already credits up to 100; `finisher` says why).
+ *   GET  /api/racer/week ?week=&board= → { week, days, closes, tracks: {day: top3}, top, finishers }
+ * The first daily race of a New York race day pays DAILY_BANANAS, whichever track it is on.
+ * Before this the cup was three special tracks raced back to back (RV 5, 2026-11-23, POST
+ * /api/racer/cup); that POST now refuses, and GET /api/racer/cup serves the week's finishers.
  * KV (COMMUNITY_DATA): racer:day:<bday>:<id> { t, n, name, at }, racer:top:<bday> [...],
- *                      racer:cupt:v<RV>:<week>:<id>, racer:cuptop:v<RV>:<week> [...],
- *                      racer:cupprize:<week>:<id>
+ *                      racer:wk:v<RV>:<week>:<id> { t, done, n, name, at }, racer:wktop:v<RV>:<week> [...],
+ *                      racer:cupprize:<week>:<id>, racer:finprize:<week>:<id>
+ *                      (old cup: racer:cupt:v<RV>:<week>:<id>, racer:cuptop:v<RV>:<week>)
  *                      racer:paid:<day>:<id>
  *                      (<bday> = v<RV>:<day> from RV 2; <day> alone for RV 1)
- *                      Tester book (2026-12-03, testers.ts): racer:tday/ttop/tcupt/tcuptop — the same
+ *                      Tester book (2026-12-03, testers.ts): racer:tday/ttop/twk/twktop — the same
  *                      shapes for tester-key seats ({ kind: "tester" } proof); never paid, no cup
- *                      prizes; GET /board and /cup take ?board=testers.
+ *                      prizes; GET /board, /week and /cup take ?board=testers.
  */
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
@@ -52,14 +61,20 @@ const TOP = 10;
 const GRACE_MS = 2 * 3_600_000;
 export const DAILY_BANANAS = 20;
 export const CUP_TRACKS = 3;
-/** Bananas for #1, #2, #3 of a finished cup week. */
+/** Bananas for #1, #2, #3 of a finished cup week (among those who finished all six tracks). */
 export const CUP_PRIZES = [300, 150, 75];
+/** Tracks in a week cup (Monday–Saturday) and the bananas for finishing all of them. */
+export const WEEK_TRACKS = 6;
+/** When the week cup took over from the three-track cup (2026-12-04 21:00 UTC). */
+const WEEK_CUP_FROM = Date.UTC(2026, 11, 4, 21);
+export const FINISH_BANANAS = 50;
+const WEEK_TOP = 50;
 
 export function racerProofMessage(action: string, nonce: string): string {
   return `OnlyMonkes Racer\naction:${action}\nnonce:${nonce}`;
 }
 
-export const isRacerPath = (path: string) => path === "/api/racer/run" || path === "/api/racer/board" || path === "/api/racer/cup";
+export const isRacerPath = (path: string) => path === "/api/racer/run" || path === "/api/racer/board" || path === "/api/racer/cup" || path === "/api/racer/week";
 
 function json(body: unknown, status = 200, cache = "no-store"): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json", "Cache-Control": cache } });
@@ -97,6 +112,28 @@ export function weekIsLive(week: string, now: number): boolean {
   return cupWeek(lo) === week || cupWeek(hi) === week;
 }
 
+/** Monday–Saturday of an ISO week: the week cup's six tracks. */
+export function weekDays(week: string): string[] {
+  const [y, w] = week.split("-W").map(Number), j4 = Date.UTC(y, 0, 4), wd = new Date(j4).getUTCDay() || 7;
+  const mon = j4 + ((w - 1) * 7 + 1 - wd) * 86_400_000;
+  return Array.from({ length: WEEK_TRACKS }, (_, k) => utcDate(mon + k * 86_400_000));
+}
+const isSunday = (day: string) => new Date(`${day}T12:00:00Z`).getUTCDay() === 0;
+/** The cup week still open in New York (closes Monday 3am New York, plus the grace). */
+const openWeek = (now: number) => cupWeek(dayId(now - GRACE_MS));
+/** True when `course` is a track of a cup week that hasn't closed and its day has started somewhere. */
+export function trackIsOpen(course: string, now: number): boolean {
+  if (isSunday(course)) return false;
+  if (course > clampHold(utcDate(now - DAY_START_MS + 14 * 3_600_000))) return false;
+  return cupWeek(course) >= openWeek(now);
+}
+/** When `week`'s cup closes: the Monday after it, 3am New York (ms). */
+export function weekCloses(week: string): number {
+  const mon = Date.parse(`${weekDays(week)[0]}T00:00:00Z`) + 7 * 86_400_000, day = utcDate(mon);
+  for (const h of [7, 8]) { const t = mon + h * 3_600_000; if (dayId(t) === day && dayId(t - 1) !== day) return t; }
+  return mon + 8 * 3_600_000;
+}
+
 /** Lap checks shared by daily and cup races. */
 function lapsProblem(t: unknown, laps: unknown): string | null {
   if (typeof t !== "number" || !Number.isFinite(t)) return "bad time";
@@ -126,8 +163,8 @@ export function cupProblem(r: Record<string, unknown>, now = Date.now()): string
 export function runProblem(r: Record<string, unknown>, now = Date.now()): string | null {
   if (r.v !== RACER_VERSION) return "old game version";
   const course = r.course;
-  if (typeof course !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(course)) return "only the daily track counts";
-  if (!dayIsLive(course, now)) return "not today's track";
+  if (typeof course !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(course)) return "only the week's tracks count";
+  if (!trackIsOpen(course, now)) return "not this week's track";
   return lapsProblem(r.ms, r.laps);
 }
 async function who(env: Env, proof: any, action: string): Promise<{ wallet: string } | Tester | { error: string; status: number }> {
@@ -183,13 +220,15 @@ async function admit(env: Env, proof: unknown, action: string, now: number): Pro
   return { holder, book: seat ? "t" : "", seat };
 }
 
-/** A top-3 finish in one of the last two finished cup weeks, not paid yet: paid now (phone only). */
+/** A top-3 finish in one of the last two closed cup weeks, not paid yet: paid now (phone only). */
 async function cupPrize(env: Env, holder: string, now: number): Promise<{ week: string; rank: number; bananas: number } | null> {
   const kv = env.COMMUNITY_DATA;
   for (const back of [7, 14]) {
-    const week = cupWeek(utcDate(now - back * 86_400_000));
-    if (weekIsLive(week, now)) continue;
-    const top = await readCupTop(env, week);
+    const week = cupWeek(dayId(now - GRACE_MS - back * 86_400_000));
+    if (week >= openWeek(now)) continue;
+    // A week cup ranks those who finished all six; a week from before it, the old cup board.
+    const wk = (await readWeekTop(env, week)).filter((r) => r.done >= WEEK_TRACKS);
+    const top: TopRow[] = wk.length ? wk : await readCupTop(env, week);
     const at = top.slice(0, CUP_PRIZES.length).findIndex((r) => r.id === holder);
     if (at < 0) continue;
     const key = `racer:cupprize:${week}:${holder}`;
@@ -200,6 +239,48 @@ async function cupPrize(env: Env, holder: string, now: number): Promise<{ week: 
   return null;
 }
 
+/** Finished all six tracks of one of the last two closed weeks, not paid yet: FINISH_BANANAS now. */
+async function finisherPrize(env: Env, holder: string, now: number): Promise<{ week: string; bananas: number } | null> {
+  const kv = env.COMMUNITY_DATA;
+  for (const back of [7, 14]) {
+    const week = cupWeek(dayId(now - GRACE_MS - back * 86_400_000));
+    if (week >= openWeek(now)) continue;
+    const mine = JSON.parse((await kv.get(wkKey(week, holder))) ?? "null") as WeekEntry | null;
+    if (!mine || mine.done < WEEK_TRACKS) continue;
+    const key = `racer:finprize:${week}:${holder}`;
+    if (await kv.get(key)) continue;
+    await kv.put(key, String(FINISH_BANANAS), { expirationTtl: 60 * 86_400 });
+    return { week, bananas: FINISH_BANANAS };
+  }
+  return null;
+}
+
+type WeekEntry = Entry & { done: number };
+type WeekRow = WeekEntry & { id: string };
+const wkKey = (week: string, holder: string, book: Book = "") => `racer:${book}wk:v${RACER_VERSION}:${week}:${holder}`;
+const wkTopKey = (week: string, book: Book = "") => `racer:${book}wktop:v${RACER_VERSION}:${week}`;
+async function readWeekTop(env: Env, week: string, book: Book = ""): Promise<WeekRow[]> {
+  try { return JSON.parse((await env.COMMUNITY_DATA.get(wkTopKey(week, book))) ?? "[]") as WeekRow[]; } catch { return []; }
+}
+const byWeek = (a: WeekRow, b: WeekRow) => b.done - a.done || a.t - b.t || a.at - b.at;
+/** Re-adds a holder's six track bests into their cup time and places them in the week standings. */
+async function updateWeek(env: Env, week: string, holder: string, book: Book, look: { n: number | null; name: string }, now: number): Promise<{ t: number; done: number; rank: number | null }> {
+  const kv = env.COMMUNITY_DATA;
+  const bests = await Promise.all(weekDays(week).map(async (d) => (JSON.parse((await kv.get(`racer:${book}day:${boardDay(d)}:${holder}`)) ?? "null") as Entry | null)?.t ?? null));
+  const got = bests.filter((t): t is number => typeof t === "number");
+  const entry: WeekEntry = { t: got.reduce((a, b) => a + b, 0), done: got.length, ...look, at: now };
+  let top = await readWeekTop(env, week, book);
+  const prev = top.find((r) => r.id === holder);
+  if (!prev || prev.t !== entry.t || prev.done !== entry.done || prev.name !== entry.name || prev.n !== entry.n) {
+    await kv.put(wkKey(week, holder, book), JSON.stringify(entry), { expirationTtl: 60 * 86_400 });
+    top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort(byWeek).slice(0, WEEK_TOP);
+    await kv.put(wkTopKey(week, book), JSON.stringify(top), { expirationTtl: 60 * 86_400 });
+  }
+  const at = top.findIndex((r) => r.id === holder);
+  return { t: entry.t, done: entry.done, rank: at < 0 ? null : at + 1 };
+}
+const shownWeek = (r: WeekRow) => ({ ...shown(r), done: r.done });
+
 const cupTopKey = (week: string, book: Book = "") => `racer:${book}cuptop:v${RACER_VERSION}:${week}`;
 async function readCupTop(env: Env, week: string, book: Book = ""): Promise<TopRow[]> {
   try { return JSON.parse((await env.COMMUNITY_DATA.get(cupTopKey(week, book))) ?? "[]") as TopRow[]; } catch { return []; }
@@ -208,6 +289,8 @@ async function readCupTop(env: Env, week: string, book: Book = ""): Promise<TopR
 const rowWho = (seat: Tester | null, body: any) => seat ? { n: seat.n, name: seat.name } : { n: monkeImageForNumber(Number(body.n)) ? Number(body.n) : null, name: cleanName(body.name) };
 
 async function submitCup(env: Env, body: any, now = Date.now()): Promise<Response> {
+  // The week cup replaced the three-track cup (2026-12-04): a page still holding the old cup gets told.
+  if (now >= WEEK_CUP_FROM) return json({ error: "the cup is now this week's six tracks" }, 410);
   const bad = cupProblem(body ?? {}, now);
   if (bad) return json({ error: bad }, 400);
   const week = body.week as string;
@@ -242,24 +325,30 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
 
   let paid = 0;
   if (body.pay === true && !seat) {
-    const paidKey = `racer:paid:${day}:${holder}`;
+    // One payment per New York race day, whichever of the week's tracks it is on.
+    const paidKey = `racer:paid:${dayId(now)}:${holder}`;
     if (!(await kv.get(paidKey))) {
       paid = DAILY_BANANAS;
       await kv.put(paidKey, String(paid), { expirationTtl: 3 * 86_400 });
     }
   }
   const prize = body.pay === true && !seat ? await cupPrize(env, holder, now) : null;
+  const finisher = body.pay === true && !seat ? await finisherPrize(env, holder, now) : null;
+  if (finisher) paid += finisher.bananas;
 
   const key = `racer:${book}day:${boardDay(day)}:${holder}`;
   const prev = JSON.parse((await kv.get(key)) ?? "null") as Entry | null;
   let top = await readTop(env, day, book);
-  const reply = (best: number, improved: boolean) => {
+  const look = rowWho(seat, body);
+  const reply = async (best: number, improved: boolean) => {
     const at = top.findIndex((r) => r.id === holder);
-    return json({ ok: true, day, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), paid, prize });
+    const week = await updateWeek(env, cupWeek(day), holder, book, look, now);
+    return json({ ok: true, day, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), paid, prize, finisher, week: { id: cupWeek(day), ...week, of: WEEK_TRACKS } });
   };
   if (prev && prev.t <= t) return reply(prev.t, false);
-  const entry: Entry = { t, ...rowWho(seat, body), at: now };
-  await kv.put(key, JSON.stringify(entry), { expirationTtl: 8 * 86_400 });
+  const entry: Entry = { t, ...look, at: now };
+  // Kept past the cup's close so the week's time can still be added up.
+  await kv.put(key, JSON.stringify(entry), { expirationTtl: 10 * 86_400 });
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
   await kv.put(topKey(day, book), JSON.stringify(top), { expirationTtl: 35 * 86_400 });
   return reply(t, true);
@@ -278,12 +367,20 @@ export async function handleRacer(request: Request, env: Env, path: string): Pro
     try { body = await request.json(); } catch { /* bad body */ }
     return submitCup(env, body);
   }
-  if (path === "/api/racer/cup" && request.method === "GET") {
+  if ((path === "/api/racer/cup" || path === "/api/racer/week") && request.method === "GET") {
     if (env.RACER_BOARD !== "on") return json({ error: "not released" }, 404);
     const wq = new URL(request.url).searchParams.get("week") ?? "";
-    const week = WEEK_RE.test(wq) ? wq : cupWeek(dayId(Date.now()));
+    const week = WEEK_RE.test(wq) ? wq : openWeek(Date.now());
     const book: Book = new URL(request.url).searchParams.get("board") === "testers" ? "t" : "";
-    return json({ week, ...(book ? { board: "testers" } : {}), top: (await readCupTop(env, week, book)).map(shown) }, 200, "public, max-age=60");
+    const wk = await readWeekTop(env, week, book);
+    // The old cup path: the week's finishers in its old shape (a week from before: the old board).
+    if (path === "/api/racer/cup") {
+      const done = wk.filter((r) => r.done >= WEEK_TRACKS);
+      return json({ week, ...(book ? { board: "testers" } : {}), top: (done.length || week >= cupWeek(utcDate(WEEK_CUP_FROM)) ? done.slice(0, TOP).map(shown) : (await readCupTop(env, week, book)).map(shown)) }, 200, "public, max-age=60");
+    }
+    const days = weekDays(week), tracks: Record<string, ReturnType<typeof shown>[]> = {};
+    for (const d of days) tracks[d] = (await readTop(env, d, book)).slice(0, 3).map(shown);
+    return json({ week, ...(book ? { board: "testers" } : {}), days, closes: weekCloses(week), tracks, top: wk.slice(0, TOP).map(shownWeek), finishers: wk.filter((r) => r.done >= WEEK_TRACKS).length }, 200, "public, max-age=60");
   }
   const q = new URL(request.url).searchParams.get("day") ?? "";
   const day = /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : dayId(Date.now());
@@ -295,4 +392,4 @@ export async function handleRacer(request: Request, env: Env, path: string): Pro
   return json({ error: "not found" }, 404);
 }
 
-export const __test = { submit, submitCup };
+export const __test = { submit, submitCup, updateWeek };

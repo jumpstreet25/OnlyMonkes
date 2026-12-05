@@ -25,6 +25,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/community\/events\/[^/]+\/rsvps$/, "rsvps"], // KV list
   [/^\/api\/referral\/leaderboard$/, "refboard"], // KV list + N gets
   [/^\/api\/racer\/cup$/, "racercup"], // KV reads: cup board GET, cup submit
+  [/^\/api\/racer\/week$/, "racerweek"], // KV reads: week cup standings + six track podiums
   [/^\/api\/caves\/replay$/, "cavesreplay"], // KV get of a replay (top list + up to ~200 KB)
   [/^\/api\/floor$/, "floor"], // edge-cached; a miss asks the bot
   [/^\/api\/testers\/(redeem|me)$/, "testers"], // tester key redeem (KV writes) + seat check
