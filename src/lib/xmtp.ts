@@ -578,16 +578,19 @@ function parseContent(raw: string): {
 }
 
 /**
- * The bot's copy of a member's message from the other network: "🔁 name: text" (bot bridgeMirror.ts).
- * Only from the real bot inbox, and never for text that looks like a system message.
+ * The bot's copy of a member's message from the other network: "🔁 name [tag]: text" (bot bridgeMirror.ts;
+ * the tag is optional — see bridgeTag.ts). Only from the real bot inbox, and never for text that looks
+ * like a system message, except GIF / sticker / attachment links (rendered by their usual paths).
  */
-export function parseBridgeLine(senderInboxId: string, text: string): { name: string; text: string } | null {
+export function parseBridgeLine(senderInboxId: string, text: string): { name: string; text: string; tag?: string } | null {
   if (!isBotSender(senderInboxId)) return null;
-  const m = /^🔁 ([^\n:]{1,60}): ([\s\S]+)$/u.exec(text);
+  const m = /^🔁 ([^\n:\[\]]{1,60}?)(?: \[([0-9a-f]{10})\])?: ([\s\S]+)$/u.exec(text);
   if (!m) return null;
-  const body = m[2].trim();
-  if (!body || /^[A-Z][A-Z0-9_]{2,}:/.test(body)) return null;
-  return { name: m[1].trim(), text: body };
+  const body = m[3].trim();
+  const name = m[1].trim();
+  if (!body || !name) return null;
+  if (/^[A-Z][A-Z0-9_]{2,}:/.test(body) && !/^(GIF|STICKER|ATTACHMENT):https:\/\/\S+$/.test(body)) return null;
+  return m[2] ? { name, text: body, tag: m[2] } : { name, text: body };
 }
 
 function decodeStringMessage(raw: any, rawContent: string, myInboxId: string): ChatMessage | null {
@@ -607,7 +610,7 @@ function decodeStringMessage(raw: any, rawContent: string, myInboxId: string): C
     "BANANA_GRANT:", "BANANA_BET_OPEN:", "BANANA_BET_SETTLED:", "HEALTH:", "DELETE:",
     "IMAGE_CAPTION_REQUEST:", "IMAGE_CAPTION_RESPONSE:", "POLL_OPEN:", "POLL_RESULT:",
     "STREAK_CAPTION_REQUEST:", "STREAK_CAPTION_RESPONSE:", "JOIN_REQUEST:",
-    "BADGE_GRANT:", "COPY_TRADE_STATUS:", "GENESIS_JOIN_REQUEST:", "TRANSLATION:", "MONKE_VOICE:",
+    "BADGE_GRANT:", "COPY_TRADE_STATUS:", "GENESIS_JOIN_REQUEST:", "TRANSLATION:", "MONKE_VOICE:", "BRIDGE_TAG",
   ];
   for (const p of STRUCTURED_PREFIXES) {
     // LOCATION_SYNC_REQUEST is a bare token (optionally with trailing :payload)
@@ -690,7 +693,7 @@ function decodeStringMessage(raw: any, rawContent: string, myInboxId: string): C
     reactions: buildEmptyReactions(),
     replyTo,
     status: "sent",
-    ...(bridged ? { bridgedFrom: bridged.name } : {}),
+    ...(bridged ? { bridgedFrom: bridged.name, ...(bridged.tag ? { bridgedTag: bridged.tag } : {}) } : {}),
   };
 }
 

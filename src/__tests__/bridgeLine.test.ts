@@ -27,4 +27,19 @@ describe("parseBridgeLine", () => {
     expect(parseBridgeLine(BOT, "📝 PAPER CLOSED $WLFI")).toBeNull();
     expect(parseBridgeLine(BOT, "🔁 : empty name")).toBeNull();
   });
+  test("tag after the name is kept apart; GIF / sticker / https attachment bodies allowed", () => {
+    expect(parseBridgeLine(BOT, "🔁 Jump.skr [0a1b2c3d4e]: gm")).toEqual({ name: "Jump.skr", text: "gm", tag: "0a1b2c3d4e" });
+    expect(parseBridgeLine(BOT, "🔁 Jump.skr: GIF:https://media.giphy.com/a.gif")).toEqual({ name: "Jump.skr", text: "GIF:https://media.giphy.com/a.gif" });
+    expect(parseBridgeLine(BOT, "🔁 a [0a1b2c3d4e]: ATTACHMENT:https://media.onlymonkes.app/u/p.jpg|p.jpg")?.text).toBe("ATTACHMENT:https://media.onlymonkes.app/u/p.jpg|p.jpg");
+    expect(parseBridgeLine(BOT, "🔁 a: GIF:http://evil/a.gif")).toBeNull();
+    expect(parseBridgeLine(BOT, "🔁 a [NOTAHEXTAG]: gm")).toBeNull();
+  });
+  test("decodeMessage carries the tag", () => {
+    const raw = { id: "m2", senderInboxId: BOT, sentNs: 1e15, content: () => "MSG:AI Agent #9385:🔁 Jump.skr [0a1b2c3d4e]: gm" };
+    expect(decodeMessage(raw, "me")).toMatchObject({ bridgedFrom: "Jump.skr", bridgedTag: "0a1b2c3d4e", content: "gm" });
+  });
+  test("BRIDGE_TAG DMs never render", () => {
+    expect(decodeMessage({ id: "m3", senderInboxId: BOT, sentNs: 1e15, content: () => "BRIDGE_TAG:0a1b2c3d4e" }, "me")).toBeNull();
+    expect(decodeMessage({ id: "m4", senderInboxId: "me", sentNs: 1e15, content: () => "BRIDGE_TAG_REQUEST" }, "me")).toBeNull();
+  });
 });
