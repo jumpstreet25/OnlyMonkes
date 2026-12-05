@@ -64,6 +64,7 @@ import { incrementProgress, updateStreak, getEarnedBadges, grantSpecialBadge, ty
 import { processBananaGrant } from "@/lib/bananaGrant";
 import { loadBananaState, mergeBananaBalance } from "@/lib/bananaRewards";
 import { loadShopState, mergeOwnedItems, getEquippedStyles, addOwnedItem, equipItem } from "@/lib/bananaShop";
+import { ensureBridgeTag } from "@/lib/bridgeTag";
 import { applyThemeFromShop } from "@/lib/shopTheme";
 import { processRsvpMessage } from "@/lib/eventRsvp";
 import { parseEventMessage, saveEvent } from "@/lib/calendar";
@@ -1969,6 +1970,7 @@ export function useXmtp() {
               shopState.pfpBindings ?? null,
               getMarketplaceHistory(),
             );
+            void ensureBridgeTag(client as any, useAppStore.getState().wallet?.address);
             cacheProfile(client.inboxId, {
               username: username ?? undefined,
               nftImage: verifiedNft?.image ?? null,
