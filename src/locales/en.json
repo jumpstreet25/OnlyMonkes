@@ -1328,7 +1328,9 @@
       "worth": "Worth {{value}} SOL · opened {{ago}} ago",
       "afterSwitch": "Bot trading (Bot buy, your bags, AutonoMonke) comes to this app on switch day. Quick Buy works now.",
       "houseMoney": "house money",
-      "inOrders": "some in limit orders"
+      "inOrders": "some in limit orders",
+      "live": "● Live prices · {{s}}s ago · bags from {{ago}} ago",
+      "move": "{{pct}} since snapshot"
     },
     "history": {
       "trades": "TRADES",

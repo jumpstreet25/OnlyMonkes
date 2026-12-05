@@ -1328,7 +1328,9 @@
       "worth": "Vale {{value}} SOL · abierta hace {{ago}}",
       "afterSwitch": "El trading con el bot (Compra bot, tus bolsas, AutonoMonke) llega a esta app el día del cambio. La compra rápida ya funciona.",
       "houseMoney": "dinero de la casa",
-      "inOrders": "parte en órdenes límite"
+      "inOrders": "parte en órdenes límite",
+      "live": "● Precios en vivo · hace {{s}}s · bolsas de hace {{ago}}",
+      "move": "{{pct}} desde los datos"
     },
     "history": {
       "trades": "TRADES",
