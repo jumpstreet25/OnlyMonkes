@@ -417,28 +417,29 @@ def lost_temple():
     c.put("I", (10, 28)).put("Q", (9, 29))                                 # under the crypt
     c.put("I", (50, 14)).put("H", (49, 15)).put("Q", (51, 15))             # Big Tech's stash
 
-    # Gorge: the first fight across the river.
-    c.put("c", (24, 47), (26, 48), (28, 47), (31, 55)).put("J", (33, 47), (24, 54)).put("n", (27, 45))
+    # Enemies (v13, owner 2026-12-04: "cave 1 seems too hard"): 51 → 29, the first cave teaches the game.
+    # Gorge: the first fight across the river, cookies and one jeet.
+    c.put("c", (24, 47), (28, 47), (31, 55)).put("J", (33, 47))
     c.put("q", (19, 47), (29, 55)).put("h", (36, 48)).put("b", (24, 50))
     # Courtyard: jeets among the ruins.
-    c.put("J", (22, 27), (34, 26), (25, 31), (31, 29)).put("c", (28, 26), (29, 27), (20, 30))
+    c.put("J", (22, 27), (34, 26), (31, 29)).put("c", (28, 26))
     c.put("q", (19, 28), (37, 29)).put("h", (33, 31)).put("b", (28, 30))
-    # Antechamber: quiet. Great hall: the big fight, with two jeets up on the gallery.
-    c.put("q", (26, 20)).put("b", (30, 20))
-    c.put("J", (21, 6), (28, 15), (33, 9), (37, 15), (24, 14)).put("G", (30, 6)).put("n", (27, 11), (21, 12))
-    c.put("c", (32, 14), (33, 15), (25, 6)).put("J", (16, 6), (16, 10))
-    c.put("q", (18, 16), (38, 13)).put("h", (34, 16)).put("b", (27, 7))
+    # Antechamber: quiet. Great hall: the big fight, one jeet up on the gallery.
+    c.put("q", (26, 20)).put("b", (30, 20)).put("h", (28, 20))
+    c.put("J", (21, 6), (33, 9), (37, 15)).put("G", (30, 6)).put("n", (27, 11))
+    c.put("c", (32, 14), (25, 6)).put("J", (16, 6))
+    c.put("q", (18, 16), (38, 13)).put("h", (34, 16), (20, 16)).put("b", (27, 7))
     # Crypt: bats over the water; the badge on the island.
-    c.put("1", (6, 20)).put("n", (4, 15), (9, 18), (4, 24)).put("G", (8, 21)).put("J", (3, 18))
+    c.put("1", (6, 20)).put("n", (4, 15), (4, 24)).put("G", (8, 21))
     c.put("q", (7, 15), (3, 22)).put("h", (5, 26)).put("b", (6, 22))
     c.put("q", (5, 9)).put("h", (6, 7))                                    # the stairwell
     # Sanctum and dig site: Big Tech's front line.
-    c.put("J", (44, 6), (48, 9), (45, 11)).put("G", (47, 5)).put("c", (43, 9), (44, 10))
+    c.put("J", (44, 6), (48, 9)).put("c", (43, 9))
     c.put("h", (49, 6)).put("q", (43, 5)).put("b", (48, 11))
-    c.put("J", (47, 23), (52, 18), (55, 23), (49, 30), (45, 26)).put("G", (52, 25), (48, 18))
-    c.put("c", (51, 21), (52, 22), (50, 29)).put("n", (50, 24))
-    c.put("H", (56, 24)).put("q", (45, 23), (53, 29)).put("b", (51, 24))
-    c.put("J", (54, 5), (55, 11)).put("q", (53, 7))
+    c.put("J", (47, 23), (55, 23), (49, 30)).put("G", (52, 25))
+    c.put("c", (51, 21), (50, 29))
+    c.put("H", (56, 24)).put("q", (45, 23), (53, 29)).put("b", (51, 24)).put("h", (46, 18))
+    c.put("J", (55, 11)).put("q", (53, 7))
     return c
 
 
@@ -997,14 +998,15 @@ def notification_center():
     c.put("I", (41, 34)).put("Q", (42, 36))
     c.put("I", (52, 49)).put("H", (53, 50))
     c.put("1", (16, 31)).put("2", (52, 31)).put("3", (31, 25))
-    # Notification Hubs against the walls, the first one high in the Inbox.
-    c.put("N", (41, 3), (15, 21), (26, 32), (56, 16), (48, 22), (30, 24), (30, 37), (21, 45), (49, 55))
+    # Notification Hubs against the walls, the first one high in the Inbox (v13: 9 → 4, owner
+    # 2026-12-04 "Monkes Caves 7 is too hard"; Like Bombs 12 → 7 below).
+    c.put("N", (41, 3), (15, 21), (48, 22), (21, 45))
     c.put("A", (52, 6), (47, 46)).put("K", (30, 52)).put("E", (21, 55))
-    c.scatter(17, 2, 26, 14, "J4 c5 n1 a1 L2 G1 q10 h3 b2", quiet=(16, 6, 7))
-    c.scatter(14, 20, 14, 14, "J3 c4 L2 a1 q8 h3 b2")
-    c.scatter(48, 3, 9, 30, "J3 c4 L3 a1 G1 q10 h4 Q1 b2")
-    c.scatter(30, 24, 10, 14, "J2 c3 L2 q6 h3 b1")
-    c.scatter(20, 44, 30, 12, "J4 c5 L3 a1 n1 G1 q12 h4 H1 Q1 b2")
+    c.scatter(17, 2, 26, 14, "J4 c5 n1 a1 L1 G1 q10 h3 b2", quiet=(16, 6, 7))
+    c.scatter(14, 20, 14, 14, "J3 c4 L1 a1 q8 h4 b2")
+    c.scatter(48, 3, 9, 30, "J3 c4 L2 a1 G1 q10 h4 Q1 b2")
+    c.scatter(30, 24, 10, 14, "J2 c3 L1 q6 h3 b1")
+    c.scatter(20, 44, 30, 12, "J4 c5 L2 a1 n1 G1 q12 h4 H1 Q1 b2")
     # Heights: the Inbox's raised middle, Unread down a step, the tower climbing south.
     c.lift(23, 4, 14, 10, 2)
     c.lift(14, 27, 14, 7, -2)
