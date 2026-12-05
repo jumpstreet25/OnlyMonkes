@@ -43,6 +43,7 @@
  * board row gets rp: true so the game can show ▶. Optional for now (phones on an older page send
  * none); the worker doesn't re-run it yet, so it's checked for shape and timing only.
  */
+import { noteBeaten, passedBy } from "./gameAlerts";
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
 import { walletFromDeviceProof } from "./livekitAuth";
@@ -52,7 +53,7 @@ import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
-export const CAVES_VERSION = 14;
+export const CAVES_VERSION = 15;
 /** Older game versions still accepted for the caves they didn't change (v2 → v3 rebuilt cave 2 only;
  *  v3 → v4 added Data Center as cave 3 and moved Big Tech HQ to cave 4), so a page cached through
  *  the deploy doesn't lose a run. A v3 "cave 3" run was Big Tech HQ, so it isn't accepted as cave 3;
@@ -72,8 +73,10 @@ export const CAVES_VERSION = 14;
  *  and 7), so a v12 run counts everywhere and the boards carry on (no new edition). v13 → v14
  *  (2026-12-05) closed four secret closets that were open from the start (caves 1, 2, 5), added steps
  *  back up cave 2's canyon and changed only looks elsewhere (no banana walls, sky only outside), so a
- *  v13 run counts everywhere too. */
-const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 11: [3, 4, 5, 6, 7, 8, 9, 10], 12: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 13: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+ *  v13 run counts everywhere too. v14 → v15 (2026-12-05) added checkpoints (a run that died and
+ *  carried on is sent with replay "checkpoint": progress and bananas, no board time); the caves are
+ *  unchanged, so a v14 run counts everywhere. */
+const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 11: [3, 4, 5, 6, 7, 8, 9, 10], 12: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 13: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 14: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
 /**
  * Fastest possible clear per cave (ms), a little under the shortest walkable route at full
  * speed (3.2 cells/s, secret walls and doors counted open) plus the boss kill. v2 (Lost Temple
@@ -309,6 +312,10 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
     const pay = tester ? { tester: true } : { bananas: cleared.bananas, today: cleared.today, cap: DAILY_BANANAS };
     return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, ...pay });
   };
+  // A checkpoint run (game v14.1+: died and carried on from a badge) unlocks the next cave and pays
+  // its bananas, but never posts a board time. The game marks it in the replay field, which every app
+  // and web host already forwards unchanged.
+  if (body.replay === "checkpoint") return reply(prev?.t ?? 0, false);
   if (prev && prev.t <= t) return reply(prev.t, false);
   const replay = replayFor(body);
   const entry: Entry = { t, n, name: tester ? (id as Tester).name : cleanName(body.name), at: now, ...(replay ? { rp: true as const } : {}) };
@@ -316,8 +323,10 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   if (replay) await kv.put(replayKey(week, cave, holder, book), replay);
   await kv.put(key, JSON.stringify(entry));
   // Two holders improving in the same instant can drop one from the top list until their next run.
+  const before = top;
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
   await kv.put(topKey(week, cave, book), JSON.stringify(top));
+  if (!tester) await noteBeaten(env, "caves", String(cave), passedBy(before, top, holder), { name: entry.name, n: entry.n, t }, now);
   return reply(t, true);
 }
 

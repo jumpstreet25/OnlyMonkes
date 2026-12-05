@@ -109,6 +109,8 @@ import { handleCaves, isCavesPath } from "./caves";
 import { handleRacer, isRacerPath } from "./racer";
 import { handleTesters, isTestersPath } from "./testers";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
+import { handleGameFunnel, isGameFunnelPath } from "./gameFunnel";
+import { handleGameAlerts, isGameAlertsPath } from "./gameAlerts";
 import { handleTraders, isTradersPath } from "./traders";
 import { handleTrading, isTradingPath } from "./trading";
 import { handleVideo, isVideoPath } from "./videoJobs";
@@ -3869,6 +3871,8 @@ export default {
     if (isRacerPath(path)) return handleRacer(request, env, path);
     if (isTestersPath(path)) return handleTesters(request, env, path);
     if (isGamePerfPath(path)) return handleGamePerf(request, env, ctx, CORS_HEADERS);
+    if (isGameFunnelPath(path)) return handleGameFunnel(request, env, ctx, CORS_HEADERS);
+    if (isGameAlertsPath(path)) return handleGameAlerts(request, env, checkBotAuth(request, env));
     if (isTradersPath(path)) return handleTraders(request, env, CORS_HEADERS);
     if (isTradingPath(path)) return handleTrading(path, request, env, CORS_HEADERS);
     if (isVideoPath(path)) return handleVideo(path, request, env as any, CORS_HEADERS);

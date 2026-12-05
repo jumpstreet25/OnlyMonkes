@@ -45,6 +45,7 @@
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
 import { walletFromDeviceProof } from "./livekitAuth";
+import { noteBeaten, passedBy } from "./gameAlerts";
 import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
@@ -349,8 +350,10 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const entry: Entry = { t, ...look, at: now };
   // Kept past the cup's close so the week's time can still be added up.
   await kv.put(key, JSON.stringify(entry), { expirationTtl: 10 * 86_400 });
+  const before = top;
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
   await kv.put(topKey(day, book), JSON.stringify(top), { expirationTtl: 35 * 86_400 });
+  if (!seat) await noteBeaten(env, "racer", day, passedBy(before, top, holder), { name: entry.name, n: entry.n, t }, now);
   return reply(t, true);
 }
 
