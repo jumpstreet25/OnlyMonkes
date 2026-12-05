@@ -6,7 +6,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View, Text, TextInput, Pressable, ScrollView, StyleSheet, ActivityIndicator, Platform, Modal } from "react-native";
 import { router, useFocusEffect } from "expo-router";
-import { useVideoPlayer, VideoView } from "expo-video";
+import { WebView } from "react-native-webview";
 import { toast } from "sonner-native";
 import { WorldScreenShell, useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
 import { FONTS, MONKE_BLUE, THEME } from "@/lib/constants";
@@ -43,12 +43,21 @@ function Field({ label, value, onChange, max, placeholder, keyboard }: { label?:
   );
 }
 
+// 3.0 (runtime 3.4): expo-video crashes in this binary (Sentry ONLYMONKES-W, AbstractMethodError in
+// VideoPlayerLoadControl — its native side doesn't match the bundled media3). The WebView's own video
+// player opens the MP4 instead. 3.1 keeps expo-video.
 function Player({ url, onClose }: { url: string; onClose: () => void }) {
-  const player = useVideoPlayer(url, (p) => { p.loop = true; p.play(); });
   return (
     <Modal visible animationType="fade" onRequestClose={onClose} transparent>
       <View style={styles.playerBg}>
-        <VideoView player={player} style={styles.video} contentFit="contain" nativeControls allowsFullscreen />
+        <WebView
+          source={{ uri: url }}
+          style={[styles.video, { backgroundColor: "#000" }]}
+          allowsFullscreenVideo
+          mediaPlaybackRequiresUserAction={false}
+          originWhitelist={["https://*"]}
+          setSupportMultipleWindows={false}
+        />
         <Pressable onPress={onClose} style={styles.closeBtn} hitSlop={10}><Text style={styles.closeText}>✕</Text></Pressable>
       </View>
     </Modal>
@@ -241,7 +250,7 @@ export default function AdminVideoScreen() {
           </View>
         ))}
       </ScrollView>
-      {playing ? <Player url={playing} onClose={() => setPlaying(null)} /> : null}
+      {playing && /^https:\/\/media\.onlymonkes\.app\/video\/[\w-]+\.mp4$/.test(playing) ? <Player url={playing} onClose={() => setPlaying(null)} /> : null}
     </WorldScreenShell>
   );
 }
