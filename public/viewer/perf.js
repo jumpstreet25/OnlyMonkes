@@ -6,7 +6,7 @@
 const ON = /(^|\.)onlymonkes\.app$/.test(location.hostname) && !new URLSearchParams(location.search).has("debug");
 const SEND_AFTER_S = 180, MIN_S = 20;
 
-function deviceClass() {
+export function deviceClass() {
   const ua = navigator.userAgent;
   if (/Seeker/i.test(ua)) return "seeker";
   if (/Saga/i.test(ua)) return "saga";

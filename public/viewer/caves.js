@@ -14,6 +14,7 @@ import {
 import { paintFace } from "/viewer/caves-face.js";
 import { makeAutopilot } from "/viewer/caves-auto.js";
 import { perfMeter } from "/viewer/perf.js";
+import { funnelMeter } from "/viewer/funnel.js";
 import { WALL_PAINT, FLOOR_PAINT, SKY_PAINT, DECOR_PAL, DECOR_ROWS, DECOR_LETTERS, DECOR_BLOCKS } from "/viewer/caves-world.js";
 import { GARDEN_WALL_PAINT, GARDEN_WALL_FRAMES, GARDEN_FLOOR_PAINT, GARDEN_SKY_PAINT, GARDEN_CEIL_PAINT, GARDEN_LIGHT, GARDEN_DECOR_PAL, GARDEN_DECOR_ROWS, GARDEN_DECOR_LETTERS } from "/viewer/caves-garden.js";
 import { HQ_WALL_PAINT, HQ_WALL_FRAMES, HQ_FLOOR_PAINT, HQ_SKY_PAINT, HQ_CEIL_PAINT, HQ_LIGHT, HQ_DECOR_PAL, HQ_DECOR_ROWS, HQ_DECOR_LETTERS } from "/viewer/caves-hq.js";
@@ -836,7 +837,7 @@ function showBoard(d) {
     board.append(name, el("b", null, fmtRun(r.t)));
   });
   const you = el("div", d.improved && d.rank ? "tag" : "dim",
-    d.rank ? `${d.improved ? "NEW BEST · " : ""}#${d.rank} all-time · best ${fmtRun(d.best)}` : `Your best ${fmtRun(d.best)} · top 10 shown on the board`);
+    cpRun ? (d.best ? `Checkpoint run · your board best ${fmtRun(d.best)}` : "Checkpoint run · clear it without dying to post a time") : d.rank ? `${d.improved ? "NEW BEST · " : ""}#${d.rank} all-time · best ${fmtRun(d.best)}` : `Your best ${fmtRun(d.best)} · top 10 shown on the board`);
   const cta = msg.querySelector(".cta");
   msg.insertBefore(board, cta); msg.insertBefore(you, cta);
   if (typeof d.bananas === "number") {
@@ -982,6 +983,7 @@ function update(dt) {
       // A clear goes on to the next cave; dying restarts the same cave; beating the last cave
       // goes back to the cave select (the demo replays its one cave).
       if (state === "won" && !DEMO && !ROYALE) { state = "title"; picked = false; levelIx = unlocked() - 1; loadLevel(); titleCard(); return; }
+      if (state === "dead" && checkpoint && !AUTO) { respawnAtCheckpoint(); return; }
       const next = state === "clear";
       levelIx = next ? levelIx + 1 : state === "won" ? 0 : levelIx;
       // Play-tests: ?debug=1&auto&cave=N starts the autopilot in cave N (fresh loadout).
@@ -1009,26 +1011,32 @@ function update(dt) {
     royaleTick(dt); return;
   }
   const out = (simPre(dt), simPlay(inp, dt));
-  if (out === "dead") { rec = null; if (replay) { endReplay(); return; } state = "dead"; say("REKT", `${isTouch ? "Tap FIRE" : "Space"} to try ${LEVELS[levelIx].name} again`); }
+  // Checkpoints (v14.1, owner 2026-12-05): each badge you pick up is a checkpoint.
+  if (!replay && !ROYALE && player.badges && player.badges.size > cpBadges) { cpBadges = player.badges.size; checkpoint = { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py }; say("CHECKPOINT", "Die after this and you carry on from here", 1600); }
+  if (out === "dead") {
+    rec = null; if (replay) { endReplay(); return; } state = "dead"; funnel.cave(levelIx + 1, "d"); funnel.step("death");
+    const tap = isTouch ? "Tap FIRE" : "Space";
+    say("REKT", checkpoint ? `${tap}: carry on from your last badge (no board time) · pause → restart for a clean run` : `${tap} to try ${LEVELS[levelIx].name} again`);
+  }
   else if (out === "clear") {
       if (replay) { endReplay(true); return; }
-      clearTime = runTime(); sfx.clear(); noteBeaten(levelIx + 1);
-      lastRun = rec && t0 ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null;
+      clearTime = runTime(); sfx.clear(); noteBeaten(levelIx + 1); funnel.cave(levelIx + 1, "c"); funnel.step("clear");
+      lastRun = rec && t0 && !cpRun ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null;
       if (lastRun && isBestRun(Math.round(clearTime))) store.set(`replay:${CAVES_VERSION}:${levelIx + 1}`, lastRun);
       const last = DEMO || levelIx === LEVELS.length - 1, tap = isTouch ? "Tap FIRE" : "Space";
       state = last ? "won" : "clear";
       const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10);
-      const isBest = !best || clearTime < best;
+      const isBest = !cpRun && (!best || clearTime < best);
       if (isBest) store.set(`best:${CAVES_VERSION}:${levelIx + 1}`, String(Math.round(clearTime)));
       const pct = (a, b) => `${b ? Math.round((100 * a) / b) : 100}%`, par = (LEVELS[levelIx].par || 0) * 1000;
       const g = grade(clearTime, par, p.kills / (totals.foes || 1), secretsFound / (secrets || 1), p.items / (totals.items || 1));
-      const share = inApp && !DEMO && OWN_MONKE && t0;
+      const share = inApp && !DEMO && OWN_MONKE && t0 && !cpRun;
       lastClear = share ? { cave: levelIx + 1, grade: g, tenths: Math.max(100, Math.round(clearTime / 100)) } : null;
       card(DEMO ? "DEMO CLEAR" : last ? "YOU ESCAPED" : "CAVE CLEAR", [
         `<div class="grade g${g}"><b>${g}</b><span>GRADE</span></div>`,
         `<div class="big">${fmtRun(clearTime)}</div>`,
         par ? `<div class="${clearTime <= par ? "tag" : "dim"}">PAR ${fmt(par)}${clearTime <= par ? " · BEAT IT" : ""}</div>` : "",
-        isBest ? `<div class="tag">${best ? "NEW BEST" : "FIRST CLEAR"}</div>` : `<div class="dim">best ${fmtRun(best)}</div>`,
+        cpRun ? `<div class="dim">Checkpoint run: cleared, no board time${best ? ` · best ${fmtRun(best)}` : ""}</div>` : isBest ? `<div class="tag">${best ? "NEW BEST" : "FIRST CLEAR"}</div>` : `<div class="dim">best ${fmtRun(best)}</div>`,
         `<div class="stats"><span>KILLS</span><b>${pct(p.kills, totals.foes)}</b><span>ITEMS</span><b>${pct(p.items, totals.items)}</b><span>SECRETS</span><b>${secretsFound}/${secrets}</b></div>`,
         missedSecrets(),
         DEMO ? `<div class="dim">${LEVELS.length - 1} more caves and the Banana Phone wait for Saga Monke holders<br>${GET_APP}</div>` : "",
@@ -1038,7 +1046,7 @@ function update(dt) {
       ]);
       document.getElementById("sharebtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastClear) post({ event: "share", n, ...lastClear }); });
       document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun, "clear", "YOUR RUN"); });
-      if (t0) post({ event: "clear", v: CAVES_VERSION, level: levelIx + 1, timeMs: Math.round(clearTime), kills: p.kills, secrets: secretsFound, bananas: p.bananas, replay: lastRun || undefined });
+      if (t0) post({ event: "clear", v: CAVES_VERSION, level: levelIx + 1, timeMs: Math.round(clearTime), kills: p.kills, secrets: secretsFound, bananas: p.bananas, replay: cpRun ? "checkpoint" : lastRun || undefined });
   }
 }
 
@@ -1661,7 +1669,16 @@ addEventListener("keydown", (e) => {
   if (e.code === "ArrowDown" || e.code === "ArrowRight" || e.code === "KeyS") pickCave(levelIx + 1);
 });
 
+// A checkpoint run carries on from the last badge with full health; the world stays as you left it.
+// It still unlocks the next cave and pays its bananas, but posts no board time (the clear goes out
+// with replay "checkpoint", which the worker treats as progress only) and sets no local best.
+let checkpoint = null, cpBadges = 0, cpRun = false;
+function respawnAtCheckpoint() {
+  Object.assign(player, checkpoint, { hp: 100, ammo: Math.max(player.ammo, 30), hurt: 0, slime: 0, popup: 0 });
+  camZ = null; state = "play"; cpRun = true; rec = null; say("BACK IN", "Checkpoint run: no board time", 1400);
+}
 function startCave(keepLoadout) {
+  checkpoint = null; cpBadges = 0; cpRun = false;
   if (ROYALE) { startMatch(); return; }
   const carry = keepLoadout ? { hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills } : null;
   loadLevel(keepLoadout); state = "play"; setT0(0); replay = null; startRecording(carry);
@@ -1989,6 +2006,7 @@ function camSet(a, b, t) {
   // Same plane length as the level start (0.66): plane = (-dy, dx) · 0.66.
   player.dx = c; player.dy = sn; player.px = -sn * 0.66; player.py = c * 0.66;
 }
+const funnel = funnelMeter("caves");
 const perf = perfMeter("caves", () => (SC === 1 ? (settings.sharp ? "1" : "classic") : String(SC)));
 function setScale(sc) { if (sc === SC) return; SC = sc; W = H = 0; fit(); }
 // Auto quality: the time render() takes, averaged over 3 s of play after a 2 s warm-up. Over
@@ -2006,6 +2024,11 @@ function hdTick(ms, dtMs) {
 let lastFrame = performance.now();
 function loop(now) {
   perf.frame(now, state === "play" && !paused);
+  if (!ROYALE && !replay && !AUTO) {
+    funnel.playing(state === "play" ? levelIx + 1 : 0);
+    if (state === "play" && t0) { funnel.step("start"); funnel.cave(levelIx + 1, "s"); }
+    if (player.kills > 0) funnel.step("kill");
+  }
   acc += Math.min(0.25, (now - last) / 1000); last = now;
   pollPad();
   // Fixed 60 Hz game ticks whatever the screen's refresh rate (replays depend on it).

@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { imageFor, loadImage, readGrid, buildMonke } from "/viewer/monkeModel.js";
 import { weaponFor } from "/viewer/caves-weapons.js";
 import { perfMeter } from "/viewer/perf.js";
+import { funnelMeter } from "/viewer/funnel.js";
 import { themeFor } from "/viewer/racer-themes.js";
 import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/viewer/racer-rivals.js";
 import { landscapeButton } from "/viewer/landscape.js";
@@ -1725,7 +1726,7 @@ function countdown() {
   [3, 2, 1].forEach((k, i) => setTimeout(() => { if (state === "count") { countPop(String(k)); sfx.beep(false); } }, i * 700));
   setTimeout(() => {
     if (state !== "count") return;
-    countPop("GO!"); sfx.beep(true); state = "race";
+    countPop("GO!"); sfx.beep(true); state = "race"; if (++funnelRaces > 1) funnel.step("retry"); funnel.step("start");
     if (rivals) launchRivals(rivals);
     if (pressAt !== null) doLaunch(performance.now());
     else setTimeout(() => { if (!launched) launched = true; }, 220);
@@ -1762,7 +1763,7 @@ function tickFinishMove(dt) {
 }
 let donutYaw = 0;
 function finish(ms) {
-  state = "done"; showPads(); startFinishMove();
+  state = "done"; showPads(); startFinishMove(); funnel.step("finish"); if (medalFor(ms) !== "x") funnel.step("medal");
   const lapBest = Math.min(...run.laps), isBest = !best || ms < best;
   prevBestMs = best;
   if (isBest) { best = ms; store.set(K.best, String(ms)); splits = run.cpTimes.slice(); store.set(K.splits, JSON.stringify(splits)); }
@@ -1947,10 +1948,13 @@ function handle(events) {
   }
 }
 
+const funnel = funnelMeter("racer");
+let funnelRaces = 0;
 const perf = perfMeter("racer", () => QUAL);
 let kerbAt = 0;
 function frame(now) {
   perf.frame(now, state === "race" && !paused);
+  funnel.playing(state === "race" ? 1 : 0);
   pollPadButtons();
   const dt = Math.min(0.05, (now - lastT) / 1000); lastT = now;
   if (run && !paused && (state === "race" || state === "count" || state === "done")) {
