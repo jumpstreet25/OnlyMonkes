@@ -52,7 +52,7 @@ import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
-export const CAVES_VERSION = 12;
+export const CAVES_VERSION = 13;
 /** Older game versions still accepted for the caves they didn't change (v2 → v3 rebuilt cave 2 only;
  *  v3 → v4 added Data Center as cave 3 and moved Big Tech HQ to cave 4), so a page cached through
  *  the deploy doesn't lose a run. A v3 "cave 3" run was Big Tech HQ, so it isn't accepted as cave 3;
@@ -67,8 +67,10 @@ export const CAVES_VERSION = 12;
  *  "cave 5" run was Big Tech HQ, so it isn't accepted as the new cave 5. v11 → v12 (2026-12-04) rebuilt
  *  caves 1–2 and swapped some secrets in caves 3–10 for monke eyes and lookalike walls; the main routes
  *  of caves 3–10 are the same walls (the autopilot, which never takes a secret, clears them all), so v11
- *  counts for caves 3–10 and v10 for none (its caves 1–2 are gone). */
-const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 11: [3, 4, 5, 6, 7, 8, 9, 10] };
+ *  counts for caves 3–10 and v10 for none (its caves 1–2 are gone). v12 → v13 (2026-12-04) only made
+ *  caves easier (doors stay open, at most 3 melee enemies attack at once, fewer enemies in caves 1
+ *  and 7), so a v12 run counts everywhere and the boards carry on (no new edition). */
+const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 11: [3, 4, 5, 6, 7, 8, 9, 10], 12: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
 /**
  * Fastest possible clear per cave (ms), a little under the shortest walkable route at full
  * speed (3.2 cells/s, secret walls and doors counted open) plus the boss kill. v2 (Lost Temple
