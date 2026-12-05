@@ -1,4 +1,4 @@
-import { cleanRows, fmtCave, fmtRace, raceDay, utcDay, prevRaceDay } from "@/lib/gameBoards";
+import { cleanRows, cupWeek, dayName, fmtCave, fmtRace, monthDay, raceDay, utcDay, prevRaceDay, weekDays } from "@/lib/gameBoards";
 
 describe("game boards", () => {
   test("times read like each game shows them", () => {
@@ -27,5 +27,20 @@ describe("prevRaceDay (MonkeKart 48 h)", () => {
     expect(prevRaceDay("2027-01-01")).toBe("2026-12-31");
     expect(prevRaceDay("2026-11-15")).toBeNull();
     expect(prevRaceDay("bad")).toBeNull();
+  });
+});
+
+describe("week cup (2026-12-05)", () => {
+  test("ISO week + Monday–Saturday, like worker racer.ts", () => {
+    expect(cupWeek("2026-12-05")).toBe("2026-W49");
+    expect(cupWeek("2026-12-06")).toBe("2026-W49"); // Sunday: catch-up day of the same week
+    expect(cupWeek("2026-12-07")).toBe("2026-W50");
+    expect(cupWeek("2027-01-01")).toBe("2026-W53");
+    expect(weekDays("2026-W49")).toEqual(["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04", "2026-12-05"]);
+    expect(dayName("2026-11-30")).toBe("MON");
+    expect(monthDay("2026-11-30")).toBe("NOV 30");
+  });
+  test("cup rows keep a sane tracks-done count", () => {
+    expect(cleanRows([{ name: "a", n: 1, t: 5, done: 4 }, { name: "b", n: 2, t: 6, done: 99 }, { name: "c", n: 3, t: 7 }], 10).map((r) => r.done)).toEqual([4, 6, undefined]);
   });
 });
