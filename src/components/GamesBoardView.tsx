@@ -1,6 +1,7 @@
 /**
- * Game sections of the one-page Leaderboard (owner 2026-11-30: no tabs). MonkeKart: today's and
- * yesterday's track as separate boards (48 h), top 5 / top 3 with "See all" for each top 10.
+ * Game sections of the one-page Leaderboard (owner 2026-11-30: no tabs). MonkeKart (week cup,
+ * 2026-12-05): this week's cup standings (your best on all six tracks added up; partials show 4/6),
+ * then the six tracks Monday–Saturday with each one's leader, tap a track for its top 3.
  * MonkeCaves: the all-time #1 per cave, tap a cave for its top 10. Read from the public GETs in
  * worker-actions/src/racer.ts and caves.ts (404 "not released" until a board is "on"). Read-only.
  * HOLDERS | TESTERS switch (owner 2026-12-03): tester-key players (worker testers.ts) have their own
@@ -11,14 +12,19 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import { FONTS, THEME } from "@/lib/constants";
 import { monkeImageForNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
-import { cleanRows, fmtCave, fmtRace, prevRaceDay, raceDay, type BoardRow } from "@/lib/gameBoards";
+import { cleanRows, cupWeek, dayName, fmtCave, fmtRace, monthDay, raceDay, weekDays, WEEK_TRACKS, type BoardRow } from "@/lib/gameBoards";
 
 // Web is served from onlymonkes.app (same origin); the phone calls it directly.
 const BASE = Platform.OS === "web" ? "" : "https://onlymonkes.app";
 const MEDALS = ["🥇", "🥈", "🥉"];
 
-type Racer = { day: string; top: BoardRow[] } | null;
-const racerFrom = (r: any): Racer => (r && Array.isArray(r.top) ? { day: /^\d{4}-\d{2}-\d{2}$/.test(String(r.day)) ? String(r.day) : "", top: cleanRows(r.top, 10) } : null);
+type Week = { week: string; days: string[]; closes: number | null; top: BoardRow[]; tracks: Record<string, BoardRow[]>; finishers: number } | null;
+const weekFrom = (r: any, week: string): Week => {
+  if (!r || !Array.isArray(r.top)) return null;
+  const days = weekDays(week), tracks: Record<string, BoardRow[]> = {};
+  for (const d of days) tracks[d] = cleanRows(r.tracks?.[d], 3);
+  return { week, days, closes: Number.isFinite(r.closes) ? r.closes : null, top: cleanRows(r.top, 10), tracks, finishers: Number.isInteger(r.finishers) ? r.finishers : 0 };
+};
 type Caves = Record<string, BoardRow[]> | null;
 
 async function getJson(path: string): Promise<any | null> {
@@ -51,14 +57,41 @@ export function SeeAll({ open, total, shown, onPress }: { open: boolean; total: 
   );
 }
 
-function RaceBoard({ title, b, shown, cardStyle, keyPrefix }: { title: string; b: Racer; shown: number; cardStyle: object; keyPrefix: string }) {
+const cupTime = (r: BoardRow) => `${(r.done ?? WEEK_TRACKS) < WEEK_TRACKS ? `${r.done}/${WEEK_TRACKS} · ` : ""}${fmtRace(r.t)}`;
+
+function CupBoard({ w, cardStyle }: { w: NonNullable<Week>; cardStyle: object }) {
   const [open, setOpen] = useState(false);
-  if (!b || b.top.length === 0) return null;
+  if (w.top.length === 0) return <Text style={styles.empty}>No cup times yet this week. Race all six.</Text>;
   return (
     <>
-      <Text style={[styles.section, styles.spaced]}>{title}{b.day ? ` · ${b.day}` : ""}</Text>
-      {(open ? b.top : b.top.slice(0, shown)).map((r, i) => <Row key={`${keyPrefix}${i}`} r={r} i={i} time={fmtRace(r.t)} cardStyle={cardStyle} />)}
-      <SeeAll open={open} total={b.top.length} shown={shown} onPress={() => setOpen((v) => !v)} />
+      {(open ? w.top : w.top.slice(0, 5)).map((r, i) => <Row key={`w${i}`} r={r} i={i} time={cupTime(r)} cardStyle={cardStyle} />)}
+      <SeeAll open={open} total={w.top.length} shown={5} onPress={() => setOpen((v) => !v)} />
+    </>
+  );
+}
+
+// The week's six tracks: each one's leader; tap for its top 3. Tracks not out yet say when.
+function WeekTracks({ w, today, cardStyle }: { w: NonNullable<Week>; today: string; cardStyle: object }) {
+  const [openDay, setOpenDay] = useState<string | null>(null);
+  return (
+    <>
+      {w.days.map((d) => {
+        const rows = w.tracks[d] ?? [], open = openDay === d, label = dayName(d);
+        if (d > today) return <View key={d} style={[styles.row, cardStyle]}><Text style={styles.caveTag}>{label}</Text><Text style={[styles.name, styles.dim]}>Opens {monthDay(d)}</Text></View>;
+        if (rows.length === 0) return <View key={d} style={[styles.row, cardStyle]}><Text style={styles.caveTag}>{label}</Text><Text style={[styles.name, styles.dim]}>No times yet · {monthDay(d)}</Text></View>;
+        return (
+          <Pressable key={d} onPress={() => setOpenDay(open ? null : d)} accessibilityRole="button">
+            {open ? (
+              <>
+                <Text style={styles.cave}>{label} {monthDay(d)} · TOP {rows.length} ▲</Text>
+                {rows.map((r, i) => <Row key={`${d}-${i}`} r={r} i={i} time={fmtRace(r.t)} cardStyle={cardStyle} />)}
+              </>
+            ) : (
+              <Row r={rows[0]} i={0} label={label} time={`${fmtRace(rows[0].t)}${rows.length > 1 ? " ▼" : ""}`} cardStyle={cardStyle} />
+            )}
+          </Pressable>
+        );
+      })}
     </>
   );
 }
@@ -68,23 +101,21 @@ type Book = "holders" | "testers";
 export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
   const cardStyle = useWorldGlassCardStyle();
   const [book, setBook] = useState<Book>("holders");
-  const [racer, setRacer] = useState<Racer>(null);
-  const [racerPrev, setRacerPrev] = useState<Racer>(null);
+  const [week, setWeek] = useState<Week>(null);
+  const [today, setToday] = useState(raceDay());
   const [caves, setCaves] = useState<Caves>(null);
   const [openCave, setOpenCave] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = useCallback(async () => {
-    // The player's own race day (local date, 3am→3am), the same track the game shows them, and the day before.
-    const today = raceDay(), prev = prevRaceDay(today), t = book === "testers";
-    setLoading(true); setOpenCave(null);
-    const [r, rp, c] = await Promise.all([
-      getJson(`/api/racer/board?day=${today}${t ? "&board=testers" : ""}`),
-      prev ? getJson(`/api/racer/board?day=${prev}${t ? "&board=testers" : ""}`) : Promise.resolve(null),
+    // The player's own race day (local date, 3am→3am) picks the week, the same one the game shows them.
+    const day = raceDay(), wk = cupWeek(day), t = book === "testers";
+    setLoading(true); setOpenCave(null); setToday(day);
+    const [r, c] = await Promise.all([
+      getJson(`/api/racer/week?week=${wk}${t ? "&board=testers" : ""}`),
       getJson(`/api/caves/board${t ? "?board=testers" : ""}`),
     ]);
-    setRacer(racerFrom(r));
-    setRacerPrev(racerFrom(rp));
+    setWeek(weekFrom(r, wk));
     setCaves(c && c.caves && typeof c.caves === "object"
       ? Object.fromEntries(Object.entries(c.caves).map(([k, v]) => [k, cleanRows(v, 10)]))
       : null);
@@ -104,14 +135,18 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
         ))}
       </View>
       {book === "testers" ? <Text style={styles.hint}>Players with a tester key · their own boards, never mixed with holders</Text> : null}
-      <Text style={[styles.section, styles.spaced]}>🏎️ MONKEKART · TODAY{racer?.day ? ` · ${racer.day}` : ""}</Text>
+      <Text style={[styles.section, styles.spaced]}>🏆 MONKEKART · WEEK CUP{week ? ` · WEEK OF ${monthDay(week.days[0])}` : ""}</Text>
       {loading ? <Text style={styles.empty}>Loading…</Text>
-        : !racer ? <Text style={styles.empty}>Board opens soon</Text>
-        : racer.top.length === 0 ? <Text style={styles.empty}>No times yet today. Be the first.</Text>
-        : null}
-      {racer && racer.top.length > 0 ? <TodayBoard b={racer} cardStyle={cardStyle} /> : null}
-      <RaceBoard title="🏁 MONKEKART · YESTERDAY" b={racerPrev} shown={3} cardStyle={cardStyle} keyPrefix="p" />
-      <Text style={styles.hint}>New track daily at 3am your time · each track is its own race</Text>
+        : !week ? <Text style={styles.empty}>Board opens soon</Text>
+        : <CupBoard w={week} cardStyle={cardStyle} />}
+      {week ? <Text style={styles.hint}>Your best on all {WEEK_TRACKS} tracks added up{week.finishers ? ` · ${week.finishers} finished all ${WEEK_TRACKS}` : ""}{week.closes ? ` · closes ${new Date(week.closes).toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" })}` : ""}</Text> : null}
+      {week ? (
+        <>
+          <Text style={[styles.section, styles.spaced]}>🏎️ THIS WEEK'S TRACKS</Text>
+          <WeekTracks w={week} today={today} cardStyle={cardStyle} />
+          <Text style={styles.hint}>A new track Monday–Saturday at 3am your time · all stay open until the cup closes · tap a track for its top 3</Text>
+        </>
+      ) : null}
 
       <Text style={[styles.section, styles.spaced]}>🎯 MONKECAVES · ALL-TIME</Text>
       {loading ? <Text style={styles.empty}>Loading…</Text>
@@ -137,16 +172,6 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
           );
         })}
       {caves ? <Text style={styles.hint}>Fastest clear per cave · tap a cave for its top 10</Text> : null}
-    </>
-  );
-}
-
-function TodayBoard({ b, cardStyle }: { b: NonNullable<Racer>; cardStyle: object }) {
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      {(open ? b.top : b.top.slice(0, 5)).map((r, i) => <Row key={`r${i}`} r={r} i={i} time={fmtRace(r.t)} cardStyle={cardStyle} />)}
-      <SeeAll open={open} total={b.top.length} shown={5} onPress={() => setOpen((v) => !v)} />
     </>
   );
 }
