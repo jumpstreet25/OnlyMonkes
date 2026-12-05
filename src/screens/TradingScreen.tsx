@@ -35,6 +35,8 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import AutonoMonkeSetupWizard from "@/components/AutonoMonkeSetupWizard";
 import type { ClosedTrade } from "@/lib/positions";
 import type { ParsedPortfolioPosition } from "@/lib/xmtp";
+import { useIsFocused } from "@react-navigation/native";
+import { liveBag, useLivePrices, type LiveBag } from "@/lib/trading/livePrices";
 
 const REFRESH_MS = 60_000;
 /** The website can't DM the bot yet (it runs on the new chat network, the bot on the old one). */
@@ -360,8 +362,9 @@ function Empty({ text }: { text: string }) {
 
 type BotRun = (text: string, mode: "yes" | "open" | "quiet") => void;
 
-/** A tap on My bags asks for a fresh /portfolio, at most once per this window (taps in between reuse it). */
-const PORTFOLIO_MIN_MS = 20_000;
+/** A tap on My bags asks for a fresh /portfolio, at most once per this window. Prices between
+ * snapshots come live from the phone (lib/trading/livePrices.ts), so the bot is asked only for holdings. */
+const PORTFOLIO_MIN_MS = 60_000;
 let lastPortfolioAsk = 0;
 
 function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void }) {
@@ -383,6 +386,10 @@ function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: o
     if (BOT_DM_OK) ask(false);
   }, [tick]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setAsking(false); }, [portfolio?.ts]);
+  const focused = useIsFocused();
+  const live = useLivePrices((portfolio?.positions ?? []).map((p) => p.mint), BOT_DM_OK && focused, portfolio?.ts);
+  const [, setNow] = useState(0);
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id); }, []);
 
   if (!BOT_DM_OK) {
     return (
@@ -397,7 +404,7 @@ function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: o
       <View style={styles.bagsHead}>
         <Text style={styles.sectionNote}>
           {t("trading.bags.note")}
-          {portfolio ? `\n${t("trading.bags.asOf", { ago: fmtAge(portfolio.ts) })}` : ""}
+          {portfolio ? `\n${live.at ? t("trading.bags.live", { s: Math.max(0, Math.round((Date.now() - live.at) / 1000)), ago: fmtAge(portfolio.ts) }) : t("trading.bags.asOf", { ago: fmtAge(portfolio.ts) })}` : ""}
         </Text>
         <Pressable onPress={() => ask(true)} disabled={asking} style={[styles.smallBtn, asking && { opacity: 0.6 }]}>
           {asking ? <ActivityIndicator size="small" color={MONKE_BLUE} /> : <Text style={styles.smallBtnText}>{t("trading.bags.refresh")}</Text>}
@@ -407,7 +414,7 @@ function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: o
         ? <Empty text={asking ? t("trading.bags.loading") : t("trading.bags.none")} />
         : bags.length === 0
           ? <Empty text={t("trading.empty.bags")} />
-          : bags.map((p) => <BagRow key={p.positionId} p={p} cardStyle={cardStyle} runBot={runBot} onChart={onChart} onTargets={setTargetsFor} />)}
+          : bags.map((p) => <BagRow key={p.positionId} p={p} lv={liveBag(p, live.quotes[p.mint]?.priceUsd, live.solMove)} cardStyle={cardStyle} runBot={runBot} onChart={onChart} onTargets={setTargetsFor} />)}
       <Pressable onPress={() => router.push("/portfolio" as any)} style={styles.linkRow}>
         <Text style={styles.link}>{t("trading.bags.ownWallet")}</Text>
       </Pressable>
@@ -416,9 +423,10 @@ function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: o
   );
 }
 
-function BagRow({ p, cardStyle, runBot, onChart, onTargets }: { p: ParsedPortfolioPosition; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void; onTargets: (p: ParsedPortfolioPosition) => void }) {
+function BagRow({ p, lv, cardStyle, runBot, onChart, onTargets }: { p: ParsedPortfolioPosition; lv: LiveBag | null; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void; onTargets: (p: ParsedPortfolioPosition) => void }) {
   const { t } = useTranslation();
-  const up = p.pnlPct >= 0;
+  const pnlPct = lv?.pnlPct ?? p.pnlPct, pnlSol = lv?.pnlSol ?? p.pnlSol, value = lv?.valueSol ?? p.currentSolValue;
+  const up = pnlPct >= 0;
   const tp = (v: number | undefined) => (v && p.entryPriceUsd > 0 ? fmtPct(((v - p.entryPriceUsd) / p.entryPriceUsd) * 100, 0) : null);
   const t1 = tp(p.target1), t2 = tp(p.target2);
   return (
@@ -427,11 +435,14 @@ function BagRow({ p, cardStyle, runBot, onChart, onTargets }: { p: ParsedPortfol
         <TokenLogo mint={p.mint} symbol={p.token} size={34} />
         <Pressable onPress={() => onChart(p.token)} style={{ flex: 1, minWidth: 0 }}>
           <Text style={styles.bagSym} numberOfLines={1}>${p.token}</Text>
-          <Text style={styles.meta}>{t("trading.bags.worth", { value: p.currentSolValue.toFixed(3), ago: fmtAge(p.openedAt) })}</Text>
+          <Text style={styles.meta}>{t("trading.bags.worth", { value: value.toFixed(3), ago: fmtAge(p.openedAt) })}</Text>
         </Pressable>
         <View style={{ alignItems: "flex-end" }}>
-          <Text style={[styles.bagPct, { color: up ? T.up : T.down }]}>{fmtPct(p.pnlPct)}</Text>
-          <Text style={styles.meta}>{p.pnlSol >= 0 ? "+" : ""}{p.pnlSol.toFixed(3)} SOL</Text>
+          <Text style={[styles.bagPct, { color: up ? T.up : T.down }]}>{fmtPct(pnlPct)}</Text>
+          <Text style={styles.meta}>{pnlSol >= 0 ? "+" : ""}{pnlSol.toFixed(3)} SOL</Text>
+          {lv && Math.abs(lv.movePct) >= 0.05 ? (
+            <Text style={[styles.meta, { color: lv.movePct >= 0 ? T.up : T.down }]}>{t("trading.bags.move", { pct: fmtPct(lv.movePct, 1) })}</Text>
+          ) : null}
         </View>
       </View>
       {t1 || t2 || p.tokensInSellOrders ? (

@@ -1284,7 +1284,9 @@
       "none": "Tap Refresh to load the bags the bot holds for you.",
       "worth": "Worth {{value}} SOL · opened {{ago}} ago",
       "houseMoney": "house money",
-      "inOrders": "some in limit orders"
+      "inOrders": "some in limit orders",
+      "live": "● Live prices · {{s}}s ago · bags from {{ago}} ago",
+      "move": "{{pct}} since snapshot"
     },
     "history": {
       "trades": "TRADES",

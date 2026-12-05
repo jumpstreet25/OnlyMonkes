@@ -1284,7 +1284,9 @@
       "none": "Toca Actualizar para cargar las bolsas que el bot tiene por ti.",
       "worth": "Vale {{value}} SOL · abierta hace {{ago}}",
       "houseMoney": "dinero de la casa",
-      "inOrders": "parte en órdenes límite"
+      "inOrders": "parte en órdenes límite",
+      "live": "● Precios en vivo · hace {{s}}s · bolsas de hace {{ago}}",
+      "move": "{{pct}} desde los datos"
     },
     "history": {
       "trades": "TRADES",
