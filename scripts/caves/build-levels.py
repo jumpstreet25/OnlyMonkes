@@ -998,9 +998,10 @@ def notification_center():
     c.put("I", (41, 34)).put("Q", (42, 36))
     c.put("I", (52, 49)).put("H", (53, 50))
     c.put("1", (16, 31)).put("2", (52, 31)).put("3", (31, 25))
-    # Notification Hubs against the walls, the first one high in the Inbox (v13: 9 → 4, owner
+    # Notification Hubs against the walls, the first one high in the Inbox (v13: 9 → 3, owner
     # 2026-12-04 "Monkes Caves 7 is too hard"; Like Bombs 12 → 7 below).
-    c.put("N", (41, 3), (15, 21), (48, 22), (21, 45))
+    c.put("N", (41, 3), (48, 22), (21, 45))
+    c.put("H", (21, 32))  # the badge room (Unread): its neighbour's hub went in v13, a big health instead
     c.put("A", (52, 6), (47, 46)).put("K", (30, 52)).put("E", (21, 55))
     c.scatter(17, 2, 26, 14, "J4 c5 n1 a1 L1 G1 q10 h3 b2", quiet=(16, 6, 7))
     c.scatter(14, 20, 14, 14, "J3 c4 L1 a1 q8 h4 b2")
