@@ -158,6 +158,20 @@ async function xmtpClientWasm(request: Request, env: Env): Promise<Response> {
   } as ResponseInit);
 }
 
+/**
+ * A tab still running an older build asks for that build's route chunks (dms-…, trading-…) from
+ * its own _expo/static/js/<build>/ folder, which the next deploy removed (owner 2026-12-05:
+ * "Loading module …/dms-….js failed" after #348 went live). The assets fallback answered with
+ * index.html, so the screen just failed. Answer with a script that reloads the tab onto the
+ * current build instead, at most once a minute so a real gap can't loop.
+ */
+export const STALE_CHUNK_JS =
+  'try{var k="om-stale-reload",t=+(sessionStorage.getItem(k)||0);if(Date.now()-t>60000){sessionStorage.setItem(k,String(Date.now()));location.reload()}}catch(e){}';
+
+export function isBuildChunk(path: string): boolean {
+  return /^\/_expo\/static\/js\/[\w-]+\/[\w.-]+\.js$/.test(path);
+}
+
 function withHsts(res: Response): Response {
   const out = new Response(res.body, res);
   out.headers.set("Strict-Transport-Security", "max-age=15552000");
@@ -180,6 +194,13 @@ export default {
       if (!path.startsWith("/api/") && !res.headers.has("X-Frame-Options")) res.headers.set("X-Frame-Options", "DENY");
       return res;
     }
-    return withHsts(withSecurityHeaders(await env.ASSETS.fetch(request), path));
+    const asset = await env.ASSETS.fetch(request);
+    if (isBuildChunk(path) && (asset.headers.get("Content-Type") ?? "").includes("text/html")) {
+      return withHsts(new Response(STALE_CHUNK_JS, {
+        status: 200,
+        headers: { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
+      }));
+    }
+    return withHsts(withSecurityHeaders(asset, path));
   },
 };
