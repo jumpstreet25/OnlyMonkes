@@ -12,7 +12,7 @@ import { TECH_DECOR_LETTERS } from "./caves-tech.js";
 import { FEED_DECOR_LETTERS } from "./caves-feed.js";
 import { FACTORY_DECOR_LETTERS } from "./caves-factory.js";
 
-export const CAVES_VERSION = 12; // 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
+export const CAVES_VERSION = 13; // 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
@@ -60,7 +60,8 @@ export const setT0 = (v) => { t0 = v; };
 export const runTime = () => (t0 ? simMs - t0 : 0);
 
 // Doors (d, and badge doors 7 8 9) slide sideways along the middle of their cell.
-// open: 0 shut … 1 open; a plain door shuts again 4 s after it's left clear.
+// open: 0 shut … 1 open. Since v13 (owner 2026-12-04) a door stays open once opened, by you or an
+// enemy (the 4 s auto-close was Wolfenstein/Doom's, and only cost players time).
 export const DOOR_CHARS = new Set(["d", "7", "8", "9"]);
 export const doorAt = (x, y) => doors.get(Math.floor(y) * MW + Math.floor(x));
 export const wallAt = (x, y) => {
@@ -79,7 +80,7 @@ export const heightOf = (ch) => (ch && ch !== "." ? (ch.charCodeAt(0) - 105) / 8
 export const floorH = (x, y) => fh[Math.floor(y) * MW + Math.floor(x)] || 0;
 export const tooHigh = (fx0, fy0, x, y) => floorH(x, y) - floorH(fx0, fy0) > STEP + 1e-9;
 export const solidAt = (x, y) => wallAt(x, y) || (blockers.has(Math.floor(y) * MW + Math.floor(x)) ? "Y" : null);
-export function openDoor(d) { if (d.want !== 1) { d.want = 1; fx.sfx("door"); } d.wait = 4; }
+export function openDoor(d) { if (d.want !== 1) { d.want = 1; fx.sfx("door"); } d.wait = 4; d.stay = true; }
 export function tickDoors(dt) {
   for (const d of doors.values()) {
     d.open = Math.max(0, Math.min(1, d.open + (d.want ? 2 : -2) * dt));
@@ -283,6 +284,15 @@ export function simPlay(inp, dt = TICK) {
   }
 
   // enemies
+  // Attack limit (v13, owner 2026-12-04: "enemies rush you instead of holding a strategic place"):
+  // only the MAX_ATTACKERS nearest awake melee enemies come at you; the rest hold near where they woke.
+  const attackers = new Set();
+  {
+    const awake = [];
+    for (const e of things) if (MELEE.has(e.kind) && e.seen && e.hp > 0 && !e.dieAt) awake.push([dhypot(p.x - e.x, p.y - e.y), awake.length, e]);
+    awake.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    for (let k = 0; k < Math.min(MAX_ATTACKERS, awake.length); k++) attackers.add(awake[k][2]);
+  }
   for (const e of things) {
     if (!isFoe(e) || e.hp <= 0) continue;
     e.flash = Math.max(0, (e.flash || 0) - dt); e.cool -= dt; e.phase += dt * 8;
@@ -299,6 +309,8 @@ export function simPlay(inp, dt = TICK) {
       if (since > GIVE_UP_MS) { e.seen = false; e.lastAt = undefined; continue; }
       if (since > TRACK_MS) { searchMove(e, dt); continue; }
     }
+    if (e.postX === undefined) { e.postX = e.x; e.postY = e.y; }
+    if (MELEE.has(e.kind) && !attackers.has(e)) { holdMove(e, dx, dy, d, dt); continue; }
     if (e.kind === "phone") { phoneAI(e, dx, dy, d, dt); continue; }
     if (FOES[e.kind]) { foeAI(e, dx, dy, d, dt); continue; }
     // Paper hands: a jeet down to its last hit runs away instead of fighting.
@@ -309,8 +321,8 @@ export function simPlay(inp, dt = TICK) {
     if (e.kind === "jeet" && !flee && dodge(e, dx, dy, d, Math.abs(sp), 0.6)) continue;
     if (d > (e.kind === "bear" ? 1.1 : 0.6) || flee) {
       const [ux, uy] = chase(e, dx, dy, d);
-      if (!wallAt(e.x + ux * sp * 1.5, e.y) && !tooHigh(e.x, e.y, e.x + ux * sp * 1.5, e.y)) e.x += ux * sp;
-      if (!wallAt(e.x, e.y + uy * sp * 1.5) && !tooHigh(e.x, e.y, e.x, e.y + uy * sp * 1.5)) e.y += uy * sp;
+      if (ux && roomX(e, e.x + ux * sp, ux * sp) && !tooHigh(e.x, e.y, e.x + ux * sp * 1.5, e.y)) e.x += ux * sp;
+      if (uy && roomY(e, e.y + uy * sp, uy * sp) && !tooHigh(e.x, e.y, e.x, e.y + uy * sp * 1.5)) e.y += uy * sp;
     }
     if (d < (e.kind === "bear" ? 1.3 : 0.75) && e.cool <= 0 && !flee) {
       if (e.kind === "jeet") { hurtPlayer(dmg(10), e); e.cool = 0.7; }
@@ -329,7 +341,9 @@ export function simPlay(inp, dt = TICK) {
   // pickups
   for (let i = things.length - 1; i >= 0; i--) {
     const t = things[i];
-    if (t.kind !== "banana" && t.kind !== "health" && t.kind !== "badge" && t.kind !== "ammo" && t.kind !== "idol") continue;
+    // A pile of likes (The Feed) is a little health since v13: it looked like a pickup and did nothing.
+    const likes = t.kind === "decor" && t.d === "likes";
+    if (t.kind !== "banana" && t.kind !== "health" && t.kind !== "badge" && t.kind !== "ammo" && t.kind !== "idol" && !likes) continue;
     if (dhypot(t.x - p.x, t.y - p.y) < 0.5) {
       if (t.kind === "badge") {
         p.badges.add(t.b); p.grin = 1.5; things.splice(i, 1); fx.sfx("badge");
@@ -340,6 +354,7 @@ export function simPlay(inp, dt = TICK) {
       if (t.kind === "banana") { p.bananas += 5; if (!t.dropped) p.items++; }
       else if (t.kind === "idol") { p.bananas += 25; p.items++; p.grin = 1.5; fx.say("MONKE IDOL", "+25 bananas", 1100); }
       else if (t.kind === "ammo") { if (p.ammo >= AMMO_MAX) continue; p.ammo = Math.min(AMMO_MAX, p.ammo + (t.big ? 40 : 10)); }
+      else if (likes) { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 5); fx.say("+5 LIKES", "", 600); }
       else if (p.hp < 100) p.hp = Math.min(100, p.hp + (t.big ? 25 : 10)); else continue;
       things.splice(i, 1); fx.sfx("pick");
     }
@@ -463,6 +478,21 @@ function searchMove(e, dt) {
   const sp = (FOES[e.kind]?.speed ?? (e.kind === "goblin" ? 2.3 : e.kind === "bear" ? 0.9 : 1.5)) * 0.7 * dt;
   move(e, vx / n * sp, vy / n * sp);
 }
+// Melee enemies wait their turn (see the attack limit in the tick): walk back to the spot where they
+// woke if they've wandered from it, else stand guard there facing you.
+// Ranged enemies (ads, videos, eyes, hubs) and the bosses already keep their own distance.
+// Like Bombs aren't in it: they're meant to rush you and be shot early (waiting, they bunched up
+// and arrived together — The Basement's clears fell from 3/4 to 1/4 in the play-test samples).
+export const MELEE = new Set(["cookie", "bat", "jeet", "goblin", "keeper"]);
+export const MAX_ATTACKERS = 3;
+export const HATCHED_MAX = 6;
+function holdMove(e, dx, dy, d, dt) {
+  const sp = (FOES[e.kind]?.speed ?? (e.kind === "goblin" ? 2.3 : 1.5)) * 0.5 * dt;
+  if (e.kind === "keeper") { const want = datan2(dy, dx); let diff = want - e.face; diff = datan2(dsin(diff), dcos(diff)); e.face += Math.max(-FOES.keeper.turn * dt, Math.min(FOES.keeper.turn * dt, diff)); }
+  // Stands guard: an easy target that isn't biting you (sidestepping made fights drag on).
+  const px = e.postX - e.x, py = e.postY - e.y, pd = dhypot(px, py);
+  if (pd > 3) move(e, px / pd * sp, py / pd * sp);
+}
 // Push apart from foes that are too close (keeps a crowd from stacking into one sprite).
 function apart(e) {
   let sx = 0, sy = 0;
@@ -484,11 +514,16 @@ function dodge(e, dx, dy, d, sp, chance = 1) {
   return true;
 }
 
+// Enemies are bodies, not points (v13): the leading edge, a body-width either side, must be clear,
+// so an enemy stops a body short of a wall instead of sinking half into it ("stuck in the walls").
+const BODY = 0.28;
+export const roomX = (e, x, mx) => { const ex = x + Math.sign(mx) * BODY; return !solidAt(ex, e.y - BODY * 0.8) && !solidAt(ex, e.y + BODY * 0.8); };
+export const roomY = (e, y, my) => { const ey = y + Math.sign(my) * BODY; return !solidAt(e.x - BODY * 0.8, ey) && !solidAt(e.x + BODY * 0.8, ey); };
 // The Big Tech crowd (caves-foes.js).
 export function move(e, mx, my) {
   const fly = e.kind === "bat";
-  if (!solidAt(e.x + mx * 2, e.y) && (fly || !tooHigh(e.x, e.y, e.x + mx * 2, e.y))) e.x += mx;
-  if (!solidAt(e.x, e.y + my * 2) && (fly || !tooHigh(e.x, e.y, e.x, e.y + my * 2))) e.y += my;
+  if (mx && roomX(e, e.x + mx, mx) && (fly || !tooHigh(e.x, e.y, e.x + mx * 2, e.y))) e.x += mx;
+  if (my && roomY(e, e.y + my, my) && (fly || !tooHigh(e.x, e.y, e.x, e.y + my * 2))) e.y += my;
 }
 export function bite(e, f) { hurtPlayer(dmg(f.hit), e); e.cool = f.cool; }
 export function foeAI(e, dx, dy, d, dt) {
@@ -540,7 +575,10 @@ export function foeAI(e, dx, dy, d, dt) {
       e.cool = f.cool;
       let alive = 0;
       for (const t of things) if (t.parent === e && t.hp > 0 && !t.dieAt) alive++;
-      if (alive < f.brood) {
+      // v13: at most HATCHED_MAX hatched bats alive in the whole cave (nine hubs used to bury you).
+      let hatched = 0;
+      for (const t of things) if (t.kind === "bat" && t.summoned && t.hp > 0 && !t.dieAt) hatched++;
+      if (alive < f.brood && hatched < HATCHED_MAX) {
         const a = grnd() * TWO_PI, bx = e.x + dcos(a) * 0.8, by = e.y + dsin(a) * 0.8;
         if (!solidAt(bx, by)) { things.push({ kind: "bat", x: bx, y: by, hp: FOES.bat.hp, cool: 1, seen: true, phase: grnd() * 6, face: a, summoned: true, parent: e }); fx.sfx("ping"); e.flash = 0.15; }
       }

@@ -873,7 +873,8 @@ function liveInput(dt) {
   const rot = (keys.has("ArrowRight") || keys.has("KeyE") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("KeyQ") ? 1 : 0) + Math.max(-1.3, Math.min(1.3, gpad.turn * 1.3));
   const firing = keys.has("Space") || touch.fire || gpad.fire;
   const t = rot * 2.6 * dt + pendTurn; pendTurn = 0;
-  return [q16(fwd * 256), q16(side * 256), q16(t * 16384), (firing ? 1 : 0) | (isTouch && settings.assist ? 2 : 0)];
+  // Aim assist: phones, and a controller since v13 (owner 2026-12-04: "too hard … on desktop with a controller").
+  return [q16(fwd * 256), q16(side * 256), q16(t * 16384), (firing ? 1 : 0) | ((isTouch || gpad.gp) && settings.assist ? 2 : 0)];
 }
 
 // ── Recording: one run of one cave, from startCave to the clear. A death or restart drops it. ──
@@ -1517,7 +1518,7 @@ fit();
 
 // ── Start ──
 const params = new URLSearchParams(location.search);
-if (params.has("debug") && params.has("auto")) { AUTO = makeAutopilot(); AUTO_CAVE = Math.max(0, Math.min(LEVELS.length, parseInt(params.get("cave") || "0", 10) || 0)); }
+if (params.has("debug") && params.has("auto")) { AUTO = makeAutopilot({ phase: Math.max(0, parseInt(params.get("autophase") || "0", 10) || 0) }); AUTO_CAVE = Math.max(0, Math.min(LEVELS.length, parseInt(params.get("cave") || "0", 10) || 0)); }
 let n = TESTER?.n ?? parseInt(params.get("n") || "", 10);
 // Only a monke the app handed us (?n=) gets a share card, never the random stand-in (or a tester's look).
 const OWN_MONKE = !TESTER && !!imageFor(n);
@@ -1925,7 +1926,9 @@ document.getElementById("m-sharp").addEventListener("click", () => {
   if (settings.sharp) { hdIx = 0; store.set(HD_KEY, "0"); }
   setScale(settings.sharp ? HD_STEPS[hdIx] : 1);
 });
-if (!isTouch) for (const id of ["m-assist", "m-tilt", "m-sensrow"]) document.getElementById(id).hidden = true;
+if (!isTouch) for (const id of ["m-tilt", "m-sensrow"]) document.getElementById(id).hidden = true;
+// Desktop: aim assist is for a controller (v13), so its switch shows once one is connected.
+if (!isTouch) { const sync = () => { document.getElementById("m-assist").hidden = ![...(navigator.getGamepads?.() ?? [])].some(Boolean); }; sync(); addEventListener("gamepadconnected", sync); addEventListener("gamepaddisconnected", sync); }
 const soundBtn = document.getElementById("m-sound");
 const showSound = () => { soundBtn.textContent = muted ? "Sound: off" : "Sound: on"; };
 showSound();

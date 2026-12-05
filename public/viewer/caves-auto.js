@@ -87,15 +87,17 @@ function target() {
   return best;
 }
 
-export function makeAutopilot() {
-  let route = null, routeAt = -1, tick = 0, lastX = 0, lastY = 0, stuckFor = 0, wiggle = 0;
+// phase: start the strafe/wiggle clock elsewhere, so repeated runs differ (difficulty samples).
+export function makeAutopilot({ phase = 0 } = {}) {
+  let route = null, routeAt = -1, tick = phase, lastX = 0, lastY = 0, stuckFor = 0, wiggle = 0;
   const step = function (dt) {
     tick++;
     const p = player, face = Math.atan2(p.dy, p.dx);
     const aimAt = (x, y) => wrap(Math.atan2(y - p.y, x - p.x) - face);
     let fwd = 0, side = 0, turn = 0, fire = false;
 
-    const foe = target();
+    // Out of ammo: no fight to have; walk (goalPath detours to ammo when low).
+    const foe = p.ammo > 0 ? target() : null;
     if (foe) {
       const err = aimAt(foe.x, foe.y), d = dhypot(foe.x - p.x, foe.y - p.y);
       // Aim assist (the phones' setting) bends a shot within ~6° onto the enemy.
