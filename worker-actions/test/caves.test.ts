@@ -185,6 +185,25 @@ describe("all-time board (2026-11-30)", () => {
   });
 });
 
+describe("checkpoint runs (v15, 2026-12-05)", () => {
+  test("unlock the next cave and pay, but never post a board time or store a replay", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const r = await (await __test.submit(env, run({ timeMs: 70_000, replay: "checkpoint" }), T)).json();
+    expect(r).toMatchObject({ ok: true, improved: false, rank: null, max: 1 });
+    expect(r.top).toEqual([]);
+    expect([...env.COMMUNITY_DATA.m.keys()].some((k: string) => k.startsWith("caves:rp:"))).toBe(false);
+    expect(await (await __test.submit(env, run({ timeMs: 90_000 }), T + 20_000)).json()).toMatchObject({ improved: true, rank: 1, best: 90_000 });
+  });
+  test("a holder passing another leaves a beaten event (hashed ids only); testers never do", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const m = env.COMMUNITY_DATA.m;
+    m.set(`caves:top:${ALL_TIME}:c7`, JSON.stringify([{ id: "other", t: 200_000, n: 7, name: "slow", at: 1 }]));
+    await __test.submit(env, run({ cave: 7, timeMs: 150_000 }), T);
+    const ev = JSON.parse(m.get("games:beaten:v1"));
+    expect(ev).toEqual([expect.objectContaining({ game: "caves", where: "7", id: "other", by: "Jump.skr", n: 8982, rank: 2 })]);
+  });
+});
+
 describe("v11: Big Tech HQ moves to cave 10 (2026-12-02)", () => {
   test("cave 10 keeps Big Tech HQ's all-time board and replays; the new cave 5 starts empty", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
