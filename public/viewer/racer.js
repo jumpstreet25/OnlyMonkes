@@ -1627,7 +1627,8 @@ function weekPicker() {
 }
 // This week's cup standings (worker racer.ts GET /api/racer/week): all six first, then by total.
 function cupBoardCard() {
-  showCard(`<h1>WEEK CUP</h1><div class="tag">${esc(WEEK)}</div><div class="dim" id="cupnote">Your best on each of the ${WEEK_N} tracks, added up</div><div class="stats" id="boardrows"><span>Loading…</span><b></b></div><div class="row"><button class="go" data-act="back">BACK</button></div>`, () => title());
+  const weekOf = new Date(`${weekDays(WEEK)[0]}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).toUpperCase();
+  showCard(`<h1>WEEK CUP</h1><div class="tag">WEEK OF ${esc(weekOf)}</div><div class="dim" id="cupnote">Your best on each of the ${WEEK_N} tracks, added up</div><div class="stats" id="boardrows"><span>Loading…</span><b></b></div><div class="row"><button class="go" data-act="back">BACK</button></div>`, () => title());
   fetch(`/api/racer/week?week=${WEEK}${BOARD_Q}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     const rows = document.getElementById("boardrows"); if (!rows) return;
     const top = Array.isArray(d?.top) ? d.top : null;
