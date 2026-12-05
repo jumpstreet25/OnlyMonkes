@@ -43,6 +43,7 @@
  * board row gets rp: true so the game can show ▶. Optional for now (phones on an older page send
  * none); the worker doesn't re-run it yet, so it's checked for shape and timing only.
  */
+import { noteBeaten, passedBy } from "./gameAlerts";
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
 import { walletFromDeviceProof } from "./livekitAuth";
@@ -316,8 +317,10 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   if (replay) await kv.put(replayKey(week, cave, holder, book), replay);
   await kv.put(key, JSON.stringify(entry));
   // Two holders improving in the same instant can drop one from the top list until their next run.
+  const before = top;
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
   await kv.put(topKey(week, cave, book), JSON.stringify(top));
+  if (!tester) await noteBeaten(env, "caves", String(cave), passedBy(before, top, holder), { name: entry.name, n: entry.n, t }, now);
   return reply(t, true);
 }
 

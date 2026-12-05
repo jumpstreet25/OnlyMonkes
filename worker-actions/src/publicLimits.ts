@@ -30,6 +30,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/floor$/, "floor"], // edge-cached; a miss asks the bot
   [/^\/api\/testers\/(redeem|me)$/, "testers"], // tester key redeem (KV writes) + seat check
   [/^\/api\/games\/perf$/, "gameperf"], // frame-time reports (in-memory sums, KV read on GET)
+  [/^\/api\/games\/funnel$/, "gamefunnel"], // drop-off reports (in-memory sums, KV read on GET)
 ];
 
 export function publicLimitName(path: string): string | null {
