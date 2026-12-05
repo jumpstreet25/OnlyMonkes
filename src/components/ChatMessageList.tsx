@@ -14,6 +14,7 @@ import { THEME, FONTS } from "@/lib/constants";
 import { MessageBubble } from "@/components/MessageBubble";
 import type { ChatMessage, ReactionEmoji } from "@/types";
 import { isMineInbox } from "@/lib/inboxLinking";
+import { useBridgeTag } from "@/lib/bridgeTag";
 import type { ProfileTarget } from "@/components/UserProfileModal";
 
 /** Swipe-to-reply wrapper — swipe right reveals reply arrow, triggers onReply */
@@ -159,6 +160,7 @@ const ChatMessageListInner = React.forwardRef<FlashListRef<ChatMessage>, ChatMes
     topInset = 0,
     bottomInset = 0,
   } = props;
+  const bridgeTag = useBridgeTag((st) => st.tag);
 
   const swipeableRefs = useRef<Map<string, Swipeable>>(new Map());
 
@@ -198,7 +200,7 @@ const ChatMessageListInner = React.forwardRef<FlashListRef<ChatMessage>, ChatMes
           <View>
             <MessageBubble
               message={item}
-              isOwn={isMineInbox(item.senderAddress, myAddress)}
+              isOwn={isMineInbox(item.senderAddress, myAddress) || (!!item.bridgedTag && item.bridgedTag === bridgeTag)}
               isLatest={isLatest}
               isNew={isNew}
               onReact={handleReact}
@@ -220,7 +222,7 @@ const ChatMessageListInner = React.forwardRef<FlashListRef<ChatMessage>, ChatMes
         </Swipeable>
       );
     },
-    [myAddress, isGroupAdmin, handleReact, setReplyingTo, onOpenActions, handlePressUser, handleTip, handleStickerReact, setVideoLightboxUrl, handleEditMessage, handleDelete, handlePin, handleThread, initialMsgIdsRef, setLightboxUrl, setChartSymbol]
+    [myAddress, bridgeTag, isGroupAdmin, handleReact, setReplyingTo, onOpenActions, handlePressUser, handleTip, handleStickerReact, setVideoLightboxUrl, handleEditMessage, handleDelete, handlePin, handleThread, initialMsgIdsRef, setLightboxUrl, setChartSymbol]
   );
 
   const keyExtractor = useCallback((item: ChatMessage) => item.id, []);
@@ -245,7 +247,7 @@ const ChatMessageListInner = React.forwardRef<FlashListRef<ChatMessage>, ChatMes
       <FlashList
         ref={flatListRef}
         data={messages}
-        extraData={reactionVersion}
+        extraData={`${reactionVersion}:${bridgeTag ?? ""}`}
         renderItem={renderMessage as any}
         keyExtractor={keyExtractor}
         getItemType={getItemType as any}

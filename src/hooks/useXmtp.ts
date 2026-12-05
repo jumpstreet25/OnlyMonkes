@@ -69,6 +69,7 @@ import { loadShopState, mergeOwnedItems, getEquippedStyles, addOwnedItem, equipI
 import { isAdminSender, isBotSender, displayNameFor } from "@/lib/trustedSenders";
 import { isMineInbox } from "@/lib/inboxLinking";
 import { registerPushTokensWithBot } from "@/lib/pushRegistration";
+import { ensureBridgeTag } from "@/lib/bridgeTag";
 import { applyThemeFromShop } from "@/lib/shopTheme";
 import { processRsvpMessage } from "@/lib/eventRsvp";
 import { parseEventMessage, saveEvent } from "@/lib/calendar";
@@ -2021,6 +2022,7 @@ export function useXmtp() {
               getMarketplaceHistory(),
             );
             void registerPushTokensWithBot(pushToken, expoPushToken);
+            void ensureBridgeTag(client as any, useAppStore.getState().wallet?.address);
             cacheProfile(client.inboxId, {
               username: username ?? undefined,
               nftImage: verifiedNft?.image ?? null,
