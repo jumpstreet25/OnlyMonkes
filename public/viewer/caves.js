@@ -185,7 +185,9 @@ const DECOR_SCALE = { tree: 1.05, cabinet: 1.0, torch: 0.7, pylon: 0.72, topiary
 let wallFrames = {};
 let floorAt = new Array(1), ceilAt = new Array(1);
 // Ceilings (2026-12-04): each cell has its own ceiling height (level `roof` rows: "." = 1 wall,
-// "2"–"6" walls), so halls and temples tower over the tunnels between them. A sunlit cell (ceil "o")
+// "2"–"6" walls), so halls and temples tower over the tunnels between them. A sunlit cell (ceil "o",
+// owner 2026-12-05: only where you're really outside) shows the sky; a lit cell (ceil "l") inside a
+// cave is as bright but keeps its ceiling. A sunlit cell
 // on a theme with a panorama shows a real sky above its walls instead of a textured plane. Drawing
 // only: the rules (caves-sim.js) never read it.
 let roofH = new Float32Array(1), skyCell = new Uint8Array(1), pano = null;
@@ -284,7 +286,7 @@ function buildLight(lv, theme) {
   openCell = new Uint8Array(n);
   const tint = AMBIENT_TINT[lv.theme] || { sky: [1, 1, 1], rock: [1, 1, 1] };
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
-    const i = y * MW + x, c = map[y][x], sky = lv.ceil?.[y]?.[x] === "o";
+    const i = y * MW + x, c = map[y][x], sky = lv.ceil?.[y]?.[x] === "o" || lv.ceil?.[y]?.[x] === "l"; // "l": lit like daylight, under a roof
     openCell[i] = c === "." || DOOR_CHARS.has(c) ? 1 : 0;
     const a = !theme ? 1 : sky ? theme.light.sky : theme.light.rock, t = sky ? tint.sky : tint.rock;
     AR[i] = Math.min(1, a * t[0]); AG[i] = Math.min(1, a * t[1]); AB[i] = Math.min(1, a * t[2]); // only lamps and moving lights go past 1
@@ -302,6 +304,17 @@ function buildLight(lv, theme) {
     }
     const h = (x0 * 73 + y0 * 151) % 97;
     lamps.push({ cells: Int32Array.from(cells), w: Float32Array.from(w), c: L.c, flicker: L.flicker, pulse: L.pulse, broken: (t.d === "pylon" || t.d === "pylon_hq") && h % 6 === 0, phase: h });
+  }
+  // Doors (v14, owner: "why are there no doors in cave 1?"): a warm light spills on the floor each
+  // side of every door so a doorway reads from across a room.
+  for (let y0 = 0; y0 < MH; y0++) for (let x0 = 0; x0 < MW; x0++) {
+    if (map[y0][x0] !== "d") continue;
+    const cells = [], w = [];
+    for (let y = Math.max(0, y0 - 3); y <= Math.min(MH - 1, y0 + 3); y++) for (let x = Math.max(0, x0 - 3); x <= Math.min(MW - 1, x0 + 3); x++) {
+      const d = Math.hypot(x - x0, y - y0); if (d >= 3 || !openCell[y * MW + x]) continue;
+      cells.push(y * MW + x); w.push(0.55 * (1 - d / 3) ** 1.2);
+    }
+    lamps.push({ cells: Int32Array.from(cells), w: Float32Array.from(w), c: [1.0, 0.78, 0.4], phase: x0 * 5 + y0 });
   }
   // Monke eyes glow onto the floor in front of them until they're shot.
   const eyeC = lv.theme === "jungle" || !lv.theme ? [0.45, 1.0, 0.45] : [1.0, 0.82, 0.3];
@@ -533,7 +546,7 @@ function loadLevel(keepStats = false) {
   floorAt = new Array(MW * MH); ceilAt = new Array(MW * MH);
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
     const i = y * MW + x, fc = lv.floor?.[y]?.[x], cc = lv.ceil?.[y]?.[x];
-    floorAt[i] = FLOORS[fc] || baseFloor; ceilAt[i] = cc === "o" ? (theme ? theme.lit : SKY) : baseCeil;
+    floorAt[i] = FLOORS[fc] || baseFloor; ceilAt[i] = cc === "o" ? (theme ? theme.lit : SKY) : baseCeil; // "l" keeps the ceiling
   }
   pano = PANOS[lv.theme] ? (panoCache[lv.theme] ??= PANOS[lv.theme]()) : null;
   roofH = new Float32Array(MW * MH); skyCell = new Uint8Array(MW * MH); blockH = new Float32Array(MW * MH); isBlock = new Uint8Array(MW * MH);
@@ -545,6 +558,21 @@ function loadLevel(keepStats = false) {
     skyCell[i] = pano && lv.ceil?.[y]?.[x] === "o" ? 1 : 0;
   }
   buildLight(lv, theme);
+}
+// What the secrets you missed look like (v14): a hint for next time, never where they are.
+function missedSecrets() {
+  const jungle = currentLevel().theme === "jungle", kinds = new Map();
+  const add = (k) => kinds.set(k, (kinds.get(k) || 0) + 1);
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
+    const c = map[y][x];
+    if (c === "O") add("a monke eye to shoot");
+    else if (c === "S") {
+      const l = looks.get(y * MW + x);
+      add(jungle && l === "W" ? "something behind falling water" : jungle && l === "V" ? "a vine curtain to walk through" : "a wall glowing at its foot");
+    }
+  }
+  if (!kinds.size) return secrets ? `<div class="tag">ALL SECRETS FOUND</div>` : "";
+  return `<div class="dim">Missed: ${[...kinds].map(([k, n]) => (n > 1 ? `${n}× ` : "") + k).join(" · ")}</div>`;
 }
 // ── Input ──
 const keys = new Set();
@@ -710,6 +738,7 @@ const sfx = {
   door: () => { blip(110, 0.35, "sawtooth", 0.07, 60); setTimeout(() => blip(660, 0.12, "triangle", 0.07), 250); },
   badge: () => [659, 880, 1175].forEach((f, i) => setTimeout(() => blip(f, 0.12, "triangle", 0.09), i * 90)),
   step: () => blip(62 + Math.random() * 14, 0.05, "triangle", 0.035, -20),
+  land: (k) => { blip(55, 0.16 + 0.1 * k, "triangle", 0.06 + 0.06 * k, -25); blip(140, 0.06, "square", 0.025 * k, -90); },
   splash: () => blip(500 + Math.random() * 200, 0.09, "sine", 0.03, -380),
   heart: () => { blip(52, 0.09, "sine", 0.12, -10); setTimeout(() => blip(46, 0.11, "sine", 0.09, -10), 150); },
 };
@@ -1000,7 +1029,8 @@ function update(dt) {
         `<div class="big">${fmtRun(clearTime)}</div>`,
         par ? `<div class="${clearTime <= par ? "tag" : "dim"}">PAR ${fmt(par)}${clearTime <= par ? " · BEAT IT" : ""}</div>` : "",
         isBest ? `<div class="tag">${best ? "NEW BEST" : "FIRST CLEAR"}</div>` : `<div class="dim">best ${fmtRun(best)}</div>`,
-        `<div class="stats"><span>KILLS</span><b>${pct(p.kills, totals.foes)}</b><span>ITEMS</span><b>${pct(p.items, totals.items)}</b><span>SECRETS</span><b>${pct(secretsFound, secrets)}</b></div>`,
+        `<div class="stats"><span>KILLS</span><b>${pct(p.kills, totals.foes)}</b><span>ITEMS</span><b>${pct(p.items, totals.items)}</b><span>SECRETS</span><b>${secretsFound}/${secrets}</b></div>`,
+        missedSecrets(),
         DEMO ? `<div class="dim">${LEVELS.length - 1} more caves and the Banana Phone wait for Saga Monke holders<br>${GET_APP}</div>` : "",
         share ? `<button class="share" id="sharebtn">SHARE CLEAR</button>` : "",
         lastRun ? `<button class="share" id="replaybtn">WATCH REPLAY</button>` : "",
@@ -1158,6 +1188,7 @@ function edgeGlow(dir, r, g, b, k, depth = Math.round(18 * SC)) {
 // Ledges (floor height changes) per column, near to far, so sprites behind a ledge are cut off.
 const CLIPS = 12;
 let clipD = new Float32Array(1), clipY = new Int16Array(1), clipN = new Uint8Array(1), camZ = null;
+const FALL_G = 26; // walls/s²: a two-wall drop takes about 0.4 s
 const LEDGE = makeTex((x, y) => { const n = 0.55 + rnd() * 0.35, lip = y < 3 ? 1.25 : 1; return rgb(110 * n * lip, 96 * n * lip, 84 * n * lip); });
 const panoAt = (u, y, half) => pano[Math.max(0, Math.min(PANO_H - 1, PANO_H - 1 - Math.floor((half - y) / (H * 0.62) * PANO_H))) * PANO_W + u];
 // One column of a ceiling plane at height eye + k/H: rows yTop..yBot, light blended every LSPAN rows.
@@ -1217,9 +1248,19 @@ function render() {
   const half = (H >> 1) + (mo ? Math.round((-p.kick * GFX.horizon + feel.sy) * SC) : 0);
   // Eye height follows the floor (smoothly, so a step reads as a step, not a jump cut).
   const fz = floorH(p.x, p.y);
-  if (camZ !== null && fz < camZ - 0.1) feel.falling = Math.max(feel.falling, camZ - fz);
-  else if (feel.falling > 0) { feel.dip = Math.min(0.1, feel.falling * 0.3); feel.falling = 0; } // landed
-  if (camZ === null || Math.abs(fz - camZ) > 1.2) camZ = fz; else camZ += (fz - camZ) * 0.22;
+  // Falling (v14, owner 2026-12-05: "no falling motion"): off a ledge the eye drops with gravity and
+  // lands with a dip, a thud and a shake; a step up still eases. Drawing only (the rules put you on
+  // the lower floor at once, so replays are unchanged).
+  const fdt = Math.min(0.05, (now - (feel.fallAt || now)) / 1000); feel.fallAt = now;
+  if (camZ === null || fz - camZ > 1.2 || camZ - fz > 6) { camZ = fz; feel.vz = 0; }
+  else if (camZ > fz + 0.01 && (feel.vz > 0 || camZ - fz > 0.3)) {
+    feel.vz = (feel.vz || 0) + FALL_G * fdt; camZ -= feel.vz * fdt;
+    if (camZ <= fz) {
+      const k = Math.min(1, feel.vz / 9); camZ = fz; feel.vz = 0;
+      if (mo) { feel.dip = Math.min(0.2, 0.05 + 0.15 * k); feel.shake = 0.12 + 0.12 * k; feel.shakeMag = 1 + 2 * k; }
+      sfx.land(k); rumble(120 + 120 * k, 0.3 + 0.5 * k);
+    }
+  } else { feel.vz = 0; camZ += (fz - camZ) * 0.22; }
   const eye = camZ + 0.5 + (mo ? feel.bobZ - feel.dip : 0);
   updateLight(now);
   const r0x = p.dx - p.px, r0y = p.dy - p.py, r1x = p.dx + p.px, r1y = p.dy + p.py;
@@ -1938,7 +1979,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { buf.fill(0xffff00ff); camZ = null; render(); let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
+if (params.has("debug")) window.__caves = { get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { buf.fill(0xffff00ff); camZ = null; render(); let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;

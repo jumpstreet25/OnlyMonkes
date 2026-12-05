@@ -19,7 +19,9 @@ Map letters (caves.js): # rock  C chart wall  B crate  S secret wall  D exit  d 
   A autoplay video  N notification hub  L like bomb   (caves 5–9, 2026-12-02)
   R Jungle Royale spawn point (arenas only)
 Jungle caves also carry `floor` rows (g grass, m mud, w water, s stone) and `ceil` rows
-(o open sky) so clearings are sunlit and tunnels are dark.
+(o open sky, l lit) so clearings are sunlit and tunnels are dark. Open sky only where you are
+really outside (owner 2026-12-05): a bright room inside a cave is sky="lit", lit like daylight
+under its own ceiling.
 Floor heights (2026-11-23, caves-sim.js): `ht` on rooms/blobs/halls and `stairs()`, in eighths
 of a wall (0 = normal, −8 = a full wall down, +3 the highest a floor may go, since the ceiling
 is at 8). Emitted as `height` rows, letter = chr(105 + eighths) (i = 0). A walker steps up at
@@ -64,7 +66,7 @@ class Cave:
         self.g[j][i] = "."; self.carved[j][i] = True
         if ht is not None: self.ht[j][i] = ht
         if floor: self.fl[j][i] = floor
-        if sky: self.sky[j][i] = "o"
+        if sky: self.sky[j][i] = "l" if sky == "lit" and self.sky[j][i] != "o" else "o"
 
     def _ring(self, cells, wall):
         for i, j in cells:
@@ -217,14 +219,14 @@ class Cave:
             if find(d): assert b in badges, f"{self.name}: door {d} but no badge {b}"
 
         ht = self.ht
-        def reach(have):
+        def reach(have, secrets=True):
             seen, q = {starts[0]}, deque([starts[0]])
             while q:
                 x, y = q.popleft()
                 for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
                     nx, ny = x + dx, y + dy
                     c = rows[ny][nx]
-                    ok = (c in FLOORISH or c in "SUd" or (c in DOOR_OF and DOOR_OF[c] in have)) and ht[ny][nx] - ht[y][x] <= 2
+                    ok = (c in FLOORISH or c == "d" or (secrets and c in "SU") or (c in DOOR_OF and DOOR_OF[c] in have)) and ht[ny][nx] - ht[y][x] <= 2
                     if c == "D": seen.add((nx, ny))
                     if ok and (nx, ny) not in seen:
                         seen.add((nx, ny)); q.append((nx, ny))
@@ -248,6 +250,21 @@ class Cave:
                     back.add((nx, ny)); q.append((nx, ny))
         trapped = [p for p in floor if p not in back]
         assert not trapped, f"{self.name}: no way back out from {sorted(trapped)[:5]}"
+        # v14: and back to the start from everywhere (no one-way areas: you can always go back for what
+        # you missed), and a secret's closet opens only through its secret.
+        home, q = {starts[0]}, deque([starts[0]])
+        while q:
+            x, y = q.popleft()
+            for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                nx, ny = x + dx, y + dy
+                if (nx, ny) not in home and (nx, ny) in floor and ht[y][x] - ht[ny][nx] <= 2:
+                    home.add((nx, ny)); q.append((nx, ny))
+        oneway = [p for p in floor if p not in home and rows[p[1]][p[0]] != "D"]
+        assert not oneway, f"{self.name}: can't walk back to the start from {sorted(oneway)[:5]} ({len(oneway)} cells)"
+        closed = reach(have, secrets=False)
+        for x, y in find("S") + find("U"):
+            behind = [(x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)) if (x + dx, y + dy) in floor and (x + dx, y + dy) not in closed]
+            assert behind, f"{self.name}: secret at {(x, y)} has no closet of its own (reachable without it)"
         # Floors go down to 4 walls below 0 and up to where the eye (half a wall over the floor) still
         # clears the ceiling with an eighth to spare.
         bad = [(i, j) for j in range(self.h) for i in range(self.w) if rows[j][i] in FLOORISH and not -32 <= ht[j][i] <= self.roof[j][i] * 8 - 5]
@@ -335,6 +352,18 @@ def mix_secrets(c, eyes=(1, 4), lookalike=(2, 5)):
     return c
 
 
+def no_bananas(c):
+    """v14 (owner 2026-12-05): no secret wall carries the old banana mark any more (a plain stone patch
+    in a wall of carved heads gave it away from across the room). Every secret wall without a look of
+    its own becomes a lookalike of the wall around it: only the faint glow at its foot gives it away."""
+    for y in range(c.h):
+        for x in range(c.w):
+            if c.g[y][x] == "S" and (x, y) not in c.looks:
+                near = [c.g[y + j][x + i] for i, j in ((1, 0), (-1, 0), (0, 1), (0, -1)) if WALLISH(c.g[y + j][x + i])]
+                c.looks[(x, y)] = max(sorted(set(near)), key=near.count) if near else "#"
+    return c
+
+
 def lost_temple():
     """Cave 1: the lost Monke temple (rebuilt 2026-12-04, v12). Learn the game; Big Tech is digging in.
 
@@ -372,7 +401,7 @@ def lost_temple():
     c.room(25, 19, 7, 3, floor="s", roof=2)
     c.hall([(27, 18), (29, 18)], width=1, roof=2)
     c.room(15, 4, 25, 14, floor="s", roof=5)
-    c.room(25, 9, 5, 4, floor="s", sky=True, roof=5)                        # the sun shaft
+    c.room(25, 9, 5, 4, floor="s", sky="lit", roof=5)                        # the sun shaft
     for x in range(15, 40): c.g[3][x] = "T"                                 # the giant face wall
     c.put("T", (19, 7), (19, 13), (35, 7), (35, 13), (23, 10), (31, 10))   # pillars of carved heads
     c.lift(35, 5, 5, 7, 2).lift(36, 6, 3, 5, 3)                             # the dais, east end (2-high rim)
@@ -389,6 +418,7 @@ def lost_temple():
     c.room(9, 24, 3, 3, floor="m", ht=-12, roof=2)                          # the pit
     c.stairs(8, 23, 4, 1, -4, -10, along="x", floor="s", roof=2)
     c.room(9, 28, 3, 2, floor="m", ht=-12, roof=2).secret(10, 27)           # secret 5: under the crypt
+    c.put("V", (9, 27), (11, 27))                                           # (v14: the crypt floor ran into the nook)
     c.stairs(5, 4, 2, 9, 12, -4, along="y", floor="s", roof=3)              # the stairwell
     c.hall([(7, 4), (14, 4)], width=1, floor="s", ht=12, roof=3)
 
@@ -463,12 +493,12 @@ def paper_hands_alley():
     c.hall([(10, 5), (16, 5)], floor="m")
 
     # 2. The Market Cavern (hub), the balcony you arrive on, the stair down, the perch.
-    c.blob(30, 14, 12.5, 9, wall="V", floor="g", sky=True, ht=-8, roof=4)
-    c.room(18, 7, 14, 4, floor="g", sky=True, ht=-8, roof=4)                  # the market under it
-    c.room(16, 4, 9, 3, floor="s", sky=True, ht=0, roof=4)                    # the balcony
-    c.stairs(16, 7, 2, 7, 0, -8, along="y", floor="s", sky=True, roof=4)      # the stair down
+    c.blob(30, 14, 12.5, 9, wall="V", floor="g", sky="lit", ht=-8, roof=4)
+    c.room(18, 7, 14, 4, floor="g", sky="lit", ht=-8, roof=4)                  # the market under it
+    c.room(16, 4, 9, 3, floor="s", sky="lit", ht=0, roof=4)                    # the balcony
+    c.stairs(16, 7, 2, 7, 0, -8, along="y", floor="s", sky="lit", roof=4)      # the stair down
     c.secret(20, 3, look="V").hall([(20, 2), (40, 2)], width=1, floor="m", ht=0)  # secret 2: vine curtain
-    c.room(38, 3, 6, 4, floor="s", sky=True, ht=0, roof=4)                    # ... to the whale's perch
+    c.room(38, 3, 6, 4, floor="s", sky="lit", ht=0, roof=4)                    # ... to the whale's perch
     c.put("C", (23, 11), (24, 11), (25, 11), (34, 11), (35, 11), (36, 11), (23, 17), (24, 17), (34, 17), (35, 17))
     c.put("B", (28, 8), (29, 8), (28, 9), (31, 19), (32, 19), (20, 15), (40, 15), (40, 16))
     c.lift(27, 12, 6, 4, -6)                                                  # the raised plaza
@@ -489,6 +519,7 @@ def paper_hands_alley():
     c.hall([(52, 21), (52, 26)], width=2, floor="m", ht=-24, roof=2)
     c.blob(50, 30, 5.5, 4, floor="m", ht=-24, roof=2)
     c.room(57, 29, 2, 3, floor="m", ht=-24, roof=2).secret(56, 30)           # secret 4: dumped bags
+    c.put("#", (56, 31))                                                    # (v14: the cellar ran into the nook)
     c.room(31, 30, 14, 12, wall="V", floor="w", ht=-26, roof=3)
     c.hall([(44, 31), (46, 31)], width=2, floor="m", ht=-24, roof=2)
     c.room(36, 34, 3, 3, floor="s", ht=-24, roof=3)                           # the island
@@ -501,7 +532,9 @@ def paper_hands_alley():
     c.hall([(23, 22), (19, 22), (19, 30)], width=1, ht=-8).put("8", (19, 25))
     c.blob(14, 36, 9, 8, wall="V", floor="g", sky=True, ht=-8, roof=3)
     c.lift(5, 34, 19, 5, -14).lift(5, 39, 19, 6, -20)                         # the terraces
+    c.ramp(9, 31, 3, 4, -8, -14, along="y").ramp(9, 37, 3, 4, -14, -20, along="y")  # steps back up (v14: the canyon was one-way)
     c.room(3, 33, 3, 3, floor="g", ht=-14, roof=2).secret(6, 34)             # secret 6: the spring
+    c.put("V", (6, 35))                                                     # (v14: the terrace ran into the nook)
     c.hall([(14, 44), (14, 46)], width=1, ht=-20).put("d", (14, 45))
     c.room(5, 46, 20, 11, wall="T", floor="m", ht=-20, roof=4)
     c.lift(10, 47, 9, 2, -18)                                                 # the bear's dais
@@ -789,12 +822,12 @@ def the_feed():
     c.face = 0  # start looking east, at the door to the Timeline
 
     # 1. Sign-up screen: quiet, one way on.
-    c.room(4, 49, 10, 7, floor="j")
+    c.room(4, 50, 10, 6, floor="j")                                          # (v14: a row shorter, clear of secret 3)
     c.room(1, 51, 2, 3, floor="j").put("S", (3, 52))                         # secret 1: terms you skipped
     c.hall([(14, 52), (19, 52)], width=1, floor="j").put("d", (16, 52))
 
     # 2. The Timeline (hub): one long hall, the walls scroll up forever.
-    c.room(20, 30, 8, 26, wall="V", floor="v", sky=True)
+    c.room(20, 30, 8, 26, wall="V", floor="v", sky="lit")
     c.put("T", (21, 35), (26, 35), (21, 45), (26, 45))
     c.room(29, 34, 3, 3, floor="v").put("S", (28, 35))                       # secret 2: a deleted post
 
@@ -802,11 +835,11 @@ def the_feed():
     c.hall([(14, 38), (19, 38)], width=1, floor="j").put("d", (16, 38))
     c.room(3, 28, 11, 18, floor="v")
     c.put("#", *[(x, 32) for x in range(5, 12)], *[(x, 37) for x in range(3, 10)], *[(x, 42) for x in range(6, 14)])
-    c.room(3, 47, 4, 3, floor="v").put("S", (5, 46))                         # secret 3: below the fold
+    c.room(3, 47, 4, 2, floor="v").put("S", (5, 46))                         # secret 3: below the fold
 
     # 4. Behind the blue gate (north): the For You page; the Algorithm's Pick behind it.
     c.hall([(23, 23), (23, 29)], width=1, floor="j").put("7", (23, 27))
-    c.room(16, 10, 16, 13, floor="j", sky=True)
+    c.room(16, 10, 16, 13, floor="j", sky="lit")
     c.put("Z", *[(x, 15) for x in range(19, 23)], *[(x, 15) for x in range(25, 29)], *[(x, 19) for x in range(19, 23)], *[(x, 19) for x in range(25, 29)])
     c.room(11, 14, 4, 3, floor="j").put("S", (15, 15))                       # secret 4: not interested
     c.hall([(24, 8), (24, 9)], width=1, floor="j").put("d", (24, 9))
@@ -814,7 +847,7 @@ def the_feed():
 
     # 5. Behind the pink gate (east): Trending, the Viral room below it.
     c.hall([(32, 16), (37, 16)], width=1, floor="j").put("8", (34, 16))
-    c.room(38, 8, 18, 16, wall="T", floor="v", sky=True)
+    c.room(38, 8, 18, 16, wall="T", floor="v", sky="lit")
     c.put("B", (43, 12), (44, 12), (43, 13), (50, 19), (51, 19), (51, 18))
     c.room(44, 4, 4, 3, floor="v").put("S", (45, 7))                         # secret 5: a shadowbanned post
     c.hall([(49, 24), (49, 25)], width=1, floor="j").put("d", (49, 25))
@@ -822,21 +855,21 @@ def the_feed():
 
     # 6. Behind the gold gate (east of the Timeline): Log Out, and the exit.
     c.hall([(28, 48), (35, 48)], width=1, floor="j").put("9", (31, 48))
-    c.room(36, 40, 20, 16, wall="V", floor="j", sky=True)
+    c.room(36, 40, 20, 16, wall="V", floor="j", sky="lit")
     c.put("Z", *[(x, 47) for x in range(39, 47)], *[(x, 47) for x in range(49, 54)])
     c.room(57, 46, 2, 3, floor="j").put("S", (56, 47))                       # secret 6: the account you forgot
     c.put("D", (46, 56))
 
     # Start: a battery, a banana, quiet. Ring lights, phone poles, piles of likes.
     c.put("P", (8, 52)).put("q", (10, 50)).put("b", (6, 54))
-    c.put("F", (4, 49), (13, 55), (20, 30), (27, 30), (20, 55), (27, 55), (3, 28), (13, 45), (16, 10), (31, 22),
+    c.put("F", (6, 47), (13, 55), (20, 30), (27, 30), (20, 55), (27, 55), (3, 28), (13, 45), (16, 10), (31, 22),
           (38, 8), (55, 23), (36, 40), (55, 55), (45, 26))
     c.put("Y", (31, 10), (16, 22), (20, 3), (27, 7), (55, 8), (38, 23), (36, 55), (55, 40))
     c.put("M", (9, 55), (24, 40), (8, 30), (24, 12), (47, 15), (50, 30), (44, 50), (52, 42))
     # Secrets: idols, Seeker phones, big health.
     c.put("I", (1, 52)).put("Q", (2, 53))
     c.put("I", (30, 35)).put("H", (31, 36))
-    c.put("I", (4, 48)).put("Q", (5, 49))
+    c.put("I", (4, 48)).put("Q", (5, 47))
     c.put("I", (12, 15)).put("H", (13, 16))
     c.put("I", (45, 5)).put("Q", (46, 6))
     c.put("I", (57, 47)).put("H", (58, 48))
@@ -956,7 +989,7 @@ def notification_center():
     c.hall([(11, 6), (16, 6)], width=1, floor="j").put("d", (13, 6))
 
     # 2. The Inbox (hub).
-    c.room(17, 2, 26, 14, floor="v", sky=True)
+    c.room(17, 2, 26, 14, floor="v", sky="lit")
     c.put("T", (21, 5), (38, 5), (21, 12), (38, 12))
     c.put("Z", *[(x, 9) for x in range(26, 34) if x not in (29, 30)])
     c.room(36, 17, 3, 2, floor="v").put("S", (37, 16))                      # secret 2: archived
@@ -969,7 +1002,7 @@ def notification_center():
 
     # 4. Behind the blue gate (east): the Bell Tower.
     c.hall([(43, 8), (47, 8)], width=1, floor="j").put("7", (45, 8))
-    c.room(48, 3, 9, 30, wall="T", floor="j", sky=True)
+    c.room(48, 3, 9, 30, wall="T", floor="j", sky="lit")
     c.put("T", (50, 10), (54, 10), (50, 18), (54, 18), (50, 25), (54, 25))
     c.room(58, 10, 1, 3, floor="j").put("S", (57, 11))                      # secret 4: the bell rope
 
@@ -981,7 +1014,7 @@ def notification_center():
 
     # 6. Behind the gold gate (south): Mute All, a long way round to the exit.
     c.hall([(35, 38), (35, 43)], width=1, floor="j").put("9", (35, 40))
-    c.room(20, 44, 30, 12, wall="V", floor="v", sky=True)
+    c.room(20, 44, 30, 12, wall="V", floor="v", sky="lit")
     c.put("V", *[(x, 49) for x in range(20, 47)])
     c.room(51, 48, 3, 3, floor="v").put("S", (50, 49))                      # secret 6: unsubscribe
     c.put("D", (35, 56))
@@ -1190,7 +1223,7 @@ def big_tech_hq():
 
     # 2. The Lobby (hub): marble, a glass atrium, ad screens on the pillars, the security desk.
     c.room(18, 32, 24, 15, floor="u")
-    c.room(24, 36, 12, 7, floor="u", sky=True)
+    c.room(24, 36, 12, 7, floor="u", sky="lit")
     c.put("T", (22, 35), (22, 36), (37, 35), (37, 36), (22, 42), (22, 43), (37, 42), (37, 43))
     c.put("V", (28, 44), (29, 44), (30, 44), (31, 44))                        # security desk
     c.room(43, 33, 2, 3, floor="u").put("S", (42, 34))                      # secret 2: lost badges
@@ -1363,6 +1396,7 @@ def png(rows, path, cs=8):
 def main():
     caves = [lost_temple(), paper_hands_alley()] + [mix_secrets(f()) for f in (
         data_center, walled_garden, the_feed, ad_factory, notification_center, the_cloud, the_basement, big_tech_hq)]
+    caves = [no_bananas(c) for c in caves]
     levels = []
     for c in caves:
         stats = c.check()

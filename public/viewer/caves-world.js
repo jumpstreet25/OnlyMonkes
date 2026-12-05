@@ -4,10 +4,10 @@
 // textures. rnd is caves.js's seeded random, so every load looks the same.
 //
 // Walls: # mossy temple stone  V vines  T carved monke-head block  Z bamboo
-//        W waterfall (animated)  d temple door  S secret wall (looks like
-//        temple stone with a small banana carving — the only hint)
+//        W waterfall (animated)  d temple door  S secret wall (since v14 every secret wall wears
+//        the wall around it, levels' looks; this banana-scratched stone is only a fallback)
 // Floors (level `floor` rows): g grass  m mud  w shallow water  s stone
-// Ceiling (level `ceil` rows): o open sky with canopy, anything else rock
+// Ceiling (level `ceil` rows): o open sky with canopy (outside only), l lit rock, anything else rock
 
 const n = (rnd, a = 0.75) => a + rnd() * (1 - a);
 const mix = (a, b, k) => a.map((v, i) => v + (b[i] - v) * k);
@@ -53,12 +53,15 @@ export const WALL_PAINT = {
     const k = n(rnd, 0.7), streak = (x * 5) % 8 < 2 || ((x * 3 + y) % 16 === 0);
     return streak ? [215 * k, 240 * k, 255] : [70 * k, 150 * k, 210 * k];
   },
+  // v14: a temple door has to read from across the room (owner: "why are there no doors?"):
+  // a gold-trimmed frame, warm red-brown planks, a big gold banana and iron bands.
   d: (x, y, rnd) => {
-    const k = n(rnd, 0.85), plank = x % 8 === 0, band = y === 6 || y === 25;
-    const bx = x - 16, by = y - 16, banana = Math.abs(Math.hypot(bx, by + 8) - 9) < 1.6 && by > -3 && Math.abs(bx) < 8;
-    if (band) return [70, 66, 60];
-    if (banana) return [220, 180, 60];
-    return plank ? [60, 34, 16] : [130 * k, 82 * k, 40 * k];
+    const k = n(rnd, 0.85), plank = x % 8 === 0, band = y === 6 || y === 25, frame = x < 2 || x > 29 || y < 2;
+    const bx = x - 16, by = y - 16, banana = Math.abs(Math.hypot(bx, by + 8) - 9) < 2 && by > -3 && Math.abs(bx) < 9;
+    if (frame) return (x + y) % 4 < 2 ? [250, 205, 80] : [190, 140, 40];
+    if (banana) return [255, 214, 70];
+    if (band) return (x % 8 === 4) ? [200, 200, 190] : [60, 58, 54];
+    return plank ? [70, 26, 14] : [168 * k, 74 * k, 38 * k];
   },
   S: (x, y, rnd) => {
     const stone = WALL_PAINT["#"](x, y, rnd);
