@@ -53,6 +53,14 @@ export async function redeemKey(key, name) {
   } catch { return { error: "no connection, try again" }; }
 }
 
+/** Seats still free on a key: { left, seats } or null (bad key / offline). */
+export async function seatsLeft(key) {
+  try {
+    const { ok, d } = await api("/api/testers/left", { key });
+    return ok && Number.isInteger(d?.left) ? d : null;
+  } catch { return null; }
+}
+
 /** Re-reads the seat from the worker (name, look, end date). { seat } | { error, gone } — gone: the key ended. */
 export async function refreshSeat() {
   const token = get(TOKEN);
