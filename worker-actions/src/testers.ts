@@ -14,8 +14,13 @@
  * secret: every request re-checks it, so a switched-off key stops its seats at once.
  *   POST /api/testers/redeem { key, name? } → { token, name, n, label, exp }
  *   POST /api/testers/me     { token }      → { name, n, label, exp }
+ *   POST /api/testers/left   { key }        → { left, seats }   (read-only, for the invite page)
  * KV (COMMUNITY_DATA): tester:seats:<keyId> [seatId…]   (seats taken on that key)
  *                      tester:tok:<sha256(token)> { seat, key, name, n, at }
+ *                      tester:ip:<keyId>:<sha256(ip)> { seat, name, n }
+ * One seat per IP per key (2026-12-06, key links are public): a second redeem from the same IP gets a
+ * fresh token for the seat it already has (lost link, other browser) instead of a new seat, so one
+ * person can't take every seat by reloading. Shared IPs (same wifi, carrier NAT) share that seat.
  */
 import type { Env } from "./index";
 import { sha256Hex } from "./cryptoVerify";
@@ -26,7 +31,7 @@ export type TesterKey = { id: string; label: string; hash: string; exp: string; 
 export type Tester = { tester: string; key: string; name: string; n: number | null };
 
 export const TESTER_SEATS = 10;
-export const isTestersPath = (path: string) => path === "/api/testers/redeem" || path === "/api/testers/me";
+export const isTestersPath = (path: string) => path === "/api/testers/redeem" || path === "/api/testers/me" || path === "/api/testers/left";
 
 const enc = new TextEncoder();
 const hex = (b: Uint8Array) => [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -70,24 +75,46 @@ export async function testerFromProof(env: Env, proof: any, now = Date.now()): P
   return { tester: s.tester, key: s.key, name: s.name, n: s.n };
 }
 
-async function redeem(env: Env, body: any, now: number): Promise<Response> {
+async function keyFromBody(env: Env, body: any, now: number): Promise<TesterKey | Response> {
   const raw = typeof body?.key === "string" ? body.key.trim().toUpperCase() : "";
   if (!raw || raw.length > 64) return json({ error: "enter a tester key" }, 400);
   const h = await sha256Hex(enc.encode(raw));
   const key = testerKeys(env).find((k) => k.hash === h);
   if (!key) return json({ error: "that key isn't valid" }, 403);
   if (!live(key, now)) return json({ error: "this tester key has ended" }, 403);
+  return key;
+}
+
+async function seatsLeft(env: Env, body: any, now: number): Promise<Response> {
+  const key = await keyFromBody(env, body, now);
+  if (key instanceof Response) return key;
+  const seats = JSON.parse((await env.COMMUNITY_DATA.get(`tester:seats:${key.id}`)) ?? "[]") as string[];
+  const total = key.seats ?? TESTER_SEATS;
+  return json({ left: Math.max(0, total - seats.length), seats: total });
+}
+
+async function redeem(env: Env, body: any, now: number, ip: string | null): Promise<Response> {
+  const key = await keyFromBody(env, body, now);
+  if (key instanceof Response) return key;
   const kv = env.COMMUNITY_DATA, seatsKey = `tester:seats:${key.id}`;
+  const ttl = Math.max(60, Math.round((Date.parse(key.exp) - now) / 1000) + 30 * 86_400);
+  const ipKey = ip ? `tester:ip:${key.id}:${await sha256Hex(enc.encode(`om-tester-ip:${ip}`))}` : null;
+  const issue = async (seat: string, name: string, n: number | null) => {
+    const token = hex(crypto.getRandomValues(new Uint8Array(32)));
+    await kv.put(`tester:tok:${await sha256Hex(enc.encode(token))}`, JSON.stringify({ seat, key: key.id, name, n, at: now }), { expirationTtl: ttl });
+    return json({ token, name, n, label: key.label, exp: key.exp });
+  };
+  const mine = ipKey ? (JSON.parse((await kv.get(ipKey)) ?? "null") as { seat: string; name: string; n: number | null } | null) : null;
+  if (mine?.seat) return issue(mine.seat, mine.name, mine.n);
   const seats = JSON.parse((await kv.get(seatsKey)) ?? "[]") as string[];
   if (seats.length >= (key.seats ?? TESTER_SEATS)) return json({ error: "all seats on this key are taken" }, 409);
   const seat = hex(crypto.getRandomValues(new Uint8Array(12)));
-  const token = hex(crypto.getRandomValues(new Uint8Array(32)));
   const name = cleanName(body?.name) || `Tester ${seats.length + 1}`;
   const n = randomMonke();
-  // KV isn't atomic: two redeems in the same instant could both take the 10th seat (11 at worst).
+  // KV isn't atomic: two redeems in the same instant could both take the last seat (one over at worst).
   await kv.put(seatsKey, JSON.stringify([...seats, seat]));
-  await kv.put(`tester:tok:${await sha256Hex(enc.encode(token))}`, JSON.stringify({ seat, key: key.id, name, n, at: now }), { expirationTtl: Math.max(60, Math.round((Date.parse(key.exp) - now) / 1000) + 30 * 86_400) });
-  return json({ token, name, n, label: key.label, exp: key.exp });
+  if (ipKey) await kv.put(ipKey, JSON.stringify({ seat, name, n }), { expirationTtl: ttl });
+  return issue(seat, name, n);
 }
 
 export async function handleTesters(request: Request, env: Env, path: string, now = Date.now()): Promise<Response> {
@@ -95,7 +122,8 @@ export async function handleTesters(request: Request, env: Env, path: string, no
   if (Number(request.headers.get("Content-Length") ?? 0) > 2_000) return json({ error: "too big" }, 413);
   let body: any = null;
   try { body = await request.json(); } catch { /* bad body */ }
-  if (path === "/api/testers/redeem") return redeem(env, body, now);
+  if (path === "/api/testers/redeem") return redeem(env, body, now, request.headers.get("CF-Connecting-IP"));
+  if (path === "/api/testers/left") return seatsLeft(env, body, now);
   const s = await seatFor(env, body?.token, now);
   if ("error" in s) return json({ error: s.error }, s.status);
   return json({ name: s.name, n: s.n, label: s.label, exp: s.exp });
