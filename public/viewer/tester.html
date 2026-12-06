@@ -8,7 +8,8 @@
 <!--
   Game tester keys (2026-12-03, tester.js + worker-actions/src/testers.ts). Enter a key to take a
   seat, then play MonkeCaves and MonkeKart in full. #t=<token> is a tester's personal link;
-  #k=<key> fills in a key (the links handed out with each key).
+  #k=<key> is an invite link (2026-12-06): the key field is hidden, the page shows the seats left
+  and asks only for a username, then straight to the games.
 -->
 <style>
   :root { --bg: #07070b; --card: #12101a; --line: #2a2436; --text: #EDEDF3; --muted: #9a9ab0; --banana: #FFD23F; --accent: #E91671; }
@@ -31,6 +32,8 @@
   .play { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
   .link { display: flex; gap: 8px; } .link input { flex: 1; min-width: 0; font-size: 12px; }
   ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13px; display: grid; gap: 6px; }
+  .invite { text-align: center; display: grid; gap: 4px; }
+  .invite b { font-size: 17px; } .left { color: var(--banana); font-weight: 800; }
   .forget { background: none; border: 0; color: var(--muted); font-size: 12px; text-decoration: underline; padding: 4px; justify-self: center; }
   [hidden] { display: none !important; }
 </style>
@@ -41,11 +44,12 @@
   <p class="sub">MonkeCaves + MonkeKart, the full games</p>
 
   <section class="card" id="enter">
-    <label>TESTER KEY<input id="key" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="OMT-XXXX-XXXX-XXXX" maxlength="40" /></label>
-    <label>YOUR NAME ON THE BOARD<input id="name" autocomplete="nickname" maxlength="16" placeholder="Letters, numbers . _ -" /></label>
+    <div class="invite" id="invite" hidden><b>You're invited to play</b><span class="left" id="left"></span></div>
+    <label id="keyrow">TESTER KEY<input id="key" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="OMT-XXXX-XXXX-XXXX" maxlength="40" /></label>
+    <label><span id="namelabel">YOUR NAME ON THE BOARD</span><input id="name" autocomplete="nickname" maxlength="16" placeholder="Letters, numbers . _ -" /></label>
     <button class="go" id="start">START TESTING</button>
     <div class="err" id="err"></div>
-    <div class="dim">Each key has 10 seats. Taking one gives you a personal link to keep your progress.</div>
+    <div class="dim" id="enterhint">Taking a seat gives you a personal link to keep your progress.</div>
   </section>
 
   <section class="card" id="seat" hidden>
@@ -72,7 +76,7 @@
   <button class="forget" id="forget" hidden>Remove the seat from this browser</button>
 </main>
 <script type="module">
-  import { adoptLink, testerSeat, redeemKey, refreshSeat, personalLink, forget } from "/viewer/tester.js";
+  import { adoptLink, testerSeat, redeemKey, refreshSeat, personalLink, forget, seatsLeft } from "/viewer/tester.js";
   const $ = (id) => document.getElementById(id);
   // Seats get a standard monke (#1–8888), all in this arweave folder.
   const pfp = (n) => (Number.isInteger(n) ? `https://arweave.net/8bJFg1KcX8M_ahz3wJplqdG4-8we_Ts1pTSi5wephHE/${n}.png` : "");
@@ -90,7 +94,24 @@
   adoptLink();
   // A key link (/viewer/tester#k=OMT-…) fills in the key; the # part never reaches a server.
   const km = /(?:^#|&)k=([A-Za-z0-9-]{4,40})/.exec(location.hash);
-  if (km) { history.replaceState(null, "", location.pathname + location.search); if (!testerSeat()) { $("key").value = km[1].toUpperCase(); setTimeout(() => $("name").focus(), 50); } }
+  // Invite mode: no key to type, just a username, then the games.
+  if (km) {
+    history.replaceState(null, "", location.pathname + location.search);
+    if (!testerSeat()) {
+      const key = km[1].toUpperCase();
+      $("key").value = key;
+      $("keyrow").hidden = true; $("invite").hidden = false;
+      $("namelabel").textContent = "PICK A USERNAME";
+      $("name").placeholder = "Shown on the TESTERS board";
+      $("start").textContent = "PLAY";
+      $("enterhint").textContent = "Free, no wallet needed. You get a personal link to keep your progress.";
+      setTimeout(() => $("name").focus(), 50);
+      seatsLeft(key).then((s) => {
+        if (!s) return;
+        $("left").textContent = s.left > 0 ? `${s.left} of ${s.seats} seats left` : `All ${s.seats} seats are taken`;
+      });
+    }
+  }
   show(testerSeat());
   if (localStorage.getItem("om:tester")) refreshSeat().then((r) => {
     if (r.seat) show(r.seat);
