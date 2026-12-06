@@ -41,7 +41,8 @@ describe("beaten events", () => {
 describe("funnel reports", () => {
   test("keeps only known steps and caves", () => {
     const r = parseFunnel({ game: "caves", dev: "seeker", steps: ["open", "start", "kill", "hack"], secs: 95, caves: { "1": "sdsc", "11": "s", x: "c" } })!;
-    expect(r.key).toBe("caves:seeker");
+    expect(r.key).toBe("caves:seeker:?");
+    expect(parseFunnel({ game: "caves", dev: "seeker", mode: "demo", steps: ["daily"] })!.key).toBe("caves:seeker:demo");
     expect(r.g.steps).toEqual({ open: 1, start: 1, kill: 1 });
     expect(r.g.caves).toEqual({ "1": { start: 1, death: 1, clear: 1 } });
     expect(r.g.secs[3]).toBe(1);
