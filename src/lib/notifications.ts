@@ -170,6 +170,22 @@ async function handleBananaBetNotificationData(data: Record<string, unknown> | u
       const { holdLink } = await import("@/lib/deepLinks");
       holdLink("/trading");
     }
+  } else if (data.type === "game_beaten") {
+    // 2026-12-05: "Monke #2431 beat your time" opens that game (bot lib/games/beatenPush.ts).
+    if (responseId) {
+      const AsyncStorage = (await import("@react-native-async-storage/async-storage")).default;
+      if (await AsyncStorage.getItem(AK_LAST_DM_PUSH).catch(() => null) === responseId) return;
+      await AsyncStorage.setItem(AK_LAST_DM_PUSH, responseId).catch(() => {});
+    }
+    const to = data.game === "racer" ? "/racer" : "/monkecaves";
+    const { wallet, myInboxId } = useAppStore.getState();
+    if (wallet && myInboxId) {
+      const { router } = await import("expo-router");
+      router.push(to as any);
+    } else {
+      const { holdLink } = await import("@/lib/deepLinks");
+      holdLink(to);
+    }
   } else if (data.type === "poll_result") {
     // 2026-07-20: same cold-start reconstruction pattern as banana_bet_settled
     // above. winningOption/tally arrive as JSON strings, not objects — FCM
