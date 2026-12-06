@@ -1434,5 +1434,19 @@
       "note": "Pick T1 / T2 as % from your average entry. The bot sells 15% at T1 and 33% at T2, then trails the rest. It checks the levels and replies in the bot DM.",
       "show": "Show current targets"
     }
+  },
+  "gameHub": {
+    "title": "GAMES TODAY",
+    "track": "Today's MonkeKart track",
+    "cup": "Week cup",
+    "daily": "Daily Cave #{{n}}",
+    "caves": "MonkeCaves",
+    "you": "You're #{{rank}} · {{time}}",
+    "youCup": "You're #{{rank}} · {{done}}/{{all}} tracks",
+    "cupJoin": "Race all six tracks this week",
+    "leader": "#1 {{name}} · {{time}} · beat it",
+    "noTimes": "No times yet · be first",
+    "cavesDone": "{{done}}/{{all}} caves beaten",
+    "allCaves": "Every cave beaten"
   }
 }

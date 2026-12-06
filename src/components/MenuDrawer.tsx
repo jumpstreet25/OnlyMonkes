@@ -67,6 +67,7 @@ import { LiquidGlass as BlurView } from "@/components/LiquidGlass";
 import { GLASS_GRADIENT_COLORS, HIGHLIGHT, getBlurProps } from "@/lib/glassTheme";
 import { WorldGlassFill } from "@/components/WorldGlassFill";
 import { LeaderboardView } from "@/components/LeaderboardView";
+import { GameHubCard } from "@/components/GameHubCard";
 import { EventRsvpModal } from "@/components/EventRsvpModal";
 import { getAttendeeCount } from "@/lib/eventRsvp";
 import { CHAT_THEMES, saveThemeId } from "@/lib/theme";
@@ -638,6 +639,7 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
               {/* (v36 2026-05-09) Single combined "Menu" section. Bot
                   channel grid removed — already accessible from the main
                   chat bottom toolbar. Community + Tools merged. */}
+              <GameHubCard showCaves={showMonkeCaves} showRacer={showRacer} open={(route) => { onClose(); setTimeout(() => router.push(route as any), 300); }} />
               <Text style={[styles.navSectionLabel, worldId ? { color: iconAccent } : null]}>{t("menuDrawer.menu")}</Text>
               <View style={styles.gridContainer}>
                 <GridButton
