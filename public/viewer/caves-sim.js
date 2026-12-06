@@ -50,7 +50,7 @@ export const dhypot = (x, y) => Math.sqrt(x * x + y * y);
 export const fx = { sfx() {}, say() {}, rumble() {}, now: () => 0, impact() {}, death() {}, hurt() {}, blast() {}, meet() {} };
 
 // ── State of the current cave ──
-export let cave = 0, MW = 0, MH = 0, secrets = 0, secretsFound = 0, boss = null, door = null;
+export let cave = 0, MW = 0, MH = 0, secrets = 0, secretsFound = 0, boss = null, door = null, arena = false;
 export let simMs = 0, t0 = 0, gseed = 1, blockers = new Set(), doors = new Map(), totals = { foes: 0, items: 0 };
 export const map = [], things = [], shots = [], spits = [];
 export const player = { x: 1.5, y: 1.5, dx: 1, dy: 0, px: 0, py: 0.66, hp: 100, bananas: 0, ammo: AMMO_START, kills: 0, hurt: 0, slime: 0, cool: 0, kick: 0, flash: 0, popup: 0, popupX: 0 };
@@ -162,7 +162,7 @@ export function movePlayer(fwd, side, dt) {
 
 export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
   const LEVEL = lv.rows, theme = lv.theme;
-  cave = ix; simMs = 0; t0 = 0; gseed = 9001 + (lv.rng ?? ix) * 7919; flowCell = -1; // lv.rng: Big Tech HQ keeps the seed it had as cave 5
+  cave = ix; arena = !!lv.arena; simMs = 0; t0 = 0; gseed = 9001 + (lv.rng ?? ix) * 7919; flowCell = -1; // lv.rng: Big Tech HQ keeps the seed it had as cave 5
   MW = Math.max(...LEVEL.map((r) => r.length)); MH = LEVEL.length;
   const decorOf = DECOR_BY_THEME[theme] || DECOR_LETTERS;
   fh = new Float32Array(MW * MH);
@@ -373,8 +373,11 @@ export function simPlay(inp, dt = TICK) {
 
   if (p.hp <= 0) { p.hp = 0; return "dead"; }
   if (door && dhypot(door.x - p.x, door.y - p.y) < 1.05) {
-    if (!boss || boss.hp <= 0) return "clear";
-    if (simMs > (p.lockedSaidUntil || 0)) { fx.say("LOCKED", boss.kind === "phone" ? "The Banana Phone holds the exit. Take it down." : "The bear holds the exit. Take it down.", 1600); p.lockedSaidUntil = simMs + 1600; }
+    // Daily Cave (lv.arena): the exit opens once every enemy is down.
+    const left = arena ? things.filter((t) => isFoe(t) && t.hp > 0 && !t.dieAt).length : 0;
+    if (left && simMs > (p.lockedSaidUntil || 0)) { fx.say("CLEAR THE ARENA", `${left} left`, 1400); p.lockedSaidUntil = simMs + 1400; }
+    if (!left && (!boss || boss.hp <= 0)) return "clear";
+    if (boss && simMs > (p.lockedSaidUntil || 0)) { fx.say("LOCKED", boss.kind === "phone" ? "The Banana Phone holds the exit. Take it down." : "The bear holds the exit. Take it down.", 1600); p.lockedSaidUntil = simMs + 1600; }
   }
   return null;
 }

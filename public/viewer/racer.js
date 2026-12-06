@@ -1948,7 +1948,7 @@ function handle(events) {
   }
 }
 
-const funnel = funnelMeter("racer");
+const funnel = funnelMeter("racer", DEMO ? "demo" : TESTER ? "tester" : window.ReactNativeWebView ? "app" : "web");
 let funnelRaces = 0;
 const perf = perfMeter("racer", () => QUAL);
 let kerbAt = 0;
