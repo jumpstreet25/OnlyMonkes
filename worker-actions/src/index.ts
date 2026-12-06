@@ -1704,6 +1704,7 @@ const TOP_TRADERS_KV_KEY = "top_traders:latest";
 // doc comment. Reuses FRAME_ALERTS rather than a dedicated KV namespace,
 // same reasoning as the other keys on this binding.
 const SIGNALS_KV_KEY = "signals:latest";
+const SIGNALS_MIN_WRITE_GAP_MS = 30 * 60_000;
 /** Full-collection wallet → Monke map, built by the same getAssetsByGroup
  *  indexer as fetchMonkeHolderCount / discover-saga-monke-holders. Last
  *  resort for /api/verify when live getAssetsByOwner is 429/dead. */
@@ -2681,6 +2682,15 @@ async function handleSignalsPost(request: Request, env: Env): Promise<Response> 
       400,
     );
   }
+  // KV free tier (2026-12-06): the bot posts after every 10-min scan and nothing in the app reads this
+  // snapshot, so keep at most one write per 30 min (reads are plentiful, writes are 1,000/day).
+  const prev = await env.FRAME_ALERTS.get(SIGNALS_KV_KEY);
+  try {
+    const prevAt = prev ? Number((JSON.parse(prev) as { updatedAt?: unknown }).updatedAt) : 0;
+    if (prevAt > 0 && body.updatedAt >= prevAt && body.updatedAt - prevAt < SIGNALS_MIN_WRITE_GAP_MS) {
+      return jsonResponse({ ok: true, count: body.tokens.length, skipped: "throttled" });
+    }
+  } catch { /* unreadable old snapshot: overwrite it */ }
   await env.FRAME_ALERTS.put(SIGNALS_KV_KEY, JSON.stringify(body));
   return jsonResponse({ ok: true, count: body.tokens.length });
 }

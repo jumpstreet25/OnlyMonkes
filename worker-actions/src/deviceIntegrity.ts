@@ -74,6 +74,7 @@ import {
   HARD_THREATS,
 } from "./cryptoVerify";
 import { verifyGenesisTokenOwnership } from "./genesisVerify";
+import { checkNonce, isStatelessNonce, mintNonce, useNonceOnce } from "./challengeNonce";
 
 x509.cryptoProvider.set(crypto as unknown as Crypto);
 
@@ -495,11 +496,30 @@ export function cleanDeviceLabel(raw: unknown): string | undefined {
 // ─── Challenge (nonce issuance) ────────────────────────────────────────────────
 
 export async function handleDeviceIntegrityChallenge(env: Env, url?: URL): Promise<Response> {
+  const ttl = url?.searchParams.get("for") === "signin" ? SIGNIN_NONCE_TTL_SECONDS : NONCE_TTL_SECONDS;
+  if (env.BOT_HTTP_SECRET) {
+    // Stateless (challengeNonce.ts): a challenge nobody uses costs no KV write.
+    const { nonce } = await mintNonce(env.BOT_HTTP_SECRET, "device", ttl);
+    return jsonResponse({ nonce, expiresInSeconds: ttl, domain: SIGNIN_DOMAIN });
+  }
   const nonceBytes = crypto.getRandomValues(new Uint8Array(24));
   const nonce = [...nonceBytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-  const ttl = url?.searchParams.get("for") === "signin" ? SIGNIN_NONCE_TTL_SECONDS : NONCE_TTL_SECONDS;
   await env.DEVICE_INTEGRITY.put(`nonce:${nonce}`, "1", { expirationTtl: ttl });
   return jsonResponse({ nonce, expiresInSeconds: ttl, domain: SIGNIN_DOMAIN });
+}
+
+/** Single use of a device challenge: stateless nonces get one "used" marker; nonces stored by the
+ *  old code (issued just before a deploy) are still taken from KV. */
+export async function consumeDeviceNonce(env: Env, nonce: string): Promise<boolean> {
+  if (typeof nonce !== "string" || nonce.length > 128) return false;
+  if (isStatelessNonce(nonce)) {
+    const exp = env.BOT_HTTP_SECRET ? await checkNonce(env.BOT_HTTP_SECRET, "device", nonce) : null;
+    return exp != null && (await useNonceOnce(env.DEVICE_INTEGRITY, "nonce-used:", nonce, exp));
+  }
+  const nonceKey = `nonce:${nonce}`;
+  if (!(await env.DEVICE_INTEGRITY.get(nonceKey))) return false;
+  await env.DEVICE_INTEGRITY.delete(nonceKey);
+  return true;
 }
 
 // ─── Issue ──────────────────────────────────────────────────────────────────
@@ -546,12 +566,9 @@ export async function handleDeviceIntegrityIssue(request: Request, env: Env): Pr
   }
 
   // Single-use nonce — consume before doing any real work.
-  const nonceKey = `nonce:${nonce}`;
-  const nonceValid = await env.DEVICE_INTEGRITY.get(nonceKey);
-  if (!nonceValid) {
+  if (!(await consumeDeviceNonce(env, nonce))) {
     return errorResponse("Nonce missing, expired, or already used — request a fresh challenge", 401);
   }
-  await env.DEVICE_INTEGRITY.delete(nonceKey);
 
   const walletBytes = base58ToBytes(walletAddress);
   if (!walletBytes || walletBytes.length !== 32) {
@@ -733,11 +750,9 @@ export async function handleDeviceIntegrityDevices(request: Request, env: Env): 
   if (action === "remove" && !/^[0-9a-f]{16}$/.test(target)) return errorResponse("Invalid device id");
   if (base58ToBytes(walletAddress)?.length !== 32) return errorResponse("Invalid wallet address", 400);
 
-  const nonceKey = `nonce:${nonce}`;
-  if (!(await env.DEVICE_INTEGRITY.get(nonceKey))) {
+  if (!(await consumeDeviceNonce(env, nonce))) {
     return errorResponse("Nonce missing, expired, or already used — request a fresh challenge", 401);
   }
-  await env.DEVICE_INTEGRITY.delete(nonceKey);
 
   let keyBytes: Uint8Array;
   let sigBytes: Uint8Array;
