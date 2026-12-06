@@ -36,6 +36,11 @@
   .desktop #pad, .desktop #fire, .desktop #turn, .desktop #movezone { display: none; }
   #help { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 120px); text-align: center; color: var(--muted); font-size: 11px; pointer-events: none; transition: opacity .8s; }
   #help.gone { opacity: 0; }
+  /* Hands-on tutorial (2026-12-05): one step at a time in cave 1, gone once you've done them. */
+  #coach { position: fixed; left: 50%; top: max(44px, 13%); transform: translateX(-50%); max-width: calc(100vw - 40px); width: max-content; text-align: center; pointer-events: none;
+    font: 800 15px/1.35 ui-monospace, Menlo, monospace; color: #fff; background: rgba(0,0,0,.6); border: 2px solid #FFD23F; border-radius: 12px; padding: 10px 14px; transition: opacity .4s; text-shadow: 0 2px 0 #000; }
+  #coach small { display: block; color: #FFD23F; font-size: 11px; letter-spacing: 1px; margin-bottom: 2px; }
+  #coach.gone { opacity: 0; }
   #score { position: fixed; top: 44px; left: 8px; font-size: 11px; line-height: 15px; color: var(--muted); background: rgba(12,10,18,0.6); padding: 4px 7px; pointer-events: none; white-space: pre; }
   #score .me { color: var(--banana); }
   #feed { position: fixed; top: 44px; right: 8px; font-size: 11px; line-height: 15px; color: #fff; text-align: right; pointer-events: none; text-shadow: 0 1px 0 #000; }
@@ -71,6 +76,9 @@
   #msg .grade span { color: var(--muted); letter-spacing: 2px; font-size: 12px; }
   #msg .gS b { color: #ffd23f; } #msg .gA b { color: #7dff9a; } #msg .gB b { color: #6cccff; } #msg .gC b { color: #e91671; } #msg .gD b { color: #9a9ab0; }
   #msg .watch { pointer-events: auto; font: inherit; padding: 0 6px; margin-left: 4px; background: var(--banana); color: #1a1408; border: 1px solid #000; cursor: pointer; line-height: 1.3; }
+  /* Daily Cave button on the start card (2026-12-05). */
+  #msg button.daily { pointer-events: auto; display: grid; gap: 2px; width: min(320px, 86vw); margin: 2px auto; padding: 10px 12px; font: 800 15px/1.1 inherit; font-family: inherit; letter-spacing: 1px; color: #1a1408; background: linear-gradient(180deg, #ffe27a, #FFD23F); border: 2px solid #000; border-radius: 10px; box-shadow: 0 3px 0 #000; cursor: pointer; }
+  #msg button.daily small { font-size: 11px; font-weight: 700; letter-spacing: 0; opacity: .8; }
   #msg .share { pointer-events: auto; font: 700 14px/1 inherit; font-family: inherit; padding: 10px 16px; background: var(--banana); color: #1a1408; border: 2px solid #000; letter-spacing: 1px; cursor: pointer; }
   #msg .cta { margin-top: 4px; color: var(--banana); animation: blink 1.1s steps(2) infinite; }
   @keyframes blink { 50% { opacity: 0.35; } }
@@ -118,6 +126,7 @@
 <div id="score" hidden></div>
 <div id="feed"></div>
 <div id="help"></div>
+<div id="coach" class="gone"></div>
 <div id="turn"></div>
 <div id="movezone"></div>
 <div id="pad"><div id="knob"></div></div>
@@ -133,6 +142,7 @@
   <button id="m-sound">Sound: on</button>
   <label id="m-sensrow" class="slider">Turn speed <span id="m-sensv">1.0×</span><input id="m-sens" type="range" min="0.4" max="2.2" step="0.1" /></label>
   <button id="m-assist">Aim assist: on</button>
+  <button id="m-autofire">Auto-fire: on</button>
   <button id="m-tilt">Tilt to aim: off</button>
   <button id="m-motion">Screen motion: on</button>
   <button id="m-sharp">Sharp graphics: on</button>

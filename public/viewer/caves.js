@@ -15,6 +15,7 @@ import { paintFace } from "/viewer/caves-face.js";
 import { makeAutopilot } from "/viewer/caves-auto.js";
 import { perfMeter } from "/viewer/perf.js";
 import { funnelMeter } from "/viewer/funnel.js";
+import { dailyCave, dailyDay, dailyNumber, DAILY_VERSION } from "/viewer/caves-daily.js";
 import { WALL_PAINT, FLOOR_PAINT, SKY_PAINT, DECOR_PAL, DECOR_ROWS, DECOR_LETTERS, DECOR_BLOCKS } from "/viewer/caves-world.js";
 import { GARDEN_WALL_PAINT, GARDEN_WALL_FRAMES, GARDEN_FLOOR_PAINT, GARDEN_SKY_PAINT, GARDEN_CEIL_PAINT, GARDEN_LIGHT, GARDEN_DECOR_PAL, GARDEN_DECOR_ROWS, GARDEN_DECOR_LETTERS } from "/viewer/caves-garden.js";
 import { HQ_WALL_PAINT, HQ_WALL_FRAMES, HQ_FLOOR_PAINT, HQ_SKY_PAINT, HQ_CEIL_PAINT, HQ_LIGHT, HQ_DECOR_PAL, HQ_DECOR_ROWS, HQ_DECOR_LETTERS } from "/viewer/caves-hq.js";
@@ -529,7 +530,9 @@ let levelIx = 0;
 // Ammo: one shared type for every weapon (Seeker batteries +10, Seeker phones +40).
 let seen = new Uint8Array(1); // map cells the player has seen (automap)
 
-const currentLevel = () => (ROYALE ? ARENAS[0] : LEVELS[levelIx]);
+// Daily Cave (2026-12-05): the day's arena while playing it, else null (caves-daily.js).
+let daily = null, dailyShare = "", dailyTop = null;
+const currentLevel = () => (ROYALE ? ARENAS[0] : daily ?? LEVELS[levelIx]);
 function loadLevel(keepStats = false) {
   pendTurn = 0;
   const lv = currentLevel(), theme = THEMES[lv.theme] || null;
@@ -541,7 +544,7 @@ function loadLevel(keepStats = false) {
   eyes = {};
   for (const base of new Set(["#", ...(lv.looks || []).map((l) => l[2])])) if (TEXTURES[base]) eyes[base] = [eyeTex(TEXTURES[base], eyeGlow, 1), eyeTex(TEXTURES[base], eyeGlow, 0.62), eyeTex(TEXTURES[base], [60, 60, 60], 1)];
   looks = new Map((lv.looks || []).map(([x, y, ch]) => [y * (lv.rows[0]?.length || 0) + x, ch]));
-  simLoad(lv, levelIx, { keepStats, royale: ROYALE });
+  simLoad(lv, daily ? 3 : levelIx, { keepStats, royale: ROYALE }); // the daily hits like cave 4
   seen = new Uint8Array(MW * MH);
   // Per-cell floor/ceiling textures; light is buildLight (sky clearings bright, tunnels dim, lamps).
   floorAt = new Array(MW * MH); ceilAt = new Array(MW * MH);
@@ -692,6 +695,10 @@ let muted = store.get("muted") === "1";
 const settings = {
   sens: Math.max(0.4, Math.min(2.2, parseFloat(store.get("sens") || "1") || 1)),
   assist: store.get("assist") !== "0",
+  // Auto-fire (2026-12-05, phones only, on by default): shoots while a foe sits in the crosshair,
+  // so one thumb moves and the other turns. Decided here in the input, so replays carry it as fire.
+  // Only once the clock runs (your first move), so it never starts the clock for you.
+  autofire: store.get("autofire") !== "0",
   // New key: tilt starts off for everyone (the first version was on and too much).
   // Jungle Royale starts with tilt on (owner 2026-11-14: thumbs alone can't keep up there);
   // turning it off in the pause menu stores "0", which wins everywhere.
@@ -830,14 +837,14 @@ function showBoard(d) {
   if ((state !== "clear" && state !== "won") || msg.className !== "card" || !Array.isArray(d.top)) return;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const board = el("div", "stats");
-  board.append(el("span", null, `ALL-TIME · CAVE ${levelIx + 1}`), el("b"));
+  board.append(el("span", null, d.daily ? `TODAY · DAILY #${dailyNumber(d.daily)}` : `ALL-TIME · CAVE ${levelIx + 1}`), el("b"));
   d.top.slice(0, 5).forEach((r, i) => {
     const name = el("span", null, `${i + 1}. ${r.name}`);
     if (r.rp) { const w = el("button", "watch", "▶"); Object.assign(w.dataset, { watchWeek: d.week, watchCave: String(levelIx + 1), watchRank: String(i + 1), watchName: r.name, watchFrom: "clear" }); name.append(" ", w); }
     board.append(name, el("b", null, fmtRun(r.t)));
   });
   const you = el("div", d.improved && d.rank ? "tag" : "dim",
-    cpRun ? (d.best ? `Checkpoint run · your board best ${fmtRun(d.best)}` : "Checkpoint run · clear it without dying to post a time") : d.rank ? `${d.improved ? "NEW BEST · " : ""}#${d.rank} all-time · best ${fmtRun(d.best)}` : `Your best ${fmtRun(d.best)} · top 10 shown on the board`);
+    cpRun ? (d.best ? `Checkpoint run · your board best ${fmtRun(d.best)}` : "Checkpoint run · clear it without dying to post a time") : d.rank ? `${d.improved ? "NEW BEST · " : ""}#${d.rank} ${d.daily ? "today" : "all-time"} · best ${fmtRun(d.best)}` : `Your best ${fmtRun(d.best)} · top 10 shown on the board`);
   const cta = msg.querySelector(".cta");
   msg.insertBefore(board, cta); msg.insertBefore(you, cta);
   if (typeof d.bananas === "number") {
@@ -901,7 +908,7 @@ function liveInput(dt) {
   const fwd = (keys.has("KeyW") || keys.has("ArrowUp") ? 1 : 0) - (keys.has("KeyS") || keys.has("ArrowDown") ? 1 : 0) - touch.my - gpad.my;
   const side = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0) + touch.mx + gpad.mx;
   const rot = (keys.has("ArrowRight") || keys.has("KeyE") ? 1 : 0) - (keys.has("ArrowLeft") || keys.has("KeyQ") ? 1 : 0) + Math.max(-1.3, Math.min(1.3, gpad.turn * 1.3));
-  const firing = keys.has("Space") || touch.fire || gpad.fire;
+  const firing = keys.has("Space") || touch.fire || gpad.fire || (isTouch && settings.autofire && !ROYALE && !!t0 && !!assistTarget(0.06, 12));
   const t = rot * 2.6 * dt + pendTurn; pendTurn = 0;
   // Aim assist: phones, and a controller since v13 (owner 2026-12-04: "too hard … on desktop with a controller").
   return [q16(fwd * 256), q16(side * 256), q16(t * 16384), (firing ? 1 : 0) | ((isTouch || gpad.gp) && settings.assist ? 2 : 0)];
@@ -982,6 +989,7 @@ function update(dt) {
       touch.fire = false; gpad.tap = false; keys.clear();
       // A clear goes on to the next cave; dying restarts the same cave; beating the last cave
       // goes back to the cave select (the demo replays its one cave).
+      if (state === "won" && daily) { daily = null; state = "title"; picked = false; levelIx = DEMO ? 0 : unlocked() - 1; loadLevel(); if (DEMO) demoCard(); else titleCard(); return; }
       if (state === "won" && !DEMO && !ROYALE) { state = "title"; picked = false; levelIx = unlocked() - 1; loadLevel(); titleCard(); return; }
       if (state === "dead" && checkpoint && !AUTO) { respawnAtCheckpoint(); return; }
       const next = state === "clear";
@@ -1014,12 +1022,13 @@ function update(dt) {
   // Checkpoints (v14.1, owner 2026-12-05): each badge you pick up is a checkpoint.
   if (!replay && !ROYALE && player.badges && player.badges.size > cpBadges) { cpBadges = player.badges.size; checkpoint = { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py }; say("CHECKPOINT", "Die after this and you carry on from here", 1600); }
   if (out === "dead") {
-    rec = null; if (replay) { endReplay(); return; } state = "dead"; funnel.cave(levelIx + 1, "d"); funnel.step("death");
+    rec = null; if (replay) { endReplay(); return; } state = "dead"; if (!daily) funnel.cave(levelIx + 1, "d"); funnel.step("death");
     const tap = isTouch ? "Tap FIRE" : "Space";
-    say("REKT", checkpoint ? `${tap}: carry on from your last badge (no board time) · pause → restart for a clean run` : `${tap} to try ${LEVELS[levelIx].name} again`);
+    say("REKT", checkpoint ? `${tap}: carry on from your last badge (no board time) · pause → restart for a clean run` : `${tap} to try ${currentLevel().name} again`);
   }
   else if (out === "clear") {
       if (replay) { endReplay(true); return; }
+      if (daily) { dailyClear(); return; }
       clearTime = runTime(); sfx.clear(); noteBeaten(levelIx + 1); funnel.cave(levelIx + 1, "c"); funnel.step("clear");
       lastRun = rec && t0 && !cpRun ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null;
       if (lastRun && isBestRun(Math.round(clearTime))) store.set(`replay:${CAVES_VERSION}:${levelIx + 1}`, lastRun);
@@ -1584,15 +1593,71 @@ if (ROYALE) {
     `<div class="dim">Up to ${VS.SEATS} holders · OnlyTreasury bot monkes fill empty seats<br>First to ${VS.KILLS_TO_WIN} kills · ${VS.TIME / 60} minutes · same weapon power for all</div>`,
     hosted ? `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start</div>` : `<div class="tag">HOLDERS ONLY</div><div class="dim">${HOLDERS_ONLY}</div>`,
   ]);
-} else if (DEMO) card("MONKECAVES", [
-  `<div class="tag">DEMO · CAVE 1</div>`,
-  `<div class="dim">MONKE #${n}</div>`,
-  `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
-  `<div class="dim">Hunt the jeets · find the pink exit<br>The full game (${LEVELS.length} caves) is for Saga Monke holders</div>`,
-  `<div class="dim"><a href="/viewer/tester">Have a tester key?</a></div>`,
-  `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start</div>`,
-]);
+} else if (DEMO) demoCard();
 else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp || TESTER) post({ event: "progress" }); }
+function demoCard() {
+  card("MONKECAVES", [
+    `<div class="tag">DEMO · CAVE 1</div>`,
+    `<div class="dim">MONKE #${n}</div>`,
+    `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
+    dailyButton(),
+    `<div class="dim">Hunt the jeets · find the pink exit<br>The full game (${LEVELS.length} caves) is for Saga Monke holders</div>`,
+    `<div class="dim"><a href="/viewer/tester">Have a tester key?</a></div>`,
+    `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start cave 1</div>`,
+  ]);
+  wireDaily();
+}
+
+// ── Daily Cave (2026-12-05, games plan phase 2): one arena a day, the same for everyone ──
+// Started from its button on the start card. Holders' times go on that day's board (the clear is
+// posted with cave = the date as a number, which every app already forwards); the demo plays it too.
+function dailyButton() {
+  const day = dailyDay(), best = parseInt(store.get(`daily:${DAILY_VERSION}:${day}`) || "0", 10), lead = dailyTop?.[0];
+  const sub = [best ? `your best ${fmtRun(best)}` : "new today", lead ? `#1 ${String(lead.name || "Monke").replace(/[&<>"']/g, "")} ${fmtRun(lead.t)}` : ""].filter(Boolean).join(" · ");
+  return `<button class="daily" data-daily>DAILY CAVE #${dailyNumber(day)}<small>${sub}</small></button>`;
+}
+function wireDaily() { msg.querySelector("button[data-daily]")?.addEventListener("click", (e) => { e.stopPropagation(); startDaily(); }); }
+function startDaily() {
+  if (state !== "title" || ROYALE) return;
+  const lv = dailyCave(dailyDay());
+  if (!lv) return;
+  daily = lv; funnel.step("daily"); startCave(false);
+}
+function dailyClear() {
+  const day = daily.daily, ms = Math.round(runTime()), num = dailyNumber(day), p = player;
+  clearTime = ms; sfx.clear(); rec = null; lastRun = null; lastClear = null; state = "won"; funnel.step("dailyclear");
+  const key = `daily:${DAILY_VERSION}:${day}`, best = parseInt(store.get(key) || "0", 10), isBest = !best || ms < best;
+  if (isBest) store.set(key, String(ms));
+  const tries = parseInt(store.get(`dailytries:${day}`) || "1", 10) || 1;
+  const g = grade(ms, (daily.par || 0) * 1000, 1, 1, p.items / (totals.items || 1)), filled = { S: 5, A: 4, B: 3, C: 2, D: 1 }[g];
+  dailyShare = `MonkeCaves Daily #${num} 🕳️ ${g}\n${"🟩".repeat(filled)}${"⬛".repeat(5 - filled)} ${fmtRun(ms)}\n${tries === 1 ? "first try" : `try ${tries}`} · ${p.kills} monkes down\nonlymonkes.app/get`;
+  const tap = isTouch ? "Tap FIRE" : "Space";
+  card(`DAILY #${num} CLEAR`, [
+    `<div class="grade g${g}"><b>${g}</b><span>GRADE</span></div>`,
+    `<div class="big">${fmtRun(ms)}</div>`,
+    isBest ? `<div class="tag">${best ? "NEW BEST TODAY" : "FIRST CLEAR TODAY"}</div>` : `<div class="dim">today's best ${fmtRun(best)}</div>`,
+    `<div class="stats"><span>KILLS</span><b>${p.kills}</b><span>TRY</span><b>${tries}</b></div>`,
+    `<button class="share" id="dshare">SHARE RESULT</button>`,
+    `<pre class="dim" id="dsharetext" style="pointer-events:auto;user-select:text;-webkit-user-select:text;white-space:pre-wrap;text-align:left" hidden></pre>`,
+    `<div class="dim">A new arena every day at 3am</div>`,
+    `<div class="cta">${tap} for the cave menu</div>`,
+  ]);
+  document.getElementById("dshare")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); shareDaily(); });
+  if (t0 && (inApp || TESTER) && !DEMO) post({ event: "clear", v: CAVES_VERSION, level: Number(day.replace(/-/g, "")), timeMs: ms, kills: p.kills, secrets: 0, bananas: p.bananas });
+}
+async function shareDaily() {
+  const btn = document.getElementById("dshare"), pre = document.getElementById("dsharetext");
+  if (inApp && window.ReactNativeWebView) post({ event: "shareText", text: dailyShare }); // apps from 2026-12-05 open the share sheet
+  try { if (navigator.share && !window.ReactNativeWebView) { await navigator.share({ text: dailyShare }); return; } } catch { /* cancelled */ }
+  try { await navigator.clipboard.writeText(dailyShare); if (btn) btn.textContent = "COPIED"; return; } catch { /* no clipboard in this view */ }
+  if (pre) { pre.textContent = dailyShare; pre.hidden = false; }
+}
+if (!ROYALE) fetch(`/api/caves/daily?day=${dailyDay()}${TESTER ? "&board=testers" : ""}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+  if (!Array.isArray(d?.top)) return;
+  dailyTop = d.top;
+  if (state === "title") { const b = msg.querySelector("button[data-daily]"); if (b) b.outerHTML = dailyButton(); wireDaily(); }
+}).catch(() => {});
+
 // The all-time #1 per cave on the start card (worker caves.ts, public GET once CAVES_BOARD is "on").
 function boardHtml() {
   const d = boardData; if (!d?.caves) return `<div class="stats" id="weektop" style="display:none"></div>`;
@@ -1656,12 +1721,14 @@ function titleCard() {
     TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : "",
     `<div class="dim">MONKE #${n}</div>`,
     `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
+    dailyButton(),
     `<div class="pick${open > 5 ? " wide" : ""}">${caves}</div>`,
     `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>${TESTER ? "Your times go on the TESTERS board" : "Clears pay bananas once per cave a day"}</div>`,
     boardHtml(),
     `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to play cave ${levelIx + 1}</div>`,
   ]);
   msg.querySelectorAll("button[data-cave]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); pickCave(+b.dataset.cave); }));
+  wireDaily();
 }
 addEventListener("keydown", (e) => {
   if (state !== "title" || ROYALE || DEMO) return;
@@ -1682,7 +1749,11 @@ function startCave(keepLoadout) {
   if (ROYALE) { startMatch(); return; }
   const carry = keepLoadout ? { hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills } : null;
   loadLevel(keepLoadout); state = "play"; setT0(0); replay = null; startRecording(carry);
-  say(LEVELS[levelIx].name, `${DEMO ? "Demo" : `Cave ${levelIx + 1} of ${LEVELS.length}`} · the clock starts when you move`);
+  if (daily) {
+    rec = null; // no replays for the daily (yet): its board keeps times only
+    const k = `dailytries:${daily.daily}`; store.set(k, String((parseInt(store.get(k) || "0", 10) || 0) + 1));
+    say(daily.name, `Daily Cave #${dailyNumber(daily.daily)} · beat every enemy to open the exit · the clock starts when you move`);
+  } else say(LEVELS[levelIx].name, `${DEMO ? "Demo" : `Cave ${levelIx + 1} of ${LEVELS.length}`} · the clock starts when you move`);
   setTimeout(() => { if (state === "play") say(""); }, 2200);
 }
 
@@ -1976,6 +2047,7 @@ const toggle = (id, key, label, storeKey = key, onHint = "") => {
   });
 };
 toggle("m-assist", "assist", "Aim assist");
+toggle("m-autofire", "autofire", "Auto-fire");
 toggle("m-tilt", "tilt", "Tilt to aim", "tilt2", "Tilts while your right thumb is down");
 toggle("m-motion", "motion", "Screen motion");
 toggle("m-sharp", "sharp", "Sharp graphics");
@@ -1984,7 +2056,7 @@ document.getElementById("m-sharp").addEventListener("click", () => {
   if (settings.sharp) { hdIx = 0; store.set(HD_KEY, "0"); }
   setScale(settings.sharp ? HD_STEPS[hdIx] : 1);
 });
-if (!isTouch) for (const id of ["m-tilt", "m-sensrow"]) document.getElementById(id).hidden = true;
+if (!isTouch) for (const id of ["m-tilt", "m-sensrow", "m-autofire"]) document.getElementById(id).hidden = true;
 // Desktop: aim assist is for a controller (v13), so its switch shows once one is connected.
 if (!isTouch) { const sync = () => { document.getElementById("m-assist").hidden = ![...(navigator.getGamepads?.() ?? [])].some(Boolean); }; sync(); addEventListener("gamepadconnected", sync); addEventListener("gamepaddisconnected", sync); }
 const soundBtn = document.getElementById("m-sound");
@@ -2006,7 +2078,31 @@ function camSet(a, b, t) {
   // Same plane length as the level start (0.66): plane = (-dy, dx) · 0.66.
   player.dx = c; player.dy = sn; player.px = -sn * 0.66; player.py = c * 0.66;
 }
-const funnel = funnelMeter("caves");
+// ── Hands-on tutorial (2026-12-05, games plan phase 2): cave 1 teaches by doing, one step at a
+// time — walk, look, shoot, grab a badge — instead of a wall of text. Once per device; each step
+// ends when you've done it. Never in a replay, the autopilot or Jungle Royale.
+const COACH = [
+  { tag: "MOVE", say: isTouch ? "Left thumb: drag anywhere to walk" : "W A S D to walk (or a controller's left stick)", done: (c) => Math.hypot(player.x - c.x0, player.y - c.y0) > 1.6 },
+  { tag: "LOOK", say: isTouch ? "Right side: drag to look around" : "Mouse or ← → to look around", done: (c) => c.turned > 1.4 },
+  { tag: "FIGHT", say: isTouch ? (settings.autofire ? "Point at an enemy: auto-fire shoots for you" : "Hold FIRE to shoot an enemy") : "Click or Space to shoot an enemy", done: () => player.kills > 0 },
+  { tag: "BADGE", say: "Badges open doors, and each one is a checkpoint. Find one", done: () => (player.badges?.size || 0) > 0 },
+];
+const coachEl = document.getElementById("coach");
+let coach = store.get("coach") === "done" ? null : { i: -1, x0: 0, y0: 0, turned: 0, face: 0 };
+function coachTick() {
+  if (!coach) return;
+  const on = state === "play" && !paused && !replay && !AUTO && !ROYALE && levelIx === 0;
+  if (!on) { coachEl.classList.add("gone"); return; }
+  const face = Math.atan2(player.dy, player.dx);
+  if (coach.i < 0) Object.assign(coach, { i: 0, x0: player.x, y0: player.y, face });
+  let d = face - coach.face; d = Math.atan2(Math.sin(d), Math.cos(d)); coach.turned += Math.abs(d); coach.face = face;
+  while (coach.i < COACH.length && COACH[coach.i].done(coach)) coach.i++;
+  if (coach.i >= COACH.length) { coachEl.classList.add("gone"); store.set("coach", "done"); coach = null; return; }
+  const st = COACH[coach.i], html = `<small>${coach.i + 1}/${COACH.length} · ${st.tag}</small>${st.say}`;
+  if (coachEl.innerHTML !== html) coachEl.innerHTML = html;
+  coachEl.classList.remove("gone");
+}
+const funnel = funnelMeter("caves", DEMO ? "demo" : TESTER ? "tester" : window.ReactNativeWebView ? "app" : "web");
 const perf = perfMeter("caves", () => (SC === 1 ? (settings.sharp ? "1" : "classic") : String(SC)));
 function setScale(sc) { if (sc === SC) return; SC = sc; W = H = 0; fit(); }
 // Auto quality: the time render() takes, averaged over 3 s of play after a 2 s warm-up. Over
@@ -2024,9 +2120,10 @@ function hdTick(ms, dtMs) {
 let lastFrame = performance.now();
 function loop(now) {
   perf.frame(now, state === "play" && !paused);
+  coachTick();
   if (!ROYALE && !replay && !AUTO) {
-    funnel.playing(state === "play" ? levelIx + 1 : 0);
-    if (state === "play" && t0) { funnel.step("start"); funnel.cave(levelIx + 1, "s"); }
+    funnel.playing(state === "play" && !daily ? levelIx + 1 : 0);
+    if (state === "play" && t0) { funnel.step("start"); if (!daily) funnel.cave(levelIx + 1, "s"); }
     if (player.kills > 0) funnel.step("kill");
   }
   acc += Math.min(0.25, (now - last) / 1000); last = now;
