@@ -20,7 +20,7 @@ import type { Env } from "./index";
 import { readConfigObject } from "./index";
 import { CORS_HEADERS } from "./index";
 
-const CACHE_KEY = "luma-events:latest";
+const CACHE_KEY = "luma-events:v2"; // v2 (2026-12-06): from the Lu.ma calendar feeds
 const CACHE_TTL_MS = 6 * 60 * 60 * 1000; // 6 hours — matches the app's AsyncStorage TTL
 
 export interface LumaEvent {
@@ -49,34 +49,67 @@ const CALENDARS = [
   { slug: "jupiter", apiId: "cal-lv75ZykIkdWEv14" },
 ];
 
+/**
+ * Lu.ma calendar feeds (ICS, 2026-12-06). The JSON calendar API answers 429 to automated requests since
+ * Nov 2026; the public calendar feed (the "Add to calendar" link) still answers and carries what the Globe
+ * needs: name, start/end, GEO (lat;lng), address and the event page.
+ */
+const ICS_AHEAD_MS = 120 * 86400000;
+const ICS_MAX_PER_CALENDAR = 40;
+
+const icsDate = (v: string): string | null => {
+  const m = /^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})(Z?))?/.exec(v);
+  if (!m) return null;
+  return m[4] ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}${m[7] ? "Z" : ""}` : `${m[1]}-${m[2]}-${m[3]}T00:00:00Z`;
+};
+const icsText = (v: string) => v.replace(/\\n/gi, "\n").replace(/\\([,;\\])/g, "$1").trim();
+
+/** Upcoming events (not yet ended, starting within ICS_AHEAD_MS) from a Lu.ma calendar feed. */
+export function parseLumaIcs(ics: string, slug: string, nowMs = Date.now()): LumaEvent[] {
+  const text = ics.replace(/\r?\n[ \t]/g, "");
+  const out: LumaEvent[] = [];
+  for (const block of text.split("BEGIN:VEVENT").slice(1)) {
+    const body = block.split("END:VEVENT")[0];
+    const field = (k: string) => {
+      const m = new RegExp(`^${k}(?:;[^:\\r\\n]*)?:(.*)$`, "m").exec(body);
+      return m ? m[1].trim() : "";
+    };
+    const startAt = icsDate(field("DTSTART"));
+    const endAt = icsDate(field("DTEND")) ?? undefined;
+    const name = icsText(field("SUMMARY"));
+    if (!startAt || !name) continue;
+    const start = Date.parse(startAt), end = endAt ? Date.parse(endAt) : start;
+    if (!(end > nowMs) || start > nowMs + ICS_AHEAD_MS || field("STATUS") === "CANCELLED") continue;
+    const desc = icsText(field("DESCRIPTION"));
+    const loc = icsText(field("LOCATION"));
+    const address = /Address:\n([^\n]+)/.exec(desc)?.[1]?.trim() ?? "";
+    const host = /CN="?([^":;]+)"?/.exec(/^ORGANIZER[^\n]*$/m.exec(body)?.[0] ?? "")?.[1]?.trim() ?? "";
+    const page = /https:\/\/(?:lu\.ma|luma\.com)\/[^\s\\]+/.exec(desc)?.[0] ?? (/^https:\/\//.test(loc) ? loc : `https://lu.ma/${slug}`);
+    const location = loc && !/^https?:\/\//.test(loc) ? loc : address && !/check event page/i.test(address) ? address : host || "See event page";
+    const [lat, lng] = field("GEO").split(";").map(Number);
+    const uid = field("UID").split("@")[0];
+    out.push({
+      id: uid || `luma-${slug}-${startAt}`,
+      name: name.slice(0, 120),
+      startAt,
+      endAt,
+      location: location.slice(0, 120),
+      ...(Number.isFinite(lat) && Number.isFinite(lng) && !(lat === 0 && lng === 0) ? { lat, lng } : {}),
+      url: page,
+      source: "luma",
+    });
+  }
+  return out.sort((x, y) => Date.parse(x.startAt) - Date.parse(y.startAt)).slice(0, ICS_MAX_PER_CALENDAR);
+}
+
 async function fetchCalendarEvents(calendar: { slug: string; apiId: string }): Promise<LumaEvent[]> {
   try {
-    const res = await fetch(
-      `https://api.lu.ma/calendar/get-items?calendar_api_id=${calendar.apiId}&pagination_limit=20`,
-      { signal: AbortSignal.timeout(10_000) },
-    );
+    const res = await fetch(`https://api.lu.ma/ics/get?entity=calendar&id=${encodeURIComponent(calendar.apiId)}`, {
+      headers: { Accept: "text/calendar" },
+      signal: AbortSignal.timeout(10_000),
+    });
     if (!res.ok) return [];
-    const data = await res.json() as any;
-    const entries: any[] = data?.entries ?? [];
-    return entries
-      .filter((e) => e?.event)
-      .map((entry): LumaEvent => {
-        const evt = entry.event;
-        const geo = evt.geo_address_json ?? evt.geo_address_info ?? {};
-        return {
-          id: evt.api_id ?? entry.api_id ?? `luma-${Date.now()}`,
-          name: evt.name ?? "Solana Event",
-          startAt: evt.start_at ?? new Date().toISOString(),
-          endAt: evt.end_at,
-          location: geo.full_address ?? (geo.city ? `${geo.city}${geo.country ? ", " + geo.country : ""}` : (evt.location ?? "TBD")),
-          lat: evt.coordinate?.latitude ?? evt.geo_latitude,
-          lng: evt.coordinate?.longitude ?? evt.geo_longitude,
-          coverUrl: evt.cover_url,
-          url: evt.url ? (evt.url.startsWith("http") ? evt.url : `https://lu.ma/${evt.url}`) : `https://lu.ma/${calendar.slug}`,
-          source: "luma",
-        };
-      })
-      .filter((e) => new Date(e.startAt).getTime() > Date.now() - 7 * 24 * 60 * 60 * 1000);
+    return parseLumaIcs(await res.text(), calendar.slug);
   } catch {
     return [];
   }
@@ -175,9 +208,9 @@ async function fetchSolanaComEvents(): Promise<LumaEvent[]> {
 }
 
 /**
- * Hand-kept Solana events (config/solana-events.json on master). Lu.ma and
- * solana.com answer 429 to automated requests since Nov 2026, so this is the
- * main source; past events drop off 7 days after they end.
+ * Hand-kept Solana events (config/solana-events.json on master): big events the Lu.ma feeds miss.
+ * solana.com answers 429 to automated requests since Nov 2026; Lu.ma comes from its calendar feeds.
+ * Past events drop off 7 days after they end.
  */
 async function getCuratedEvents(env: Env): Promise<LumaEvent[]> {
   try {
