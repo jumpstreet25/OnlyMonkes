@@ -32,7 +32,7 @@
         "@tanstack/react-query": "^5.90.21",
         "@wallet-standard/app": "1.1.1",
         "@wallet-standard/features": "^1.1.1",
-        "@xmtp/browser-sdk": "8.0.0-rc4",
+        "@xmtp/browser-sdk": "8.0.0-rc5",
         "@xmtp/react-native-sdk": "^5.7.0",
         "bs58": "^5.0.0",
         "buffer": "^6.0.3",
@@ -1237,7 +1237,7 @@
 
     "@xmldom/xmldom": ["@xmldom/xmldom@0.9.12", "", {}, "sha512-5AXjrcMClTryPe9LgZrygpB1lj7s0S9E0+W+AHaVKAVyHanafK86iPSvG5xHVSp/jC+VH1UXu0TAEmY279xH7A=="],
 
-    "@xmtp/browser-sdk": ["@xmtp/browser-sdk@8.0.0-rc4", "", { "dependencies": { "@ubjs/core": "0.31.0-5", "@ubjs/wasm": "0.31.0-5" } }, "sha512-p1fQ5G6V459g5pMFoHestnxD6kJlqgOOtdU5Nf/pNPEDhpBfAFDmxE4mZ6wzPQsktrjHeagrxvvDYbR/fYLknQ=="],
+    "@xmtp/browser-sdk": ["@xmtp/browser-sdk@8.0.0-rc5", "", { "dependencies": { "@ubjs/core": "0.31.0-5", "@ubjs/wasm": "0.31.0-5" } }, "sha512-5AXeemnZ0GBiTy2o8rS0ey7GIPm1kWvR2pH8suJYf4QmSIn9JP9exQ1ceLQO1+EZpKWZ/f0Zy3S+TsYNjZwYew=="],
 
     "@xmtp/proto": ["@xmtp/proto@3.54.0", "", { "dependencies": { "long": "^5.2.0", "protobufjs": "^7.0.0", "rxjs": "^7.8.0", "undici": "^5.8.1" } }, "sha512-X0jDRR19/tH0qRB8mM/H/vBueQAK22VZF4QUnDN7TgnbNaOYL5DvSmPfXFH+xzeGKQ5S0zgwc+qFJbI4xoKNHw=="],
 
