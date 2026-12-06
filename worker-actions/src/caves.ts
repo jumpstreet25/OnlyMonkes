@@ -102,7 +102,7 @@ export function cavesProofMessage(action: string, nonce: string): string {
   return `OnlyMonkes Caves\naction:${action}\nnonce:${nonce}`;
 }
 
-export const isCavesPath = (path: string) => path === "/api/caves/run" || path === "/api/caves/board" || path === "/api/caves/replay" || path === "/api/caves/progress" || path === "/api/caves/collect";
+export const isCavesPath = (path: string) => path === "/api/caves/run" || path === "/api/caves/board" || path === "/api/caves/replay" || path === "/api/caves/daily" || path === "/api/caves/progress" || path === "/api/caves/collect";
 
 /** Bananas for a clear: deeper caves pay more (caves 9–10 reach the daily cap on their own). Once per
  *  cave per UTC day, DAILY_BANANAS a day. */
@@ -279,8 +279,76 @@ async function ensureAllTime(env: Env, cave: number, now = Date.now()): Promise<
   return top;
 }
 
+// ── Daily Cave (2026-12-05, games plan phase 2) ──
+// One arena a day, built by the game from the date (public/viewer/caves-daily.js). The game sends
+// it as an ordinary clear with cave = the date as a number (20261207), so every app and web host
+// already forwards it. Its own board per day (8 days kept), never touches campaign progress, and
+// the first clear of each day pays DAILY_CAVE_BANANAS (inside the same daily banana cap).
+export const DAILY_VERSION = 1; // = caves-daily.js DAILY_VERSION: a new builder = new layouts = new boards
+export const DAILY_CAVE_BANANAS = 25;
+const DAILY_MIN_MS = 15_000, DAILY_MAX_MS = 30 * 60_000;
+/** "2026-12-07" for a daily id near today (players' local dates are within a day of UTC), else null. */
+export function dailyDayOf(cave: unknown, now = Date.now()): string | null {
+  if (!Number.isInteger(cave) || (cave as number) < 20260101 || (cave as number) > 20991231) return null;
+  const c = String(cave), day = `${c.slice(0, 4)}-${c.slice(4, 6)}-${c.slice(6, 8)}`;
+  const t = Date.parse(`${day}T12:00:00Z`);
+  return Number.isFinite(t) && Math.abs(t - now) <= 2 * 86_400_000 && new Date(t).toISOString().slice(0, 10) === day ? day : null;
+}
+const dailyTopKey = (day: string, book: Book) => `caves:daily:${book}top:v${DAILY_VERSION}:${day}`;
+const dailyEntryKey = (day: string, holder: string, book: Book) => `caves:daily:${book}e:v${DAILY_VERSION}:${day}:${holder}`;
+const DAILY_TTL = 8 * 86_400;
+export async function readDaily(env: Env, day: string, book: Book = ""): Promise<TopRow[]> {
+  try { return JSON.parse((await env.COMMUNITY_DATA.get(dailyTopKey(day, book))) ?? "[]") as TopRow[]; } catch { return []; }
+}
+
+async function submitDaily(env: Env, body: any, day: string, now: number): Promise<Response> {
+  if (body.v !== CAVES_VERSION) return json({ error: "old game version" }, 400);
+  const t = Math.round(body.timeMs);
+  if (!Number.isFinite(t) || t < DAILY_MIN_MS || t > DAILY_MAX_MS) return json({ error: "bad time" }, 400);
+  if (body.kills !== undefined && (!Number.isInteger(body.kills) || body.kills < 0 || body.kills > 200)) return json({ error: "bad kills" }, 400);
+  const id = await who(env, body?.proof, `run:${body.cave}:${body.timeMs}`);
+  if ("error" in id) return json({ error: id.error }, id.status);
+  const tester = "tester" in id, book: Book = tester ? "t" : "";
+  const holder = await holderId(id), kv = env.COMMUNITY_DATA;
+  const lastKey = `caves:last:${holder}`;
+  if (now - (parseInt((await kv.get(lastKey)) ?? "0", 10) || 0) < 10_000) return json({ error: "slow down" }, 429);
+  await kv.put(lastKey, String(now), { expirationTtl: 60 });
+  // Bananas: the first clear of the day, inside the daily cap.
+  const { max } = await readMax(kv, holder);
+  let pay: Record<string, unknown> = { tester: true };
+  if (!tester) {
+    const dayKey = `caves:day:${holder}:${utcDay(now)}`;
+    const rec = (JSON.parse((await kv.get(dayKey)) ?? "null") as { caves: number[]; total: number } | null) ?? { caves: [], total: 0 };
+    let bananas = 0;
+    if (!rec.caves.includes(0)) {
+      bananas = Math.max(0, Math.min(DAILY_CAVE_BANANAS, DAILY_BANANAS - rec.total));
+      rec.caves.push(0); rec.total += bananas;
+      await kv.put(dayKey, JSON.stringify(rec), { expirationTtl: 3 * 86_400 });
+      if (bananas) await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + bananas));
+    }
+    pay = { bananas, today: rec.total, cap: DAILY_BANANAS };
+  }
+  let top = await readDaily(env, day, book);
+  const prev = (JSON.parse((await kv.get(dailyEntryKey(day, holder, book))) ?? "null") as Entry | null) ?? top.find((r) => r.id === holder) ?? null;
+  const reply = (best: number, improved: boolean) => {
+    const at = top.findIndex((r) => r.id === holder);
+    return json({ ok: true, week: day, daily: day, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max, ...pay });
+  };
+  if (prev && prev.t <= t) return reply(prev.t, false);
+  const n = tester ? (id as Tester).n : monkeImageForNumber(Number(body.n)) ? Number(body.n) : null;
+  const entry: Entry = { t, n, name: tester ? (id as Tester).name : cleanName(body.name), at: now };
+  await kv.put(dailyEntryKey(day, holder, book), JSON.stringify(entry), { expirationTtl: DAILY_TTL });
+  const before = top;
+  top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
+  await kv.put(dailyTopKey(day, book), JSON.stringify(top), { expirationTtl: DAILY_TTL });
+  if (!tester) await noteBeaten(env, "caves", `D${day}`, passedBy(before, top, holder), { name: entry.name, n: entry.n, t }, now);
+  return reply(t, true);
+}
+
 async function submit(env: Env, body: any, now = Date.now()): Promise<Response> {
   const mode = env.CAVES_BOARD ?? "off";
+  const day = dailyDayOf(body?.cave, now);
+  if (day) return mode === "on" ? submitDaily(env, body, day, now) : json({ error: "not released" }, 404);
   const bad = runProblem(body ?? {});
   if (bad) return json({ error: bad }, 400);
   const id = await who(env, body?.proof, `run:${body.cave}:${body.timeMs}`);
@@ -354,6 +422,15 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
     const book: Book = sp.get("board") === "testers" ? "t" : "";
     const week = book ? ALL_TIME : PERIOD_RE.test(q) ? q : ALL_TIME; // default: all-time (old weeks stay readable while stored)
     return new Response(JSON.stringify({ week, ...(book ? { board: "testers" } : {}), caves: await board(env, week, book) }), {
+      headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
+    });
+  }
+  if (path === "/api/caves/daily" && request.method === "GET") {
+    if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
+    const sp = new URL(request.url).searchParams, day = sp.get("day") ?? "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(Date.parse(`${day}T00:00:00Z`))) return json({ error: "day=YYYY-MM-DD" }, 400);
+    const book: Book = sp.get("board") === "testers" ? "t" : "";
+    return new Response(JSON.stringify({ day, top: (await readDaily(env, day, book)).map(shown) }), {
       headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
     });
   }

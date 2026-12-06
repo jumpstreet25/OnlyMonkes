@@ -1,3 +1,4 @@
+import { dailyDayOf, DAILY_CAVE_BANANAS } from "../src/caves";
 import { webcrypto } from "crypto";
 import { createHash } from "crypto";
 
@@ -182,6 +183,28 @@ describe("all-time board (2026-11-30)", () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
     await __test.submit(env, run({ timeMs: 50_000 }), T);
     expect(await (await __test.submit(env, run({ timeMs: 60_000 }), T + 30 * 86_400_000)).json()).toMatchObject({ improved: false, best: 50_000, week: ALL_TIME });
+  });
+});
+
+describe("Daily Cave (2026-12-05)", () => {
+  const today = new Date(T).toISOString().slice(0, 10), id = Number(today.replace(/-/g, ""));
+  test("the date as a cave id, only near today", () => {
+    expect(dailyDayOf(id, T)).toBe(today);
+    expect(dailyDayOf(20260230, T)).toBeNull();
+    expect(dailyDayOf(id - 100, T)).toBeNull(); // a month off
+    expect(dailyDayOf(5, T)).toBeNull();
+  });
+  test("own board, pays once a day, never touches campaign progress", async () => {
+    const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
+    const a = await (await __test.submit(env, run({ cave: id, timeMs: 80_000 }), T)).json();
+    expect(a).toMatchObject({ ok: true, daily: today, improved: true, rank: 1, bananas: DAILY_CAVE_BANANAS, max: 0 });
+    const b = await (await __test.submit(env, run({ cave: id, timeMs: 70_000 }), T + 20_000)).json();
+    expect(b).toMatchObject({ improved: true, best: 70_000, bananas: 0 });
+    expect(env.COMMUNITY_DATA.m.has(`caves:prog:${"x"}`)).toBe(false);
+    expect([...env.COMMUNITY_DATA.m.keys()].some((k: string) => k.startsWith("caves:prog:"))).toBe(false);
+    const res = await handleCaves(new Request(`https://x/api/caves/daily?day=${today}`), env, "/api/caves/daily");
+    expect((await res.json()).top).toEqual([{ name: "Jump.skr", n: 8982, t: 70_000 }]);
+    expect((await __test.submit(env, run({ cave: id, timeMs: 5_000 }), T + 40_000)).status).toBe(400);
   });
 });
 

@@ -4,7 +4,8 @@
  * is hidden or closed: which steps the visit reached, and for MonkeCaves which caves were started,
  * died in, cleared and quit in. No wallet, inbox, monke number, IP or user agent string is stored.
  *
- *   POST /api/games/funnel  { game, dev, steps: [...], secs, caves?: { "3": "s"|"d"|"c"|"q"... } } → 204
+ *   POST /api/games/funnel  { game, dev, mode, steps: [...], secs, caves?: { "3": "s"|"d"|"c"|"q"... } } → 204
+ *   (mode: demo | app | web | tester; groups are keyed game:dev:mode, "?" for older pages)
  *   GET  /api/games/funnel  ?day=YYYY-MM-DD (UTC, default today)                                  → { day, groups }
  *
  * Same $0 pattern as gamePerf.ts: summed in memory, written to KV (perf-funnel:<day>, 30 days) at
@@ -16,11 +17,12 @@ export const isGameFunnelPath = (p: string) => p === "/api/games/funnel";
 
 const STEPS: Record<string, string[]> = {
   // opened the page · moved/turned/shot · first kill · died · cleared a cave · ended the visit mid-cave
-  caves: ["open", "start", "kill", "death", "clear", "quit"],
+  caves: ["open", "start", "kill", "death", "clear", "quit", "daily", "dailyclear"],
   // opened · started a race · finished one · raced again · won a medal · ended the visit mid-race
   racer: ["open", "start", "finish", "retry", "medal", "quit"],
 };
 const DEVS = new Set(["seeker", "saga", "android", "ios", "desktop"]);
+const MODES = new Set(["demo", "app", "web", "tester"]);
 const CAVE_MARKS: Record<string, string> = { s: "start", d: "death", c: "clear", q: "quit" };
 const SECS_EDGES = [10, 30, 60, 180, 600, 1800]; // <10 s, 10–30, 30 s–1 min, 1–3, 3–10, 10–30, 30 min+
 const FLUSH_MS = 30 * 60 * 1000;
@@ -50,6 +52,8 @@ export function parseFunnel(body: unknown): { key: string; g: Group } | null {
   const b = body as Record<string, unknown>;
   const steps = typeof b.game === "string" ? STEPS[b.game] : undefined;
   if (!steps || typeof b.dev !== "string" || !DEVS.has(b.dev) || !Array.isArray(b.steps)) return null;
+  // Who's playing (2026-12-05): demo visitor, holder in the app or on the web, or a tester seat.
+  const mode = typeof b.mode === "string" && MODES.has(b.mode) ? b.mode : "?";
   const secs = typeof b.secs === "number" && Number.isFinite(b.secs) ? Math.max(0, Math.min(86400, b.secs)) : 0;
   const g = emptyGroup();
   g.n = 1; g.secs[bucket(secs)] = 1;
@@ -60,7 +64,7 @@ export function parseFunnel(body: unknown): { key: string; g: Group } | null {
       for (const m of new Set(marks.slice(0, 8))) if (CAVE_MARKS[m]) add((g.caves[c] ??= {}), CAVE_MARKS[m]);
     }
   }
-  return { key: `${b.game}:${b.dev}`, g };
+  return { key: `${b.game}:${b.dev}:${mode}`, g };
 }
 
 async function flush(env: Env) {
