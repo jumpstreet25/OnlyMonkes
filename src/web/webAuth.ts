@@ -18,7 +18,10 @@ function workerUrl(): string {
   return typeof o === "string" && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(o) ? o : DEFAULT_WORKER;
 }
 const TOKEN_KEY = "om_web_xmtp_token";
-const REFRESH_WITHIN_S = 2 * 3600;
+// Refresh any token older than an hour (tokens last 24 h), so a holder who visits daily never has to sign again.
+const REFRESH_WITHIN_S = 23 * 3600;
+/** Shown when the token has run out: the wallet can't be opened from inside the XMTP library (no tap), so chat asks for a fresh login. */
+export const WEB_SIGN_IN_EXPIRED = "Your chat sign-in has expired. Log in again to open chat.";
 
 export type Stored = { token: string; expiresAt: number; wallet: string; tier: string };
 
@@ -116,9 +119,9 @@ export async function getXmtpCredential(): Promise<{ value: string; expiresAtSec
       }
     }
   }
-  if (!s || s.expiresAt <= now + 60) {
-    if (!s?.wallet) throw new Error("Sign in with your wallet to open chat");
-    s = await signInWithWallet(s.wallet);
-  }
+  // 2026-12-06: no wallet sign-in from here. This runs inside the XMTP library's credential callback, with
+  // no tap, and phone browsers only open the wallet straight after a tap — the attempt failed and chat showed
+  // "credential callback failed" with a Retry that failed the same way. The chat screen offers a fresh login.
+  if (!s || s.expiresAt <= now + 60) throw new Error(WEB_SIGN_IN_EXPIRED);
   return { value: `Bearer ${s.token}`, expiresAtSeconds: BigInt(s.expiresAt) };
 }

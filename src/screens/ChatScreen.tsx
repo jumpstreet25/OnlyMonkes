@@ -207,6 +207,7 @@ export default function ChatScreen() {
   // identically — the wallet-bound identity signature has to be re-prompted
   // first, or the user is stuck tapping Retry forever.
   const tooManyLogins = !!error && /installations\. Please revoke existing installations|registered \d+\/\d+ installations/i.test(error);
+  const webSignInExpired = Platform.OS === "web" && !!error && /credential callback failed|sign-in has expired/i.test(error);
 
   const handleConnectionRetry = useCallback(async () => {
     if (error !== XMTP_SIGNATURE_REQUIRED_ERROR) { initialize(); return; }
@@ -1611,8 +1612,20 @@ export default function ChatScreen() {
           </View>
         )}
 
+        {/* Web: the chat sign-in token ran out (webAuth.ts). Retrying can't open the wallet, a fresh login can. */}
+        {!isLoading && !isGroupMember && !!error && !tooManyLogins && webSignInExpired && (
+          <View style={styles.pendingContainer}>
+            <Text style={styles.pendingIcon}>🔑</Text>
+            <Text style={styles.pendingTitle}>{t("chatScreen.signInExpiredTitle")}</Text>
+            <Text style={styles.pendingSubtitle}>{t("chatScreen.signInExpiredBody")}</Text>
+            <Pressable style={styles.retryBtn} onPress={async () => { await logout(); router.replace("/"); }}>
+              <Text style={styles.retryBtnText}>{t("chatScreen.logInAgain")}</Text>
+            </Pressable>
+          </View>
+        )}
+
         {/* Init error — network / XMTP failure */}
-        {!isLoading && !isGroupMember && !!error && !tooManyLogins && (
+        {!isLoading && !isGroupMember && !!error && !tooManyLogins && !webSignInExpired && (
           <View style={styles.pendingContainer}>
             <Text style={styles.pendingIcon}>⚠️</Text>
             <Text style={styles.pendingTitle}>{t("chatScreen.connectionFailed")}</Text>
