@@ -29,7 +29,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/caves\/replay$/, "cavesreplay"], // KV get of a replay (top list + up to ~200 KB)
   [/^\/api\/caves\/daily$/, "cavesdaily"], // KV get: one day's Daily Cave board
   [/^\/api\/floor$/, "floor"], // edge-cached; a miss asks the bot
-  [/^\/api\/testers\/(redeem|me)$/, "testers"], // tester key redeem (KV writes) + seat check
+  [/^\/api\/testers\/(redeem|me|left)$/, "testers"], // tester key redeem (KV writes) + seat check + seats left
   [/^\/api\/games\/perf$/, "gameperf"], // frame-time reports (in-memory sums, KV read on GET)
   [/^\/api\/games\/funnel$/, "gamefunnel"], // drop-off reports (in-memory sums, KV read on GET)
 ];

@@ -31,8 +31,11 @@ const env = (over: Record<string, unknown> = {}) => ({
   ]),
   ...over,
 }) as any;
-const post = (path: string, body: unknown) => new Request(`https://onlymonkes.app${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-const redeem = async (e: any, key = KEY, name = "Jo") => handleTesters(post("/api/testers/redeem", { key, name }), e, "/api/testers/redeem", NOW);
+let ipN = 0;
+const nextIp = () => `203.0.113.${++ipN % 250}`;
+const post = (path: string, body: unknown, ip?: string) => new Request(`https://onlymonkes.app${path}`, { method: "POST", headers: { "Content-Type": "application/json", ...(ip ? { "CF-Connecting-IP": ip } : {}) }, body: JSON.stringify(body) });
+const redeem = async (e: any, key = KEY, name = "Jo", ip = nextIp()) => handleTesters(post("/api/testers/redeem", { key, name }, ip), e, "/api/testers/redeem", NOW);
+const left = async (e: any, key = KEY) => handleTesters(post("/api/testers/left", { key }), e, "/api/testers/left", NOW);
 const body = async (r: Response) => r.json() as Promise<any>;
 
 describe("tester keys", () => {
@@ -57,6 +60,34 @@ describe("tester keys", () => {
     const r = await redeem(e);
     expect(r.status).toBe(409);
     expect((await body(r)).error).toMatch(/seats/);
+  });
+  test("one seat per IP per key: the same IP gets its seat back, not a new one", async () => {
+    const e = env();
+    const a = await body(await redeem(e, KEY, "Jo", "198.51.100.7"));
+    const b = await body(await redeem(e, KEY, "Other", "198.51.100.7"));
+    expect(b.token).not.toBe(a.token);
+    expect(b).toMatchObject({ name: "Jo", n: a.n });
+    const ta = await testerFromProof(e, { kind: "tester", token: a.token }, NOW);
+    const tb = await testerFromProof(e, { kind: "tester", token: b.token }, NOW);
+    expect("tester" in tb && tb.tester).toBe("tester" in ta && ta.tester);
+    expect(JSON.parse(e.COMMUNITY_DATA.m.get("tester:seats:group")).length).toBe(1);
+    // no raw IP in KV
+    expect([...e.COMMUNITY_DATA.m.keys()].some((k: string) => k.includes("198.51.100.7"))).toBe(false);
+    // a full key still hands an existing seat back to its IP
+    const f = env({ TESTER_KEYS: JSON.stringify([{ id: "group", label: "G", hash: sha(KEY), exp: "2027-01-02T00:00:00Z", seats: 1 }]) });
+    await redeem(f, KEY, "Jo", "198.51.100.8");
+    expect((await redeem(f, KEY, "Jo", "198.51.100.9")).status).toBe(409);
+    expect((await redeem(f, KEY, "Jo", "198.51.100.8")).status).toBe(200);
+  });
+  test("seats left: per-key count, read-only, bad keys refused", async () => {
+    const e = env({ TESTER_KEYS: JSON.stringify([{ id: "x", label: "X", hash: sha(KEY), exp: "2027-01-02T00:00:00Z", seats: 20 }]) });
+    expect(await body(await left(e))).toEqual({ left: 20, seats: 20 });
+    await redeem(e); await redeem(e);
+    const before = e.COMMUNITY_DATA.m.size;
+    expect(await body(await left(e))).toEqual({ left: 18, seats: 20 });
+    expect(e.COMMUNITY_DATA.m.size).toBe(before);
+    expect((await left(e, "OMT-NOPE")).status).toBe(403);
+    expect(publicLimitName("/api/testers/left")).toBe("testers");
   });
   test("wrong, ended and switched-off keys are refused", async () => {
     const e = env();
