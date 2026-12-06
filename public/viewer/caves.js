@@ -1,8 +1,8 @@
 // MonkeCaves — our own raycaster (prototype). One 320×200 frame per tick into an
 // ImageData, walls by DDA, textured floor/ceiling rows, billboard sprites
 // against a per-column depth buffer. Textures and enemies are drawn here as
-// pixel maps; the player's face is their Saga Monke PFP (monkeModel.js).
-import { imageFor, loadImage, readGrid } from "/viewer/monkeModel.js";
+// pixel maps; the player's face is their Saga Monke PFP (monkeImage.js).
+import { imageFor, loadImage, readGrid } from "/viewer/monkeImage.js";
 import { weaponFor, heldSprite, shotMask, shotColour, gunFx, shotStyle } from "/viewer/caves-weapons.js";
 import { LEVELS } from "/viewer/caves-levels.js";
 import {

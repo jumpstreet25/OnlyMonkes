@@ -10,6 +10,10 @@
 //
 //   node scripts/web/build-games.mjs [outDir=dist-web]
 //
+// three.js gets its own file (2026-12-06): three-<hash>.js holds only the three exports the games use
+// and changes only when that list does, so a MonkeKart update downloads ~165 KB instead of all
+// ~725 KB again. The game imports it by its hashed URL and the page preloads it (no waterfall).
+//
 // three.js is fetched once from the npm registry at the pinned version and checked against its
 // published sha512 (the app's two lockfiles don't carry three; adding it there would touch the
 // native app's dependency tree for a web-only need).
@@ -55,21 +59,40 @@ const viewerPaths = {
 const three = await threeModule();
 const outdir = path.join(OUT, "viewer/build");
 fs.rmSync(outdir, { recursive: true, force: true });
+const common = { absWorkingDir: ROOT, bundle: true, format: "esm", minify: true, target: "es2020", legalComments: "eof", logLevel: "warning" };
+
+// 1. Which three exports the games use: every file that imports "three" must use `import * as THREE`.
+const scan = await build({ ...common, entryPoints: GAMES, write: false, outdir, external: ["three"], plugins: [viewerPaths], metafile: true });
+const names = new Set();
+for (const [file, meta] of Object.entries(scan.metafile.inputs)) {
+  if (!meta.imports.some((i) => i.path === "three")) continue;
+  const src = fs.readFileSync(path.join(ROOT, file), "utf8");
+  const forms = src.match(/import\s+[^;]*?\s+from\s+["']three["']/g) || [];
+  if (forms.some((f) => !/^import\s+\*\s+as\s+THREE\s+from/.test(f)) || /THREE\s*\[/.test(src) || /[=(,]\s*THREE\s*[,;)]/.test(src))
+    throw new Error(`${file}: use only \`import * as THREE from "three"\` and THREE.Name (build-games splits three by name)`);
+  for (const m of src.matchAll(/\bTHREE\.([A-Za-z_$][\w$]*)/g)) names.add(m[1]);
+}
+
+// 2. three, cut down to those names, as its own content-hashed file.
+let threeUrl = null;
+if (names.size) {
+  const entry = path.join(path.dirname(three), "om-three-entry.js");
+  fs.writeFileSync(entry, `export { ${[...names].sort().join(", ")} } from "./three.module.js";\n`);
+  const t = await build({ ...common, entryPoints: { three: entry }, entryNames: "[name]-[hash]", outdir, metafile: true });
+  const out = Object.keys(t.metafile.outputs).find((f) => f.endsWith(".js"));
+  threeUrl = "/" + path.relative(OUT, path.join(ROOT, out)).split(path.sep).join("/");
+  console.log(`build-games: three (${names.size} exports) → ${threeUrl} (${(fs.statSync(path.join(ROOT, out)).size / 1024).toFixed(0)} KB)`);
+}
+
+// 3. The games, importing three by that URL.
 const r = await build({
-  absWorkingDir: ROOT,
+  ...common,
   entryPoints: GAMES,
-  bundle: true,
-  format: "esm",
   splitting: false,
-  minify: true,
-  target: "es2020",
   entryNames: "[name]-[hash]",
   outdir,
-  alias: { three },
-  plugins: [viewerPaths],
-  legalComments: "eof",
+  plugins: [viewerPaths, { name: "three-url", setup(b) { b.onResolve({ filter: /^three$/ }, () => ({ path: threeUrl, external: true })); } }],
   metafile: true,
-  logLevel: "warning",
 });
 
 const built = {};
@@ -84,7 +107,9 @@ for (const [name, src] of Object.entries(GAMES)) {
   let s = fs.readFileSync(html, "utf8");
   const tag = `<script type="module" src="/viewer/${path.basename(src)}"></script>`;
   if (s.split(tag).length !== 2) throw new Error(`${name}.html: expected one ${tag}`);
-  s = s.replace(/<script type="importmap">[\s\S]*?<\/script>\s*/, "").replace(tag, `<script type="module" src="${url}"></script>`);
+  const usesThree = fs.readFileSync(path.join(OUT, url), "utf8").includes(threeUrl ?? "\0");
+  const preload = usesThree ? `<link rel="modulepreload" href="${threeUrl}" />\n` : "";
+  s = s.replace(/<script type="importmap">[\s\S]*?<\/script>\s*/, "").replace(tag, `${preload}<script type="module" src="${url}"></script>`);
   if (s.includes("importmap") || s.includes("cdn.jsdelivr.net/npm/three")) throw new Error(`${name}.html: import map still there`);
   fs.writeFileSync(html, s);
   const kb = (fs.statSync(path.join(OUT, url)).size / 1024).toFixed(0);

@@ -6,22 +6,14 @@
  * smooth "inflated" monke is kept behind ?style=smooth.
  */
 import * as THREE from "three";
-import { solidFromPx, blockFaces, DIRS, FRONT, BLOCK_SHAPE, BLOCK_LIMITS, neckPivot, clampTilt, toWorld } from "/viewer/blockShape.js";
+// Image helpers live in monkeImage.js (no three.js), so MonkeCaves can use them without loading three (2026-12-06).
+export { imageFor, loadImage, readGrid } from "/viewer/monkeImage.js";
+import { blockFaces, DIRS, FRONT, BLOCK_SHAPE, BLOCK_LIMITS, neckPivot, clampTilt, toWorld } from "/viewer/blockShape.js";
 
 const STYLE = typeof location !== "undefined" && new URLSearchParams(location.search).get("style") === "smooth" ? "smooth" : "block";
 
 const DEG = Math.PI / 180;
 const clamp01 = (x) => Math.max(0, Math.min(1, Number(x) || 0));
-
-// ── Monke number → Arweave image (same table as src/lib/monkeMeme/monkeNumbers.ts) ──
-const BASE_A = "https://arweave.net/8bJFg1KcX8M_ahz3wJplqdG4-8we_Ts1pTSi5wephHE";
-const BASE_B = "https://arweave.net/2x92sGwXGIDCumAN1vawXd6CitHeqyjuZ1fUWOVmfsY";
-const GIFS = new Set([8986, 8987, 8988]);
-const BURNED = new Set([411, 2976, 3109, 3140, 3850, 3970, 4747, 4979, 5203, 5363, 5462, 5952, 6692, 6797, 7894]);
-export function imageFor(n) {
-  if (!Number.isInteger(n) || n < 1 || n > 10014 || BURNED.has(n)) return null;
-  return `${n >= 8989 ? BASE_B : BASE_A}/${n}.${GIFS.has(n) ? "gif" : "png"}`;
-}
 
 // ── Pixel art → smooth 3D ──
 // Standard monkes share one template: eyes at (7,9) and (10,9), mouth on
@@ -29,35 +21,6 @@ export function imageFor(n) {
 const EYES = [[7, 9], [10, 9]];
 const MOUTH_ROW = 11, MOUTH_X = [7, 8, 9, 10];
 const NECK_ROW = 12;
-export function loadImage(url) {
-  return new Promise((resolve, reject) => {
-    const img = new Image();
-    img.crossOrigin = "anonymous";
-    img.onload = () => resolve(img);
-    img.onerror = () => reject(new Error("image"));
-    img.src = url;
-  });
-}
-
-export function readGrid(img) {
-  const c = document.createElement("canvas");
-  c.width = img.naturalWidth; c.height = img.naturalHeight;
-  const ctx = c.getContext("2d", { willReadFrequently: true });
-  ctx.drawImage(img, 0, 0);
-  const cell = c.width / 16;
-  const px = [];
-  for (let y = 0; y < 16; y++) {
-    const row = [];
-    for (let x = 0; x < 16; x++) {
-      const d = ctx.getImageData(Math.floor((x + 0.5) * cell), Math.floor((y + 0.5) * cell), 1, 1).data;
-      row.push([d[0], d[1], d[2], d[3]]);
-    }
-    px.push(row);
-  }
-  const solid = solidFromPx(px);
-  return { px, solid };
-}
-
 const same = (a, b) => a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 const css = (p) => `rgb(${p[0]},${p[1]},${p[2]})`;
 
