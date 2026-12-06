@@ -11,6 +11,19 @@ interface Env {
   LEDGER: { fetch: (req: Request) => Promise<Response> };
   LIVEKIT_TOKEN: { fetch: (req: Request) => Promise<Response> };
   CONFIG: { get: (key: string) => Promise<{ body: ReadableStream; httpEtag: string } | null> };
+  /** Tester key behind onlymonkes.app/play (secret; unset = the page asks for a key). */
+  PLAY_KEY?: string;
+}
+
+/**
+ * onlymonkes.app/play (2026-12-06): short tester invite link for posts. Sends the visitor to the
+ * invite screen with the current key in the # part (never in a server log). The key lives in the
+ * PLAY_KEY secret so it can be swapped or switched off without a deploy.
+ */
+export function playRedirect(origin: string, key: string | undefined): Response {
+  const k = (key ?? "").trim().toUpperCase();
+  const to = /^[A-Z0-9-]{4,40}$/.test(k) ? `${origin}/viewer/tester#k=${k}` : `${origin}/viewer/tester`;
+  return new Response(null, { status: 302, headers: { Location: to, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
 }
 
 // /svc/* — services the web app would otherwise call on other hosts, answered
@@ -183,6 +196,7 @@ export default {
     const url = new URL(request.url), path = url.pathname;
     // Banana Rockets was replaced by Monke RC (2026-11-11); links already shared still work.
     if (/^\/viewer\/rockets?(\.html)?\/?$/.test(path)) return withHsts(Response.redirect(`${url.origin}/viewer/racer${url.search}`, 301));
+    if (path === "/play" || path === "/play/") return withHsts(playRedirect(url.origin, env.PLAY_KEY));
     if (path === "/svc/csp-report") return cspReport(request);
     if (path === "/xmtp/worker/xmtp_sdk.wasm") return xmtpClientWasm(request, env);
     if (path.startsWith("/svc/")) {
