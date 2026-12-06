@@ -16,7 +16,7 @@
  * tenths } and opens X with the clear's card link (src/lib/shareToX.ts shareCavesClear).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, Share, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
@@ -75,6 +75,11 @@ export default function MonkeCavesRoute() {
     if (d.event === "share") {
       // Our own monke number, never the page's.
       if (monkeN.current) shareCavesClear(monkeN.current, Number(d.cave), String(d.grade), Number(d.tenths));
+      return;
+    }
+    if (d.event === "shareText" && typeof d.text === "string") {
+      // Daily Cave result (2026-12-05): plain text, like a Wordle grid.
+      void Share.share({ message: d.text.slice(0, 400) }).catch(() => {});
       return;
     }
     if (d.event === "progress") {

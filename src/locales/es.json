@@ -1390,5 +1390,19 @@
       "note": "Elige T1 / T2 como % desde tu entrada media. El bot vende 15% en T1 y 33% en T2, y sigue el resto. Revisa los niveles y responde en el DM del bot.",
       "show": "Ver objetivos actuales"
     }
+  },
+  "gameHub": {
+    "title": "JUEGOS DE HOY",
+    "track": "Pista de MonkeKart de hoy",
+    "cup": "Copa semanal",
+    "daily": "Cueva diaria #{{n}}",
+    "caves": "MonkeCaves",
+    "you": "Vas #{{rank}} · {{time}}",
+    "youCup": "Vas #{{rank}} · {{done}}/{{all}} pistas",
+    "cupJoin": "Corre las seis pistas esta semana",
+    "leader": "#1 {{name}} · {{time}} · supéralo",
+    "noTimes": "Sin tiempos aún · sé el primero",
+    "cavesDone": "{{done}}/{{all}} cuevas superadas",
+    "allCaves": "Todas las cuevas superadas"
   }
 }
