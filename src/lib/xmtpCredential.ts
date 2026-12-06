@@ -8,6 +8,7 @@
  */
 
 import * as SecureStore from "expo-secure-store";
+import { AppState } from "react-native";
 import { useAppStore } from "@/store/appStore";
 import { captureError, addBreadcrumb } from "@/lib/sentry";
 import { shouldReport, reportKey } from "@/lib/reportLimit";
@@ -32,6 +33,16 @@ type Block = { wallet: string; reason: string; until: number; failures: number }
 let _block: Block | null = null;
 const BACKOFF_MS = [15_000, 30_000, 60_000, 120_000, 300_000];
 const USER_ANSWER = /cancel|declin|reject|denied|not approved|wallet app is on|connect your wallet|needs a wallet signature|not a holder|no saga monke/i;
+/** The wallet can only open over a visible app. In the background each retry used to fetch a sign-in
+ *  challenge and fail ("Could not find a current activity…", every 15 s–5 min; ~370 unused challenges
+ *  on 2026-12-05). Now: no retry until the app is in front again. */
+const NEEDS_FOREGROUND = /app is in the background|current activity/i;
+export const BACKGROUND_REASON = "Open OnlyMonkes to finish signing in (app is in the background)";
+
+/** True when this failure clears by itself once the app is open again. */
+export function isForegroundFailure(message: string): boolean {
+  return NEEDS_FOREGROUND.test(message);
+}
 
 /** True when this failure needs the user, not a retry. */
 export function isUserAnswerFailure(message: string): boolean {
@@ -41,9 +52,16 @@ export function isUserAnswerFailure(message: string): boolean {
 /** Next block after a failure (pure, for tests). */
 export function nextBlock(prev: Block | null, wallet: string, reason: string, now: number): Block {
   const failures = prev && prev.wallet === wallet ? prev.failures + 1 : 1;
-  const until = isUserAnswerFailure(reason) ? Number.POSITIVE_INFINITY : now + BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1];
+  const until = isUserAnswerFailure(reason) || isForegroundFailure(reason) ? Number.POSITIVE_INFINITY : now + BACKOFF_MS[Math.min(failures, BACKOFF_MS.length) - 1];
   return { wallet, reason, until, failures };
 }
+
+// Back in front: a block that only waited for the app to be open lifts, so the next ask may sign in.
+try {
+  AppState.addEventListener("change", (state) => {
+    if (state === "active" && _block && isForegroundFailure(_block.reason)) _block = null;
+  });
+} catch { /* no AppState (tests / headless): the block still lifts on Retry */ }
 
 /** The user tapped Retry / signed in again: the next ask may open the wallet. */
 export function allowXmtpCredentialPrompt(): void {
@@ -114,12 +132,12 @@ export async function getXmtpCredential(): Promise<{ value: string; expiresAtSec
     const reason = String((e as Error)?.message ?? e).replace(/[1-9A-HJ-NP-Za-km-z]{32,44}|eyJ[\w.-]+/g, "<redacted>").slice(0, 200);
     const first = !_block || _block.wallet !== wallet;
     _block = nextBlock(_block, wallet, _lastFailure, Date.now());
-    console.warn("[XMTP] credential failed:", reason, isUserAnswerFailure(reason) ? "(waiting for Retry)" : `(next try in ${Math.round((_block.until - Date.now()) / 1000)}s)`);
+    console.warn("[XMTP] credential failed:", reason, isForegroundFailure(reason) ? "(waiting for the app to be open)" : isUserAnswerFailure(reason) ? "(waiting for Retry)" : `(next try in ${Math.round((_block.until - Date.now()) / 1000)}s)`);
     // One report per failure streak, at most once an hour per reason, across restarts. A user's own
     // answer (cancelled, declined, not a holder…) is only a breadcrumb: it isn't a bug, and it was
     // filling Sentry (ONLYMONKES-1G, 2026-11-26). Real failures still report.
     if (first) {
-      const userAnswer = isUserAnswerFailure(reason);
+      const userAnswer = isUserAnswerFailure(reason) || isForegroundFailure(reason);
       try { addBreadcrumb("xmtp", `credential failed: ${reason}`); } catch { /* reporting only */ }
       if (!userAnswer) void shouldReport(reportKey("xmtpCredential", reason), 3600_000).then((ok) => {
         if (ok) captureError(new Error(`xmtp credential: ${reason}`), { where: "xmtpCredential" });
@@ -144,6 +162,8 @@ async function credentialInner(canPrompt = true): Promise<{ value: string; expir
     // is a cycle, and at app start it left xmtp.ts with undefined codec classes (3.1 splash crash).
     const { holderSession } = await import("@/lib/livekitProof");
     if (!canPrompt) throw new Error("waiting");
+    // No challenge fetch and no wallet attempt while the app isn't in front (it can't open there).
+    if (AppState.currentState === "background") throw new Error(BACKGROUND_REASON);
     s = await holderSession();
     await save(s);
   }
