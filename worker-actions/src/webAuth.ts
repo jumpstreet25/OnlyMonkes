@@ -16,6 +16,7 @@
  */
 
 import { base58ToBytes, verifyEd25519 } from "./cryptoVerify";
+import { checkNonce, mintNonce, useNonceOnce } from "./challengeNonce";
 
 type KV = {
   get(key: string): Promise<string | null>;
@@ -170,22 +171,37 @@ export async function handleWebAuth(path: string, request: Request, env: WebAuth
     const address = typeof body?.address === "string" ? body.address : "";
     const pub = address.length >= 32 && address.length <= 44 ? base58ToBytes(address) : null;
     if (!pub || pub.length !== 32) return reply({ error: "invalid address" }, 400, origin);
-    const nonce = hex(crypto.getRandomValues(new Uint8Array(16)));
-    const issued = new Date();
-    const message = signInMessage(origin, address, nonce, issued, new Date(issued.getTime() + NONCE_TTL_S * 1000));
-    await env.DEVICE_INTEGRITY.put(NONCE_PREFIX + nonce, JSON.stringify({ address, message }), { expirationTtl: NONCE_TTL_S });
+    // Stateless (challengeNonce.ts): nothing is stored until the nonce is used. The wallet rides in
+    // the nonce so login can rebuild the exact message from { nonce, signature } alone.
+    const minted = await mintNonce(env.XMTP_JWT_PRIVATE_KEY, "siws", NONCE_TTL_S, address);
+    const nonce = minted.nonce + address;
+    const message = signInMessage(origin, address, nonce, new Date((minted.exp - NONCE_TTL_S) * 1000), new Date(minted.exp * 1000));
     return reply({ nonce, message }, 200, origin);
   }
 
   if (path === "/api/auth/login") {
     const body = await readJson(request);
-    const nonce = typeof body?.nonce === "string" && /^[0-9a-f]{32}$/.test(body.nonce) ? body.nonce : "";
+    const raw = typeof body?.nonce === "string" ? body.nonce : "";
     const signature = typeof body?.signature === "string" ? fromB64(body.signature) : null;
+    const stateless = /^[0-9a-f]{56}[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(raw);
+    const nonce = stateless || /^[0-9a-f]{32}$/.test(raw) ? raw : "";
     if (!nonce || !signature || signature.length !== 64) return reply({ error: "invalid request" }, 400, origin);
-    const stored = await env.DEVICE_INTEGRITY.get(NONCE_PREFIX + nonce);
-    if (!stored) return reply({ error: "challenge expired or already used" }, 401, origin);
-    await env.DEVICE_INTEGRITY.delete(NONCE_PREFIX + nonce);
-    const { address, message } = JSON.parse(stored) as { address: string; message: string };
+    let address: string, message: string;
+    if (stateless) {
+      address = nonce.slice(56);
+      const exp = await checkNonce(env.XMTP_JWT_PRIVATE_KEY, "siws", nonce.slice(0, 56), address);
+      if (exp == null) return reply({ error: "challenge expired or already used" }, 401, origin);
+      message = signInMessage(origin, address, nonce, new Date((exp - NONCE_TTL_S) * 1000), new Date(exp * 1000));
+      if (!(await useNonceOnce(env.DEVICE_INTEGRITY, NONCE_PREFIX + "used:", nonce, exp))) {
+        return reply({ error: "challenge expired or already used" }, 401, origin);
+      }
+    } else {
+      // Challenges stored by the code before 2026-12-06 (only for the few minutes after the deploy).
+      const stored = await env.DEVICE_INTEGRITY.get(NONCE_PREFIX + nonce);
+      if (!stored) return reply({ error: "challenge expired or already used" }, 401, origin);
+      await env.DEVICE_INTEGRITY.delete(NONCE_PREFIX + nonce);
+      ({ address, message } = JSON.parse(stored) as { address: string; message: string });
+    }
     const pub = base58ToBytes(address);
     if (!pub || !(await verifyEd25519(pub, new TextEncoder().encode(message), signature))) {
       return reply({ error: "signature does not match this wallet" }, 401, origin);

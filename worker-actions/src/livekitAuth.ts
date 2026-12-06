@@ -30,7 +30,7 @@
 import type { Env } from "./index";
 import { base58ToBytes, base64ToBytes, sha256Hex, verifyEcdsaP256 } from "./cryptoVerify";
 import { holderWalletFromToken } from "./webAuth";
-import { deviceVerdict } from "./deviceIntegrity";
+import { consumeDeviceNonce, deviceVerdict } from "./deviceIntegrity";
 
 export const INTERNAL_HOST = "internal.onlymonkes";
 const ROOM = /^omv?-\d{10,14}-[A-Za-z0-9]{1,8}$/;
@@ -99,9 +99,7 @@ export async function walletFromDeviceProof(
   const sig = typeof proof?.sig === "string" ? proof.sig : "";
   if (base58ToBytes(wallet)?.length !== 32 || !devicePubKey || !nonce || !sig) return { error: "invalid proof", status: 400 };
 
-  const nonceKey = `nonce:${nonce}`;
-  if (!(await env.DEVICE_INTEGRITY.get(nonceKey))) return { error: "nonce expired", status: 401 };
-  await env.DEVICE_INTEGRITY.delete(nonceKey);
+  if (!(await consumeDeviceNonce(env, nonce))) return { error: "nonce expired", status: 401 };
 
   let keyBytes: Uint8Array, sigBytes: Uint8Array;
   try { keyBytes = base64ToBytes(devicePubKey); sigBytes = base64ToBytes(sig); } catch { return { error: "invalid proof", status: 400 }; }
