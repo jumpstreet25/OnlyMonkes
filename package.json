@@ -70,7 +70,7 @@
     "bs58": "^5.0.0",
     "buffer": "^6.0.3",
     "date-fns": "^3.6.0",
-    "expo": "^54",
+    "expo": "^58",
     "expo-asset": "~12.0.13",
     "expo-audio": "~1.1.1",
     "expo-build-properties": "~1.0.10",
