@@ -1,0 +1,34 @@
+# master is the OTA-only line for the 3.0 app (runtime 3.4): its native code is fixed in the
+# store binary, so Expo / React Native / native-module upgrades can't ship from here. Those live
+# on native-3.1. Security updates still open PRs; these rules only stop the native-breaking ones.
+# open-pull-requests-limit 0 = no routine version-update PRs, security updates are unaffected.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: "/"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    ignore:
+      - dependency-name: "expo"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "expo-*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@expo/*"
+        update-types: ["version-update:semver-major"]
+      # React Native ships breaking releases as 0.x minors.
+      - dependency-name: "react-native"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "react-native-*"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@react-native/*"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@xmtp/react-native-sdk"
+        update-types: ["version-update:semver-major"]
+  - package-ecosystem: npm
+    directory: "/worker-actions"
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
