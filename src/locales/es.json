@@ -1497,7 +1497,8 @@
       "b3": "5% de comisión sobre ganancias, nada sobre pérdidas.",
       "b4": "Pausa o retira cuando quieras con un DM.",
       "ack1": "Entiendo que puedo perder parte o todo lo que ponga en la hot wallet.",
-      "ack2": "Soy responsable de fondearla, configurarla y vigilarla."
+      "ack2": "Soy responsable de fondearla, configurarla y vigilarla.",
+      "record": "Mira primero el historial real del bot"
     },
     "wallet": {
       "title": "Creando tu hot wallet…",
@@ -1539,7 +1540,7 @@
       "recTitle": "Recomendado por MonkeBrain",
       "recBadge": "MEJOR INICIO",
       "r1": "Solo compra setups que superan el puntaje mínimo de MonkeBrain.",
-      "r2": "Stop-loss y objetivos de ganancia en cada operación.",
+      "r2": "Stop-loss 5–15% bajo la entrada en cada operación.",
       "r3": "Como máximo {{n}} operaciones abiertas a la vez.",
       "r4": "Hot wallet con tope de {{max}} SOL. Lo que pase de ahí vuelve a tu wallet principal.",
       "r5": "Deja de comprar ese día tras {{cap}} SOL en pérdidas.",
@@ -1547,7 +1548,9 @@
       "customTitle": "Personalizado",
       "customSub": "Mismas reglas, tu propio tope de wallet.",
       "maxLabel": "Saldo máximo de la hot wallet",
-      "maxHelp": "Lo que pase de este tope vuelve a tu wallet principal. Ponlo por encima de lo que deposites o el depósito se devolverá."
+      "maxHelp": "Lo que pase de este tope vuelve a tu wallet principal. Ponlo por encima de lo que deposites o el depósito se devolverá.",
+      "r2b": "Vende 15% en T1 y 33% en T2, luego sigue el precio con un stop 14% bajo el máximo.",
+      "r7": "3 stops en 2 horas pausan las compras 30 min."
     },
     "review": {
       "title": "Revisa y activa",

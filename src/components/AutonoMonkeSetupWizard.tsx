@@ -35,6 +35,7 @@ import { sendDmMessage } from '@/lib/xmtp';
 import { isInactiveMlsError, markBotDmBroken, postBotCommand, applyBotCommandResult } from '@/lib/botCommand';
 import { fundHotWallet, getSolBalance } from '@/lib/solana';
 import { recommendedMaxSol, setupPayload, MAX_OPEN_TRADES, DAILY_LOSS_CAP_SOL, PER_TRADE_PRESETS } from '@/lib/automonkeSetup';
+import { useTradingPrefs } from '@/lib/trading/prefs';
 
 const BOT_INBOX_ID = BOT_INBOX_IDS[0];
 const STORAGE_KEY = 'automonke_enrolled';
@@ -207,6 +208,19 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
     onClose();
   }, [onClose]);
 
+  // Item 3 of the 2026-12-08 deep dive: let people see real results before they fund anything.
+  const openRecord = useCallback(() => {
+    onClose();
+    setTimeout(() => {
+      void (async () => {
+        const prefs = useTradingPrefs.getState();
+        await prefs.hydrate();
+        useTradingPrefs.getState().set({ tab: 'record' });
+        router.push('/trading' as any);
+      })();
+    }, 350);
+  }, [onClose]);
+
   const openDm = useCallback(() => {
     onClose();
     // Let the modal's own dismissal finish before navigating (Android Dialog teardown race, 2026-07-20).
@@ -239,6 +253,9 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
               <Bullet icon="🧠" text={t('autonoWalk.warn.b2')} />
               <Bullet icon="💸" text={t('autonoWalk.warn.b3')} />
               <Bullet icon="⏸" text={t('autonoWalk.warn.b4')} />
+              <Pressable onPress={openRecord} style={({ pressed }) => [s.recordLink, pressed && { opacity: 0.7 }]} accessibilityRole="link">
+                <Text style={s.recordLinkText}>📊 {t('autonoWalk.warn.record')}</Text>
+              </Pressable>
               <Check checked={riskAck} onToggle={() => setRiskAck(v => !v)} label={t('autonoWalk.warn.ack1')} />
               <Check checked={respAck} onToggle={() => setRespAck(v => !v)} label={t('autonoWalk.warn.ack2')} />
             </>
@@ -337,9 +354,11 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
                 </View>
                 <Bullet icon="🎯" text={t('autonoWalk.brain.r1')} />
                 <Bullet icon="🛑" text={t('autonoWalk.brain.r2')} />
+                <Bullet icon="💰" text={t('autonoWalk.brain.r2b')} />
                 <Bullet icon="3️⃣" text={t('autonoWalk.brain.r3', { n: MAX_OPEN_TRADES })} />
                 <Bullet icon="🏦" text={t('autonoWalk.brain.r4', { max: recommendedMaxSol(perTrade) })} />
                 <Bullet icon="🧯" text={t('autonoWalk.brain.r5', { cap: DAILY_LOSS_CAP_SOL })} />
+                <Bullet icon="⏸" text={t('autonoWalk.brain.r7')} />
                 <Bullet icon="🚫" text={t('autonoWalk.brain.r6')} />
               </Pressable>
               <Pressable onPress={() => setMode('custom')} style={[s.option, mode === 'custom' && s.optionOn]}>
@@ -534,6 +553,8 @@ function BalanceLine({ sol }: { sol: number | null }) {
 // ── Styles ──────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
+  recordLink: { alignSelf: 'flex-start', paddingVertical: 8 },
+  recordLinkText: { fontFamily: FONTS.bodyMed, fontSize: 13, color: MONKE_BLUE, textDecorationLine: 'underline' },
   card: { paddingTop: 16, paddingBottom: 14, gap: 10 },
 
   progressWrap: { paddingHorizontal: 22, gap: 6 },
