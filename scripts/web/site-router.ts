@@ -105,6 +105,7 @@ function isSitePath(path: string): boolean {
     path === "/welcome" || path === "/get" || path === "/live" || path === "/bot" || path === "/health" || path === "/actions.json" || path === "/claim" || path === "/escrow" ||
     path === "/robots.txt" || path === "/sitemap.xml" ||
     path === "/referrals" || path === "/referrals/" || /^\/r\/[^/]+(\/card\.png)?\/?$/.test(path) ||
+    /^\/daily(\/\d{4}-\d{2}-\d{2})?\/?$/.test(path) ||
     /^\/(legal|terms|privacy|copyright)(\/|\.html)?$/.test(path) ||
     /^\/(open|monke|api|frames|download|site|\.well-known)\//.test(path) ||
     /^\/helius-(webhook|events)$/.test(path)
