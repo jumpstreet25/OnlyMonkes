@@ -1,7 +1,7 @@
 jest.mock("../src/index", () => ({}));
 jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn() }));
 jest.mock("../src/webAuth", () => ({ issueTradingToken: jest.fn(), tradingClaimsFromToken: jest.fn() }));
-import { parseFeed } from "../src/trading";
+import { agentSignals, parseFeed } from "../src/trading";
 
 const MINT = "So11111111111111111111111111111111111111112";
 const sig = { kind: "brain", symbol: "MONKE", mint: MINT, ts: 1_800_000_000_000, book: "meme", score: 72, band: "high_quality", entry: 1, t1: 1.1, t2: 1.3, stop: 0.9, status: "live", last: 1.02, peakPct: 2 };
@@ -85,3 +85,25 @@ describe("screen v2 fields (2026-12-03)", () => {
   });
 });
 
+
+describe("agent signals (Grok, read-only)", () => {
+  const now = 1_800_000_000_000;
+  const raw = JSON.stringify({ signals: [
+    { ...sig, ts: now - 3_600_000, resultPct: 12.345, spark: [1, 2] },
+    { ...sig, symbol: "OLD", ts: now - 49 * 3_600_000 },
+    { ...sig, symbol: "NEW", ts: now - 60_000, status: "t1" },
+  ] });
+
+  test("last 48h only, newest first, no price levels", () => {
+    const out = agentSignals(raw, now);
+    expect(out.map((s) => s.symbol)).toEqual(["NEW", "MONKE"]);
+    expect(Object.keys(out[1]).sort()).toEqual(["at", "book", "kind", "mint", "peakPct", "resultPct", "score", "status", "symbol"]);
+    expect(out[1].resultPct).toBe(12.3);
+  });
+
+  test("bad or empty KV value gives an empty list", () => {
+    expect(agentSignals(null, now)).toEqual([]);
+    expect(agentSignals("not json", now)).toEqual([]);
+    expect(agentSignals("{}", now)).toEqual([]);
+  });
+});
