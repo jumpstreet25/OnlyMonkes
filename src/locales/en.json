@@ -1450,7 +1450,7 @@
       "body": "AutonoMonke trades Solana tokens for you, around the clock, from a separate hot wallet.",
       "b1": "A hot wallet just for the bot. Your main wallet is never touched.",
       "b2": "MonkeBrain picks the entries. Every trade gets a stop and profit targets.",
-      "b3": "5% fee on profits, nothing on losses. Fund with SKR and it's 2.5%.",
+      "b3": "5% fee on profits, nothing on losses.",
       "b4": "Pause or withdraw any time with one DM.",
       "ack1": "I understand I can lose some or all of what I put in the hot wallet.",
       "ack2": "I'm responsible for funding, settings and keeping an eye on it."
@@ -1465,7 +1465,6 @@
     "fund": {
       "title": "Fund your hot wallet",
       "hint": "Copy the address and send to it from any wallet. The bot trades only what's in here.",
-      "skrSave": "SKR · half fees",
       "addrLabel": "YOUR HOT WALLET",
       "copy": "Copy",
       "copied": "Hot wallet address copied",
@@ -1475,7 +1474,6 @@
       "balance": "{{amount}} {{base}} in the wallet",
       "arrived": "+{{amount}} SOL arrived 🍌",
       "recSol": "Start with 0.5–1 SOL. Keep a little SOL in it for fees.",
-      "recSkr": "Send SKR to trade with, plus about 0.05 SOL for fees.",
       "sendFrom": "Send now:",
       "sent": "Sent {{amount}} SOL. It shows up in a few seconds.",
       "sendFailed": "The transfer didn't go through.",
@@ -1510,8 +1508,6 @@
     "review": {
       "title": "Check and activate",
       "hot": "Hot wallet",
-      "base": "Trades in",
-      "skrFee": "2.5% profit fee",
       "perTrade": "Per trade",
       "mode": "Settings",
       "max": "Wallet cap",
