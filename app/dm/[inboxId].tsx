@@ -13,7 +13,7 @@ const Loading = () => (
 );
 
 export default function DmRoute() {
-  const { inboxId } = useLocalSearchParams<{ inboxId: string }>();
+  const { inboxId, autonomonke } = useLocalSearchParams<{ inboxId: string; autonomonke?: string }>();
   const router = useRouter();
   const { wallet, verified } = useAppStore();
   useEffect(() => {
@@ -22,7 +22,7 @@ export default function DmRoute() {
   if (!wallet || !verified || !inboxId) return null;
   return (
     <Suspense fallback={<Loading />}>
-      <DmScreen peerInboxId={inboxId} />
+      <DmScreen peerInboxId={inboxId} autonomonkeHint={autonomonke === '1'} />
     </Suspense>
   );
 }

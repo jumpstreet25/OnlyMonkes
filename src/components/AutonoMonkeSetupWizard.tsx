@@ -1,262 +1,464 @@
 /**
- * AutonoMonkeSetupWizard — replaces the old single-screen disclaimer + DM
- * back-and-forth enrollment flow. Collects every parameter the bot needs
- * (per-trade SOL, max wallet SOL, min confidence) in a 4-step UI, then fires
- * a single `/autonomonke setup <json>` DM. Bot enrolls atomically.
+ * AutonoMonke walkthrough (2026-12-08). Opened from the AutonoMonke switch in the bot DM
+ * (every "AutonoMonke" button in MonkeTrades lands there) and from copy-trade.
  *
- * Defense-in-depth: each slider clamps to its own bounds, AND the bot
- * re-clamps on receive (so a malformed payload from a future client can't
- * push out-of-range values).
+ *   1 warn    risk warning, two boxes to tick → Continue
+ *   ·  wallet  `/autonomonke wallet {mainWallet}` — the bot makes the hot wallet now and
+ *              sends it back in AUTOMONKE_STATUS.hotWallet (trading stays off, setupPending)
+ *   2 fund    copy the hot wallet (must confirm), live balance, or send SOL from the
+ *              user's own wallet (wallet app signs)
+ *   3 size    SOL per trade
+ *   4 brain   MonkeBrain recommended settings, or custom max hot-wallet balance
+ *   5 review  → `/autonomonke setup <json>` turns trading on
+ *   · done    what happens next
+ *
+ * Closing half-way leaves setupPending on the bot; the switch then reopens at Fund.
+ * The bot re-clamps every value it receives.
  */
 
-import React, { useCallback, useState } from 'react';
-import {
-  Modal, View, Text, Pressable, StyleSheet, ScrollView,
-} from 'react-native';
+import React, { useCallback, useEffect, useState } from 'react';
+import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, Platform } from 'react-native';
+import Animated, { FadeInRight, FadeOutLeft } from 'react-native-reanimated';
 import Slider from '@react-native-community/slider';
-import { GlassModal } from '@/components/GlassModal';
-import { THEME, FONTS, BOT_INBOX_IDS } from '@/lib/constants';
-import { useAppStore } from '@/store/appStore';
+import * as Clipboard from 'expo-clipboard';
+import * as Haptics from 'expo-haptics';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { router } from 'expo-router';
+import { toast } from 'sonner-native';
+import { useTranslation } from 'react-i18next';
+import { GlassModal } from '@/components/GlassModal';
+import { THEME, FONTS, MONKE_BLUE, BOT_INBOX_IDS } from '@/lib/constants';
+import { useAppStore } from '@/store/appStore';
 import { getXmtpClient } from '@/hooks/useXmtp';
 import { sendDmMessage } from '@/lib/xmtp';
 import { isInactiveMlsError, markBotDmBroken, postBotCommand, applyBotCommandResult } from '@/lib/botCommand';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import { toast } from 'sonner-native';
-import * as Haptics from 'expo-haptics';
-import { useTranslation } from 'react-i18next';
+import { fundHotWallet, getSkrBalance, getSolBalance } from '@/lib/solana';
+import { recommendedMaxSol, setupPayload, MAX_OPEN_TRADES, DAILY_LOSS_CAP_SOL, PER_TRADE_PRESETS, type BaseCurrency } from '@/lib/automonkeSetup';
 
-// The live bot for this build's backend (staging bot first on staging), not a hardcoded production id.
 const BOT_INBOX_ID = BOT_INBOX_IDS[0];
 const STORAGE_KEY = 'automonke_enrolled';
+const WALLET_WAIT_MS = 35_000;
+const BALANCE_POLL_MS = 6_000;
+const FUND_CHIPS = [0.25, 0.5, 1];
 
-type BaseCurrency = 'SOL' | 'SKR';
-
-const DEFAULTS = {
-  baseCurrency: 'SKR' as BaseCurrency,
-  perTradeSOL: 0.1,
-  maxSOL: 2,
-  minConfidence: 55,
-};
+type Step = 'warn' | 'wallet' | 'fund' | 'size' | 'brain' | 'review' | 'done';
+const DOTS: Step[] = ['warn', 'fund', 'size', 'brain', 'review'];
 
 interface Props {
   visible: boolean;
   onClose: () => void;
+  /** Opened from inside the bot DM: the done screen skips "Open bot DM". */
+  inBotDm?: boolean;
 }
 
-type Step = 1 | 2 | 3 | 4 | 5;
+async function sendToBot(command: string): Promise<void> {
+  const client = getXmtpClient();
+  if (!client) throw new Error('Chat isn’t connected yet. Try again in a moment.');
+  const dm = await (client.conversations as any).findOrCreateDm(BOT_INBOX_ID);
+  if (!dm) throw new Error('Could not open the bot DM.');
+  await sendDmMessage(dm, command, useAppStore.getState().username);
+}
 
-export default function AutonoMonkeSetupWizard({ visible, onClose }: Props) {
+export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Props) {
   const { t } = useTranslation();
-  const username = useAppStore(s => s.username);
   const wallet = useAppStore(s => s.wallet);
+  const status = useAppStore(s => s.automonkeStatus);
+  const hotWallet = status?.hotWallet;
 
-  const [step, setStep] = useState<Step>(1);
+  const [step, setStep] = useState<Step>(() => {
+    const st = useAppStore.getState().automonkeStatus;
+    return st?.setupPending && st.hotWallet ? 'fund' : 'warn';
+  });
   const [riskAck, setRiskAck] = useState(false);
-  const [responsibilityAck, setResponsibilityAck] = useState(false);
-  const [baseCurrency, setBaseCurrency] = useState<BaseCurrency>(DEFAULTS.baseCurrency);
-  const [perTradeSOL, setPerTradeSOL] = useState(DEFAULTS.perTradeSOL);
-  const [maxSOL, setMaxSOL] = useState(DEFAULTS.maxSOL);
-  const [minConfidence, setMinConfidence] = useState(DEFAULTS.minConfidence);
+  const [respAck, setRespAck] = useState(false);
+  const [walletErr, setWalletErr] = useState<string | null>(null);
+  const [copiedAck, setCopiedAck] = useState(false);
+  const [base, setBase] = useState<BaseCurrency>('SOL');
+  const [perTrade, setPerTrade] = useState(0.1);
+  const [mode, setMode] = useState<'recommended' | 'custom'>('recommended');
+  const [customMax, setCustomMax] = useState(1);
   const [submitting, setSubmitting] = useState(false);
+  const maxSol = mode === 'recommended' ? recommendedMaxSol(perTrade) : Math.max(customMax, perTrade);
 
-  const reset = useCallback(() => {
-    setStep(1);
-    setRiskAck(false);
-    setResponsibilityAck(false);
-    setBaseCurrency(DEFAULTS.baseCurrency);
-    setPerTradeSOL(DEFAULTS.perTradeSOL);
-    setMaxSOL(DEFAULTS.maxSOL);
-    setMinConfidence(DEFAULTS.minConfidence);
-    setSubmitting(false);
-  }, []);
+  // Each open starts fresh: back at Fund when the bot says setup is half done.
+  useEffect(() => {
+    if (!visible) return;
+    const st = useAppStore.getState().automonkeStatus;
+    setStep(st?.setupPending && st.hotWallet ? 'fund' : 'warn');
+    setRiskAck(false); setRespAck(false); setCopiedAck(false); setWalletErr(null); setSubmitting(false);
+  }, [visible]);
 
-  const handleClose = useCallback(() => {
-    reset();
-    onClose();
-  }, [onClose, reset]);
-
-  const handleUseDefaults = useCallback(() => {
-    if (!riskAck || !responsibilityAck) return;
-    setBaseCurrency(DEFAULTS.baseCurrency);
-    setPerTradeSOL(DEFAULTS.perTradeSOL);
-    setMaxSOL(DEFAULTS.maxSOL);
-    setMinConfidence(DEFAULTS.minConfidence);
-    setStep(5);
-  }, [riskAck, responsibilityAck]);
-
-  const handleActivate = useCallback(async () => {
-    if (!wallet?.address) {
-      toast.error('No wallet connected.');
-      return;
+  // ── Hot wallet arrives from the bot ──
+  useEffect(() => {
+    if (step === 'wallet' && hotWallet) {
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setStep('fund');
     }
-    setSubmitting(true);
+  }, [step, hotWallet]);
+
+  useEffect(() => {
+    if (step !== 'wallet' || walletErr) return;
+    const id = setTimeout(() => setWalletErr(t('autonoWalk.wallet.slow')), WALLET_WAIT_MS);
+    return () => clearTimeout(id);
+  }, [step, walletErr, t]);
+
+  const createWallet = useCallback(async () => {
+    if (hotWallet) { setStep('fund'); return; }
+    if (!wallet?.address) { toast.error(t('autonoWalk.errors.noWallet')); return; }
+    setWalletErr(null);
+    setStep('wallet');
     try {
-      const payload = {
-        mainWallet: wallet.address,
-        maxSOL,
-        perTradeSOL,
-        minConfidence,
-        baseCurrency,
-      };
-      const command = `/autonomonke setup ${JSON.stringify(payload)}`;
-      const client = getXmtpClient();
-      let sentViaHttp = false;
+      await sendToBot(`/autonomonke wallet ${JSON.stringify({ mainWallet: wallet.address })}`);
+    } catch (e) {
+      setWalletErr((e as Error)?.message || t('autonoWalk.wallet.failed'));
+    }
+  }, [hotWallet, wallet, t]);
+
+  // ── Live hot-wallet balance while it matters ──
+  const [solBal, setSolBal] = useState<number | null>(null);
+  const [skrBal, setSkrBal] = useState<number | null>(null);
+  const pollOn = visible && !!hotWallet && (step === 'fund' || step === 'size' || step === 'review' || step === 'done');
+  useEffect(() => {
+    if (!pollOn || !hotWallet) return;
+    let alive = true;
+    const read = async () => {
+      const [sol, skr] = await Promise.all([getSolBalance(hotWallet), base === 'SKR' ? getSkrBalance(hotWallet) : Promise.resolve(null)]);
+      if (!alive) return;
+      setSolBal((prev) => {
+        if (sol !== null && prev !== null && sol > prev + 0.0005) {
+          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+          toast.success(t('autonoWalk.fund.arrived', { amount: (sol - prev).toFixed(3) }));
+        }
+        return sol;
+      });
+      setSkrBal(skr);
+    };
+    read();
+    const id = setInterval(read, BALANCE_POLL_MS);
+    return () => { alive = false; clearInterval(id); };
+  }, [pollOn, hotWallet, base, t]);
+  const funded = (base === 'SOL' ? solBal ?? 0 : skrBal ?? 0) > 0;
+  useEffect(() => { if (funded) setCopiedAck(true); }, [funded]);
+
+  const copyAddress = useCallback(async () => {
+    if (!hotWallet) return;
+    await Clipboard.setStringAsync(hotWallet);
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    toast.success(t('autonoWalk.fund.copied'));
+    setCopiedAck(true);
+  }, [hotWallet, t]);
+
+  const [funding, setFunding] = useState<number | null>(null);
+  const sendFromWallet = useCallback(async (sol: number) => {
+    if (!hotWallet || funding !== null) return;
+    setFunding(sol);
+    try {
+      await fundHotWallet(hotWallet, sol);
+      toast.success(t('autonoWalk.fund.sent', { amount: sol }));
+      setCopiedAck(true);
+    } catch (e) {
+      const msg = (e as Error)?.message ?? '';
+      if (!/cancel|declin|reject/i.test(msg)) toast.error(msg || t('autonoWalk.fund.sendFailed'));
+    } finally {
+      setFunding(null);
+    }
+  }, [hotWallet, funding, t]);
+
+  // ── Activate ──
+  const activate = useCallback(async () => {
+    if (!wallet?.address) { toast.error(t('autonoWalk.errors.noWallet')); return; }
+    setSubmitting(true);
+    const command = `/autonomonke setup ${JSON.stringify(setupPayload({ mainWallet: wallet.address, perTradeSOL: perTrade, maxSOL: maxSol, baseCurrency: base }))}`;
+    try {
       try {
-        if (!client) throw new Error('Not connected to chat');
-        const dm = await (client.conversations as any).findOrCreateDm(BOT_INBOX_ID);
-        if (!dm) throw new Error('Could not open bot DM.');
         const sentAt = Date.now();
-        await sendDmMessage(dm, command, username);
-        // 2026-09-13: dm.send() into an MLS-inactive 1:1 resolves normally
-        // (no throw), so the catch block below can silently miss a genuine
-        // failure here — enrollment would never actually reach the bot
-        // while the UI shows "Activating…" as if it had. Background
-        // correction: if no bot activity follows within the window, retry
-        // via HTTP so enrollment still lands even though the optimistic
-        // UI has already moved on.
+        await sendToBot(command);
+        // dm.send() into an MLS-inactive 1:1 can resolve without throwing (2026-09-13):
+        // if the bot shows no sign of life, retry over signed HTTP.
         setTimeout(() => {
           void (async () => {
             const { getLastBotActivityTs } = await import('@/lib/botCommand');
             if (getLastBotActivityTs() >= sentAt) return;
-            try {
-              await markBotDmBroken();
-              applyBotCommandResult(await postBotCommand(command));
-            } catch (httpErr) {
-              if (__DEV__) console.warn('[AutonoMonke] setup reply-timeout fallback failed:', (httpErr as Error).message);
+            try { await markBotDmBroken(); applyBotCommandResult(await postBotCommand(command)); } catch (e) {
+              if (__DEV__) console.warn('[AutonoMonke] setup fallback failed:', (e as Error).message);
             }
           })();
         }, 40_000);
       } catch (dmErr) {
         await markBotDmBroken();
-        if (__DEV__ && !isInactiveMlsError(dmErr)) {
-          console.warn('[AutonoMonke] setup DM failed, trying HTTP:', (dmErr as Error).message);
-        }
-        const result = await postBotCommand(command);
-        applyBotCommandResult(result);
-        sentViaHttp = true;
+        if (__DEV__ && !isInactiveMlsError(dmErr)) console.warn('[AutonoMonke] setup DM failed, trying HTTP:', (dmErr as Error).message);
+        applyBotCommandResult(await postBotCommand(command));
       }
       await AsyncStorage.setItem(STORAGE_KEY, '1');
-      // Optimistic — bot AUTOMONKE_STATUS will confirm; keep pill in sync now.
+      const st = useAppStore.getState().automonkeStatus;
       useAppStore.getState().setAutomonkeStatus({
-        enrolled: true,
-        active: true,
-        limitOrdersEnabled: useAppStore.getState().automonkeStatus?.limitOrdersEnabled ?? false,
+        enrolled: true, active: true, limitOrdersEnabled: st?.limitOrdersEnabled ?? false,
+        ...(st?.hotWallet ? { hotWallet: st.hotWallet } : {}),
       });
-
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success);
-      // 2026-07-20: closing the Modal in the same tick as the toast mounting
-      // (plus a navigation on top here) races the Android Dialog window
-      // teardown — grey-screen freeze, same bug class as
-      // BananaBetPopup.handlePlaceBet / UsernameModal.handleSave. Close
-      // first, let the Modal's own dismissal clear, then toast + navigate.
-      handleClose();
-      setTimeout(() => {
-        toast.success(sentViaHttp ? 'AutonoMonke activated (network fallback).' : 'Activating AutonoMonke…');
-        if (!sentViaHttp) router.push(`/dm/${BOT_INBOX_ID}` as any);
-      }, 350);
-    } catch (err: any) {
-      toast.error(err?.message ?? 'Setup failed');
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+      setStep('done');
+    } catch (err) {
+      toast.error((err as Error)?.message ?? t('autonoWalk.errors.setup'));
+    } finally {
       setSubmitting(false);
     }
-  }, [wallet, perTradeSOL, maxSOL, minConfidence, baseCurrency, username, handleClose]);
+  }, [wallet, perTrade, maxSol, base, t]);
+
+  const close = useCallback(() => {
+    onClose();
+  }, [onClose]);
+
+  const openDm = useCallback(() => {
+    onClose();
+    // Let the modal's own dismissal finish before navigating (Android Dialog teardown race, 2026-07-20).
+    setTimeout(() => router.push(`/dm/${BOT_INBOX_ID}` as any), 350);
+  }, [onClose]);
+
+  const dotIdx = DOTS.indexOf(step === 'wallet' ? 'fund' : step === 'done' ? 'review' : step);
+  const minToTrade = perTrade + 0.01;
 
   return (
-    <GlassModal visible={visible} onClose={handleClose} cardStyle={s.container}>
-      {/* Progress dots */}
-      <View style={s.progress}>
-        {[1, 2, 3, 4, 5].map(i => (
-          <View
-            key={i}
-            style={[s.dot, i === step && s.dotActive, i < step && s.dotComplete]}
-          />
-        ))}
-      </View>
+    <GlassModal visible={visible} onClose={close} cardStyle={s.card} persistent={step === 'wallet' || submitting}>
+      {step !== 'done' ? (
+        <View style={s.progressWrap}>
+          <View style={s.progressTrack}>
+            <View style={[s.progressFill, { width: `${((dotIdx + 1) / DOTS.length) * 100}%` }]} />
+          </View>
+          <Text style={s.progressText}>{t('autonoWalk.stepOf', { n: dotIdx + 1, total: DOTS.length })}</Text>
+        </View>
+      ) : null}
 
-      <ScrollView
-        style={s.body}
-        contentContainerStyle={s.bodyContent}
-        showsVerticalScrollIndicator={false}
-      >
-        {step === 1 && <Step1Disclaimer
-          riskAck={riskAck} setRiskAck={setRiskAck}
-          responsibilityAck={responsibilityAck} setResponsibilityAck={setResponsibilityAck}
-        />}
-        {step === 2 && <Step2Base value={baseCurrency} onChange={setBaseCurrency} />}
-        {step === 3 && <Step3PerTrade value={perTradeSOL} onChange={setPerTradeSOL} baseCurrency={baseCurrency} />}
-        {step === 4 && <Step4Risk
-          maxSOL={maxSOL} setMaxSOL={setMaxSOL}
-          minConfidence={minConfidence} setMinConfidence={setMinConfidence}
-          perTradeSOL={perTradeSOL}
-          baseCurrency={baseCurrency}
-        />}
-        {step === 5 && <Step5Review
-          baseCurrency={baseCurrency}
-          perTradeSOL={perTradeSOL}
-          maxSOL={maxSOL}
-          minConfidence={minConfidence}
-          mainWallet={wallet?.address ?? ''}
-          onEdit={(target) => setStep(target)}
-        />}
+      <ScrollView style={s.body} contentContainerStyle={s.bodyContent} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        <Animated.View key={step} entering={FadeInRight.duration(220)} exiting={FadeOutLeft.duration(120)} style={s.step}>
+          {step === 'warn' && (
+            <>
+              <Text style={s.kicker}>🤖 AutonoMonke</Text>
+              <Text style={s.title}>{t('autonoWalk.warn.title')}</Text>
+              <View style={s.riskBadge}><Text style={s.riskText}>{t('autonoWalk.warn.badge')}</Text></View>
+              <Text style={s.text}>{t('autonoWalk.warn.body')}</Text>
+              <Bullet icon="🔥" text={t('autonoWalk.warn.b1')} />
+              <Bullet icon="🧠" text={t('autonoWalk.warn.b2')} />
+              <Bullet icon="💸" text={t('autonoWalk.warn.b3')} />
+              <Bullet icon="⏸" text={t('autonoWalk.warn.b4')} />
+              <Check checked={riskAck} onToggle={() => setRiskAck(v => !v)} label={t('autonoWalk.warn.ack1')} />
+              <Check checked={respAck} onToggle={() => setRespAck(v => !v)} label={t('autonoWalk.warn.ack2')} />
+            </>
+          )}
+
+          {step === 'wallet' && (
+            <View style={s.center}>
+              {walletErr ? (
+                <>
+                  <Text style={s.bigEmoji}>🙈</Text>
+                  <Text style={s.title}>{t('autonoWalk.wallet.errTitle')}</Text>
+                  <Text style={[s.text, s.textCenter]}>{walletErr}</Text>
+                </>
+              ) : (
+                <>
+                  <ActivityIndicator size="large" color={MONKE_BLUE} />
+                  <Text style={s.title}>{t('autonoWalk.wallet.title')}</Text>
+                  <Text style={[s.text, s.textCenter]}>{t('autonoWalk.wallet.body')}</Text>
+                </>
+              )}
+            </View>
+          )}
+
+          {step === 'fund' && hotWallet && (
+            <>
+              <Text style={s.title}>{t('autonoWalk.fund.title')}</Text>
+              <Text style={s.hint}>{t('autonoWalk.fund.hint')}</Text>
+              <Seg
+                value={base}
+                onChange={setBase}
+                items={[
+                  { key: 'SOL', label: 'SOL' },
+                  { key: 'SKR', label: t('autonoWalk.fund.skrSave') },
+                ]}
+              />
+              <Pressable onPress={copyAddress} style={({ pressed }) => [s.addrBox, pressed && { opacity: 0.8 }]} accessibilityRole="button" accessibilityLabel={t('autonoWalk.fund.copy')}>
+                <Text style={s.addrLabel}>{t('autonoWalk.fund.addrLabel')}</Text>
+                <Text style={s.addr} selectable>{hotWallet}</Text>
+                <View style={[s.copyBtn, copiedAck && s.copyBtnDone]}>
+                  <Text style={[s.copyText, copiedAck && { color: THEME.bg }]}>{copiedAck ? t('autonoWalk.fund.copiedShort') : t('autonoWalk.fund.copy')}</Text>
+                </View>
+              </Pressable>
+              <BalanceLine sol={solBal} skr={skrBal} base={base} />
+              <Text style={s.tip}>
+                {base === 'SOL' ? t('autonoWalk.fund.recSol') : t('autonoWalk.fund.recSkr')}
+              </Text>
+              {Platform.OS === 'android' ? (
+                <View style={s.chipRow}>
+                  <Text style={s.chipLabel}>{t('autonoWalk.fund.sendFrom')}</Text>
+                  {FUND_CHIPS.map(v => (
+                    <Pressable key={v} onPress={() => sendFromWallet(v)} disabled={funding !== null} style={[s.chip, funding === v && s.chipOn]}>
+                      {funding === v ? <ActivityIndicator size="small" color={THEME.bg} /> : <Text style={s.chipText}>{v} SOL</Text>}
+                    </Pressable>
+                  ))}
+                </View>
+              ) : null}
+              <Check checked={copiedAck} onToggle={() => setCopiedAck(v => !v)} label={t('autonoWalk.fund.ack')} />
+              <Text style={s.fine}>{t('autonoWalk.fund.tracked')}</Text>
+            </>
+          )}
+
+          {step === 'size' && (
+            <>
+              <Text style={s.title}>{t('autonoWalk.size.title')}</Text>
+              <Text style={s.hint}>{t('autonoWalk.size.hint', { base })}</Text>
+              <View style={s.hero}>
+                <Text style={s.heroValue}>{perTrade.toFixed(2)}</Text>
+                <Text style={s.heroUnit}>{t('autonoWalk.size.unit', { base })}</Text>
+              </View>
+              <View style={s.chipRow}>
+                {PER_TRADE_PRESETS.map(v => (
+                  <Pressable key={v} onPress={() => { setPerTrade(v); Haptics.selectionAsync().catch(() => {}); }} style={[s.chip, perTrade === v && s.chipOn]}>
+                    <Text style={[s.chipText, perTrade === v && { color: THEME.bg }]}>{v}{v === 0.1 ? ' ★' : ''}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <Slider
+                style={s.slider}
+                minimumValue={0.05}
+                maximumValue={1}
+                step={0.05}
+                value={perTrade}
+                onValueChange={(v) => setPerTrade(Math.round(v * 100) / 100)}
+                minimumTrackTintColor={THEME.gold}
+                maximumTrackTintColor={THEME.border}
+                thumbTintColor={THEME.gold}
+              />
+              <InfoRow label={t('autonoWalk.size.inPlay', { n: MAX_OPEN_TRADES })} value={`${(perTrade * MAX_OPEN_TRADES).toFixed(2)} ${base}`} />
+              <InfoRow label={t('autonoWalk.size.lossCap')} value={`${DAILY_LOSS_CAP_SOL} SOL`} />
+              {solBal !== null && base === 'SOL' && solBal < minToTrade ? (
+                <Text style={s.warn}>{t('autonoWalk.size.lowBal', { need: minToTrade.toFixed(2), have: solBal.toFixed(3) })}</Text>
+              ) : null}
+              <Text style={s.fine}>{t('autonoWalk.size.star')}</Text>
+            </>
+          )}
+
+          {step === 'brain' && (
+            <>
+              <Text style={s.title}>{t('autonoWalk.brain.title')}</Text>
+              <Text style={s.hint}>{t('autonoWalk.brain.hint')}</Text>
+              <Pressable onPress={() => setMode('recommended')} style={[s.option, mode === 'recommended' && s.optionOn]}>
+                <View style={s.optionHead}>
+                  <Text style={[s.optionTitle, mode === 'recommended' && { color: THEME.gold }]}>🧠 {t('autonoWalk.brain.recTitle')}</Text>
+                  <View style={s.recBadge}><Text style={s.recBadgeText}>{t('autonoWalk.brain.recBadge')}</Text></View>
+                  <Radio on={mode === 'recommended'} />
+                </View>
+                <Bullet icon="🎯" text={t('autonoWalk.brain.r1')} />
+                <Bullet icon="🛑" text={t('autonoWalk.brain.r2')} />
+                <Bullet icon="3️⃣" text={t('autonoWalk.brain.r3', { n: MAX_OPEN_TRADES })} />
+                <Bullet icon="🏦" text={t('autonoWalk.brain.r4', { max: recommendedMaxSol(perTrade) })} />
+                <Bullet icon="🧯" text={t('autonoWalk.brain.r5', { cap: DAILY_LOSS_CAP_SOL })} />
+                <Bullet icon="🚫" text={t('autonoWalk.brain.r6')} />
+              </Pressable>
+              <Pressable onPress={() => setMode('custom')} style={[s.option, mode === 'custom' && s.optionOn]}>
+                <View style={s.optionHead}>
+                  <Text style={[s.optionTitle, mode === 'custom' && { color: THEME.gold }]}>⚙︎ {t('autonoWalk.brain.customTitle')}</Text>
+                  <Radio on={mode === 'custom'} />
+                </View>
+                {mode === 'custom' ? (
+                  <>
+                    <InfoRow label={t('autonoWalk.brain.maxLabel')} value={`${Math.max(customMax, perTrade).toFixed(1)} ${base}`} />
+                    <Slider
+                      style={s.slider}
+                      minimumValue={0.5}
+                      maximumValue={10}
+                      step={0.5}
+                      value={customMax}
+                      onValueChange={(v) => setCustomMax(Math.round(v * 2) / 2)}
+                      minimumTrackTintColor={THEME.gold}
+                      maximumTrackTintColor={THEME.border}
+                      thumbTintColor={THEME.gold}
+                    />
+                    <Text style={s.fine}>{t('autonoWalk.brain.maxHelp')}</Text>
+                  </>
+                ) : (
+                  <Text style={s.fine}>{t('autonoWalk.brain.customSub')}</Text>
+                )}
+              </Pressable>
+            </>
+          )}
+
+          {step === 'review' && (
+            <>
+              <Text style={s.title}>{t('autonoWalk.review.title')}</Text>
+              <ReviewRow label={t('autonoWalk.review.hot')} value={hotWallet ? `${hotWallet.slice(0, 6)}…${hotWallet.slice(-4)}` : '—'} action={hotWallet ? t('autonoWalk.fund.copy') : undefined} onAction={copyAddress} />
+              <ReviewRow label={t('autonoWalk.review.base')} value={base === 'SKR' ? `SKR · ${t('autonoWalk.review.skrFee')}` : 'SOL'} action={t('autonoWalk.edit')} onAction={() => setStep('fund')} />
+              <ReviewRow label={t('autonoWalk.review.perTrade')} value={`${perTrade.toFixed(2)} ${base}`} action={t('autonoWalk.edit')} onAction={() => setStep('size')} />
+              <ReviewRow label={t('autonoWalk.review.mode')} value={mode === 'recommended' ? t('autonoWalk.brain.recTitle') : t('autonoWalk.brain.customTitle')} action={t('autonoWalk.edit')} onAction={() => setStep('brain')} />
+              <ReviewRow label={t('autonoWalk.review.max')} value={`${maxSol.toFixed(1)} ${base}`} />
+              <ReviewRow label={t('autonoWalk.review.balance')} value={solBal === null ? '…' : `${solBal.toFixed(3)} SOL${base === 'SKR' && skrBal !== null ? ` · ${skrBal.toFixed(1)} SKR` : ''}`} />
+              <View style={s.notice}>
+                <Text style={s.noticeText}>{t('autonoWalk.review.notice', { min: minToTrade.toFixed(2), base })}</Text>
+              </View>
+            </>
+          )}
+
+          {step === 'done' && (
+            <View style={s.center}>
+              <Text style={s.bigEmoji}>🍌</Text>
+              <Text style={s.title}>{t('autonoWalk.done.title')}</Text>
+              <Text style={[s.text, s.textCenter]}>
+                {(base === 'SOL' ? solBal ?? 0 : skrBal ?? 0) >= minToTrade ? t('autonoWalk.done.ready') : t('autonoWalk.done.waiting', { min: minToTrade.toFixed(2), base })}
+              </Text>
+              <View style={{ alignSelf: 'stretch', gap: 8, marginTop: 6 }}>
+                <Bullet icon="📩" text={t('autonoWalk.done.n1')} />
+                <Bullet icon="👜" text={t('autonoWalk.done.n2')} />
+                <Bullet icon="⏸" text={t('autonoWalk.done.n3')} />
+                <Bullet icon="💸" text={t('autonoWalk.done.n4')} />
+              </View>
+            </View>
+          )}
+        </Animated.View>
       </ScrollView>
 
-      <View style={s.actionRow}>
-        {step === 1 ? (
+      <View style={s.actions}>
+        {step === 'warn' && (
           <>
-            <Pressable
-              style={[s.btn, s.btnGhost]}
-              onPress={handleClose}
-            >
-              <Text style={s.btnGhostText}>{t('autonoWizard.cancel')}</Text>
-            </Pressable>
-            <Pressable
-              style={[s.btn, s.btnSecondary, (!riskAck || !responsibilityAck) && s.btnDisabled]}
-              onPress={handleUseDefaults}
-              disabled={!riskAck || !responsibilityAck}
-            >
-              <Text style={s.btnSecondaryText}>{t('autonoWizard.useDefaults')}</Text>
-            </Pressable>
-            <Pressable
-              style={[s.btn, s.btnPrimary, (!riskAck || !responsibilityAck) && s.btnDisabled]}
-              onPress={() => setStep(2)}
-              disabled={!riskAck || !responsibilityAck}
-            >
-              <Text style={s.btnPrimaryText}>{t('autonoWizard.customize')}</Text>
-            </Pressable>
+            <Btn kind="ghost" label={t('autonoWalk.cancel')} onPress={close} />
+            <Btn kind="primary" label={t('autonoWalk.continue')} disabled={!riskAck || !respAck} onPress={createWallet} />
           </>
-        ) : step < 5 ? (
+        )}
+        {step === 'wallet' && (
+          walletErr ? (
+            <>
+              <Btn kind="ghost" label={t('autonoWalk.openDm')} onPress={openDm} />
+              <Btn kind="primary" label={t('autonoWalk.retry')} onPress={createWallet} />
+            </>
+          ) : (
+            <Btn kind="ghost" label={t('autonoWalk.cancel')} onPress={close} />
+          )
+        )}
+        {step === 'fund' && (
           <>
-            <Pressable
-              style={[s.btn, s.btnGhost]}
-              onPress={() => setStep((step - 1) as Step)}
-            >
-              <Text style={s.btnGhostText}>{t('autonoWizard.back')}</Text>
-            </Pressable>
-            <Pressable
-              style={[s.btn, s.btnPrimary]}
-              onPress={() => setStep((step + 1) as Step)}
-            >
-              <Text style={s.btnPrimaryText}>{t('autonoWizard.next')}</Text>
-            </Pressable>
+            <Btn kind="ghost" label={t('autonoWalk.later')} onPress={close} />
+            <Btn kind="primary" label={t('autonoWalk.next')} disabled={!copiedAck} onPress={() => setStep('size')} />
           </>
-        ) : (
+        )}
+        {step === 'size' && (
           <>
-            <Pressable
-              style={[s.btn, s.btnGhost]}
-              onPress={() => setStep(4)}
-              disabled={submitting}
-            >
-              <Text style={s.btnGhostText}>{t('autonoWizard.back')}</Text>
-            </Pressable>
-            <Pressable
-              style={[s.btn, s.btnPrimary, submitting && s.btnDisabled]}
-              onPress={handleActivate}
-              disabled={submitting}
-            >
-              <Text style={s.btnPrimaryText}>
-                {submitting ? t('autonoWizard.activating') : t('autonoWizard.activate')}
-              </Text>
-            </Pressable>
+            <Btn kind="ghost" label={t('autonoWalk.back')} onPress={() => setStep('fund')} />
+            <Btn kind="primary" label={t('autonoWalk.next')} onPress={() => setStep('brain')} />
+          </>
+        )}
+        {step === 'brain' && (
+          <>
+            <Btn kind="ghost" label={t('autonoWalk.back')} onPress={() => setStep('size')} />
+            <Btn kind="primary" label={t('autonoWalk.next')} onPress={() => setStep('review')} />
+          </>
+        )}
+        {step === 'review' && (
+          <>
+            <Btn kind="ghost" label={t('autonoWalk.back')} disabled={submitting} onPress={() => setStep('brain')} />
+            <Btn kind="primary" label={submitting ? t('autonoWalk.activating') : t('autonoWalk.activate')} disabled={submitting} onPress={activate} />
+          </>
+        )}
+        {step === 'done' && (
+          <>
+            {!inBotDm ? <Btn kind="ghost" label={t('autonoWalk.openDm')} onPress={openDm} /> : null}
+            <Btn kind="primary" label={t('autonoWalk.doneBtn')} onPress={close} />
           </>
         )}
       </View>
@@ -264,308 +466,93 @@ export default function AutonoMonkeSetupWizard({ visible, onClose }: Props) {
   );
 }
 
-// ── Step 1: Disclaimer ──────────────────────────────────────────────────────
+// ── Small parts ─────────────────────────────────────────────────────────────
 
-function Step1Disclaimer({
-  riskAck, setRiskAck, responsibilityAck, setResponsibilityAck,
-}: {
-  riskAck: boolean; setRiskAck: (v: boolean) => void;
-  responsibilityAck: boolean; setResponsibilityAck: (v: boolean) => void;
-}) {
-  const { t } = useTranslation();
+function Btn({ kind, label, onPress, disabled }: { kind: 'primary' | 'ghost'; label: string; onPress: () => void; disabled?: boolean }) {
   return (
-    <View style={s.step}>
-      <Text style={s.stepTitle}>AutonoMonke</Text>
-      <Text style={s.stepSubtitle}>{t('autonoWizard.step1.subtitle')}</Text>
-
-      <View style={s.warnBadge}>
-        <Text style={s.warnText}>{t('autonoWizard.step1.riskBadge')}</Text>
-      </View>
-
-      <Text style={s.bodyText}>
-        {t('autonoWizard.step1.bodyPart1')}{"\n\n"}
-        {t('autonoWizard.step1.bodyPart2')}<Text style={s.bold}>{t('autonoWizard.step1.feeProfitBold')}</Text>{t('autonoWizard.step1.bodyPart3')}
-        <Text style={s.bold}>{t('autonoWizard.step1.feeSkrBold')}</Text>{t('autonoWizard.step1.bodyPart4')}
-      </Text>
-
-      <View style={s.seekerNote}>
-        <Text style={s.seekerNoteText}>
-          📱 <Text style={s.bold}>{t('autonoWizard.step1.seekerLabel')}</Text>{t('autonoWizard.step1.seekerText')}
-        </Text>
-      </View>
-
-      <CheckboxRow
-        checked={riskAck}
-        onToggle={() => setRiskAck(!riskAck)}
-        label={t('autonoWizard.step1.ack1')}
-      />
-      <CheckboxRow
-        checked={responsibilityAck}
-        onToggle={() => setResponsibilityAck(!responsibilityAck)}
-        label={t('autonoWizard.step1.ack2')}
-      />
-    </View>
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      style={({ pressed }) => [s.btn, kind === 'primary' ? s.btnPrimary : s.btnGhost, disabled && s.btnDisabled, pressed && !disabled && { transform: [{ scale: 0.98 }] }]}
+      accessibilityRole="button"
+    >
+      <Text style={kind === 'primary' ? s.btnPrimaryText : s.btnGhostText}>{label}</Text>
+    </Pressable>
   );
 }
 
-// ── Step 2: Funding currency picker (v2.38) ─────────────────────────────────
-// Three-card picker. SKR card gets a "SAVE 50%" badge that mirrors the bot-
-// side feePctForBase('auto', SKR_MINT) discount — SKR-funded positions pay
-// 2.5% on profits instead of 5%. Operator-stated community incentive.
-
-function Step2Base({
-  value, onChange,
-}: { value: BaseCurrency; onChange: (v: BaseCurrency) => void }) {
-  const { t } = useTranslation();
-  const options: Array<{
-    sym: BaseCurrency;
-    title: string;
-    sub: string;
-    badge?: string;
-  }> = [
-    { sym: 'SKR', title: t('autonoWizard.step2.skrTitle'), sub: t('autonoWizard.step2.skrSub'), badge: t('autonoWizard.step2.skrBadge') },
-    { sym: 'SOL', title: t('autonoWizard.step2.solTitle'), sub: t('autonoWizard.step2.solSub') },
-  ];
-
+function Check({ checked, onToggle, label }: { checked: boolean; onToggle: () => void; label: string }) {
   return (
-    <View style={s.step}>
-      <Text style={s.stepTitle}>{t('autonoWizard.step2.title')}</Text>
-      <Text style={s.stepHint}>
-        {t('autonoWizard.step2.hint')}
-      </Text>
-
-      {options.map(opt => {
-        const selected = value === opt.sym;
-        return (
-          <Pressable
-            key={opt.sym}
-            style={[s.baseCard, selected && s.baseCardActive]}
-            onPress={() => onChange(opt.sym)}
-            hitSlop={4}
-          >
-            <View style={s.baseCardHeader}>
-              <Text style={[s.baseSym, selected && s.baseSymActive]}>{opt.title}</Text>
-              {opt.badge && (
-                <View style={s.baseBadge}>
-                  <Text style={s.baseBadgeText}>{opt.badge}</Text>
-                </View>
-              )}
-              <View style={[s.baseRadio, selected && s.baseRadioActive]}>
-                {selected && <View style={s.baseRadioDot} />}
-              </View>
-            </View>
-            <Text style={s.baseDesc}>{opt.sub}</Text>
-          </Pressable>
-        );
-      })}
-
-      <View style={s.helperBox}>
-        <Text style={s.helperLabel}>{t('autonoWizard.step2.helperLabel')}</Text>
-        <Text style={s.helperText}>
-          {t('autonoWizard.step2.helperTextPart1')}
-          <Text style={s.mono}>/autonomonke base SOL|SKR</Text>{t('autonoWizard.step2.helperTextPart2')}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-// ── Step 3: Per-trade size ──────────────────────────────────────────────────
-
-function Step3PerTrade({
-  value, onChange, baseCurrency,
-}: { value: number; onChange: (v: number) => void; baseCurrency: BaseCurrency }) {
-  const { t } = useTranslation();
-  return (
-    <View style={s.step}>
-      <Text style={s.stepTitle}>{t('autonoWizard.step3.title')}</Text>
-      <Text style={s.stepHint}>
-        {t('autonoWizard.step3.hint', { baseCurrency })}
-      </Text>
-
-      <View style={s.heroBlock}>
-        <Text style={s.heroValue}>{value.toFixed(2)}</Text>
-        <Text style={s.heroUnit}>{t('autonoWizard.step3.heroUnit', { baseCurrency })}</Text>
-      </View>
-
-      <Slider
-        style={s.slider}
-        minimumValue={0.05}
-        maximumValue={1.0}
-        step={0.05}
-        value={value}
-        onValueChange={(v) => onChange(Math.round(v * 100) / 100)}
-        minimumTrackTintColor={THEME.gold}
-        maximumTrackTintColor={THEME.border}
-        thumbTintColor={THEME.gold}
-      />
-
-      <View style={s.sliderRange}>
-        <Text style={s.sliderRangeText}>0.05</Text>
-        <Text style={s.sliderRangeText}>{t('autonoWizard.step3.sliderMax', { baseCurrency })}</Text>
-      </View>
-
-      <View style={s.helperBox}>
-        <Text style={s.helperLabel}>{t('autonoWizard.step3.helperLabel')}</Text>
-        <Text style={s.helperText}>
-          {t('autonoWizard.step3.helperText', { baseCurrency })}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-// ── Step 4: Risk profile ────────────────────────────────────────────────────
-
-function Step4Risk({
-  maxSOL, setMaxSOL, minConfidence, setMinConfidence, perTradeSOL, baseCurrency,
-}: {
-  maxSOL: number; setMaxSOL: (v: number) => void;
-  minConfidence: number; setMinConfidence: (v: number) => void;
-  perTradeSOL: number;
-  baseCurrency: BaseCurrency;
-}) {
-  const exceedsCap = perTradeSOL > maxSOL;
-  const { t } = useTranslation();
-
-  return (
-    <View style={s.step}>
-      <Text style={s.stepTitle}>{t('autonoWizard.step4.title')}</Text>
-      <Text style={s.stepHint}>
-        {t('autonoWizard.step4.hint')}
-      </Text>
-
-      {/* Max wallet */}
-      <View style={s.field}>
-        <Text style={s.fieldLabel}>{t('autonoWizard.step4.maxWalletLabel')}</Text>
-        <Text style={s.fieldValue}>{maxSOL.toFixed(1)} {baseCurrency}</Text>
-        <Slider
-          style={s.slider}
-          minimumValue={0.5}
-          maximumValue={10}
-          step={0.5}
-          value={maxSOL}
-          onValueChange={(v) => setMaxSOL(Math.round(v * 2) / 2)}
-          minimumTrackTintColor={THEME.gold}
-          maximumTrackTintColor={THEME.border}
-          thumbTintColor={THEME.gold}
-        />
-        <View style={s.sliderRange}>
-          <Text style={s.sliderRangeText}>0.5</Text>
-          <Text style={s.sliderRangeText}>10 {baseCurrency}</Text>
-        </View>
-        <Text style={s.fieldHelp}>
-          {t('autonoWizard.step4.maxWalletHelp')}
-        </Text>
-        {exceedsCap && (
-          <Text style={s.fieldError}>
-            {t('autonoWizard.step4.exceedsCap', { perTrade: perTradeSOL.toFixed(2), max: maxSOL.toFixed(1) })}
-          </Text>
-        )}
-      </View>
-
-      {/* Min confidence */}
-      <View style={s.field}>
-        <Text style={s.fieldLabel}>{t('autonoWizard.step4.minConfidenceLabel')}</Text>
-        <Text style={s.fieldValue}>{minConfidence}%</Text>
-        <Slider
-          style={s.slider}
-          minimumValue={50}
-          maximumValue={90}
-          step={1}
-          value={minConfidence}
-          onValueChange={(v) => setMinConfidence(Math.round(v))}
-          minimumTrackTintColor={THEME.gold}
-          maximumTrackTintColor={THEME.border}
-          thumbTintColor={THEME.gold}
-        />
-        <View style={s.sliderRange}>
-          <Text style={s.sliderRangeText}>{t('autonoWizard.step4.sliderLoose')}</Text>
-          <Text style={s.sliderRangeText}>{t('autonoWizard.step4.sliderStrict')}</Text>
-        </View>
-        <Text style={s.fieldHelp}>
-          {minConfidence <= 55 && t('autonoWizard.step4.confBalanced')}
-          {minConfidence > 55 && minConfidence <= 70 && t('autonoWizard.step4.confConservative')}
-          {minConfidence > 70 && t('autonoWizard.step4.confStrict')}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-// ── Step 5: Review ──────────────────────────────────────────────────────────
-
-function Step5Review({
-  baseCurrency, perTradeSOL, maxSOL, minConfidence, mainWallet, onEdit,
-}: {
-  baseCurrency: BaseCurrency;
-  perTradeSOL: number;
-  maxSOL: number;
-  minConfidence: number;
-  mainWallet: string;
-  onEdit: (target: Step) => void;
-}) {
-  const isSkr = baseCurrency === 'SKR';
-  const { t } = useTranslation();
-  return (
-    <View style={s.step}>
-      <Text style={s.stepTitle}>{t('autonoWizard.step5.title')}</Text>
-      <Text style={s.stepHint}>
-        {t('autonoWizard.step5.hint', { baseCurrency })}
-      </Text>
-
-      <ReviewRow
-        label={t('autonoWizard.step5.fundingCurrency')}
-        value={isSkr ? `${baseCurrency}${t('autonoWizard.step5.skrDiscount')}` : baseCurrency}
-        onEdit={() => onEdit(2)}
-      />
-      <ReviewRow label={t('autonoWizard.step5.perTradeSize')} value={`${perTradeSOL.toFixed(2)} ${baseCurrency}`} onEdit={() => onEdit(3)} />
-      <ReviewRow label={t('autonoWizard.step5.maxWallet')} value={`${maxSOL.toFixed(1)} ${baseCurrency}`} onEdit={() => onEdit(4)} />
-      <ReviewRow label={t('autonoWizard.step5.minConfidence')} value={`${minConfidence}%`} onEdit={() => onEdit(4)} />
-      <ReviewRow
-        label={t('autonoWizard.step5.mainWallet')}
-        value={mainWallet ? `${mainWallet.slice(0, 6)}…${mainWallet.slice(-4)}` : '—'}
-      />
-
-      <View style={s.notice}>
-        <Text style={s.noticeText}>
-          {t('autonoWizard.step5.notice')}
-        </Text>
-      </View>
-    </View>
-  );
-}
-
-// ── Tiny components ─────────────────────────────────────────────────────────
-
-function CheckboxRow({ checked, onToggle, label }: {
-  checked: boolean; onToggle: () => void; label: string;
-}) {
-  return (
-    <Pressable style={s.checkRow} onPress={onToggle}>
-      <View style={[s.checkBox, checked && s.checkBoxChecked]}>
-        {checked && <Text style={s.checkMark}>✓</Text>}
-      </View>
+    <Pressable style={s.checkRow} onPress={() => { Haptics.selectionAsync().catch(() => {}); onToggle(); }} accessibilityRole="checkbox" accessibilityState={{ checked }}>
+      <View style={[s.checkBox, checked && s.checkBoxOn]}>{checked ? <Text style={s.checkMark}>✓</Text> : null}</View>
       <Text style={s.checkLabel}>{label}</Text>
     </Pressable>
   );
 }
 
-function ReviewRow({ label, value, onEdit }: {
-  label: string; value: string; onEdit?: () => void;
-}) {
-  const { t } = useTranslation();
+function Bullet({ icon, text }: { icon: string; text: string }) {
+  return (
+    <View style={s.bullet}>
+      <Text style={s.bulletIcon}>{icon}</Text>
+      <Text style={s.bulletText}>{text}</Text>
+    </View>
+  );
+}
+
+function Radio({ on }: { on: boolean }) {
+  return <View style={[s.radio, on && s.radioOn]}>{on ? <View style={s.radioDot} /> : null}</View>;
+}
+
+function Seg<K extends string>({ value, onChange, items }: { value: K; onChange: (k: K) => void; items: { key: K; label: string }[] }) {
+  return (
+    <View style={s.seg}>
+      {items.map(it => (
+        <Pressable key={it.key} onPress={() => onChange(it.key)} style={[s.segItem, value === it.key && s.segItemOn]}>
+          <Text style={[s.segText, value === it.key && s.segTextOn]}>{it.label}</Text>
+        </Pressable>
+      ))}
+    </View>
+  );
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={s.infoRow}>
+      <Text style={s.infoLabel}>{label}</Text>
+      <Text style={s.infoValue}>{value}</Text>
+    </View>
+  );
+}
+
+function ReviewRow({ label, value, action, onAction }: { label: string; value: string; action?: string; onAction?: () => void }) {
   return (
     <View style={s.reviewRow}>
       <Text style={s.reviewLabel}>{label}</Text>
       <View style={s.reviewRight}>
-        <Text style={s.reviewValue}>{value}</Text>
-        {onEdit && (
-          <Pressable onPress={onEdit} hitSlop={10}>
-            <Text style={s.reviewEdit}>{t('autonoWizard.edit')}</Text>
-          </Pressable>
-        )}
+        <Text style={s.reviewValue} numberOfLines={1}>{value}</Text>
+        {action && onAction ? (
+          <Pressable onPress={onAction} hitSlop={10}><Text style={s.reviewAction}>{action}</Text></Pressable>
+        ) : null}
       </View>
+    </View>
+  );
+}
+
+function BalanceLine({ sol, skr, base }: { sol: number | null; skr: number | null; base: BaseCurrency }) {
+  const { t } = useTranslation();
+  const amt = base === 'SOL' ? sol : skr;
+  const ok = (amt ?? 0) > 0;
+  return (
+    <View style={[s.balance, ok && s.balanceOk]}>
+      <View style={[s.balDot, { backgroundColor: ok ? THEME.success : THEME.warning }]} />
+      <Text style={[s.balText, ok && { color: THEME.success }]}>
+        {amt === null
+          ? t('autonoWalk.fund.checking')
+          : ok
+            ? t('autonoWalk.fund.balance', { amount: base === 'SOL' ? amt.toFixed(3) : amt.toFixed(1), base })
+            : t('autonoWalk.fund.waiting')}
+        {base === 'SKR' && sol !== null ? `  ·  ${sol.toFixed(3)} SOL` : ''}
+      </Text>
     </View>
   );
 }
@@ -573,222 +560,98 @@ function ReviewRow({ label, value, onEdit }: {
 // ── Styles ──────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
-  container: { paddingTop: 18, paddingBottom: 14, gap: 12 },
+  card: { paddingTop: 16, paddingBottom: 14, gap: 10 },
 
-  progress: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 24,
-  },
-  dot: {
-    width: 8, height: 8, borderRadius: 4,
-    backgroundColor: THEME.border,
-  },
-  dotActive: { backgroundColor: THEME.gold, width: 24 },
-  dotComplete: { backgroundColor: THEME.gold + '88' },
+  progressWrap: { paddingHorizontal: 22, gap: 6 },
+  progressTrack: { height: 4, borderRadius: 2, backgroundColor: THEME.border, overflow: 'hidden' },
+  progressFill: { height: 4, borderRadius: 2, backgroundColor: THEME.gold },
+  progressText: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textMuted, letterSpacing: 1 },
 
-  body: { maxHeight: 460 },
-  bodyContent: { paddingHorizontal: 22, paddingVertical: 12, gap: 12 },
-
+  body: { maxHeight: 500 },
+  bodyContent: { paddingHorizontal: 22, paddingVertical: 8 },
   step: { gap: 12 },
-  stepTitle: {
-    fontFamily: FONTS.display, fontSize: 22, color: THEME.text,
-    letterSpacing: 0.4,
-  },
-  stepSubtitle: {
-    fontFamily: FONTS.bodyMed, fontSize: 13, color: THEME.gold,
-    letterSpacing: 1.2, textTransform: 'uppercase', marginTop: -8,
-  },
-  stepHint: {
-    fontFamily: FONTS.body, fontSize: 13, color: THEME.textMuted,
-    lineHeight: 19,
-  },
+  center: { alignItems: 'center', gap: 12, paddingVertical: 18 },
 
-  warnBadge: {
-    alignSelf: 'flex-start',
-    paddingVertical: 4, paddingHorizontal: 10,
-    backgroundColor: THEME.error + '22',
-    borderWidth: 1, borderColor: THEME.error + '66',
-    borderRadius: 999,
-  },
-  warnText: {
-    fontFamily: FONTS.display, fontSize: 10, color: THEME.error,
-    letterSpacing: 1.4,
-  },
+  kicker: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.gold, letterSpacing: 1.4, textTransform: 'uppercase' },
+  title: { fontFamily: FONTS.display, fontSize: 22, color: THEME.text, letterSpacing: 0.3 },
+  hint: { fontFamily: FONTS.body, fontSize: 13, color: THEME.textMuted, lineHeight: 19 },
+  text: { fontFamily: FONTS.body, fontSize: 13, color: THEME.text, lineHeight: 20 },
+  textCenter: { textAlign: 'center' },
+  tip: { fontFamily: FONTS.body, fontSize: 12, color: THEME.text, lineHeight: 18 },
+  fine: { fontFamily: FONTS.body, fontSize: 11, color: THEME.textMuted, lineHeight: 16 },
+  warn: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.warning, lineHeight: 17 },
+  bigEmoji: { fontSize: 52 },
 
-  bodyText: {
-    fontFamily: FONTS.body, fontSize: 13, color: THEME.text,
-    lineHeight: 20,
-  },
-  bold: { fontFamily: FONTS.bodyMed },
-  seekerNote: {
-    marginTop: 12,
-    paddingVertical: 8, paddingHorizontal: 12,
-    backgroundColor: '#1a2a1a',
-    borderWidth: 1, borderColor: '#2d5a2d',
-    borderRadius: 10,
-  },
-  seekerNoteText: {
-    fontFamily: FONTS.body, fontSize: 12, color: '#7ecf7e', lineHeight: 18,
-  },
+  riskBadge: { alignSelf: 'flex-start', paddingVertical: 4, paddingHorizontal: 10, backgroundColor: THEME.error + '22', borderWidth: 1, borderColor: THEME.error + '66', borderRadius: 999 },
+  riskText: { fontFamily: FONTS.display, fontSize: 10, color: THEME.error, letterSpacing: 1.4 },
 
-  checkRow: {
-    flexDirection: 'row', alignItems: 'flex-start', gap: 10,
-    paddingVertical: 8,
-  },
-  checkBox: {
-    width: 22, height: 22, borderRadius: 6,
-    borderWidth: 1.5, borderColor: THEME.border,
-    backgroundColor: 'transparent',
-    alignItems: 'center', justifyContent: 'center',
-  },
-  checkBoxChecked: {
-    backgroundColor: THEME.gold,
-    borderColor: THEME.gold,
-  },
-  checkMark: {
-    fontFamily: FONTS.display, fontSize: 14, color: THEME.bg,
-    lineHeight: 20,
-  },
-  checkLabel: {
-    flex: 1,
-    fontFamily: FONTS.body, fontSize: 13, color: THEME.text,
-    lineHeight: 19,
-  },
+  bullet: { flexDirection: 'row', gap: 10, alignItems: 'flex-start' },
+  bulletIcon: { fontSize: 14, width: 22, textAlign: 'center', lineHeight: 19 },
+  bulletText: { flex: 1, fontFamily: FONTS.body, fontSize: 13, color: THEME.text, lineHeight: 19 },
 
-  heroBlock: {
-    alignItems: 'center', paddingVertical: 8,
-  },
-  heroValue: {
-    fontFamily: FONTS.display, fontSize: 48, color: THEME.gold,
-    letterSpacing: -1, lineHeight: 52,
-  },
-  heroUnit: {
-    fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted,
-    letterSpacing: 1.4, marginTop: 4,
-  },
+  checkRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 6 },
+  checkBox: { width: 22, height: 22, borderRadius: 6, borderWidth: 1.5, borderColor: THEME.textFaint, alignItems: 'center', justifyContent: 'center' },
+  checkBoxOn: { backgroundColor: THEME.gold, borderColor: THEME.gold },
+  checkMark: { fontFamily: FONTS.display, fontSize: 14, color: THEME.bg, lineHeight: 20 },
+  checkLabel: { flex: 1, fontFamily: FONTS.body, fontSize: 13, color: THEME.text, lineHeight: 19 },
+
+  seg: { flexDirection: 'row', backgroundColor: THEME.surface, borderRadius: 12, padding: 3, borderWidth: 1, borderColor: THEME.border },
+  segItem: { flex: 1, paddingVertical: 9, borderRadius: 9, alignItems: 'center' },
+  segItemOn: { backgroundColor: THEME.gold },
+  segText: { fontFamily: FONTS.bodyMed, fontSize: 13, color: THEME.textMuted },
+  segTextOn: { color: THEME.bg, fontFamily: FONTS.display },
+
+  addrBox: { backgroundColor: THEME.surface, borderRadius: 14, borderWidth: 1.5, borderColor: MONKE_BLUE + '66', padding: 14, gap: 8 },
+  addrLabel: { fontFamily: FONTS.mono, fontSize: 9, color: MONKE_BLUE, letterSpacing: 1.4 },
+  addr: { fontFamily: FONTS.mono, fontSize: 14, color: THEME.text, lineHeight: 21 },
+  copyBtn: { alignSelf: 'flex-start', paddingVertical: 7, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: MONKE_BLUE },
+  copyBtnDone: { backgroundColor: THEME.success, borderColor: THEME.success },
+  copyText: { fontFamily: FONTS.display, fontSize: 12, color: MONKE_BLUE, letterSpacing: 0.4 },
+
+  balance: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, backgroundColor: THEME.warning + '14', borderWidth: 1, borderColor: THEME.warning + '44' },
+  balanceOk: { backgroundColor: THEME.success + '14', borderColor: THEME.success + '55' },
+  balDot: { width: 8, height: 8, borderRadius: 4 },
+  balText: { flex: 1, fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.warning },
+
+  chipRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
+  chipLabel: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.textMuted },
+  chip: { minWidth: 64, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: THEME.gold + '88', alignItems: 'center' },
+  chipOn: { backgroundColor: THEME.gold, borderColor: THEME.gold },
+  chipText: { fontFamily: FONTS.display, fontSize: 12, color: THEME.gold },
+
+  hero: { alignItems: 'center', paddingVertical: 4 },
+  heroValue: { fontFamily: FONTS.display, fontSize: 48, color: THEME.gold, letterSpacing: -1, lineHeight: 52 },
+  heroUnit: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, letterSpacing: 1.4, marginTop: 4 },
   slider: { width: '100%', height: 40 },
-  sliderRange: {
-    flexDirection: 'row', justifyContent: 'space-between',
-    paddingHorizontal: 4, marginTop: -4,
-  },
-  sliderRangeText: {
-    fontFamily: FONTS.mono, fontSize: 10, color: THEME.textMuted,
-  },
 
-  helperBox: {
-    backgroundColor: THEME.surface, borderRadius: 10,
-    paddingVertical: 10, paddingHorizontal: 12, gap: 4,
-    borderWidth: 1, borderColor: THEME.border,
-  },
-  helperLabel: {
-    fontFamily: FONTS.mono, fontSize: 9, color: THEME.gold,
-    letterSpacing: 1.2,
-  },
-  helperText: {
-    fontFamily: FONTS.body, fontSize: 12, color: THEME.text, lineHeight: 17,
-  },
-  mono: { fontFamily: FONTS.mono, fontSize: 11 },
+  infoRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
+  infoLabel: { flex: 1, fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted },
+  infoValue: { fontFamily: FONTS.display, fontSize: 13, color: THEME.text },
 
-  // Base-currency picker (v2.38)
-  baseCard: {
-    backgroundColor: THEME.surface,
-    borderRadius: 12,
-    borderWidth: 1.5, borderColor: THEME.border,
-    paddingVertical: 12, paddingHorizontal: 14,
-    gap: 6,
-  },
-  baseCardActive: {
-    borderColor: THEME.gold,
-    backgroundColor: THEME.gold + '0F',
-  },
-  baseCardHeader: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
-  },
-  baseSym: {
-    fontFamily: FONTS.display, fontSize: 18, color: THEME.text,
-    letterSpacing: 0.4, flex: 1,
-  },
-  baseSymActive: { color: THEME.gold },
-  baseBadge: {
-    paddingVertical: 3, paddingHorizontal: 8,
-    backgroundColor: THEME.gold,
-    borderRadius: 999,
-  },
-  baseBadgeText: {
-    fontFamily: FONTS.display, fontSize: 9, color: THEME.bg,
-    letterSpacing: 1.2,
-  },
-  baseRadio: {
-    width: 20, height: 20, borderRadius: 10,
-    borderWidth: 1.5, borderColor: THEME.border,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  baseRadioActive: { borderColor: THEME.gold },
-  baseRadioDot: {
-    width: 10, height: 10, borderRadius: 5,
-    backgroundColor: THEME.gold,
-  },
-  baseDesc: {
-    fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted,
-    lineHeight: 17,
-  },
+  option: { backgroundColor: THEME.surface, borderRadius: 14, borderWidth: 1.5, borderColor: THEME.border, padding: 14, gap: 9 },
+  optionOn: { borderColor: THEME.gold, backgroundColor: THEME.gold + '0F' },
+  optionHead: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  optionTitle: { flex: 1, fontFamily: FONTS.display, fontSize: 15, color: THEME.text },
+  recBadge: { paddingVertical: 3, paddingHorizontal: 8, backgroundColor: THEME.gold, borderRadius: 999 },
+  recBadgeText: { fontFamily: FONTS.display, fontSize: 9, color: THEME.bg, letterSpacing: 1.2 },
+  radio: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: THEME.textFaint, alignItems: 'center', justifyContent: 'center' },
+  radioOn: { borderColor: THEME.gold },
+  radioDot: { width: 10, height: 10, borderRadius: 5, backgroundColor: THEME.gold },
 
-  field: { gap: 4 },
-  fieldLabel: {
-    fontFamily: FONTS.bodyMed, fontSize: 13, color: THEME.text,
-  },
-  fieldValue: {
-    fontFamily: FONTS.display, fontSize: 26, color: THEME.gold,
-    letterSpacing: -0.4,
-  },
-  fieldHelp: {
-    fontFamily: FONTS.body, fontSize: 11, color: THEME.textMuted,
-    lineHeight: 16,
-  },
-  fieldError: {
-    fontFamily: FONTS.bodyMed, fontSize: 11, color: THEME.error,
-    marginTop: 4,
-  },
-
-  reviewRow: {
-    flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: THEME.border,
-  },
+  reviewRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: THEME.border, gap: 10 },
   reviewLabel: { fontFamily: FONTS.body, fontSize: 13, color: THEME.textMuted },
-  reviewRight: { flexDirection: 'row', alignItems: 'center', gap: 12 },
-  reviewValue: {
-    fontFamily: FONTS.display, fontSize: 14, color: THEME.text,
-  },
-  reviewEdit: {
-    fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.gold,
-  },
+  reviewRight: { flexDirection: 'row', alignItems: 'center', gap: 12, flexShrink: 1 },
+  reviewValue: { fontFamily: FONTS.display, fontSize: 14, color: THEME.text, flexShrink: 1 },
+  reviewAction: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.gold },
 
-  notice: {
-    backgroundColor: THEME.surface, borderRadius: 10,
-    paddingVertical: 10, paddingHorizontal: 12,
-    borderWidth: 1, borderColor: THEME.border,
-    marginTop: 8,
-  },
-  noticeText: {
-    fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted,
-    lineHeight: 17,
-  },
+  notice: { backgroundColor: THEME.surface, borderRadius: 10, padding: 12, borderWidth: 1, borderColor: THEME.border },
+  noticeText: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted, lineHeight: 17 },
 
-  actionRow: {
-    flexDirection: 'row', gap: 8, paddingHorizontal: 22, paddingTop: 4,
-  },
-  btn: {
-    flex: 1, paddingVertical: 12, borderRadius: 12,
-    alignItems: 'center', justifyContent: 'center',
-  },
-  btnGhost: { backgroundColor: 'transparent', borderWidth: 1, borderColor: THEME.border },
+  actions: { flexDirection: 'row', gap: 8, paddingHorizontal: 22, paddingTop: 4 },
+  btn: { flex: 1, paddingVertical: 13, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  btnGhost: { borderWidth: 1, borderColor: THEME.border },
   btnGhostText: { fontFamily: FONTS.bodyMed, fontSize: 13, color: THEME.textMuted },
-  btnSecondary: { backgroundColor: THEME.surfaceHigh, borderWidth: 1, borderColor: THEME.border },
-  btnSecondaryText: { fontFamily: FONTS.bodyMed, fontSize: 13, color: THEME.text },
   btnPrimary: { backgroundColor: THEME.gold },
-  btnPrimaryText: { fontFamily: FONTS.display, fontSize: 13, color: THEME.bg },
+  btnPrimaryText: { fontFamily: FONTS.display, fontSize: 14, color: THEME.bg },
   btnDisabled: { opacity: 0.4 },
 });

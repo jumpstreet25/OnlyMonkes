@@ -1,5 +1,5 @@
 import React, { useRef, useCallback, useState, useEffect, useMemo } from 'react';
-import { View, StyleSheet, Text, Pressable, ActivityIndicator, Keyboard } from 'react-native';
+import { View, StyleSheet, Text, Pressable, ActivityIndicator, Keyboard, Platform } from 'react-native';
 import { FlashList, type FlashListRef } from '@shopify/flash-list';
 import { LiquidGlass as BlurView } from '@/components/LiquidGlass';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -28,6 +28,7 @@ import type { PortfolioCard, PortfolioResponse } from '@/store/tradesStore';
 import type { ChatMessage, ReactionEmoji } from '@/types';
 import { isMineInbox } from '@/lib/inboxLinking';
 import { ReclaimModal } from '@/components/ReclaimModal';
+import { AutonoMonkeBar } from '@/components/AutonoMonkeBar';
 
 type FeedItem =
   | { kind: 'msg'; key: string; ts: number; msg: ChatMessage }
@@ -36,7 +37,7 @@ type FeedItem =
   | { kind: 'portfolio'; key: string; ts: number; card: PortfolioCard }
   | { kind: 'portfolio_response'; key: string; ts: number; response: PortfolioResponse };
 
-export default function DmScreen({ peerInboxId }: { peerInboxId: string }) {
+export default function DmScreen({ peerInboxId, autonomonkeHint }: { peerInboxId: string; autonomonkeHint?: boolean }) {
   const insets = useSafeAreaInsets();
   const { myInboxId, shopStyles, themeOverrides } = useAppStore();
   const worldId = shopStyles?.worldId as string | undefined;
@@ -189,6 +190,8 @@ export default function DmScreen({ peerInboxId }: { peerInboxId: string }) {
       </View>
 
       {isBotDm && <BotCommandTicker variant="dm" />}
+      {/* The web can't DM the trading bot yet (new chat network); TradingScreen BOT_DM_OK. */}
+      {isBotDm && Platform.OS !== 'web' && <AutonoMonkeBar highlight={autonomonkeHint} />}
 
       {/* 2026-07-30: flex:1 region wrapping the list — the input bar below
           is now an absolute overlay (was a normal flex sibling using

@@ -84,7 +84,8 @@ export function CopyTradeToggle({ slot, enabled }: Props) {
       void sendDisable();
       return;
     }
-    const isEnrolled = useAppStore.getState().automonkeStatus?.enrolled ?? false;
+    const st = useAppStore.getState().automonkeStatus;
+    const isEnrolled = !!st?.enrolled && !st.setupPending;
     if (!isEnrolled) {
       setWizardVisible(true);
       return;
@@ -97,7 +98,8 @@ export function CopyTradeToggle({ slot, enabled }: Props) {
     // If setup just succeeded, automonkeStatus.enrolled was optimistically
     // set true right before AutonoMonkeSetupWizard calls onClose — proceed
     // to the enable step. If the user canceled, enrolled is still false.
-    const isEnrolled = useAppStore.getState().automonkeStatus?.enrolled ?? false;
+    const st = useAppStore.getState().automonkeStatus;
+    const isEnrolled = !!st?.enrolled && !st.setupPending;
     if (isEnrolled) void sendEnable();
   };
 
