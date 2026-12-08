@@ -24,6 +24,7 @@ import {
   AddressLookupTableAccount,
   ComputeBudgetProgram,
   SystemProgram,
+  LAMPORTS_PER_SOL,
 } from "@solana/web3.js";
 import {
   createTransferInstruction,
@@ -468,6 +469,44 @@ export async function sendDevTip(amountUi: number): Promise<string> {
   });
 
   return typeof signature === "string" ? signature : Buffer.from(signature).toString("base64");
+}
+
+// ── Fund the AutonoMonke hot wallet (walkthrough, 2026-12-08) ────────────────
+
+/**
+ * Send SOL from the user's own wallet to their AutonoMonke hot wallet. Only ever pays
+ * the hot wallet the bot reported for this account (AUTOMONKE_STATUS.hotWallet), so this
+ * can't be pointed at another address. The wallet app shows and signs the transfer.
+ */
+export async function fundHotWallet(hotWallet: string, sol: number): Promise<string> {
+  assertDeviceTrusted("Fund AutonoMonke");
+  if (!Number.isFinite(sol) || sol <= 0 || sol > 10) throw new Error("Invalid amount");
+  if (useAppStore.getState().automonkeStatus?.hotWallet !== hotWallet) throw new Error("That isn't your AutonoMonke hot wallet.");
+  const toPubkey = new PublicKey(hotWallet);
+  const lamports = Math.round(sol * LAMPORTS_PER_SOL);
+  const connection = new Connection(HELIUS_RPC_URL, "confirmed");
+
+  const signature = await transact(async (mobileWallet: Web3MobileWallet) => {
+    const fromPubkey = await mwaAuthorize(mobileWallet);
+    if (fromPubkey.equals(toPubkey)) throw new Error("Pick your main wallet, not the hot wallet.");
+    const minContextSlot = await connection.getSlot();
+    const { blockhash } = await connection.getLatestBlockhash("confirmed");
+    const tx = new Transaction({ recentBlockhash: blockhash, feePayer: fromPubkey })
+      .add(SystemProgram.transfer({ fromPubkey, toPubkey, lamports }));
+    const [sig] = await mobileWallet.signAndSendTransactions({ transactions: [tx], minContextSlot });
+    return sig;
+  });
+  return typeof signature === "string" ? signature : bs58.encode(signature as Uint8Array);
+}
+
+/** SOL balance of any address (null when the RPC can't be read). */
+export async function getSolBalance(address: string): Promise<number | null> {
+  try {
+    const connection = new Connection(HELIUS_RPC_URL, "confirmed");
+    return (await connection.getBalance(new PublicKey(address))) / LAMPORTS_PER_SOL;
+  } catch {
+    return null;
+  }
 }
 
 // ── Recipient validation ──────────────────────────────────────────────────────

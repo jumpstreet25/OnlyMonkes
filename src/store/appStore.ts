@@ -210,7 +210,7 @@ interface AppSettingsState {
    *  enrollment flag, which has no link back to real bot state and can
    *  read as OFF on a fresh app install/build even when the bot never
    *  stopped trading. Null until the first status DM arrives this session. */
-  automonkeStatus: { enrolled: boolean; active: boolean; limitOrdersEnabled: boolean } | null;
+  automonkeStatus: import('@/lib/xmtp').ParsedAutomonkeStatus | null;
   /** Data Oracle Phase 1 — opted into contributing app-usage/attention signal (which
    *  tokens viewed, dwell time) toward the sentiment oracle. Off by default; toggling off
    *  immediately stops local collection and cancels the periodic upload — see
@@ -255,7 +255,7 @@ interface AppSettingsActions {
   setDmUnreadCounts: (counts: Record<string, number>) => void;
   incrementDmUnread: (peerInboxId: string) => void;
   clearDmUnread: (peerInboxId: string) => void;
-  setAutomonkeStatus: (status: { enrolled: boolean; active: boolean; limitOrdersEnabled: boolean }) => void;
+  setAutomonkeStatus: (status: import('@/lib/xmtp').ParsedAutomonkeStatus) => void;
   setSentimentOracleOptIn: (optIn: boolean) => void;
   setCopyTradeSlot: (slot: 1 | 3, patch: Partial<{ enabled: boolean; perTradeSOL: number; boundAt: number | null }>) => void;
 }
