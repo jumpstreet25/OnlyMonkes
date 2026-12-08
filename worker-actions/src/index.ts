@@ -112,7 +112,7 @@ import { handleGamePerf, isGamePerfPath } from "./gamePerf";
 import { handleGameFunnel, isGameFunnelPath } from "./gameFunnel";
 import { handleGameAlerts, isGameAlertsPath } from "./gameAlerts";
 import { handleTraders, isTradersPath } from "./traders";
-import { handleTrading, isTradingPath } from "./trading";
+import { handleTrading, isTradingPath, readAgentSignals } from "./trading";
 import { handleVideo, isVideoPath } from "./videoJobs";
 import { liveFloor } from "./floor";
 import { handleLivekitAuthorize, INTERNAL_HOST } from "./livekitAuth";
@@ -3715,6 +3715,17 @@ export default {
       const ev = sentryEvent(await request.json().catch(() => null));
       if (ev) ctx.waitUntil(relayEvent(env, ev));
       return jsonResponse({ ok: true }, 202);
+    }
+
+    // Grok reads which tokens MonkeTrades alerted on (last 48h) to check X sentiment.
+    // Read-only with Grok's own key; its findings come back through /inbound as untrusted data.
+    if (path === "/api/agent-relay/signals") {
+      if (request.method !== "GET") return errorResponse("Method not allowed", 405);
+      if (!bearerOk(request.headers.get("Authorization"), env.GROK_INBOUND_KEY)) return errorResponse("unauthorized", 401);
+      if (env.AGENT_RELAY_LIMITER && !(await env.AGENT_RELAY_LIMITER.limit({ key: "agent:signals" })).success) {
+        return errorResponse("rate limited", 429);
+      }
+      return jsonResponse({ signals: await readAgentSignals(env) });
     }
 
     // Grok → MonkeBrain: short, filtered mail summaries (agentInbox.ts). Stored as untrusted

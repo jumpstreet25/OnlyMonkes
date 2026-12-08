@@ -171,6 +171,36 @@ export function parseFeed(body: unknown): Feed | null {
 
 let memo: { at: number; raw: string | null } | null = null;
 
+/** One alerted token as the owner's Grok agents see it: what the card showed, no levels or users. */
+export type AgentSignal = { symbol: string; mint: string; at: string; kind: Kind; book?: string; score: number; status: Status; resultPct?: number; peakPct?: number };
+const AGENT_SIGNALS_WINDOW_MS = 48 * 3_600_000;
+const MAX_AGENT_SIGNALS = 40;
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/** Pure: the last 48h of MonkeTrades cards, newest first, for X sentiment checks (agent-relay). */
+export function agentSignals(raw: string | null, now = Date.now()): AgentSignal[] {
+  let feed: Partial<Feed> | null = null;
+  try { feed = raw ? JSON.parse(raw) : null; } catch { feed = null; }
+  const list = Array.isArray(feed?.signals) ? feed!.signals : [];
+  return list
+    .filter((s) => s && typeof s.ts === "number" && now - s.ts < AGENT_SIGNALS_WINDOW_MS && now - s.ts >= -60_000)
+    .sort((a, b) => b.ts - a.ts)
+    .slice(0, MAX_AGENT_SIGNALS)
+    .map((s) => {
+      const o: AgentSignal = { symbol: s.symbol, mint: s.mint, at: new Date(s.ts).toISOString(), kind: s.kind, score: s.score, status: s.status };
+      if (s.book) o.book = s.book;
+      if (typeof s.resultPct === "number") o.resultPct = round1(s.resultPct);
+      if (typeof s.peakPct === "number") o.peakPct = round1(s.peakPct);
+      return o;
+    });
+}
+
+/** GET /api/agent-relay/signals (Bearer GROK_INBOUND_KEY): read-only, nothing here acts. */
+export async function readAgentSignals(env: Env): Promise<AgentSignal[]> {
+  if (!memo || Date.now() - memo.at > MEMO_MS) memo = { at: Date.now(), raw: await env.COMMUNITY_DATA.get(KEY).catch(() => null) };
+  return agentSignals(memo.raw);
+}
+
 export async function handleTrading(path: string, request: Request, env: Env, cors: Record<string, string>): Promise<Response> {
   const json = (d: unknown, status = 200) =>
     new Response(JSON.stringify(d), { status, headers: { ...cors, "Content-Type": "application/json", "Cache-Control": "private, no-store" } });
