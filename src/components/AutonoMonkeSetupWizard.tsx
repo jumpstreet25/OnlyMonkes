@@ -6,7 +6,8 @@
  *   ·  wallet  `/autonomonke wallet {mainWallet}` — the bot makes the hot wallet now and
  *              sends it back in AUTOMONKE_STATUS.hotWallet (trading stays off, setupPending)
  *   2 fund    copy the hot wallet (must confirm), live balance, or send SOL from the
- *              user's own wallet (wallet app signs)
+ *              user's own wallet (wallet app signs). SOL only (SKR dropped 2026-12-08:
+ *              too few token/SKR pairs).
  *   3 size    SOL per trade
  *   4 brain   MonkeBrain recommended settings, or custom max hot-wallet balance
  *   5 review  → `/autonomonke setup <json>` turns trading on
@@ -32,8 +33,8 @@ import { useAppStore } from '@/store/appStore';
 import { getXmtpClient } from '@/hooks/useXmtp';
 import { sendDmMessage } from '@/lib/xmtp';
 import { isInactiveMlsError, markBotDmBroken, postBotCommand, applyBotCommandResult } from '@/lib/botCommand';
-import { fundHotWallet, getSkrBalance, getSolBalance } from '@/lib/solana';
-import { recommendedMaxSol, setupPayload, MAX_OPEN_TRADES, DAILY_LOSS_CAP_SOL, PER_TRADE_PRESETS, type BaseCurrency } from '@/lib/automonkeSetup';
+import { fundHotWallet, getSolBalance } from '@/lib/solana';
+import { recommendedMaxSol, setupPayload, MAX_OPEN_TRADES, DAILY_LOSS_CAP_SOL, PER_TRADE_PRESETS } from '@/lib/automonkeSetup';
 
 const BOT_INBOX_ID = BOT_INBOX_IDS[0];
 const STORAGE_KEY = 'automonke_enrolled';
@@ -73,7 +74,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
   const [respAck, setRespAck] = useState(false);
   const [walletErr, setWalletErr] = useState<string | null>(null);
   const [copiedAck, setCopiedAck] = useState(false);
-  const [base, setBase] = useState<BaseCurrency>('SOL');
+  const base = 'SOL';
   const [perTrade, setPerTrade] = useState(0.1);
   const [mode, setMode] = useState<'recommended' | 'custom'>('recommended');
   const [customMax, setCustomMax] = useState(1);
@@ -116,13 +117,12 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
 
   // ── Live hot-wallet balance while it matters ──
   const [solBal, setSolBal] = useState<number | null>(null);
-  const [skrBal, setSkrBal] = useState<number | null>(null);
   const pollOn = visible && !!hotWallet && (step === 'fund' || step === 'size' || step === 'review' || step === 'done');
   useEffect(() => {
     if (!pollOn || !hotWallet) return;
     let alive = true;
     const read = async () => {
-      const [sol, skr] = await Promise.all([getSolBalance(hotWallet), base === 'SKR' ? getSkrBalance(hotWallet) : Promise.resolve(null)]);
+      const sol = await getSolBalance(hotWallet);
       if (!alive) return;
       setSolBal((prev) => {
         if (sol !== null && prev !== null && sol > prev + 0.0005) {
@@ -131,13 +131,12 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
         }
         return sol;
       });
-      setSkrBal(skr);
     };
     read();
     const id = setInterval(read, BALANCE_POLL_MS);
     return () => { alive = false; clearInterval(id); };
-  }, [pollOn, hotWallet, base, t]);
-  const funded = (base === 'SOL' ? solBal ?? 0 : skrBal ?? 0) > 0;
+  }, [pollOn, hotWallet, t]);
+  const funded = (solBal ?? 0) > 0;
   useEffect(() => { if (funded) setCopiedAck(true); }, [funded]);
 
   const copyAddress = useCallback(async () => {
@@ -168,7 +167,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
   const activate = useCallback(async () => {
     if (!wallet?.address) { toast.error(t('autonoWalk.errors.noWallet')); return; }
     setSubmitting(true);
-    const command = `/autonomonke setup ${JSON.stringify(setupPayload({ mainWallet: wallet.address, perTradeSOL: perTrade, maxSOL: maxSol, baseCurrency: base }))}`;
+    const command = `/autonomonke setup ${JSON.stringify(setupPayload({ mainWallet: wallet.address, perTradeSOL: perTrade, maxSOL: maxSol }))}`;
     try {
       try {
         const sentAt = Date.now();
@@ -202,7 +201,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
     } finally {
       setSubmitting(false);
     }
-  }, [wallet, perTrade, maxSol, base, t]);
+  }, [wallet, perTrade, maxSol, t]);
 
   const close = useCallback(() => {
     onClose();
@@ -267,14 +266,6 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
             <>
               <Text style={s.title}>{t('autonoWalk.fund.title')}</Text>
               <Text style={s.hint}>{t('autonoWalk.fund.hint')}</Text>
-              <Seg
-                value={base}
-                onChange={setBase}
-                items={[
-                  { key: 'SOL', label: 'SOL' },
-                  { key: 'SKR', label: t('autonoWalk.fund.skrSave') },
-                ]}
-              />
               <Pressable onPress={copyAddress} style={({ pressed }) => [s.addrBox, pressed && { opacity: 0.8 }]} accessibilityRole="button" accessibilityLabel={t('autonoWalk.fund.copy')}>
                 <Text style={s.addrLabel}>{t('autonoWalk.fund.addrLabel')}</Text>
                 <Text style={s.addr} selectable>{hotWallet}</Text>
@@ -282,10 +273,8 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
                   <Text style={[s.copyText, copiedAck && { color: THEME.bg }]}>{copiedAck ? t('autonoWalk.fund.copiedShort') : t('autonoWalk.fund.copy')}</Text>
                 </View>
               </Pressable>
-              <BalanceLine sol={solBal} skr={skrBal} base={base} />
-              <Text style={s.tip}>
-                {base === 'SOL' ? t('autonoWalk.fund.recSol') : t('autonoWalk.fund.recSkr')}
-              </Text>
+              <BalanceLine sol={solBal} />
+              <Text style={s.tip}>{t('autonoWalk.fund.recSol')}</Text>
               {Platform.OS === 'android' ? (
                 <View style={s.chipRow}>
                   <Text style={s.chipLabel}>{t('autonoWalk.fund.sendFrom')}</Text>
@@ -329,7 +318,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
               />
               <InfoRow label={t('autonoWalk.size.inPlay', { n: MAX_OPEN_TRADES })} value={`${(perTrade * MAX_OPEN_TRADES).toFixed(2)} ${base}`} />
               <InfoRow label={t('autonoWalk.size.lossCap')} value={`${DAILY_LOSS_CAP_SOL} SOL`} />
-              {solBal !== null && base === 'SOL' && solBal < minToTrade ? (
+              {solBal !== null && solBal < minToTrade ? (
                 <Text style={s.warn}>{t('autonoWalk.size.lowBal', { need: minToTrade.toFixed(2), have: solBal.toFixed(3) })}</Text>
               ) : null}
               <Text style={s.fine}>{t('autonoWalk.size.star')}</Text>
@@ -385,11 +374,10 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
             <>
               <Text style={s.title}>{t('autonoWalk.review.title')}</Text>
               <ReviewRow label={t('autonoWalk.review.hot')} value={hotWallet ? `${hotWallet.slice(0, 6)}…${hotWallet.slice(-4)}` : '—'} action={hotWallet ? t('autonoWalk.fund.copy') : undefined} onAction={copyAddress} />
-              <ReviewRow label={t('autonoWalk.review.base')} value={base === 'SKR' ? `SKR · ${t('autonoWalk.review.skrFee')}` : 'SOL'} action={t('autonoWalk.edit')} onAction={() => setStep('fund')} />
               <ReviewRow label={t('autonoWalk.review.perTrade')} value={`${perTrade.toFixed(2)} ${base}`} action={t('autonoWalk.edit')} onAction={() => setStep('size')} />
               <ReviewRow label={t('autonoWalk.review.mode')} value={mode === 'recommended' ? t('autonoWalk.brain.recTitle') : t('autonoWalk.brain.customTitle')} action={t('autonoWalk.edit')} onAction={() => setStep('brain')} />
               <ReviewRow label={t('autonoWalk.review.max')} value={`${maxSol.toFixed(1)} ${base}`} />
-              <ReviewRow label={t('autonoWalk.review.balance')} value={solBal === null ? '…' : `${solBal.toFixed(3)} SOL${base === 'SKR' && skrBal !== null ? ` · ${skrBal.toFixed(1)} SKR` : ''}`} />
+              <ReviewRow label={t('autonoWalk.review.balance')} value={solBal === null ? '…' : `${solBal.toFixed(3)} SOL`} />
               <View style={s.notice}>
                 <Text style={s.noticeText}>{t('autonoWalk.review.notice', { min: minToTrade.toFixed(2), base })}</Text>
               </View>
@@ -401,7 +389,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
               <Text style={s.bigEmoji}>🍌</Text>
               <Text style={s.title}>{t('autonoWalk.done.title')}</Text>
               <Text style={[s.text, s.textCenter]}>
-                {(base === 'SOL' ? solBal ?? 0 : skrBal ?? 0) >= minToTrade ? t('autonoWalk.done.ready') : t('autonoWalk.done.waiting', { min: minToTrade.toFixed(2), base })}
+                {(solBal ?? 0) >= minToTrade ? t('autonoWalk.done.ready') : t('autonoWalk.done.waiting', { min: minToTrade.toFixed(2), base })}
               </Text>
               <View style={{ alignSelf: 'stretch', gap: 8, marginTop: 6 }}>
                 <Bullet icon="📩" text={t('autonoWalk.done.n1')} />
@@ -503,18 +491,6 @@ function Radio({ on }: { on: boolean }) {
   return <View style={[s.radio, on && s.radioOn]}>{on ? <View style={s.radioDot} /> : null}</View>;
 }
 
-function Seg<K extends string>({ value, onChange, items }: { value: K; onChange: (k: K) => void; items: { key: K; label: string }[] }) {
-  return (
-    <View style={s.seg}>
-      {items.map(it => (
-        <Pressable key={it.key} onPress={() => onChange(it.key)} style={[s.segItem, value === it.key && s.segItemOn]}>
-          <Text style={[s.segText, value === it.key && s.segTextOn]}>{it.label}</Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <View style={s.infoRow}>
@@ -538,20 +514,18 @@ function ReviewRow({ label, value, action, onAction }: { label: string; value: s
   );
 }
 
-function BalanceLine({ sol, skr, base }: { sol: number | null; skr: number | null; base: BaseCurrency }) {
+function BalanceLine({ sol }: { sol: number | null }) {
   const { t } = useTranslation();
-  const amt = base === 'SOL' ? sol : skr;
-  const ok = (amt ?? 0) > 0;
+  const ok = (sol ?? 0) > 0;
   return (
     <View style={[s.balance, ok && s.balanceOk]}>
       <View style={[s.balDot, { backgroundColor: ok ? THEME.success : THEME.warning }]} />
       <Text style={[s.balText, ok && { color: THEME.success }]}>
-        {amt === null
+        {sol === null
           ? t('autonoWalk.fund.checking')
           : ok
-            ? t('autonoWalk.fund.balance', { amount: base === 'SOL' ? amt.toFixed(3) : amt.toFixed(1), base })
+            ? t('autonoWalk.fund.balance', { amount: sol.toFixed(3), base: 'SOL' })
             : t('autonoWalk.fund.waiting')}
-        {base === 'SKR' && sol !== null ? `  ·  ${sol.toFixed(3)} SOL` : ''}
       </Text>
     </View>
   );
@@ -595,11 +569,6 @@ const s = StyleSheet.create({
   checkMark: { fontFamily: FONTS.display, fontSize: 14, color: THEME.bg, lineHeight: 20 },
   checkLabel: { flex: 1, fontFamily: FONTS.body, fontSize: 13, color: THEME.text, lineHeight: 19 },
 
-  seg: { flexDirection: 'row', backgroundColor: THEME.surface, borderRadius: 12, padding: 3, borderWidth: 1, borderColor: THEME.border },
-  segItem: { flex: 1, paddingVertical: 9, borderRadius: 9, alignItems: 'center' },
-  segItemOn: { backgroundColor: THEME.gold },
-  segText: { fontFamily: FONTS.bodyMed, fontSize: 13, color: THEME.textMuted },
-  segTextOn: { color: THEME.bg, fontFamily: FONTS.display },
 
   addrBox: { backgroundColor: THEME.surface, borderRadius: 14, borderWidth: 1.5, borderColor: MONKE_BLUE + '66', padding: 14, gap: 8 },
   addrLabel: { fontFamily: FONTS.mono, fontSize: 9, color: MONKE_BLUE, letterSpacing: 1.4 },

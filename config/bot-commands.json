@@ -67,7 +67,7 @@
     { "cmd": "/autonomonke pertrade", "args": "<SOL>", "group": "autonomonke", "where": ["dm"], "ticker": false, "desc": { "en": "Fixed SOL per trade", "es": "SOL fijo por operación" } },
     { "cmd": "/autonomonke max", "args": "<0.1-100>", "group": "autonomonke", "where": ["dm"], "ticker": false, "desc": { "en": "Max SOL the bot may use", "es": "SOL máximo que puede usar el bot" } },
     { "cmd": "/autonomonke maxpositions", "args": "<1-25>", "group": "autonomonke", "where": ["dm"], "ticker": false, "desc": { "en": "Max open positions", "es": "Máximo de posiciones abiertas" } },
-    { "cmd": "/autonomonke base", "args": "<SOL|SKR>", "group": "autonomonke", "where": ["dm"], "ticker": false, "desc": { "en": "Trade from SOL or SKR", "es": "Operar desde SOL o SKR" } },
+    { "cmd": "/autonomonke base", "group": "autonomonke", "where": ["dm"], "ticker": false, "desc": { "en": "Funding currency (SOL only)", "es": "Moneda de fondeo (solo SOL)" } },
     { "cmd": "/autonomonke limits", "args": "on|off|status", "group": "autonomonke", "where": ["dm"], "ticker": false, "desc": { "en": "Use limit orders for exits", "es": "Usar órdenes límite para salir" } },
     { "cmd": "/autonomonke pumpfun", "args": "on|off|status", "group": "autonomonke", "where": ["dm"], "ticker": false, "desc": { "en": "pump.fun fast lane", "es": "Carril rápido de pump.fun" } },
 
