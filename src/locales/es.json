@@ -1494,7 +1494,7 @@
       "body": "AutonoMonke opera tokens de Solana por ti, a toda hora, desde una hot wallet aparte.",
       "b1": "Una hot wallet solo para el bot. Tu wallet principal nunca se toca.",
       "b2": "MonkeBrain elige las entradas. Cada operación lleva stop y objetivos de ganancia.",
-      "b3": "5% de comisión sobre ganancias, nada sobre pérdidas. Con SKR es 2,5%.",
+      "b3": "5% de comisión sobre ganancias, nada sobre pérdidas.",
       "b4": "Pausa o retira cuando quieras con un DM.",
       "ack1": "Entiendo que puedo perder parte o todo lo que ponga en la hot wallet.",
       "ack2": "Soy responsable de fondearla, configurarla y vigilarla."
@@ -1509,7 +1509,6 @@
     "fund": {
       "title": "Fondea tu hot wallet",
       "hint": "Copia la dirección y envía desde cualquier wallet. El bot solo opera lo que haya aquí.",
-      "skrSave": "SKR · mitad de comisión",
       "addrLabel": "TU HOT WALLET",
       "copy": "Copiar",
       "copied": "Dirección de la hot wallet copiada",
@@ -1519,7 +1518,6 @@
       "balance": "{{amount}} {{base}} en la wallet",
       "arrived": "+{{amount}} SOL recibidos 🍌",
       "recSol": "Empieza con 0,5–1 SOL. Deja algo de SOL para comisiones.",
-      "recSkr": "Envía SKR para operar, más unos 0,05 SOL para comisiones.",
       "sendFrom": "Enviar ahora:",
       "sent": "Enviados {{amount}} SOL. Aparecen en unos segundos.",
       "sendFailed": "La transferencia no se completó.",
@@ -1554,8 +1552,6 @@
     "review": {
       "title": "Revisa y activa",
       "hot": "Hot wallet",
-      "base": "Opera en",
-      "skrFee": "2,5% sobre ganancias",
       "perTrade": "Por operación",
       "mode": "Ajustes",
       "max": "Tope de wallet",
