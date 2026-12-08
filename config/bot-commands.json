@@ -44,6 +44,8 @@
     { "cmd": "/tip", "args": "@User [amt]", "group": "social", "where": ["chat", "dm"], "desc": { "en": "Tip $SKR", "es": "Dar propina en $SKR" } },
     { "cmd": "/tiplink", "args": "<amount>", "group": "social", "where": ["chat"], "desc": { "en": "Create a claimable tip link", "es": "Crear un enlace de propina" } },
     { "cmd": "/donate", "args": "[usdc] [amt]", "group": "social", "where": ["chat", "dm"], "desc": { "en": "Help cover server & AI costs", "es": "Ayuda a cubrir servidores e IA" } },
+    { "cmd": "/paper", "args": "push on|off", "group": "social", "where": ["dm"], "desc": { "en": "The Daily Monke: a ping when the morning paper is out", "es": "The Daily Monke: aviso cuando sale el periódico" } },
+    { "cmd": "/guess", "args": "A|B|C|D", "group": "social", "where": ["dm"], "desc": { "en": "Guess the Monke from today's paper", "es": "Adivina el Monke del periódico de hoy" } },
     { "cmd": "/vote", "args": "<pollId> <option>", "group": "social", "where": ["dm"], "ticker": false, "desc": { "en": "Vote in a community poll", "es": "Votar en una encuesta" } },
 
     { "cmd": "/portfolio", "group": "positions", "where": ["dm"], "desc": { "en": "PnL + Hermes analysis", "es": "PnL + análisis Hermes" } },
@@ -118,6 +120,7 @@
     { "cmd": "APPROVE / REJECT", "group": "hints", "where": ["chat"], "desc": { "en": "Answer the bot's trade proposal", "es": "Responder a la propuesta del bot" } },
 
     { "cmd": "/announce", "args": "<message>", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Post to Main Chat as the bot", "es": "Publicar en Main Chat como el bot" } },
+    { "cmd": "/newspaper", "args": "status|post|skip|off|on", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "The Daily Monke: status, post now, skip today, kill switch", "es": "The Daily Monke: estado, publicar ya, saltar hoy, apagar" } },
     { "cmd": "/killswitch", "args": "on|off|rearm|status", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Stop or resume all automated buys (sells keep running); rearm lifts today's loss cap", "es": "Detener o reanudar todas las compras automáticas (las ventas siguen); rearm quita el límite de pérdida del día" } },
     { "cmd": "/alpha", "args": "", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Copy-trade paper study: open trades and results at each delay", "es": "Estudio de copy-trade en papel: operaciones abiertas y resultados por retraso" } },
     { "cmd": "/shout", "args": "<tweet-url>", "group": "admin", "admin": true, "ticker": false, "where": ["dm"], "desc": { "en": "Post an X card to Main Chat", "es": "Publicar una tarjeta de X en Main Chat" } },

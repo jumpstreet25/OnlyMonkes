@@ -13,7 +13,7 @@
  * one retry with a short timeout on network errors / 429 / 5xx.
  */
 
-export type AgentEventType = "sentry_error" | "sales_daily" | "holders_change" | "bot_health";
+export type AgentEventType = "sentry_error" | "sales_daily" | "holders_change" | "bot_health" | "newspaper_x_draft";
 
 export interface AgentEvent {
   type: AgentEventType;
@@ -163,6 +163,23 @@ export function holdersChangeEvent(s: StatsLike): AgentEvent | null {
 }
 
 /** Bot health transition (only on change, see probeBot). Down is urgent. */
+/** The Daily Monke went out: its X draft for the agents to stage for the owner (draft only, never posted by them). */
+export function newspaperDraftEvent(r: { date: string; issueNo: number; headline: string; xText: string }, pageUrl: string, imageUrl: string | null): AgentEvent {
+  return {
+    type: "newspaper_x_draft",
+    data: {
+      date: r.date,
+      issueNo: r.issueNo,
+      headline: r.headline.slice(0, 90),
+      xDraft: r.xText.slice(0, 280),
+      pageUrl,
+      imageUrl,
+      account: "@xOnlyMonkes",
+      instructions: "Draft only for the owner's approval. Original post, never a reply.",
+    },
+  };
+}
+
 export function botHealthEvent(up: boolean, detail: string, downSinceIso: string | null): AgentEvent {
   return { type: "bot_health", priority: !up, data: { state: up ? "recovered" : "down", detail: detail.slice(0, 200), downSince: downSinceIso } };
 }
