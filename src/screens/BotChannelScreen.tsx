@@ -25,7 +25,7 @@ import { useGroupChat } from "@/hooks/useGroupChat";
 import { MessageBubble } from "@/components/MessageBubble";
 import { getMessageType } from "@/components/ChatMessageList";
 import { triggerProfileRebroadcast } from "@/hooks/useXmtp";
-import { automonkeDmRoute } from "@/lib/automonkeView";
+import { automonkeDmRoute, BOT_DM_OK } from "@/lib/automonkeView";
 import { getXmtpClient } from "@/hooks/useXmtp";
 import { sendDmMessage } from "@/lib/xmtp";
 import { isInactiveMlsError, markBotDmBroken, postBotCommand, applyBotCommandResult } from "@/lib/botCommand";
@@ -378,6 +378,7 @@ export default function BotChannelScreen({ channelId }: BotChannelScreenProps) {
               </View>
             </Pressable>
 
+            {BOT_DM_OK ? (
             <Pressable
               // 2026-12-08: always the bot DM, where the AutonoMonke switch runs the
               // walkthrough / resume / pause (AutonoMonkeBar).
@@ -397,6 +398,7 @@ export default function BotChannelScreen({ channelId }: BotChannelScreenProps) {
                 </Text>
               </View>
             </Pressable>
+            ) : null}
           </View>
         )}
       </View>

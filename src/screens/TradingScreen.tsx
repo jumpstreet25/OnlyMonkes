@@ -9,7 +9,7 @@
  * Presets (buy sizes, slippage, tab, filter) persist (lib/trading/prefs.ts).
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, FlatList, ScrollView, RefreshControl, ActivityIndicator, Modal } from "react-native";
+import { View, Text, StyleSheet, Pressable, FlatList, ScrollView, RefreshControl, ActivityIndicator, Modal, Platform } from "react-native";
 import { router, useFocusEffect, useIsFocused } from "expo-router";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -32,16 +32,14 @@ import { botCommand, botDmRoute, sendBotCommand } from "@/lib/trading/botActions
 import { useTradesStore } from "@/store/tradesStore";
 import { useAppStore } from "@/store/appStore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { automonkeDmRoute, automonkeView } from "@/lib/automonkeView";
+import { automonkeDmRoute, automonkeView, BOT_DM_OK } from "@/lib/automonkeView";
 import { BOT_INBOX_IDS } from "@/lib/constants";
 import type { ClosedTrade } from "@/lib/positions";
 import type { ParsedPortfolioPosition } from "@/lib/xmtp";
 import { liveBag, useLivePrices, type LiveBag } from "@/lib/trading/livePrices";
 
 const REFRESH_MS = 60_000;
-/** 3.1 is on the new chat network, where the bot is chat-only until switch day (BOT_CHAT_ONLY=1):
- *  Bot buy, sells, My bags and AutonoMonke stay hidden. Flip to true in the switch-day OTA. */
-const BOT_DM_OK = false;
+// BOT_DM_OK (automonkeView.ts): false on 3.1 until switch day — Bot buy, sells, My bags and AutonoMonke stay hidden.
 
 export default function TradingScreen() {
   const { t } = useTranslation();
@@ -191,9 +189,9 @@ export default function TradingScreen() {
                   </View>
                 </Pressable>
               )
-            ) : (
+            ) : Platform.OS === "web" ? (
               <Text style={styles.autoWeb}>🤖 {t("trading.auto.webNote")}</Text>
-            )}
+            ) : null}
             <SegTabs value={prefs.tab} items={tabs} onChange={onTab} />
             {feed ? (
               <View style={[styles.liveRow, offline && styles.offlineRow]}>

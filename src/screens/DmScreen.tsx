@@ -29,6 +29,7 @@ import type { ChatMessage, ReactionEmoji } from '@/types';
 import { isMineInbox } from '@/lib/inboxLinking';
 import { ReclaimModal } from '@/components/ReclaimModal';
 import { AutonoMonkeBar } from '@/components/AutonoMonkeBar';
+import { BOT_DM_OK } from '@/lib/automonkeView';
 
 type FeedItem =
   | { kind: 'msg'; key: string; ts: number; msg: ChatMessage }
@@ -190,8 +191,8 @@ export default function DmScreen({ peerInboxId, autonomonkeHint }: { peerInboxId
       </View>
 
       {isBotDm && <BotCommandTicker variant="dm" />}
-      {/* The web can't DM the trading bot yet (new chat network); TradingScreen BOT_DM_OK. */}
-      {isBotDm && Platform.OS !== 'web' && <AutonoMonkeBar highlight={autonomonkeHint} />}
+      {/* Hidden until the trading bot is on this build's chat network (BOT_DM_OK, automonkeView.ts). */}
+      {isBotDm && BOT_DM_OK && Platform.OS !== 'web' && <AutonoMonkeBar highlight={autonomonkeHint} />}
 
       {/* 2026-07-30: flex:1 region wrapping the list — the input bar below
           is now an absolute overlay (was a normal flex sibling using
