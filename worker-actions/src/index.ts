@@ -27,6 +27,7 @@
  *   GROK_RELAY_URL / GROK_RELAY_KEY — optional: outbound events for the Grok agents (agentBridge.ts)
  *   SENTRY_RELAY_SECRET — optional: ?secret= on the Sentry webhook into POST /api/agent-relay/sentry
  *   GROK_INBOUND_KEY   — optional: Bearer for Grok → POST /api/agent-relay/inbound (mail summaries, agentInbox.ts)
+ *                        and POST /api/agent-relay/newspaper (The Daily Monke queue, agentNewspaper.ts)
  *   CI_INBOUND_KEY     — optional: Bearer for the repos' daily CI digest workflow → POST /api/agent-relay/inbound only
  *   ESCROW_ENCRYPT_KEY — 256-bit hex key for AES-GCM encryption of ephemeral secrets in KV
  *   ADMIN_WALLET_PUBKEY — admin's Solana wallet base58 address (see adminConfig.ts)
@@ -37,7 +38,18 @@
  */
 
 import { bearerOk } from "./botAuth";
-import { botHealthEvent, holdersChangeEvent, probeBot, relayEvent, salesDailyEvent, sentryEvent } from "./agentBridge";
+import { botHealthEvent, holdersChangeEvent, newspaperDraftEvent, probeBot, relayEvent, salesDailyEvent, sentryEvent } from "./agentBridge";
+import {
+  MAX_BODY_BYTES as NEWSPAPER_MAX_BODY,
+  handleDailyPage,
+  imageUrl as newspaperImageUrl,
+  pageUrl as newspaperPageUrl,
+  publicView as newspaperPublicView,
+  queueIssue as queueNewspaperIssue,
+  readIndex as readNewspaperIndex,
+  readIssue as readNewspaperIssue,
+  setStatus as setNewspaperStatus,
+} from "./agentNewspaper";
 import { filterInbox, parseInbound, readInbox, storeInbound } from "./agentInbox";
 import { renderLanding, renderGet, renderOpen, renderLive, renderBot, LEGAL_PATHS, SITE_BASE, type BotCommand } from "./site";
 import botCommands from "../../config/bot-commands.json";
@@ -180,6 +192,8 @@ export interface Env {
   ALCHEMY_API_KEY?: string;
   TIP_ESCROW: KVNamespace;
   FRAME_ALERTS: KVNamespace;
+  /** R2 onlymonkes-media (media.onlymonkes.app): Daily Monke images, Video Studio files. */
+  MEDIA?: R2Bucket;
   // Data Oracle Phase 1 (device attestation + sentiment aggregation) — see
   // sentimentOracle.ts. Create via `wrangler kv:namespace create SENTIMENT_ORACLE`.
   SENTIMENT_ORACLE: KVNamespace;
@@ -3640,6 +3654,10 @@ export default {
       if (isPageRead) { const r = (url.searchParams.get("r") ?? "").toUpperCase(); return renderLive(Date.now(), /^[2-9A-HJ-NP-Z]{6}$/.test(r) ? r : null); }
       return errorResponse("Method not allowed", 405);
     }
+    if (/^\/daily(?:\/\d{4}-\d{2}-\d{2})?\/?$/.test(path)) {
+      if (isPageRead) return handleDailyPage(env.FRAME_ALERTS, path);
+      return errorResponse("Method not allowed", 405);
+    }
     if (path === "/get") {
       if (isPageRead) return renderGet();
       return errorResponse("Method not allowed", 405);
@@ -3751,6 +3769,57 @@ export default {
       const { items, rejected } = parseInbound(body);
       const accepted = await storeInbound(env.FRAME_ALERTS, items).catch(() => 0);
       return jsonResponse({ accepted, rejected }, accepted ? 201 : 400);
+    }
+
+    // The Daily Monke (agentNewspaper.ts): the Grok editor queues an issue, the bot reads it,
+    // posts it and reports back. Nothing here posts, sends, trades or spends.
+    if (path === "/api/agent-relay/newspaper") {
+      if (request.method === "GET") {
+        const auth = request.headers.get("Authorization");
+        if (!checkBotAuth(request, env) && !bearerOk(auth, env.GROK_INBOUND_KEY)) return errorResponse("unauthorized", 401);
+        const list = url.searchParams.get("list");
+        if (list) {
+          const n = Math.min(14, Math.max(1, parseInt(list, 10) || 7));
+          const issues = [];
+          for (const d of (await readNewspaperIndex(env.FRAME_ALERTS)).slice(0, n)) {
+            const r = await readNewspaperIssue(env.FRAME_ALERTS, d);
+            if (r) issues.push({ date: r.date, status: r.status, postedAt: r.postedAt, headline: r.headline });
+          }
+          return jsonResponse({ issues });
+        }
+        const date = url.searchParams.get("date") ?? "";
+        const r = await readNewspaperIssue(env.FRAME_ALERTS, date);
+        return r ? jsonResponse({ issue: newspaperPublicView(r) }) : jsonResponse({ ok: false, error: "no issue" }, 404);
+      }
+      if (request.method !== "POST") return errorResponse("Method not allowed", 405);
+      // Grok's key only — the CI digest key must never queue a paper.
+      if (!bearerOk(request.headers.get("Authorization"), env.GROK_INBOUND_KEY)) return errorResponse("unauthorized", 401);
+      if (env.AGENT_RELAY_LIMITER && !(await env.AGENT_RELAY_LIMITER.limit({ key: "agent:newspaper" })).success) {
+        return errorResponse("rate limited", 429);
+      }
+      const len = Number(request.headers.get("Content-Length") ?? "0");
+      if (len > NEWSPAPER_MAX_BODY) return errorResponse("too large", 413);
+      const text = await request.text().catch(() => "");
+      if (text.length > NEWSPAPER_MAX_BODY) return errorResponse("too large", 413);
+      let body: unknown = null;
+      try { body = JSON.parse(text); } catch { return jsonResponse({ ok: false, errors: ["body: not JSON"] }, 400); }
+      if (!env.MEDIA) return errorResponse("media bucket missing", 503);
+      const res = await queueNewspaperIssue(env.FRAME_ALERTS, env.MEDIA, body);
+      return jsonResponse(res.body, res.status);
+    }
+    if (path === "/api/agent-relay/newspaper/status") {
+      if (request.method !== "POST") return errorResponse("Method not allowed", 405);
+      if (!checkBotAuth(request, env)) return errorResponse("unauthorized", 401);
+      const text = await request.text().catch(() => "");
+      if (text.length > 16_384) return errorResponse("too large", 413);
+      let body: unknown = null;
+      try { body = JSON.parse(text); } catch { /* rejected below */ }
+      const res = await setNewspaperStatus(env.FRAME_ALERTS, body);
+      if (res.posted) {
+        const r = res.posted;
+        ctx.waitUntil(relayEvent(env, newspaperDraftEvent(r, newspaperPageUrl(r.date), newspaperImageUrl(r))));
+      }
+      return jsonResponse(res.body, res.status);
     }
 
     if (path === "/api/holders/index") {
