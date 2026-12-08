@@ -1,0 +1,135 @@
+name: CI digest
+
+# Daily read-only summary of failed runs and waiting PRs, posted to the owner's agent inbox
+# (worker /api/agent-relay/inbound, Bearer CI_INBOUND_KEY). Same file in OnlyMonkes and
+# AI-Agent-9385. Reads with the built-in token only; never comments, merges or re-runs.
+
+on:
+  schedule:
+    - cron: "30 12 * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Build and post digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          CI_INBOUND_KEY: ${{ secrets.CI_INBOUND_KEY }}
+        run: |
+          python3 - <<'PY'
+          import json, os, re, subprocess, sys, urllib.request
+          from datetime import datetime, timedelta, timezone
+
+          repo = os.environ["REPO"]
+          short = "app" if repo.endswith("/OnlyMonkes") else "bot"
+          main_branches = {"master", "develop", "native-3.1", "web-app"}
+          now = datetime.now(timezone.utc)
+          since = now - timedelta(hours=24)
+
+          def gh(path):
+              out = subprocess.run(["gh", "api", "-H", "Accept: application/vnd.github+json", path],
+                                   capture_output=True, text=True)
+              if out.returncode != 0:
+                  print("gh api failed:", path, out.stderr[:200]); return {}
+              return json.loads(out.stdout or "{}")
+
+          def ts(s): return datetime.fromisoformat(s.replace("Z", "+00:00"))
+
+          items = []
+
+          # 1. Failed runs on main branches in the last 24h, one item per workflow + branch.
+          runs = gh(f"repos/{repo}/actions/runs?status=failure&per_page=60&created=>={since:%Y-%m-%dT%H:%M:%SZ}").get("workflow_runs", [])
+          seen, pr_fails, dep_jobs = set(), [], set()
+          for r in runs:
+              branch, name = r.get("head_branch") or "?", r.get("name") or "?"
+              if r.get("event") == "dynamic":
+                  m = re.search(r" for (\S+)", name)
+                  dep_jobs.add(m.group(1) if m else name[:30])
+                  continue
+              if r.get("event") == "pull_request" or branch not in main_branches:
+                  prs = [p["number"] for p in r.get("pull_requests") or []]
+                  pr_fails.append(f"#{prs[0]} {name}" if prs else f"{branch} {name}")
+                  continue
+              if (name, branch) in seen: continue
+              seen.add((name, branch))
+              step = ""
+              for j in gh(f"repos/{repo}/actions/runs/{r['id']}/jobs").get("jobs", []):
+                  if j.get("conclusion") == "failure":
+                      bad = [s["name"] for s in j.get("steps") or [] if s.get("conclusion") == "failure"]
+                      step = f"job {j['name']}" + (f", step '{bad[0]}'" if bad else ""); break
+              latest = gh(f"repos/{repo}/actions/workflows/{r['workflow_id']}/runs?branch={branch}&per_page=1&status=completed").get("workflow_runs", [])
+              still_red = bool(latest) and latest[0].get("conclusion") == "failure"
+              red_long = still_red and ts(latest[0]["created_at"]) < now - timedelta(hours=12)
+              items.append({"category": "infra", "urgent": red_long and branch == "master",
+                            "summary": f"[{short}] {name} failed on {branch} ({step or 'see run'}); "
+                                       + ("still red." if still_red else "passed again since.")})
+
+          if dep_jobs:
+              items.append({"category": "infra", "urgent": False,
+                            "summary": f"[{short}] Dependabot could not open update PRs for: " + ", ".join(sorted(dep_jobs)[:10])})
+
+          # 2. Failed PR runs, one combined line (open PRs only).
+          open_prs = json.loads(subprocess.run(["gh", "pr", "list", "-R", repo, "--state", "open", "--limit", "100",
+                                                "--json", "number,title,author,createdAt,isDraft,headRefName"],
+                                               capture_output=True, text=True).stdout or "[]")
+          open_nums = {p["number"] for p in open_prs}
+          by_branch = {p["headRefName"]: p["number"] for p in open_prs}
+          kept = set()
+          for f in pr_fails:
+              head, rest = f.split(" ", 1)
+              if head.startswith("#"):
+                  if int(head[1:]) in open_nums: kept.add(f)
+              elif head in by_branch:
+                  kept.add(f"#{by_branch[head]} {rest}")
+          pr_fails = sorted(kept)
+          if pr_fails:
+              items.append({"category": "infra", "urgent": False,
+                            "summary": f"[{short}] {len(pr_fails)} PR run(s) failed in 24h: " + ", ".join(pr_fails[:8])})
+
+          # 3. Open Dependabot PRs, sorted by risk to the OTA-only 3.0 build.
+          native = re.compile(r"\b(expo[\w-]*|react-native[\w-]*|@react-native[\w/-]*|@livekit/react-native[\w-]*|gradle|kotlin|@shopify/react-native-skia|@xmtp/react-native-sdk|freerasp[\w-]*)\b", re.I)
+          skip = re.compile(r"\b(next|@solana/web3\.js|helius-sdk)\b.*\bto (3|16|17)\.", re.I)
+          dep = [p for p in open_prs if (p.get("author") or {}).get("login", "").startswith(("app/dependabot", "dependabot"))]
+          if dep:
+              groups = {"SAFE": [], "NATIVE (next APK)": [], "SKIP": []}
+              for p in dep:
+                  t = p["title"]
+                  g = "SKIP" if skip.search(t) else "NATIVE (next APK)" if native.search(t) else "SAFE"
+                  groups[g].append(f"#{p['number']}")
+              parts = [f"{k}: {' '.join(v)}" for k, v in groups.items() if v]
+              items.append({"category": "infra", "urgent": False,
+                            "summary": f"[{short}] {len(dep)} open Dependabot PR(s). " + "; ".join(parts)})
+
+          # 4. Owner's own PRs waiting more than 3 days.
+          waiting = [p for p in open_prs if p not in dep and not p.get("isDraft") and ts(p["createdAt"]) < now - timedelta(days=3)]
+          if waiting:
+              items.append({"category": "infra", "urgent": False,
+                            "summary": f"[{short}] {len(waiting)} PR(s) open over 3 days: "
+                                       + ", ".join(f"#{p['number']} {p['title'][:40]}" for p in waiting[:5])})
+
+          if not items:
+              items = [{"category": "infra", "urgent": False, "summary": f"[{short}] CI all green, nothing waiting."}]
+          items = items[:6]
+          for i in items: print(json.dumps(i))
+
+          key = os.environ.get("CI_INBOUND_KEY")
+          if not key:
+              print("CI_INBOUND_KEY not set; digest printed only."); sys.exit(0)
+          req = urllib.request.Request("https://onlymonkes-actions.jumpstreet25.workers.dev/api/agent-relay/inbound",
+                                       data=json.dumps({"items": items}).encode(), method="POST",
+                                       headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json",
+                                                "User-Agent": "onlymonkes-ci-digest"})
+          try:
+              with urllib.request.urlopen(req, timeout=15) as res: print("posted:", res.status, res.read()[:200])
+          except urllib.error.HTTPError as e:
+              print("post failed:", e.code, e.read()[:200]); sys.exit(1)
+          PY
