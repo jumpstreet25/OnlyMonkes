@@ -1309,7 +1309,16 @@
       "paused": "En pausa",
       "setup": "Configurar ›",
       "resume": "Reanudar ›",
-      "manage": "Gestionar ›"
+      "manage": "Gestionar ›",
+      "offTitle": "Deja que MonkeBrain opere por ti",
+      "offSub": "Configura AutonoMonke en un minuto: hot wallet, tamaño, listo.",
+      "pausedTitle": "AutonoMonke está en pausa",
+      "pausedSub": "Sin operaciones nuevas. Las abiertas siguen gestionadas.",
+      "pendingTitle": "Termina de configurar AutonoMonke",
+      "pendingSub": "Tu hot wallet ya existe. Fondéala y elige un tamaño.",
+      "finish": "Terminar ›",
+      "needSetup": "Las compras del bot usan tu hot wallet de AutonoMonke. Configúrala primero.",
+      "webNote": "AutonoMonke se configura en la app del teléfono."
     },
     "paper": {
       "badge": "PAPEL",
@@ -1404,5 +1413,119 @@
     "noTimes": "Sin tiempos aún · sé el primero",
     "cavesDone": "{{done}}/{{all}} cuevas superadas",
     "allCaves": "Todas las cuevas superadas"
+  },
+  "autonoBar": {
+    "off": "Apagado · actívalo para configurar tu bot",
+    "pending": "Configuración sin terminar · no opera",
+    "paused": "En pausa · actívalo para reanudar",
+    "on": "Encendido · operando por ti",
+    "hint": "👉 Actívalo para empezar",
+    "longPress": "Mantén pulsado para cambiar tamaño o riesgo",
+    "pauseTitle": "¿Pausar AutonoMonke?",
+    "pauseBody": "No abrirá operaciones nuevas. Las abiertas mantienen su stop y sus objetivos hasta cerrar.",
+    "keep": "Seguir operando",
+    "pause": "Pausar",
+    "failed": "No se pudo contactar al bot. Inténtalo de nuevo."
+  },
+  "autonoWalk": {
+    "stepOf": "Paso {{n}} de {{total}}",
+    "cancel": "Cancelar",
+    "continue": "Continuar",
+    "next": "Siguiente",
+    "back": "Atrás",
+    "later": "Luego",
+    "retry": "Reintentar",
+    "edit": "Editar",
+    "openDm": "Abrir DM del bot",
+    "activate": "Activar",
+    "activating": "Activando…",
+    "doneBtn": "Listo",
+    "errors": {
+      "noWallet": "Conecta tu wallet primero.",
+      "setup": "La configuración no se completó. Inténtalo de nuevo."
+    },
+    "warn": {
+      "title": "Tu propio bot de trading",
+      "badge": "ALTO RIESGO · PUEDES PERDER FONDOS",
+      "body": "AutonoMonke opera tokens de Solana por ti, a toda hora, desde una hot wallet aparte.",
+      "b1": "Una hot wallet solo para el bot. Tu wallet principal nunca se toca.",
+      "b2": "MonkeBrain elige las entradas. Cada operación lleva stop y objetivos de ganancia.",
+      "b3": "5% de comisión sobre ganancias, nada sobre pérdidas. Con SKR es 2,5%.",
+      "b4": "Pausa o retira cuando quieras con un DM.",
+      "ack1": "Entiendo que puedo perder parte o todo lo que ponga en la hot wallet.",
+      "ack2": "Soy responsable de fondearla, configurarla y vigilarla."
+    },
+    "wallet": {
+      "title": "Creando tu hot wallet…",
+      "body": "El bot está creando una wallet solo para tus operaciones. Tarda unos segundos.",
+      "errTitle": "El bot no respondió",
+      "slow": "Aún sin respuesta. El DM del bot puede ir lento. Reintenta o abre el DM para revisar.",
+      "failed": "No se pudo enviar al bot."
+    },
+    "fund": {
+      "title": "Fondea tu hot wallet",
+      "hint": "Copia la dirección y envía desde cualquier wallet. El bot solo opera lo que haya aquí.",
+      "skrSave": "SKR · mitad de comisión",
+      "addrLabel": "TU HOT WALLET",
+      "copy": "Copiar",
+      "copied": "Dirección de la hot wallet copiada",
+      "copiedShort": "Copiada ✓",
+      "checking": "Consultando saldo…",
+      "waiting": "Esperando fondos…",
+      "balance": "{{amount}} {{base}} en la wallet",
+      "arrived": "+{{amount}} SOL recibidos 🍌",
+      "recSol": "Empieza con 0,5–1 SOL. Deja algo de SOL para comisiones.",
+      "recSkr": "Envía SKR para operar, más unos 0,05 SOL para comisiones.",
+      "sendFrom": "Enviar ahora:",
+      "sent": "Enviados {{amount}} SOL. Aparecen en unos segundos.",
+      "sendFailed": "La transferencia no se completó.",
+      "ack": "Ya copié la dirección de mi hot wallet",
+      "tracked": "¿La perdiste? Envía /autonomonke status en este DM y el bot te la muestra."
+    },
+    "size": {
+      "title": "¿Cuánto por operación?",
+      "hint": "Los {{base}} que el bot gasta en cada compra. Menos por operación = caben más en la wallet.",
+      "unit": "{{base}} por operación",
+      "inPlay": "Máximo en juego a la vez ({{n}} operaciones)",
+      "lossCap": "Deja de comprar ese día tras perder",
+      "lowBal": "La wallet tiene {{have}} SOL. Necesita al menos {{need}} SOL para operar.",
+      "star": "★ 0,1 es lo que MonkeBrain sugiere para empezar."
+    },
+    "brain": {
+      "title": "Ajustes de MonkeBrain",
+      "hint": "Usa lo que usa MonkeBrain o pon tu propio tope de wallet.",
+      "recTitle": "Recomendado por MonkeBrain",
+      "recBadge": "MEJOR INICIO",
+      "r1": "Solo compra setups que superan el puntaje mínimo de MonkeBrain.",
+      "r2": "Stop-loss y objetivos de ganancia en cada operación.",
+      "r3": "Como máximo {{n}} operaciones abiertas a la vez.",
+      "r4": "Hot wallet con tope de {{max}} SOL. Lo que pase de ahí vuelve a tu wallet principal.",
+      "r5": "Deja de comprar ese día tras {{cap}} SOL en pérdidas.",
+      "r6": "Evita monedas que ya subieron (no persigue pumps).",
+      "customTitle": "Personalizado",
+      "customSub": "Mismas reglas, tu propio tope de wallet.",
+      "maxLabel": "Saldo máximo de la hot wallet",
+      "maxHelp": "Lo que pase de este tope vuelve a tu wallet principal. Ponlo por encima de lo que deposites o el depósito se devolverá."
+    },
+    "review": {
+      "title": "Revisa y activa",
+      "hot": "Hot wallet",
+      "base": "Opera en",
+      "skrFee": "2,5% sobre ganancias",
+      "perTrade": "Por operación",
+      "mode": "Ajustes",
+      "max": "Tope de wallet",
+      "balance": "Saldo",
+      "notice": "Empieza a operar cuando la hot wallet tenga al menos {{min}} {{base}}. Cambia todo luego: mantén pulsado el interruptor de AutonoMonke."
+    },
+    "done": {
+      "title": "AutonoMonke está encendido 🍌",
+      "ready": "Tu wallet tiene fondos. El bot compra en el próximo setup que apruebe MonkeBrain.",
+      "waiting": "Envía al menos {{min}} {{base}} a tu hot wallet y empezará a operar solo.",
+      "n1": "Cada compra y venta te llega por DM aquí.",
+      "n2": "Tus posiciones están en MonkeTrades → Mis bolsas.",
+      "n3": "Apaga el interruptor para pausar. Las operaciones abiertas mantienen su stop.",
+      "n4": "/autonomonke withdraw devuelve todo a tu wallet principal."
+    }
   }
 }

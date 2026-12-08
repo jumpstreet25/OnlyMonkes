@@ -1116,6 +1116,10 @@ export interface ParsedAutomonkeStatus {
   enrolled: boolean;
   active: boolean;
   limitOrdersEnabled: boolean;
+  /** The user's own AutonoMonke hot wallet (bot 2026-12-08), for the walkthrough's fund step. */
+  hotWallet?: string;
+  /** Hot wallet made, `/autonomonke setup` not sent yet: trading is off until the walkthrough finishes. */
+  setupPending?: boolean;
 }
 
 /**
@@ -1133,10 +1137,13 @@ export function parseAutomonkeStatus(raw: string): ParsedAutomonkeStatus | null 
   let data: any;
   try { data = JSON.parse(jsonStr); } catch { return null; }
   if (!data || typeof data !== "object") return null;
+  const hot = typeof data.hotWallet === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(data.hotWallet) ? data.hotWallet : undefined;
   return {
     enrolled: data.enrolled === true,
     active: data.active === true,
     limitOrdersEnabled: data.limitOrdersEnabled === true,
+    ...(hot ? { hotWallet: hot } : {}),
+    ...(data.setupPending === true ? { setupPending: true } : {}),
   };
 }
 

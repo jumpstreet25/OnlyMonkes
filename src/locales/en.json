@@ -1309,7 +1309,16 @@
       "paused": "Paused",
       "setup": "Set up ›",
       "resume": "Resume ›",
-      "manage": "Manage ›"
+      "manage": "Manage ›",
+      "offTitle": "Let MonkeBrain trade for you",
+      "offSub": "Set up AutonoMonke in a minute: hot wallet, size, done.",
+      "pausedTitle": "AutonoMonke is paused",
+      "pausedSub": "No new trades. Open bags are still managed.",
+      "pendingTitle": "Finish AutonoMonke setup",
+      "pendingSub": "Your hot wallet is made. Fund it and pick a size.",
+      "finish": "Finish ›",
+      "needSetup": "Bot buys use your AutonoMonke hot wallet. Set it up first.",
+      "webNote": "AutonoMonke is set up in the phone app."
     },
     "paper": {
       "badge": "PAPER",
@@ -1404,5 +1413,119 @@
     "noTimes": "No times yet · be first",
     "cavesDone": "{{done}}/{{all}} caves beaten",
     "allCaves": "Every cave beaten"
+  },
+  "autonoBar": {
+    "off": "Off · flip on to set up your trading bot",
+    "pending": "Setup not finished · trading is off",
+    "paused": "Paused · flip on to resume",
+    "on": "On · trading for you",
+    "hint": "👉 Flip this on to start",
+    "longPress": "Long-press to change size or risk",
+    "pauseTitle": "Pause AutonoMonke?",
+    "pauseBody": "No new trades. Bags already open keep their stops and targets until they close.",
+    "keep": "Keep trading",
+    "pause": "Pause",
+    "failed": "Couldn't reach the bot. Try again."
+  },
+  "autonoWalk": {
+    "stepOf": "Step {{n}} of {{total}}",
+    "cancel": "Cancel",
+    "continue": "Continue",
+    "next": "Next",
+    "back": "Back",
+    "later": "Later",
+    "retry": "Try again",
+    "edit": "Edit",
+    "openDm": "Open bot DM",
+    "activate": "Activate",
+    "activating": "Activating…",
+    "doneBtn": "Done",
+    "errors": {
+      "noWallet": "Connect your wallet first.",
+      "setup": "Setup didn't go through. Try again."
+    },
+    "warn": {
+      "title": "Your own trading bot",
+      "badge": "HIGH RISK · YOU CAN LOSE FUNDS",
+      "body": "AutonoMonke trades Solana tokens for you, around the clock, from a separate hot wallet.",
+      "b1": "A hot wallet just for the bot. Your main wallet is never touched.",
+      "b2": "MonkeBrain picks the entries. Every trade gets a stop and profit targets.",
+      "b3": "5% fee on profits, nothing on losses. Fund with SKR and it's 2.5%.",
+      "b4": "Pause or withdraw any time with one DM.",
+      "ack1": "I understand I can lose some or all of what I put in the hot wallet.",
+      "ack2": "I'm responsible for funding, settings and keeping an eye on it."
+    },
+    "wallet": {
+      "title": "Making your hot wallet…",
+      "body": "The bot is creating a wallet just for your trades. Takes a few seconds.",
+      "errTitle": "The bot didn't answer",
+      "slow": "No reply yet. The bot DM may be slow. Try again, or open the DM and check.",
+      "failed": "Couldn't send to the bot."
+    },
+    "fund": {
+      "title": "Fund your hot wallet",
+      "hint": "Copy the address and send to it from any wallet. The bot trades only what's in here.",
+      "skrSave": "SKR · half fees",
+      "addrLabel": "YOUR HOT WALLET",
+      "copy": "Copy",
+      "copied": "Hot wallet address copied",
+      "copiedShort": "Copied ✓",
+      "checking": "Checking balance…",
+      "waiting": "Waiting for funds…",
+      "balance": "{{amount}} {{base}} in the wallet",
+      "arrived": "+{{amount}} SOL arrived 🍌",
+      "recSol": "Start with 0.5–1 SOL. Keep a little SOL in it for fees.",
+      "recSkr": "Send SKR to trade with, plus about 0.05 SOL for fees.",
+      "sendFrom": "Send now:",
+      "sent": "Sent {{amount}} SOL. It shows up in a few seconds.",
+      "sendFailed": "The transfer didn't go through.",
+      "ack": "I've copied my hot wallet address",
+      "tracked": "Lost it later? Send /autonomonke status in this DM and the bot shows it again."
+    },
+    "size": {
+      "title": "How much per trade?",
+      "hint": "The {{base}} the bot spends on each buy. Smaller means more trades fit in the wallet.",
+      "unit": "{{base}} per trade",
+      "inPlay": "Most at work at once ({{n}} trades)",
+      "lossCap": "Buying stops for the day after losing",
+      "lowBal": "The wallet has {{have}} SOL. It needs at least {{need}} SOL to make a trade.",
+      "star": "★ 0.1 is what MonkeBrain suggests to start."
+    },
+    "brain": {
+      "title": "MonkeBrain settings",
+      "hint": "Use what MonkeBrain runs with, or set your own wallet cap.",
+      "recTitle": "MonkeBrain recommended",
+      "recBadge": "BEST START",
+      "r1": "Buys only setups that clear MonkeBrain's score floor.",
+      "r2": "Stop-loss and profit targets on every trade.",
+      "r3": "At most {{n}} trades open at once.",
+      "r4": "Hot wallet capped at {{max}} SOL. Profit above that goes back to your main wallet.",
+      "r5": "Stops buying for the day after {{cap}} SOL in losses.",
+      "r6": "Skips coins that already ran (no chasing pumps).",
+      "customTitle": "Custom",
+      "customSub": "Same trading rules, your own wallet cap.",
+      "maxLabel": "Max hot wallet balance",
+      "maxHelp": "Anything above this goes back to your main wallet. Set it above what you deposit, or the deposit gets sent back."
+    },
+    "review": {
+      "title": "Check and activate",
+      "hot": "Hot wallet",
+      "base": "Trades in",
+      "skrFee": "2.5% profit fee",
+      "perTrade": "Per trade",
+      "mode": "Settings",
+      "max": "Wallet cap",
+      "balance": "Balance",
+      "notice": "Trading starts once the hot wallet holds at least {{min}} {{base}}. Change any of this later: long-press the AutonoMonke switch."
+    },
+    "done": {
+      "title": "AutonoMonke is on 🍌",
+      "ready": "Your wallet is funded. The bot buys at the next setup that clears MonkeBrain.",
+      "waiting": "Send at least {{min}} {{base}} to your hot wallet and trading starts by itself.",
+      "n1": "Every buy and sell is DMed to you here.",
+      "n2": "Your bags are in MonkeTrades → My bags.",
+      "n3": "Flip the switch off to pause. Open trades keep their stops.",
+      "n4": "/autonomonke withdraw sends everything back to your main wallet."
+    }
   }
 }

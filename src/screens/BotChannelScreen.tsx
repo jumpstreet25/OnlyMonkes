@@ -25,7 +25,7 @@ import { useGroupChat } from "@/hooks/useGroupChat";
 import { MessageBubble } from "@/components/MessageBubble";
 import { getMessageType } from "@/components/ChatMessageList";
 import { triggerProfileRebroadcast } from "@/hooks/useXmtp";
-import AutonoMonkeSetupWizard from "@/components/AutonoMonkeSetupWizard";
+import { automonkeDmRoute } from "@/lib/automonkeView";
 import { getXmtpClient } from "@/hooks/useXmtp";
 import { sendDmMessage } from "@/lib/xmtp";
 import { isInactiveMlsError, markBotDmBroken, postBotCommand, applyBotCommandResult } from "@/lib/botCommand";
@@ -80,7 +80,6 @@ export default function BotChannelScreen({ channelId }: BotChannelScreenProps) {
   const groupId = botChannelIds[channelId];
   const isMuted = mutedBotChannels[channelId];
   const config = CHANNEL_CONFIG[channelId];
-  const [showAutonoMonkeModal, setShowAutonoMonkeModal] = useState(false);
   const [autonomyEnrolled, setAutonomyEnrolled] = useState(false);
   // Per-user Limit Orders opt-in (T1/T2 as on-chain resting Jupiter orders).
   // Only shown when the user is already AutonoMonke-enrolled (Limit Orders
@@ -183,9 +182,8 @@ export default function BotChannelScreen({ channelId }: BotChannelScreenProps) {
   // for, and the bot's reply is the authoritative source.
   const handleLimitOrdersToggle = useCallback(async () => {
     if (!autonomyEnrolled) {
-      // No point toggling Limits if AutonoMonke isn't on — open the
-      // enrollment modal instead.
-      setShowAutonoMonkeModal(true);
+      // No point toggling Limits if AutonoMonke isn't on — set it up first (bot DM switch).
+      router.push(automonkeDmRoute(BOT_INBOX_ID) as any);
       return;
     }
     const next = !limitOrdersEnabled;
@@ -380,62 +378,12 @@ export default function BotChannelScreen({ channelId }: BotChannelScreenProps) {
             </Pressable>
 
             <Pressable
-              onPress={async () => {
-                // 2026-08-07: enrolled users were dumped into bot DM, then typed
-                // /autonomonke start and the bot said "use MonkeTrades" — loop.
-                // Not enrolled -> wizard. Enrolled + paused -> resume. Enrolled +
-                // active -> open DM. Long-press always reopens the wizard.
-                if (!autonomyEnrolled) {
-                  setShowAutonoMonkeModal(true);
-                  return;
-                }
-                // 2026-08-07: was sending /autonomonke status whenever
-                // automonkeStatus was null — every pill tap re-spammed Hermes.
-                // Only auto-DM when we KNOW they're paused (resume). Otherwise
-                // just open the bot DM; user can type /autonomonke status if needed.
-                const paused = automonkeStatus?.enrolled && !automonkeStatus?.active;
-                if (paused) {
-                  try {
-                    const client = getXmtpClient();
-                    if (client) {
-                      const dm = await (client.conversations as any).findOrCreateDm(BOT_INBOX_ID);
-                      if (dm) {
-                        const sentAt = Date.now();
-                        await sendDmMessage(dm, "/autonomonke resume", username);
-                        // 2026-09-13: dm.send() into an MLS-inactive 1:1
-                        // resolves normally (no throw) — a real user tap
-                        // here, so a reply-timeout fallback is appropriate.
-                        setTimeout(() => {
-                          void (async () => {
-                            const { getLastBotActivityTs } = await import("@/lib/botCommand");
-                            if (getLastBotActivityTs() >= sentAt) return;
-                            try {
-                              await markBotDmBroken();
-                              applyBotCommandResult(await postBotCommand("/autonomonke resume"));
-                            } catch (httpErr) {
-                              if (__DEV__) console.warn("[Autonomy:trades] resume reply-timeout fallback failed:", (httpErr as Error)?.message);
-                            }
-                          })();
-                        }, 40_000);
-                      }
-                    }
-                  } catch (err) {
-                    if (__DEV__) console.warn("[Autonomy:trades] resume DM failed:", (err as Error)?.message);
-                    try {
-                      await markBotDmBroken();
-                      applyBotCommandResult(await postBotCommand("/autonomonke resume"));
-                    } catch (httpErr) {
-                      if (__DEV__) console.warn("[Autonomy:trades] resume HTTP fallback failed:", (httpErr as Error)?.message);
-                    }
-                  }
-                }
-                router.push(`/dm/${BOT_INBOX_ID}` as any);
-              }}
+              // 2026-12-08: always the bot DM, where the AutonoMonke switch runs the
+              // walkthrough / resume / pause (AutonoMonkeBar).
+              onPress={() => router.push(automonkeDmRoute(BOT_INBOX_ID) as any)}
               onLongPress={() => {
-                // Always allow re-running the Activate wizard (reconfigure /
-                // re-enroll after a wipe / fix stale check without DM limbo).
                 Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-                setShowAutonoMonkeModal(true);
+                router.push(automonkeDmRoute(BOT_INBOX_ID) as any);
               }}
               delayLongPress={400}
               style={[styles.autonomyBtn, autonomyEnrolled && styles.autonomyBtnActive]}
@@ -528,12 +476,6 @@ export default function BotChannelScreen({ channelId }: BotChannelScreenProps) {
         </>
       )}
 
-      {hasAutonomy && (
-        <AutonoMonkeSetupWizard
-          visible={showAutonoMonkeModal}
-          onClose={() => setShowAutonoMonkeModal(false)}
-        />
-      )}
     </View>
   );
 }

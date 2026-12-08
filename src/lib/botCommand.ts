@@ -15,7 +15,7 @@ import { signBytesWithMwa } from "@/hooks/useMobileWallet";
 import { fetchWithTimeout } from "./fetchWithTimeout";
 import { useAppStore } from "@/store/appStore";
 import { useTradesStore } from "@/store/tradesStore";
-import { parseAutomonkeStatus, parsePortfolioResponse } from "./xmtp";
+import { parseAutomonkeStatus, parsePortfolioResponse, type ParsedAutomonkeStatus } from "./xmtp";
 import { isAllowedBotCommand } from "./botCommandAllowlist";
 
 export { isAllowedBotCommand };
@@ -60,7 +60,7 @@ export function getLastBotActivityTs(): number {
 
 export interface BotCommandHttpResult {
   reply: string;
-  automonkeStatus: { enrolled: boolean; active: boolean; limitOrdersEnabled: boolean } | null;
+  automonkeStatus: ParsedAutomonkeStatus | null;
 }
 
 export async function postBotCommand(command: string): Promise<BotCommandHttpResult> {
@@ -89,7 +89,8 @@ export async function postBotCommand(command: string): Promise<BotCommandHttpRes
   }
   return {
     reply: typeof json.reply === "string" ? json.reply : "",
-    automonkeStatus: json.automonkeStatus ?? null,
+    // Same validation as the DM path (hotWallet must be a real address).
+    automonkeStatus: json.automonkeStatus ? parseAutomonkeStatus(`AUTOMONKE_STATUS:${JSON.stringify(json.automonkeStatus)}`) : null,
   };
 }
 

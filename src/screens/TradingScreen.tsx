@@ -32,7 +32,8 @@ import { botCommand, botDmRoute, sendBotCommand } from "@/lib/trading/botActions
 import { useTradesStore } from "@/store/tradesStore";
 import { useAppStore } from "@/store/appStore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import AutonoMonkeSetupWizard from "@/components/AutonoMonkeSetupWizard";
+import { automonkeDmRoute, automonkeView } from "@/lib/automonkeView";
+import { BOT_INBOX_IDS } from "@/lib/constants";
 import type { ClosedTrade } from "@/lib/positions";
 import type { ParsedPortfolioPosition } from "@/lib/xmtp";
 import { useIsFocused } from "@react-navigation/native";
@@ -54,7 +55,6 @@ export default function TradingScreen() {
   const [chart, setChart] = useState("");
   const [settings, setSettings] = useState(false);
   const inflight = useRef(false);
-  const [wizard, setWizard] = useState(false);
   // Every tap on My bags (and every return to the screen on that tab) asks the bot for a fresh /portfolio.
   const [bagsTick, setBagsTick] = useState(0);
   const tabRef = useRef(prefs.tab);
@@ -63,11 +63,15 @@ export default function TradingScreen() {
   useEffect(() => { const id = setInterval(() => setClock((n) => n + 1), 5000); return () => clearInterval(id); }, []);
   const automonkeStatus = useAppStore((s) => s.automonkeStatus);
   const [enrolledLocal, setEnrolledLocal] = useState(false);
-  useEffect(() => {
+  useFocusEffect(useCallback(() => {
     AsyncStorage.getItem("automonke_enrolled").then((v) => setEnrolledLocal(v === "1")).catch(() => {});
-  }, [wizard]);
-  const enrolled = automonkeStatus ? automonkeStatus.enrolled : enrolledLocal;
-  const paused = !!automonkeStatus?.enrolled && !automonkeStatus.active;
+  }, []));
+  const autoView = automonkeView(automonkeStatus, enrolledLocal);
+  // 2026-12-08: every AutonoMonke button → bot DM, where the switch opens the walkthrough.
+  const openAutonoMonke = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    router.push(automonkeDmRoute(BOT_INBOX_IDS[0]) as any);
+  }, []);
 
   const load = useCallback(async (opts: { canPrompt?: boolean; pull?: boolean } = {}) => {
     if (inflight.current) return;
@@ -113,7 +117,11 @@ export default function TradingScreen() {
     }
   }, [t]);
 
-  const onBotBuy = useCallback((s: Signal) => runBot(botCommand.buy(s.mint, buySol), "yes"), [runBot, buySol]);
+  const onBotBuy = useCallback((s: Signal) => {
+    // Bot buys spend the AutonoMonke hot wallet: no wallet yet → set it up first.
+    if (autoView === "off" || autoView === "pending") { toast(t("trading.auto.needSetup")); openAutonoMonke(); return; }
+    runBot(botCommand.buy(s.mint, buySol), "yes");
+  }, [runBot, buySol, autoView, openAutonoMonke, t]);
   const onBuy = useCallback((s: Signal) => setBuying(s), []);
   const onChart = useCallback((s: Signal) => setChart(s.symbol), []);
 
@@ -162,23 +170,30 @@ export default function TradingScreen() {
               onToggle={() => prefs.set({ recordWindow: prefs.recordWindow === "d7" ? "d30" : "d7" })}
             />
             {BOT_DM_OK ? (
-              <Pressable
-                onPress={() => {
-                  if (!enrolled) { setWizard(true); return; }
-                  if (paused) { runBot("/autonomonke resume", "open"); return; }
-                  router.push(botDmRoute() as any);
-                }}
-                onLongPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); setWizard(true); }}
-                delayLongPress={400}
-                style={[styles.autoPill, enrolled && styles.autoPillOn]}
-                accessibilityRole="button"
-              >
-                <Text style={[styles.autoText, enrolled && { color: MONKE_BLUE }]}>
-                  {enrolled && !paused ? "✓ " : ""}AutonoMonke · {!enrolled ? t("trading.auto.off") : paused ? t("trading.auto.paused") : t("trading.auto.on")}
-                </Text>
-                <Text style={styles.autoHint}>{!enrolled ? t("trading.auto.setup") : paused ? t("trading.auto.resume") : t("trading.auto.manage")}</Text>
-              </Pressable>
-            ) : null}
+              autoView === "on" ? (
+                <Pressable onPress={openAutonoMonke} style={[styles.autoPill, styles.autoPillOn]} accessibilityRole="button">
+                  <Text style={[styles.autoText, { color: MONKE_BLUE }]}>✓ AutonoMonke · {t("trading.auto.on")}</Text>
+                  <Text style={styles.autoHint}>{t("trading.auto.manage")}</Text>
+                </Pressable>
+              ) : (
+                <Pressable onPress={openAutonoMonke} style={({ pressed }) => [styles.autoCard, pressed && { opacity: 0.85 }]} accessibilityRole="button">
+                  <Text style={styles.autoCardEmoji}>🤖</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.autoCardTitle}>
+                      {autoView === "paused" ? t("trading.auto.pausedTitle") : autoView === "pending" ? t("trading.auto.pendingTitle") : t("trading.auto.offTitle")}
+                    </Text>
+                    <Text style={styles.autoCardSub} numberOfLines={2}>
+                      {autoView === "paused" ? t("trading.auto.pausedSub") : autoView === "pending" ? t("trading.auto.pendingSub") : t("trading.auto.offSub")}
+                    </Text>
+                  </View>
+                  <View style={styles.autoCardBtn}>
+                    <Text style={styles.autoCardBtnText}>{autoView === "paused" ? t("trading.auto.resume") : autoView === "pending" ? t("trading.auto.finish") : t("trading.auto.setup")}</Text>
+                  </View>
+                </Pressable>
+              )
+            ) : (
+              <Text style={styles.autoWeb}>🤖 {t("trading.auto.webNote")}</Text>
+            )}
             <SegTabs value={prefs.tab} items={tabs} onChange={onTab} />
             {feed ? (
               <View style={[styles.liveRow, offline && styles.offlineRow]}>
@@ -244,7 +259,6 @@ export default function TradingScreen() {
       <TradeSheet signal={buying} onClose={() => setBuying(null)} />
       <TradingSettingsSheet visible={settings} onClose={() => setSettings(false)} />
       <ChartModal visible={!!chart} symbol={chart} onClose={() => setChart("")} />
-      {wizard ? <AutonoMonkeSetupWizard visible onClose={() => setWizard(false)} /> : null}
     </WorldScreenShell>
   );
 }
@@ -629,6 +643,13 @@ const styles = StyleSheet.create({
   autoPillOn: { borderColor: MONKE_BLUE + "66", backgroundColor: MONKE_BLUE + "14" },
   autoText: { fontFamily: FONTS.bodySemi, fontSize: 13, color: THEME.text },
   autoHint: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted },
+  autoCard: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: 14, backgroundColor: THEME.gold + "12", borderWidth: 1.5, borderColor: THEME.gold + "66" },
+  autoCardEmoji: { fontSize: 28 },
+  autoCardTitle: { fontFamily: FONTS.display, fontSize: 15, color: THEME.text },
+  autoCardSub: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted, lineHeight: 16, marginTop: 2 },
+  autoCardBtn: { paddingVertical: 9, paddingHorizontal: 14, borderRadius: 999, backgroundColor: THEME.gold },
+  autoCardBtnText: { fontFamily: FONTS.display, fontSize: 13, color: THEME.bg },
+  autoWeb: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted, textAlign: "center" },
   liveRow: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 2, minHeight: 18 },
   offlineRow: { paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, backgroundColor: "rgba(245,158,11,0.10)" },
   liveDot: { width: 6, height: 6, borderRadius: 3 },
