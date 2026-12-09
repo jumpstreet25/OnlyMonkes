@@ -14,8 +14,7 @@ export function automonkeView(st: ParsedAutomonkeStatus | null | undefined, loca
 export const automonkeDmRoute = (botInboxId: string) => `/dm/${botInboxId}?autonomonke=1`;
 
 /**
- * 3.1: the trading bot isn't on this build's chat network until switch day (the bot DM here is the
- * chat-only bridge bot), so every AutonoMonke / bot-trade entry point stays hidden. Flip to true on
- * switch day — MonkeTrades screen and the bot-DM switch both follow it.
+ * 3.1: every AutonoMonke / bot-trade entry point (MonkeTrades screen, bot-DM switch) follows this.
+ * Switch day 2026-12-09: the trading bot moved to this build's chat network, so it's on.
  */
-export const BOT_DM_OK = false;
+export const BOT_DM_OK = true;
