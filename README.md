@@ -8,7 +8,7 @@ An NFT-gated social app for **Saga Monkes** holders on Solana Mobile. Connect yo
 
 ### Core
 - **NFT-gated access** — only verified Saga Monkes holders can join
-- **Decentralized messaging** — group chat powered by XMTP v5 MLS (E2E encrypted, no central server)
+- **Decentralized messaging** — group chat powered by XMTP MLS (E2E encrypted); since 3.1 (2026-12-09) on OnlyMonkes' own XMTP server `xmtp.onlymonkes.app` (SDK 8) — 3.0 on the old shared network gets an update notice
 - **NFT avatar** — your Monke NFT is your profile picture, verified on-chain
 - **Custom username & bio** — set a display name and bio, synced across all group members via XMTP profile broadcasts
 - **Legendary badge** 🌟 — special suffix for legendary-tier Monkes
