@@ -15,7 +15,9 @@ import { openOrCreateDm } from '@/lib/xmtp';
 // v2 (2026-11-28): 3.0 wrote v1 for the old-network bot, which has the same inbox id as the bot on our
 // own backend, so an upgraded phone skipped registering for up to 7 days (no push after switch day).
 // The backend is part of the signature, so staging ↔ production also registers again.
-const REGISTERED_KEY = 'push_registered_v2';
+// v3 (2026-12-09, switch day): 3.1 phones had registered with the bridge bot (same inbox, same backend),
+// whose list the main bot didn't have, so every 3.1 phone registers once more.
+const REGISTERED_KEY = 'push_registered_v3';
 const REREGISTER_MS = 7 * 24 * 3600_000;
 const PEER_GAP_MS = 30_000;
 const _lastPushToPeer = new Map<string, number>();

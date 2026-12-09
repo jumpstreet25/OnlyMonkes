@@ -34,6 +34,17 @@ describe('push tokens go only to the bot', () => {
     expect(mockSent).toEqual([`PUSH_REGISTER:${JSON.stringify({ pt: 'fcm-9', ept: 'ExponentPushToken[z]' })}`]);
   });
 
+  it('a registration with the switch-day bridge bot (v2) does not stop one with the main bot', async () => {
+    mockStore.clear();
+    mockSent.length = 0;
+    const sig = `production|${'b'.repeat(64)}|fcm-7|ExponentPushToken[y]`;
+    mockStore.set('push_registered_v2', JSON.stringify({ sig, at: Date.now() }));
+    await registerPushTokensWithBot('fcm-7', 'ExponentPushToken[y]');
+    expect(mockSent).toEqual([`PUSH_REGISTER:${JSON.stringify({ pt: 'fcm-7', ept: 'ExponentPushToken[y]' })}`]);
+    await registerPushTokensWithBot('fcm-7', 'ExponentPushToken[y]');
+    expect(mockSent).toHaveLength(1);
+  });
+
   it('sends nothing without tokens', async () => {
     await registerPushTokensWithBot(null, null);
     expect(mockSent).toHaveLength(0);
