@@ -103,8 +103,10 @@ describe("scan-to-link relay", () => {
   it("receiver-shows: only an active pass can deliver, the box is read once", async () => {
     const e = env();
     const { k } = await issued(e);
+    const writes = e.DEVICE_INTEGRITY.m.size;
     const s = await call(e, "/api/pass/link/start", "POST", { mode: "r", pub: PUB });
     expect(s.status).toBe(201);
+    expect(e.DEVICE_INTEGRITY.m.size).toBe(writes); // no KV write without a pass signature
     const id = s.body.id as string;
     expect((await call(e, `/api/pass/link/${id}`)).body).toEqual({ pending: true });
     const stranger = key();
@@ -113,7 +115,7 @@ describe("scan-to-link relay", () => {
     expect((await call(e, "/api/pass/link/complete", "POST", { id, box: "sealed_box", address: k.address, signature: k.sign(passLinkMessage(id)) })).status).toBe(200);
     expect((await call(e, "/api/pass/link/complete", "POST", { id, box: "other", address: k.address, signature: k.sign(passLinkMessage(id)) })).status).toBe(410);
     expect((await call(e, `/api/pass/link/${id}`)).body).toEqual({ box: "sealed_box" });
-    expect((await call(e, `/api/pass/link/${id}`)).status).toBe(410);
+    expect((await call(e, `/api/pass/link/${id}`)).body).toEqual({ pending: true });
   });
   it("sender-shows: start needs the pass key over the box", async () => {
     const e = env();
