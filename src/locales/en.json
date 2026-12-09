@@ -1142,8 +1142,8 @@
   },
   "appUpdate": {
     "title": "New OnlyMonkes on the dApp Store",
-    "body": "Chat is moving to OnlyMonkes' own server. Update to keep chatting with everyone.",
-    "bodyRequired": "This version can no longer reach the chat. Update from the dApp Store to keep chatting.",
+    "body": "Chat is moving to OnlyMonkes' own server. Update to keep chatting with everyone. Using AutonoMonke? After updating, open Banana Menu → Account Recovery once to link your bot wallet.",
+    "bodyRequired": "This version can no longer reach the chat. Update from the dApp Store to keep chatting. Using AutonoMonke? After updating, open Banana Menu → Account Recovery once to link your bot wallet.",
     "update": "Update",
     "later": "Later"
   },
