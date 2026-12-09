@@ -37,8 +37,10 @@ import type { ClosedTrade } from "@/lib/positions";
 import type { ParsedPortfolioPosition } from "@/lib/xmtp";
 
 const REFRESH_MS = 60_000;
-/** The website can't DM the bot yet (it runs on the new chat network, the bot on the old one). */
-const BOT_DM_OK = Platform.OS !== "web";
+/** Switch day 2026-12-09: the trading bot moved to the website's chat network, so My bags / Bot buy / sells work here too. */
+const BOT_DM_OK = true;
+/** The AutonoMonke walkthrough funds the hot wallet through the phone wallet (MWA): phones only. */
+const WIZARD_OK = Platform.OS !== "web";
 
 export default function TradingScreen() {
   const { t } = useTranslation();
@@ -162,11 +164,11 @@ export default function TradingScreen() {
             {BOT_DM_OK ? (
               <Pressable
                 onPress={() => {
-                  if (!enrolled) { setWizard(true); return; }
+                  if (!enrolled) { if (WIZARD_OK) setWizard(true); else router.push(botDmRoute() as any); return; }
                   if (paused) { runBot("/autonomonke resume", "open"); return; }
                   router.push(botDmRoute() as any);
                 }}
-                onLongPress={() => { Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); setWizard(true); }}
+                onLongPress={() => { if (!WIZARD_OK) return; Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {}); setWizard(true); }}
                 delayLongPress={400}
                 style={[styles.autoPill, enrolled && styles.autoPillOn]}
                 accessibilityRole="button"
