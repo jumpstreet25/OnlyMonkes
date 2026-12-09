@@ -31,6 +31,8 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/floor$/, "floor"], // edge-cached; a miss asks the bot
   [/^\/api\/testers\/(redeem|me|left)$/, "testers"], // tester key redeem (KV writes) + seat check + seats left
   [/^\/api\/games\/perf$/, "gameperf"], // frame-time reports (in-memory sums, KV read on GET)
+  [/^\/api\/pass\/(redeem|link\/start|link\/complete)$/, "pass"], // Founder Pass: KV writes, signature checks
+  [/^\/api\/pass\/link\/[0-9a-z]{24}$/, "passlink"], // link poll (KV read every 2 s for up to 5 min)
   [/^\/daily(\/\d{4}-\d{2}-\d{2})?\/?$/, "daily"], // KV reads: newspaper index + up to 5 issues
   [/^\/api\/games\/funnel$/, "gamefunnel"], // drop-off reports (in-memory sums, KV read on GET)
 ];

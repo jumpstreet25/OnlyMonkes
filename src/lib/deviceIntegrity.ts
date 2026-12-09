@@ -14,6 +14,7 @@ import { thisDeviceLabel } from "@/lib/myDevices";
 import { Buffer } from "buffer";
 import { getDevicePublicKeyBase64, getDeviceAttestationCertChain, getFreshAttestationChain, signWithDeviceKey } from "./deviceAttest";
 import { takeSignIn } from "@/lib/signInProof";
+import { passSign } from "@/lib/founderPass";
 import { getActiveThreats } from "./security";
 
 const WORKER_BASE = "https://onlymonkes.app";
@@ -63,11 +64,15 @@ export async function issueDeviceIntegrityAttestation(
     const bindingBytes = new TextEncoder().encode(bindingMessage);
 
     const deviceSigBase64 = await signWithDeviceKey(Buffer.from(bindingBytes).toString("base64"));
+    // A Founder Pass signs on this device with no prompt, so it always sends a fresh proof.
+    const passSig = signIn ? null : await passSign(walletAddress, bindingBytes);
     const walletProof = signIn
       ? { signInMessageBase64: signIn.messageBase64, signInSignatureBase64: signIn.signatureBase64 }
-      : signMessage
-        ? { walletSigBase64: Buffer.from(await signMessage(bindingBytes)).toString("base64") }
-        : { refresh: true };
+      : passSig
+        ? { walletSigBase64: Buffer.from(passSig).toString("base64") }
+        : signMessage
+          ? { walletSigBase64: Buffer.from(await signMessage(bindingBytes)).toString("base64") }
+          : { refresh: true };
 
     const raspThreats = getActiveThreats();
     const freshChainBase64 = await getFreshAttestationChain(nonce);

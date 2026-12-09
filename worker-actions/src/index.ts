@@ -113,6 +113,7 @@ import { handleWebRpc } from "./webRpc";
 import { heliusKey } from "./heliusKeys";
 import { publicRateLimited } from "./publicLimits";
 import { handleWebAuth, handleWebHistory, handleWebProfile } from "./webAuth";
+import { activePass, handleFounderPass } from "./founderPass";
 import { handleWebMedia, isWebMediaPath, refreshMediaUsage } from "./webMedia";
 import { handleJupProxy, isJupProxyPath } from "./jupProxy";
 import { handleShareCard, isShareCardPath } from "./shareCard";
@@ -2402,6 +2403,11 @@ export async function fetchOwnedMonke(
   const fromLedger = await fetchOwnedMonkeFromMonkeLedger(wallet, env);
   if (fromLedger) return { monke: fromLedger, uncertain: false, reasons: ["monkeledger:hit"] };
 
+  // Founder Pass: an owner-issued key with no wallet (founderPass.ts) counts as a holder everywhere.
+  // Checked after MonkeLedger so real holders never pay the extra KV read.
+  const pass = await activePass(env.DEVICE_INTEGRITY, wallet);
+  if (pass) return { monke: { mint: `pass-${pass.id}`, name: pass.label, image: null, traits: [] }, uncertain: false, reasons: ["founder-pass"] };
+
   // searchAssets(owner + collection) is one RPC vs paging getAssetsByOwner
   // (whales with 1000+ assets used to miss their Monke past page 5).
   try {
@@ -3968,6 +3974,8 @@ export default {
     if (isGameAlertsPath(path)) return handleGameAlerts(request, env, checkBotAuth(request, env));
     if (isTradersPath(path)) return handleTraders(request, env, CORS_HEADERS);
     if (isTradingPath(path)) return handleTrading(path, request, env, CORS_HEADERS);
+    // Founder Pass (founderPass.ts): wallet-free access the owner issues by name.
+    if (path.startsWith("/api/pass/")) return handleFounderPass(path, request, env, CORS_HEADERS);
     if (isVideoPath(path)) return handleVideo(path, request, env as any, CORS_HEADERS);
     if (isJupProxyPath(path)) return handleJupProxy(request, env, CORS_HEADERS, path);
     // /monke/<number>[/card.png]: share page + pixel card (shareCard.ts); /monke/<mint> below.

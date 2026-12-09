@@ -59,6 +59,8 @@ import { loadBananaState, type BananaState } from "@/lib/bananaRewards";
 import { BananaShopModal } from "@/components/BananaShopModal";
 import { ReclaimModal } from "@/components/ReclaimModal";
 import { MyDevicesModal } from "@/components/MyDevicesModal";
+import { FounderPassLinkModal } from "@/components/FounderPassLinkModal";
+import { loadPass } from "@/lib/founderPass";
 import { ResetIdentityModal } from "@/components/ResetIdentityModal";
 import type { ProfileTarget } from "@/components/UserProfileModal";
 import { LinearGradient } from "expo-linear-gradient";
@@ -411,6 +413,12 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
   const [shopOpen, setShopOpen] = useState(false);
   const [reclaimOpen, setReclaimOpen] = useState(false);
   const [myDevicesOpen, setMyDevicesOpen] = useState(false);
+  const [passLinkOpen, setPassLinkOpen] = useState(false);
+  const [isPassAccount, setIsPassAccount] = useState(false);
+  const walletAddrForPass = useAppStore((s) => s.wallet?.address ?? null);
+  useEffect(() => {
+    loadPass().then((p) => setIsPassAccount(!!p && p.address === walletAddrForPass)).catch(() => setIsPassAccount(false));
+  }, [walletAddrForPass]);
   const [resetIdentityOpen, setResetIdentityOpen] = useState(false);
   const [webView, setWebView] = useState<{ url: string; title: string } | null>(null);
   const [bananaState, setBananaState] = useState<BananaState | null>(null);
@@ -1215,6 +1223,18 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                   <Text style={styles.chevron}>›</Text>
                 </Pressable>
                 <View style={styles.settingDivider} />
+                {isPassAccount && (
+                  <>
+                    <Pressable style={styles.settingRow} onPress={() => setPassLinkOpen(true)}>
+                      <View style={styles.settingInfo}>
+                        <Text style={styles.settingTitle}>🐒 Link a device</Text>
+                        <Text style={styles.settingDesc}>Add your Founder Pass to another phone or a browser.</Text>
+                      </View>
+                      <Text style={styles.chevron}>›</Text>
+                    </Pressable>
+                    <View style={styles.settingDivider} />
+                  </>
+                )}
                 {Platform.OS === "android" && (
                   <>
                     <Pressable style={styles.settingRow} onPress={() => setMyDevicesOpen(true)}>
@@ -1323,6 +1343,7 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
 
       <BananaShopModal visible={shopOpen} onClose={() => setShopOpen(false)} />
       <MyDevicesModal visible={myDevicesOpen} onClose={() => setMyDevicesOpen(false)} />
+      <FounderPassLinkModal visible={passLinkOpen} onClose={() => setPassLinkOpen(false)} />
       <ReclaimModal visible={reclaimOpen} onClose={() => setReclaimOpen(false)} />
       <ResetIdentityModal visible={resetIdentityOpen} onClose={() => setResetIdentityOpen(false)} />
       <WebViewModal

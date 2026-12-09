@@ -27,8 +27,9 @@ describe('badges', () => {
     resetBadgeState();
   });
 
-  it('defines 15 badge types', () => {
-    expect(BADGE_DEFS).toHaveLength(15);
+  it('defines 16 badge types', () => {
+    expect(BADGE_DEFS).toHaveLength(16);
+    expect(BADGE_DEFS.map(b => b.id)).toContain('cofounder');
     expect(BADGE_DEFS.map(b => b.id)).toEqual(expect.arrayContaining(['recruiter_1', 'recruiter_5', 'recruiter_25']));
     expect(BADGE_DEFS.map(b => b.id)).toContain('first_message');
     expect(BADGE_DEFS.map(b => b.id)).toContain('streak_7');

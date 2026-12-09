@@ -13,6 +13,7 @@
  */
 
 import { collectProgress } from "@/lib/progressSnapshot";
+import { passSign, passJoinMessage } from "@/lib/founderPass";
 import { isBotSender } from "@/lib/trustedSenders";
 import { Client, Group, PublicIdentity, ReactionCodec, ReactionV2Codec, ReplyCodec, RemoteAttachmentCodec } from "@xmtp/react-native-sdk";
 import type { ReactionContent, ReplyContent, RemoteAttachmentContent, Signer } from "@xmtp/react-native-sdk";
@@ -428,7 +429,12 @@ export async function sendJoinRequestDM(
   botInboxId?: string | null,
   walletAddress?: string | null,
 ): Promise<void> {
-  const payload = `${JOIN_REQUEST_PREFIX}${walletAddress ?? ""}`;
+  let payload = `${JOIN_REQUEST_PREFIX}${walletAddress ?? ""}`;
+  // Founder Pass: prove this inbox holds the pass key (the bot checks it; a holder's wallet has no such proof).
+  if (walletAddress) {
+    const sig = await passSign(walletAddress, new TextEncoder().encode(passJoinMessage(myInboxId))).catch(() => null);
+    if (sig) payload += `:pass:${Buffer.from(sig).toString("base64")}`;
+  }
 
   // Bot first — it auto-adds to Main + Trades. Admin DM is only a notify.
   // Used to send admin first and let that throw, so a closed/unreachable

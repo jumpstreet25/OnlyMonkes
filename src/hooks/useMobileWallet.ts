@@ -12,6 +12,7 @@
  */
 
 import { useCallback, useState } from "react";
+import { passSign } from "@/lib/founderPass";
 import {
   transact,
   Web3MobileWallet,
@@ -66,6 +67,9 @@ export async function signBytesWithMwa(
   messageBytes: Uint8Array,
 ): Promise<Uint8Array> {
   assertDeviceTrusted("Identity sign");
+  // Founder Pass: the key on this device signs; no wallet app is opened.
+  const passSig = await passSign(walletAddress, messageBytes);
+  if (passSig) return passSig;
   const cachedToken = useAppStore.getState().mwaAuthToken;
   return transact(async (mobileWallet: Web3MobileWallet) => {
     let addrRaw: string;

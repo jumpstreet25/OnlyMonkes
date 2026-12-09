@@ -45,6 +45,8 @@ import { useDeviceIntegrity } from "@/hooks/useDeviceIntegrity";
 import { THEME, FONTS } from "@/lib/constants";
 import { MonkeGlass } from "@/components/MonkeGlass";
 import { OnboardingCarousel, ONBOARDING_KEY } from "@/components/OnboardingCarousel";
+import { FounderPassModal } from "@/components/FounderPassModal";
+import type { FounderPass } from "@/lib/founderPass";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { toast } from "sonner-native";
 import { useTranslation } from "react-i18next";
@@ -71,6 +73,22 @@ export default function ConnectScreen() {
   };
   const [walletSheetOpen, setWalletSheetOpen] = useState(false);
   const [showCarousel, setShowCarousel] = useState(false);
+  const [passOpen, setPassOpen] = useState(false);
+
+  // Founder Pass (founderPass/index.ts): the pass key is the account; no wallet app, no expiry.
+  const onPassReady = useCallback(async (p: FounderPass) => {
+    setPassOpen(false);
+    const account = { address: p.address, label: p.label, chains: ["solana:mainnet"], features: ["solana:signMessage"] };
+    await saveSession(account);
+    setWallet(account);
+    // Same as the session-restore path: bind the chat identity now (the pass key signs, no prompt).
+    await rehydrateForWallet(p.address);
+    bindXmtpToWallet(p.address);
+    await prepareWalletBoundXmtp(p.address, (bytes) => signBytesWithMwa(p.address, bytes)).catch((e) =>
+      console.warn("[XMTP] Founder Pass identity skipped:", (e as Error)?.message),
+    );
+    router.replace("/verify");
+  }, []);
 
   // ─── Restore session on mount ──────────────────────────────────────────────
   useEffect(() => {
@@ -220,6 +238,12 @@ export default function ConnectScreen() {
           )}
         </View>
 
+        {!checkingSession && (
+          <Pressable onPress={() => setPassOpen(true)} accessibilityRole="button" accessibilityLabel="Sign in with a Founder Pass">
+            <Text style={styles.passLink}>🐒 I have a Founder Pass</Text>
+          </Pressable>
+        )}
+
         {/* Error / hint — only shown when login form is interactive */}
         {!checkingSession && (
           error ? (
@@ -233,6 +257,8 @@ export default function ConnectScreen() {
           )
         )}
       </View>
+
+      <FounderPassModal visible={passOpen} onClose={() => setPassOpen(false)} onReady={onPassReady} />
 
       {/* Wallet picker bottom sheet */}
       <MonkeGlass
@@ -419,6 +445,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: "#ff7777",
     textAlign: "center",
+  },
+  passLink: {
+    fontFamily: FONTS.bodyMed,
+    fontSize: 13,
+    color: THEME.textMuted,
+    textDecorationLine: "underline",
+    paddingVertical: 8,
   },
   hint: {
     fontFamily: FONTS.body,

@@ -18,6 +18,7 @@
  */
 
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { loadPass } from "@/lib/founderPass";
 import {
   HELIUS_API_KEY,
   HELIUS_NFT_API_KEY,
@@ -451,6 +452,9 @@ export async function verifyNFTOwnership(
       error: "NFT_COLLECTION_ADDRESS is not configured.",
     };
   }
+
+  // Founder Pass (founderPass/index.ts): no NFT to find; the worker answers for the pass address.
+  if ((await loadPass())?.address === walletAddress) return verifyFounderPass(walletAddress);
 
   const errors: string[] = [];
   let confirmedNonHolder = false;
@@ -977,6 +981,27 @@ export function shortenAddress(address: string, chars = 4): string {
  * exact same cache an auto-fetched image would, so future verifications
  * keep showing it.
  */
+async function verifyFounderPass(walletAddress: string): Promise<NFTVerificationResult> {
+  try {
+    const res = await fetchWithAbort(`https://onlymonkes.app/api/verify?wallet=${encodeURIComponent(walletAddress)}`, { method: "GET" });
+    const data = res.ok ? ((await res.json()) as { owned?: boolean; uncertain?: boolean; mint?: string; name?: string }) : null;
+    if (data?.owned && data.mint) {
+      const nft: OwnedNFT = (await getCachedVerifiedNft(walletAddress)) ?? {
+        mint: data.mint,
+        name: data.name ?? "Founder Pass",
+        symbol: "PASS",
+        image: null,
+        collectionMint: NFT_COLLECTION_ADDRESS,
+      };
+      return { verified: true, nft, allNfts: [nft] };
+    }
+    if (data && !data.uncertain) return { verified: false, nft: null, error: "This Founder Pass is no longer active." };
+    return { verified: false, nft: null, error: "Couldn't check your Founder Pass — try again.", providerError: true };
+  } catch (err) {
+    return { verified: false, nft: null, error: err instanceof Error ? err.message : String(err), providerError: true };
+  }
+}
+
 export async function setUserChosenNftImage(
   walletAddress: string,
   imageUrl: string,
