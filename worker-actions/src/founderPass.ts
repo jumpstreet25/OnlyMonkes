@@ -14,6 +14,10 @@
  *   POST /api/pass/link/complete   { id, box, address, signature } (mode r only)
  *   GET  /api/pass/link/<id>                                       → { box } once, or { pending: true }
  *
+ * KV writes are the account's tightest budget (1k/day), so nothing unauthenticated writes: a
+ * receiver-shows start only hands out a random id (the box is sealed to the key in the QR, the worker
+ * never needs it); the pass-signed complete does the one write. Unknown ids just read as pending.
+ *
  * The code is single use (30 days) and only its hash is stored. The redeem must be signed by the new
  * key, so whoever redeems holds it. More devices get the key by scan-to-link: an end-to-end encrypted
  * box the worker relays but can't open (the decryption key is only in the QR). Sending a box needs a
@@ -203,7 +207,6 @@ export async function handleFounderPass(path: string, request: Request, env: Pas
     const id = randomString(24, "0123456789abcdefghijklmnopqrstuvwxyz");
     if (body?.mode === "r") {
       if (typeof body.pub !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.pub)) return json({ error: "invalid key" }, 400, cors);
-      await kv.put(linkKey(id), JSON.stringify({ mode: "r", pub: body.pub }), { expirationTtl: LINK_TTL_S });
       return json({ id, expiresAt: Date.now() + LINK_TTL_S * 1000 }, 201, cors);
     }
     if (body?.mode === "s") {
@@ -222,12 +225,10 @@ export async function handleFounderPass(path: string, request: Request, env: Pas
     const id = typeof body?.id === "string" && /^[0-9a-z]{24}$/.test(body.id) ? body.id : "";
     const box = body?.box, address = body?.address;
     if (!id || typeof box !== "string" || box.length > MAX_BOX || !/^[A-Za-z0-9_-]+$/.test(box) || !validAddress(address)) return json({ error: "invalid request" }, 400, cors);
-    const raw = await kv.get(linkKey(id));
-    const slot = raw ? (JSON.parse(raw) as { mode: string; pub?: string; box?: string }) : null;
-    if (!slot || slot.mode !== "r" || slot.box) return json({ error: "link expired — show a new code" }, 410, cors);
     if (!(await activePass(kv, address))) return json({ error: "not an active pass" }, 403, cors);
     if (!(await signedBy(address, passLinkMessage(id), body?.signature))) return json({ error: "signature does not match" }, 401, cors);
-    await kv.put(linkKey(id), JSON.stringify({ ...slot, box }), { expirationTtl: LINK_TTL_S });
+    if (await kv.get(linkKey(id))) return json({ error: "link already used — show a new code" }, 410, cors);
+    await kv.put(linkKey(id), JSON.stringify({ mode: "r", box }), { expirationTtl: LINK_TTL_S });
     return json({ ok: true }, 200, cors);
   }
 
@@ -235,8 +236,7 @@ export async function handleFounderPass(path: string, request: Request, env: Pas
   if (m && method === "GET") {
     const raw = await kv.get(linkKey(m[1]));
     const slot = raw ? (JSON.parse(raw) as { mode: string; box?: string }) : null;
-    if (!slot) return json({ error: "link expired" }, 410, cors);
-    if (!slot.box) return json({ pending: true }, 200, cors);
+    if (!slot?.box) return json({ pending: true }, 200, cors); // not sent yet, already read, or expired
     await kv.delete(linkKey(m[1])); // one read only
     return json({ box: slot.box }, 200, cors);
   }
