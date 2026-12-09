@@ -81,6 +81,12 @@ export default function ConnectScreen() {
     const account = { address: p.address, label: p.label, chains: ["solana:mainnet"], features: ["solana:signMessage"] };
     await saveSession(account);
     setWallet(account);
+    // Same as the session-restore path: bind the chat identity now (the pass key signs, no prompt).
+    await rehydrateForWallet(p.address);
+    bindXmtpToWallet(p.address);
+    await prepareWalletBoundXmtp(p.address, (bytes) => signBytesWithMwa(p.address, bytes)).catch((e) =>
+      console.warn("[XMTP] Founder Pass identity skipped:", (e as Error)?.message),
+    );
     router.replace("/verify");
   }, []);
 
