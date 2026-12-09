@@ -10,6 +10,7 @@
  */
 
 import { NativeModules, Platform } from 'react-native';
+import { passAddressSync } from '@/lib/founderPass';
 import type { TalsecConfig, ThreatEventActions } from 'freerasp-react-native';
 
 const INSTALLED_PACKAGE: string =
@@ -77,7 +78,17 @@ export function getBlockingThreats(): string[] {
  * The thrown error message is intentionally surfaced to the user (toast/Alert
  * caller side) so they understand why the action was refused.
  */
+function signedInAddress(): string | null {
+  // Lazy: appStore imports modules that import this file.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  return (require('@/store/appStore') as typeof import('@/store/appStore')).useAppStore.getState().wallet?.address ?? null;
+}
+
 export function assertDeviceTrusted(action: string): void {
+  // A Founder Pass has no wallet (founderPass/index.ts): nothing to spend or sign transactions with.
+  if (action !== 'Identity sign' && passAddressSync() && passAddressSync() === signedInAddress()) {
+    throw new Error(`${action} isn't available with a Founder Pass — it has no wallet.`);
+  }
   const blocking = getBlockingThreats();
   if (blocking.length === 0) return;
   throw new Error(

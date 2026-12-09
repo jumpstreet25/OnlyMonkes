@@ -10,6 +10,7 @@
 import * as SecureStore from "expo-secure-store";
 import { AppState, AppStateStatus } from "react-native";
 import type { WalletAccount, OwnedNFT } from "@/types";
+import { loadPass } from "@/lib/founderPass";
 
 const SK_ADDRESS = "session_wallet_address";
 const SK_LABEL = "session_wallet_label";
@@ -46,8 +47,9 @@ export async function loadSession(): Promise<WalletAccount | null> {
 
     if (!address) return null;
 
-    // Enforce 7-day TTL
-    if (ts && Date.now() - Number(ts) >= SESSION_TTL_MS) {
+    // Enforce 7-day TTL — except a Founder Pass on this device, which never expires (owner 2026-12-08).
+    const pass = await loadPass();
+    if (ts && Date.now() - Number(ts) >= SESSION_TTL_MS && pass?.address !== address) {
       console.log("[Session] Expired after 7 days — clearing");
       await clearSession();
       return null;
