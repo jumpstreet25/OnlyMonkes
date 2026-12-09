@@ -66,6 +66,156 @@ export interface IssueRecord {
   pages: string | null;
   /** True when the bot posted the version checked by the Claude editor (chatText replaced by it). */
   edited?: boolean;
+  /** The full paper (2026-12-09): desks, calendar and the bot's own feed lines, as the bot posted them. */
+  desks?: Desk[];
+  events?: PaperEvent[];
+  feedLines?: string[];
+  /** Who wrote the front page: the Claude editor, Grok's issue as it came, or the bot's short edition. */
+  kind?: "checked" | "grok" | "short";
+}
+
+// ─── The full paper: desks, calendar, source links ────────────────────────────
+
+/** Same list as the bot (newspaper/rules.ts). Titles are fixed here, never taken from a sender. */
+export const DESKS = [
+  { id: "onlymonkes", title: "OnlyMonkes", emoji: "🐒" },
+  { id: "sagamonkes", title: "Saga Monkes", emoji: "🖼" },
+  { id: "mobile", title: "Solana Mobile & Seeker", emoji: "📱" },
+  { id: "solana", title: "Solana", emoji: "🌐" },
+  { id: "solflare", title: "Solflare", emoji: "🔥" },
+  { id: "games", title: "Games", emoji: "🎮" },
+  { id: "builders", title: "Builders", emoji: "🛠" },
+  { id: "oss", title: "Open source on the rise", emoji: "⭐" },
+  { id: "nft", title: "NFTs & culture", emoji: "🎨" },
+  { id: "safety", title: "Stay safe", emoji: "🛡" },
+] as const;
+export type DeskId = (typeof DESKS)[number]["id"];
+const DESK_IDS = new Set<string>(DESKS.map((d) => d.id));
+export interface DeskItem { text: string; source: string; url: string | null }
+export interface Desk { id: DeskId; items: DeskItem[] }
+export interface PaperEvent { name: string; when: string; where: string; source: string; url: string | null }
+
+/** Hosts a source link may point to (https, subdomains allowed). Same list as the bot. */
+export const LINK_HOSTS = [
+  "onlymonkes.app", "sagamonkes.com", "monkebounce.com", "solana.com", "solana.org", "solanamobile.com", "solflare.com", "github.com",
+  "anza.xyz", "firedancer.io", "jito.network", "jup.ag", "helius.dev", "x.com", "colosseum.org", "colosseum.com", "magiceden.io",
+  "tensor.trade", "metaplex.com", "xmtp.org", "theblock.co", "coindesk.com", "decrypt.co", "blockworks.co", "blockworks.com",
+  "cointelegraph.com", "solanafloor.com", "solanacompass.com", "lu.ma", "luma.com", "npmjs.com", "crates.io", "phantom.com", "backpack.app",
+];
+
+export function linkOk(u: unknown): u is string {
+  if (typeof u !== "string" || u.length > 300) return false;
+  try {
+    const x = new URL(u);
+    if (x.protocol !== "https:" || x.username || x.password || x.port) return false;
+    const h = x.hostname.toLowerCase();
+    return LINK_HOSTS.some((d) => h === d || h.endsWith(`.${d}`));
+  } catch {
+    return false;
+  }
+}
+
+const plainOk = (v: unknown, max: number): v is string => typeof v === "string" && !!v.trim() && v.length <= max && !textProblems("t", v).length;
+
+/** Pure: desks with every item that breaks a rule dropped (a bad link is dropped, the item kept), in print order. */
+export function cleanDesks(raw: unknown): Desk[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Desk[] = [];
+  for (const d of raw.slice(0, 20)) {
+    const id = (d as { id?: unknown })?.id;
+    if (typeof id !== "string" || !DESK_IDS.has(id) || out.some((x) => x.id === id)) continue;
+    const items: DeskItem[] = [];
+    const rawItems = (d as { items?: unknown }).items;
+    for (const it of Array.isArray(rawItems) ? rawItems.slice(0, 8) : []) {
+      const r = (it ?? {}) as Record<string, unknown>;
+      if (!plainOk(r.text, 240) || !plainOk(r.source, 40)) continue;
+      items.push({ text: r.text.trim(), source: r.source.trim(), url: linkOk(r.url) ? r.url : null });
+      if (items.length >= 5) break;
+    }
+    if (items.length) out.push({ id: id as DeskId, items });
+  }
+  return DESKS.map((d) => out.find((x) => x.id === d.id)).filter((x): x is Desk => !!x);
+}
+
+/** Pure: upcoming events (the issue's date to 120 days out), sorted, at most 12. */
+export function cleanEvents(raw: unknown, today: string): PaperEvent[] {
+  if (!Array.isArray(raw) || !isRealDate(today)) return [];
+  const t0 = Date.parse(`${today}T00:00:00Z`);
+  const out: PaperEvent[] = [];
+  for (const e of raw.slice(0, 30)) {
+    const r = (e ?? {}) as Record<string, unknown>;
+    const when = typeof r.when === "string" && isRealDate(r.when) ? r.when : null;
+    const t = when ? Date.parse(`${when}T00:00:00Z`) : NaN;
+    if (!when || t < t0 || t > t0 + 120 * 86_400_000) continue;
+    if (!plainOk(r.name, 80) || !plainOk(r.where, 40) || !plainOk(r.source, 40)) continue;
+    out.push({ name: r.name.trim(), when, where: r.where.trim(), source: r.source.trim(), url: linkOk(r.url) ? r.url : null });
+  }
+  return out.sort((a, b) => a.when.localeCompare(b.when)).slice(0, 12);
+}
+
+// ─── Grok's news wire ─────────────────────────────────────────────────────────
+// The Grok reporter (it reads X, where most Saga Monkes / Bounce / Solana Mobile news is posted) sends
+// short items for the desks through the night. Untrusted: the bot hands them to the Claude editor as the
+// "stringer" list and only items it can stand behind are printed. Nothing here posts anything.
+
+export const WIRE_KEY = (date: string) => `agent:newswire:v1:${date}`;
+export const WIRE_DESKS = [...DESKS.map((d) => d.id), "events"] as const;
+export const WIRE_MAX_ITEMS = 80;
+/** Each POST is one KV write; the account's free plan allows ~1,000 writes a day for everything. */
+export const WIRE_MAX_POSTS = 12;
+export interface WireItem { desk: (typeof WIRE_DESKS)[number]; text: string; source: string; url: string | null; postedAt: string | null }
+interface WireRecord { date: string; posts: number; items: WireItem[] }
+
+/** Pure: a wire POST's items, each broken one dropped with its reason. */
+export function cleanWire(body: unknown): { items: WireItem[]; rejected: string[] } {
+  const b = (body && typeof body === "object" ? body : {}) as Record<string, unknown>;
+  const items: WireItem[] = [];
+  const rejected: string[] = [];
+  const raw = Array.isArray(b.items) ? b.items : [];
+  if (raw.length > 30) rejected.push("items: at most 30 per post (rest ignored)");
+  for (const [i, it] of raw.slice(0, 30).entries()) {
+    const r = (it ?? {}) as Record<string, unknown>;
+    const desk = str(r.desk) ?? "";
+    if (!(WIRE_DESKS as readonly string[]).includes(desk)) { rejected.push(`items[${i}].desk: one of ${WIRE_DESKS.join(", ")}`); continue; }
+    const text = str(r.text) ?? "";
+    const source = str(r.source) ?? "";
+    const probs = [...textProblems(`items[${i}].text`, text), ...textProblems(`items[${i}].source`, source)];
+    if (!text.trim() || text.length > 280) probs.push(`items[${i}].text: 1 to 280 characters`);
+    if (!source.trim() || source.length > 60) probs.push(`items[${i}].source: 1 to 60 characters`);
+    if (r.url !== undefined && r.url !== null && r.url !== "" && !linkOk(r.url)) probs.push(`items[${i}].url: https on an allowed site only`);
+    if (probs.length) { rejected.push(...probs); continue; }
+    const at = str(r.postedAt);
+    items.push({ desk: desk as WireItem["desk"], text: text.trim(), source: source.trim(), url: linkOk(r.url) ? r.url : null, postedAt: at && Number.isFinite(Date.parse(at)) ? new Date(Date.parse(at)).toISOString() : null });
+  }
+  return { items, rejected };
+}
+
+export async function readWire(kv: KV, date: string): Promise<WireItem[]> {
+  try {
+    const v = await kv.get(WIRE_KEY(date));
+    const r = v ? (JSON.parse(v) as WireRecord) : null;
+    return Array.isArray(r?.items) ? r!.items : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Grok key only: adds items to today's wire (New York date). Duplicates (same text) are skipped. */
+export async function postWire(kv: KV, body: unknown, nowMs = Date.now()): Promise<QueueResult> {
+  const date = etDate(nowMs);
+  const { items, rejected } = cleanWire(body);
+  if (!items.length) return { status: 400, body: { ok: false, errors: rejected.length ? rejected : ["items: none"] } };
+  let rec: WireRecord = { date, posts: 0, items: [] };
+  try {
+    const v = await kv.get(WIRE_KEY(date));
+    if (v) rec = JSON.parse(v) as WireRecord;
+  } catch { /* start fresh */ }
+  if (rec.posts >= WIRE_MAX_POSTS) return { status: 429, body: { ok: false, error: `at most ${WIRE_MAX_POSTS} posts a day; batch your items` } };
+  const seen = new Set(rec.items.map((x) => x.text.toLowerCase()));
+  const fresh = items.filter((x) => !seen.has(x.text.toLowerCase()) && (seen.add(x.text.toLowerCase()), true));
+  rec = { date, posts: rec.posts + 1, items: [...rec.items, ...fresh].slice(-WIRE_MAX_ITEMS) };
+  await kv.put(WIRE_KEY(date), JSON.stringify(rec), { expirationTtl: 3 * 86_400 });
+  return { status: 201, body: { ok: true, date, added: fresh.length, total: rec.items.length, postsLeft: WIRE_MAX_POSTS - rec.posts, rejected } };
 }
 
 // ─── Dates (always Eastern, DST-safe) ─────────────────────────────────────────
@@ -322,7 +472,12 @@ export async function setStatus(kv: KV, body: unknown, nowMs = Date.now()): Prom
   const to = str(b.status) as IssueStatus | null;
   if (!isRealDate(date)) return { status: 400, body: { ok: false, error: "date" } };
   if (!to || !STATUSES.includes(to) || to === "pending") return { status: 400, body: { ok: false, error: "status" } };
-  const r = await readIssue(kv, date);
+  let r = await readIssue(kv, date);
+  let created = false;
+  if (!r && to === "posted") {
+    r = botRecord(b, date, nowMs);
+    created = !!r;
+  }
   if (!r) return { status: 404, body: { ok: false, error: "no issue" } };
   if (!canMove(r.status, to)) return { status: 409, body: { ok: false, error: `cannot move ${r.status} → ${to}` } };
   const note = str(b.note);
@@ -334,16 +489,45 @@ export async function setStatus(kv: KV, body: unknown, nowMs = Date.now()): Prom
     pages: to === "posted" ? cleanPages(b.pages) : r.pages,
   };
   if (to === "posted") {
+    next.desks = cleanDesks(b.desks);
+    next.events = cleanEvents(b.events, date);
+    next.feedLines = Array.isArray(b.feedLines) ? b.feedLines.filter((l): l is string => plainOk(l, 300)).slice(0, 6) : [];
+    const kind = str(b.kind);
+    if (kind === "checked" || kind === "grok" || kind === "short") next.kind = kind;
+    if (created && next.kind === "checked") next.edited = true;
     const finalText = cleanFinalText(b.finalText, r.edition === "weekend");
     const finalHeadline = str(b.finalHeadline);
-    if (finalText) {
+    if (finalText && next.kind !== "grok" && next.kind !== "short") {
       next.chatText = finalText;
       next.edited = true;
       if (finalHeadline && finalHeadline.trim() && finalHeadline.length <= 90 && !textProblems("headline", finalHeadline).length) next.headline = finalHeadline;
     }
   }
   await writeIssue(kv, next);
+  if (created) {
+    const index = await readIndex(kv);
+    if (!index.includes(date)) await kv.put(INDEX_KEY, JSON.stringify([date, ...index].sort().reverse().slice(0, KEEP_DAYS)));
+  }
   return { status: 200, body: { ok: true, status: to }, ...(to === "posted" ? { posted: next } : {}) };
+}
+
+/** Issue numbers count from the first full paper (Wed 2026-12-09 = No. 1). */
+export function issueNumber(date: string): number {
+  return Math.max(1, Math.round((Date.parse(`${date}T12:00:00Z`) - Date.parse("2026-12-09T12:00:00Z")) / 86_400_000) + 1);
+}
+
+/** Pure: a record for a paper the bot posted without a Grok issue (Claude editor or short edition). Null when the text breaks a rule. */
+export function botRecord(b: Record<string, unknown>, date: string, nowMs: number): IssueRecord | null {
+  const weekend = isWeekend(date);
+  const chatText = cleanFinalText(b.finalText, weekend);
+  const headline = str(b.finalHeadline) ?? str(b.headline) ?? "";
+  if (!chatText || !headline.trim() || headline.length > 90 || textProblems("headline", headline).length) return null;
+  const at = new Date(nowMs).toISOString();
+  return {
+    date, edition: weekend ? "weekend" : "daily", issueNo: issueNumber(date), headline, mood: { label: "calm" }, sections: [],
+    chatText, xText: `📰 The Daily Monke · ${headline}`.slice(0, 280), imageAlt: "", imageKey: null,
+    receivedAt: at, status: "pending", postedAt: null, note: null, pages: null,
+  };
 }
 
 /** Pure: the checked edition's text as the bot posted it (numbers filled in), or null when it breaks a rule. */
@@ -369,14 +553,26 @@ function longDate(d: string): string {
   return new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric", timeZone: "UTC" });
 }
 
+function shortDay(d: string): string {
+  return new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+}
+
 /** Pure: the posted issue as a page. The chat text already passed the rules; it is escaped anyway. */
 export function renderDailyPage(r: IssueRecord, older: string[]): string {
   const img = imageUrl(r);
-  const lines = r.chatText.split("\n").filter((l) => l.trim() !== "{{NUMBERS}}");
+  const lines = r.chatText.split("\n").filter((l, i) => l.trim() !== "{{NUMBERS}}" && !(i === 0 && l.startsWith("📰")));
   const body = lines.map((l) => (l.trim() ? `<p>${escHtml(l)}</p>` : "")).join("");
   const pages = r.pages ? r.pages.split("\n").map((l) => (l.trim() ? `<p>${escHtml(l)}</p>` : "<br>")).join("") : "";
   const title = `The Daily Monke · ${longDate(r.date)}`;
   const desc = r.headline;
+  const desks = (r.desks ?? []).map((d) => {
+    const meta = DESKS.find((x) => x.id === d.id);
+    if (!meta) return "";
+    const items = d.items.map((it) => `<li>${escHtml(it.text)} <span class="src">${it.url && linkOk(it.url) ? `<a href="${escHtml(it.url)}" rel="nofollow noopener noreferrer" target="_blank">${escHtml(it.source)} ↗</a>` : escHtml(it.source)}</span></li>`).join("");
+    return `<section class="desk"><h2>${meta.emoji} ${escHtml(meta.title)}</h2><ul>${items}</ul></section>`;
+  }).join("");
+  const own = (r.feedLines ?? []).map((l) => `<li>${escHtml(l)}</li>`).join("");
+  const cal = (r.events ?? []).map((e) => `<tr><td class="when">${escHtml(shortDay(e.when))}</td><td>${e.url && linkOk(e.url) ? `<a href="${escHtml(e.url)}" rel="nofollow noopener noreferrer" target="_blank">${escHtml(e.name)} ↗</a>` : escHtml(e.name)}<span class="src"> · ${escHtml(e.where)} · ${escHtml(e.source)}</span></td></tr>`).join("");
   const back = older.filter((d) => d !== r.date).slice(0, 7).map((d) => `<a href="/daily/${d}">${escHtml(longDate(d))}</a>`).join("");
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -393,7 +589,7 @@ ${img ? `<meta name="twitter:image" content="${escHtml(img)}">` : ""}
 <style>
 :root{color-scheme:light;--paper:#f1ead9;--ink:#24211c;--rule:#3b362e;--muted:#6b6355;--accent:#7a3cff}
 *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 Georgia,"Times New Roman",serif}
-main{max-width:720px;margin:0 auto;padding:24px 18px 56px}
+main{max-width:980px;margin:0 auto;padding:24px 18px 56px}
 .mast{text-align:center;border-bottom:3px double var(--rule);padding-bottom:10px;margin-bottom:18px}
 .mast a{color:inherit;text-decoration:none;font:700 clamp(30px,7vw,46px)/1.05 Georgia,serif;letter-spacing:.02em}
 .mast small{display:block;color:var(--muted);font-size:14px;margin-top:6px}
@@ -401,16 +597,22 @@ img.front{width:100%;height:auto;border:1px solid var(--rule);display:block}
 article p{margin:.35em 0}h2{font-size:15px;letter-spacing:.08em;text-transform:uppercase;border-top:1px solid var(--rule);padding-top:12px;margin:26px 0 6px}
 .cta{display:flex;flex-wrap:wrap;gap:10px;margin:28px 0}.cta a{flex:1 1 200px;text-align:center;padding:12px 14px;border:2px solid var(--ink);color:var(--ink);text-decoration:none;font-weight:700}
 .cta a.go{background:var(--ink);color:var(--paper)}.back a{display:inline-block;margin:0 14px 6px 0;color:var(--muted)}
+.front-page{max-width:720px;margin:0 auto}h1{font:700 clamp(24px,4.6vw,34px)/1.15 Georgia,serif;margin:14px 0 10px}
+.desks{columns:2 380px;column-gap:34px;margin-top:10px}.desk{break-inside:avoid;margin-bottom:6px}.desk ul{list-style:none;padding:0;margin:0}
+.desk li{padding:6px 0;border-bottom:1px dotted #b7ad98}.src{color:var(--muted);font-size:14px;white-space:nowrap}.src a{color:var(--muted)}
+table.cal{width:100%;border-collapse:collapse}.cal td{padding:6px 4px;border-bottom:1px dotted #b7ad98;vertical-align:top}.cal td.when{width:80px;font-weight:700;white-space:nowrap}.cal a{color:var(--ink)}
 footer{color:var(--muted);font-size:13px;border-top:1px solid var(--rule);padding-top:10px;margin-top:30px}
 </style></head><body><main>
 <header class="mast"><a href="/daily">THE DAILY MONKE</a><small>${escHtml(longDate(r.date))} · No. ${r.issueNo} · printed in the OnlyMonkes Main Chat</small></header>
 ${img ? `<img class="front" src="${escHtml(img)}" alt="${escHtml(r.imageAlt)}" width="${IMAGE_W}" height="${IMAGE_H}">` : ""}
-<article>${body}</article>
+<article class="front-page">${r.headline ? `<h1>${escHtml(r.headline)}</h1>` : ""}${body}</article>
+${desks || own ? `<div class="desks">${desks}${own ? `<section class="desk"><h2>🛠 From the bot's wire</h2><ul>${own}</ul></section>` : ""}</div>` : ""}
+${cal ? `<h2>🗓 On the calendar</h2><table class="cal">${cal}</table>` : ""}
 ${pages ? `<h2>Monke pages</h2><article>${pages}</article>` : ""}
 <div class="cta"><a class="go" href="/open/chat">Read it live in the app</a><a href="/get">Get OnlyMonkes</a></div>
 <p>Saga Monkes holders get the paper in Main Chat every morning, can play the puzzle by DMing the bot <b>/guess</b>, and can turn on a morning ping with <b>/paper push on</b>.</p>
 ${back ? `<h2>Earlier issues</h2><nav class="back">${back}</nav>` : ""}
-<footer>Information only, not financial advice. ${r.edited ? "Collection and trading figures come from OnlyMonkes' own data; outside news was checked against public sources by a second AI editor before printing." : "Written by an AI editor from public sources; sources are named in each line."}</footer>
+<footer>Information only, not financial advice. ${r.kind === "short" ? "Short edition: figures from OnlyMonkes' own data and public GitHub and Solana feeds." : r.edited ? "Collection and trading figures come from OnlyMonkes' own data. Outside news was gathered by AI reporters and checked against public sources by an AI editor before printing; links open the source." : "Written by an AI editor from public sources; sources are named in each line."}</footer>
 </main></body></html>`;
 }
 
