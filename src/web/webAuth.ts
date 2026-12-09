@@ -9,6 +9,7 @@
 
 import * as SecureStore from "expo-secure-store";
 import { connectWallet, getSelectedWallet, signMessageRaw } from "./walletStandard";
+import { loadPass, passSign } from "@/lib/founderPass";
 
 const DEFAULT_WORKER = "https://onlymonkes.app";
 
@@ -88,11 +89,14 @@ let _signIn: Promise<Stored> | null = null;
 export function signInWithWallet(walletAddress: string): Promise<Stored> {
   if (_signIn) return _signIn;
   _signIn = (async () => {
+    // Founder Pass (src/lib/founderPass): the key in this browser signs; no wallet extension.
+    const { nonce, message } = await requestSignInChallenge(walletAddress);
+    const passSig = await passSign(walletAddress, new TextEncoder().encode(message));
+    if (passSig) return completeSignIn(walletAddress, nonce, passSig);
     const wallet = await getSelectedWallet();
     const accounts = await connectWallet(wallet, true);
     const account = accounts.find((a) => a.address === walletAddress) ?? accounts[0];
     if (!account || account.address !== walletAddress) throw new Error("Connected wallet does not match this account");
-    const { nonce, message } = await requestSignInChallenge(walletAddress);
     const sig = await signMessageRaw(wallet, account, new TextEncoder().encode(message));
     return completeSignIn(walletAddress, nonce, sig);
   })();
@@ -122,6 +126,12 @@ export async function getXmtpCredential(): Promise<{ value: string; expiresAtSec
   // 2026-12-06: no wallet sign-in from here. This runs inside the XMTP library's credential callback, with
   // no tap, and phone browsers only open the wallet straight after a tap — the attempt failed and chat showed
   // "credential callback failed" with a Retry that failed the same way. The chat screen offers a fresh login.
+  // A Founder Pass signs in again by itself (no wallet, no tap needed), so it never sees "expired".
+  // Also its first sign-in: the pass login skips the wallet connect that normally gets the token.
+  if (!s || s.expiresAt <= now + 60) {
+    const pass = await loadPass();
+    if (pass && (s?.wallet ?? pass.address) === pass.address) s = await signInWithWallet(pass.address);
+  }
   if (!s || s.expiresAt <= now + 60) throw new Error(WEB_SIGN_IN_EXPIRED);
   return { value: `Bearer ${s.token}`, expiresAtSeconds: BigInt(s.expiresAt) };
 }
