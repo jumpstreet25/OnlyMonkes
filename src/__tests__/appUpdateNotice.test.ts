@@ -7,8 +7,10 @@ describe("app update banner", () => {
   const on = parseAppUpdateConfig({ enabled: true, runtimes: ["3.4"] });
   const now = 10 * DISMISS_MS;
 
-  it("ships switched off", () => {
-    expect(parseAppUpdateConfig(cfgFile).enabled).toBe(false);
+  it("is on for the 3.0 app only since switch day (2026-12-09)", () => {
+    const cfg = parseAppUpdateConfig(cfgFile);
+    expect(cfg.enabled).toBe(true);
+    expect(cfg.runtimes).toEqual(["3.4"]);
   });
 
   it("bad or missing config stays off", () => {
