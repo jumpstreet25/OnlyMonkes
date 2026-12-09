@@ -78,6 +78,8 @@ import { EventRsvpModal } from "@/components/EventRsvpModal";
 import { getAttendeeCount } from "@/lib/eventRsvp";
 import { CHAT_THEMES, saveThemeId } from "@/lib/theme";
 import { WebViewModal } from "@/components/WebViewModal";
+import { FounderPassLinkModal } from "@/components/FounderPassLinkModal";
+import { loadPass } from "@/lib/founderPass";
 import { pruneStaleDuplicateMembers, amISuperAdmin } from "@/hooks/useXmtp";
 
 const DRAWER_WIDTH_RATIO = 0.82;
@@ -429,6 +431,12 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
   const [reclaimOpen, setReclaimOpen] = useState(false);
   const [resetIdentityOpen, setResetIdentityOpen] = useState(false);
   const [linkedDevicesOpen, setLinkedDevicesOpen] = useState(false);
+  const [passLinkOpen, setPassLinkOpen] = useState(false);
+  const [isPassAccount, setIsPassAccount] = useState(false);
+  const walletAddrForPass = useAppStore((s) => s.wallet?.address ?? null);
+  useEffect(() => {
+    loadPass().then((p) => setIsPassAccount(!!p && p.address === walletAddrForPass)).catch(() => setIsPassAccount(false));
+  }, [walletAddrForPass]);
   const [webView, setWebView] = useState<{ url: string; title: string } | null>(null);
   const [bananaState, setBananaState] = useState<BananaState | null>(null);
   const bananaBalance = useAppStore(s => s.bananaBalance);
@@ -1230,6 +1238,18 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                 </Pressable>
                 <View style={styles.settingDivider} />
                 </>)}
+                {isPassAccount && (
+                  <>
+                    <Pressable style={styles.settingRow} onPress={() => setPassLinkOpen(true)}>
+                      <View style={styles.settingInfo}>
+                        <Text style={styles.settingTitle}>🐒 Link a device</Text>
+                        <Text style={styles.settingDesc}>Add your Founder Pass to a phone: show a code for it to scan.</Text>
+                      </View>
+                      <Text style={styles.chevron}>›</Text>
+                    </Pressable>
+                    <View style={styles.settingDivider} />
+                  </>
+                )}
                 <Pressable
                   style={styles.settingRow}
                   onPress={() => setLinkedDevicesOpen(true)}
@@ -1341,6 +1361,7 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
       <ReclaimModal visible={reclaimOpen} onClose={() => setReclaimOpen(false)} />
       <ResetIdentityModal visible={resetIdentityOpen} onClose={() => setResetIdentityOpen(false)} />
       <LinkedDevicesModal visible={linkedDevicesOpen} onClose={() => setLinkedDevicesOpen(false)} />
+      <FounderPassLinkModal visible={passLinkOpen} onClose={() => setPassLinkOpen(false)} />
       <WebViewModal
         visible={!!webView}
         url={webView?.url ?? null}

@@ -67,6 +67,8 @@ export const BADGE_DEFS: BadgeDef[] = [
   /** Awarded when a tracked smart-money wallet joins OnlyMonkes (bot BADGE_GRANT). */
   { id: 'top_trader_recruit', name: 'Smart Money', description: 'Joined as a tracked top trader', emoji: '🎯', threshold: 1, metric: 'special' },
   /** Referrals (src/lib/referrals.ts grantRecruiterBadges): new Saga Monke holders who joined with your invite. */
+  /** Founder Pass holders (bot BADGE_GRANT on join; src/lib/founderPass). */
+  { id: 'cofounder', name: 'Co-founder', description: 'Saga Monkes co-founder · Founder Pass', emoji: '🐒', threshold: 1, metric: 'special' },
   { id: 'recruiter_1', name: 'Recruiter', description: 'A new holder joined with your invite', emoji: '📣', threshold: 1, metric: 'special' },
   { id: 'recruiter_5', name: 'Head Recruiter', description: '5 new holders joined with your invite', emoji: '🎖️', threshold: 1, metric: 'special' },
   { id: 'recruiter_25', name: 'Monke Magnet', description: '25 new holders joined with your invite', emoji: '🧲', threshold: 1, metric: 'special' },
