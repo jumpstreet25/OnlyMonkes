@@ -64,6 +64,8 @@ export interface IssueRecord {
   note: string | null;
   /** The bot's community pages as posted (sales, games, poll, puzzle), shown on the public page. */
   pages: string | null;
+  /** True when the bot posted the version checked by the Claude editor (chatText replaced by it). */
+  edited?: boolean;
 }
 
 // ─── Dates (always Eastern, DST-safe) ─────────────────────────────────────────
@@ -331,8 +333,26 @@ export async function setStatus(kv: KV, body: unknown, nowMs = Date.now()): Prom
     postedAt: to === "posted" ? new Date(nowMs).toISOString() : r.postedAt,
     pages: to === "posted" ? cleanPages(b.pages) : r.pages,
   };
+  if (to === "posted") {
+    const finalText = cleanFinalText(b.finalText, r.edition === "weekend");
+    const finalHeadline = str(b.finalHeadline);
+    if (finalText) {
+      next.chatText = finalText;
+      next.edited = true;
+      if (finalHeadline && finalHeadline.trim() && finalHeadline.length <= 90 && !textProblems("headline", finalHeadline).length) next.headline = finalHeadline;
+    }
+  }
   await writeIssue(kv, next);
   return { status: 200, body: { ok: true, status: to }, ...(to === "posted" ? { posted: next } : {}) };
+}
+
+/** Pure: the checked edition's text as the bot posted it (numbers filled in), or null when it breaks a rule. */
+export function cleanFinalText(raw: unknown, weekend: boolean): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  if (raw.length > (weekend ? 700 : 900) + 200) return null;
+  if (!raw.startsWith("📰 THE DAILY MONKE") || !raw.includes("Info only, not advice.")) return null;
+  if (raw.includes("{{NUMBERS}}")) return null;
+  return textProblems("finalText", raw).length ? null : raw;
 }
 
 /** What the bot and the editor read back. */
@@ -390,7 +410,7 @@ ${pages ? `<h2>Monke pages</h2><article>${pages}</article>` : ""}
 <div class="cta"><a class="go" href="/open/chat">Read it live in the app</a><a href="/get">Get OnlyMonkes</a></div>
 <p>Saga Monkes holders get the paper in Main Chat every morning, can play the puzzle by DMing the bot <b>/guess</b>, and can turn on a morning ping with <b>/paper push on</b>.</p>
 ${back ? `<h2>Earlier issues</h2><nav class="back">${back}</nav>` : ""}
-<footer>Information only, not financial advice. Written by an AI editor from public sources; sources are named in each line.</footer>
+<footer>Information only, not financial advice. ${r.edited ? "Collection and trading figures come from OnlyMonkes' own data; outside news was checked against public sources by a second AI editor before printing." : "Written by an AI editor from public sources; sources are named in each line."}</footer>
 </main></body></html>`;
 }
 

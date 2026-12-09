@@ -9,6 +9,7 @@ import {
   readIssue,
   renderDailyPage,
   setStatus,
+  cleanFinalText,
   sniffJpeg,
   textProblems,
   validateIssue,
@@ -164,6 +165,24 @@ describe("queue and status", () => {
 
     expect((await queueIssue(kv, media, good(), NOW)).status).toBe(409);
     expect((await setStatus(kv, { date: "2026-12-09", status: "skipped" }, NOW)).status).toBe(409);
+  });
+
+  test("posted with the checked edition: page text replaced only when it is clean", async () => {
+    const kv = memKv(), media = memBucket();
+    await queueIssue(kv, media, good(), NOW);
+    const text = "📰 THE DAILY MONKE · Wed Dec 9\nChecked front page.\n🔢 5,955 holders · floor 0.61 SOL\nInfo only, not advice.";
+    const p = await setStatus(kv, { date: "2026-12-09", status: "posted", pages: "x", finalText: text, finalHeadline: "Checked headline" }, NOW);
+    expect(p.posted?.chatText).toBe(text);
+    expect(p.posted?.edited).toBe(true);
+    expect(p.posted?.headline).toBe("Checked headline");
+    expect(renderDailyPage(p.posted!, [])).toContain("checked against public sources");
+
+    const kv2 = memKv();
+    await queueIssue(kv2, media, good(), NOW);
+    const bad = await setStatus(kv2, { date: "2026-12-09", status: "posted", finalText: text + "\nsee evil.com" }, NOW);
+    expect(bad.posted?.edited).toBeUndefined();
+    expect(bad.posted?.chatText).toBe(good().chatText);
+    expect(cleanFinalText("📰 THE DAILY MONKE\n{{NUMBERS}}\nInfo only, not advice.", false)).toBeNull();
   });
 
   test("status rules", async () => {
