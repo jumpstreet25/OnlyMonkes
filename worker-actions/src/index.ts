@@ -49,6 +49,8 @@ import {
   readIndex as readNewspaperIndex,
   readIssue as readNewspaperIssue,
   setStatus as setNewspaperStatus,
+  postWire as postNewswire,
+  readWire as readNewswire,
 } from "./agentNewspaper";
 import { filterInbox, parseInbound, readInbox, storeInbound } from "./agentInbox";
 import { renderLanding, renderGet, renderOpen, renderLive, renderBot, LEGAL_PATHS, SITE_BASE, type BotCommand } from "./site";
@@ -3813,11 +3815,30 @@ export default {
       const res = await queueNewspaperIssue(env.FRAME_ALERTS, env.MEDIA, body);
       return jsonResponse(res.body, res.status);
     }
+    // Grok's news wire: short untrusted items for the desks (X watch). The bot reads them for the editor.
+    if (path === "/api/agent-relay/newswire") {
+      const auth = request.headers.get("Authorization");
+      if (request.method === "GET") {
+        if (!checkBotAuth(request, env) && !bearerOk(auth, env.GROK_INBOUND_KEY)) return errorResponse("unauthorized", 401);
+        const date = url.searchParams.get("date") ?? "";
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return errorResponse("date", 400);
+        return jsonResponse({ date, items: await readNewswire(env.FRAME_ALERTS, date) });
+      }
+      if (request.method !== "POST") return errorResponse("Method not allowed", 405);
+      if (!bearerOk(auth, env.GROK_INBOUND_KEY)) return errorResponse("unauthorized", 401);
+      if (env.AGENT_RELAY_LIMITER && !(await env.AGENT_RELAY_LIMITER.limit({ key: "agent:newswire" })).success) return errorResponse("rate limited", 429);
+      const text = await request.text().catch(() => "");
+      if (text.length > 32_768) return errorResponse("too large", 413);
+      let body: unknown = null;
+      try { body = JSON.parse(text); } catch { return jsonResponse({ ok: false, errors: ["body: not JSON"] }, 400); }
+      const res = await postNewswire(env.FRAME_ALERTS, body);
+      return jsonResponse(res.body, res.status);
+    }
     if (path === "/api/agent-relay/newspaper/status") {
       if (request.method !== "POST") return errorResponse("Method not allowed", 405);
       if (!checkBotAuth(request, env)) return errorResponse("unauthorized", 401);
       const text = await request.text().catch(() => "");
-      if (text.length > 16_384) return errorResponse("too large", 413);
+      if (text.length > 65_536) return errorResponse("too large", 413);
       let body: unknown = null;
       try { body = JSON.parse(text); } catch { /* rejected below */ }
       const res = await setNewspaperStatus(env.FRAME_ALERTS, body);

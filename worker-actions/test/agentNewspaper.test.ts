@@ -14,6 +14,12 @@ import {
   textProblems,
   validateIssue,
   type IssueRecord,
+  cleanDesks,
+  cleanEvents,
+  cleanWire,
+  linkOk,
+  postWire,
+  readWire,
 } from "../src/agentNewspaper";
 
 function jpeg(w = 1080, h = 1350, pad = 0): Uint8Array {
@@ -222,5 +228,75 @@ describe("public page", () => {
     expect(await (await handleDailyPage(kv, "/daily/2026-12-09")).text()).toContain("No paper here yet");
     kv.m.set("agent:newspaper:v1:2026-12-09", JSON.stringify(rec("posted")));
     expect(await (await handleDailyPage(kv, "/daily")).text()).toContain("THE DAILY MONKE");
+  });
+});
+
+describe("full paper (2026-12-09)", () => {
+  test("bot can publish a paper with no Grok issue; desks, events and links cleaned", async () => {
+    const kv = memKv();
+    const text = "📰 THE DAILY MONKE · Wed Dec 9\nMorning.\n🔢 5,955 holders\nInfo only, not advice.";
+    const p = await setStatus(kv, {
+      date: "2026-12-09", status: "posted", pages: "🐒 MONKE PAGES", kind: "checked", finalText: text, finalHeadline: "Big day",
+      desks: [
+        { id: "games", items: [{ text: "Bounce rotated its loot box pool.", source: "Bounce on X", url: "https://x.com/monkebounce/status/1" }] },
+        { id: "mobile", items: [
+          { text: "Seeker update rolls out.", source: "Solana Mobile", url: "https://solanamobile.com/blog/x" },
+          { text: "Claim at evil.io now", source: "x", url: "" },
+          { text: "Fine item, bad link.", source: "Somebody", url: "https://evil.example/phish" },
+        ] },
+        { id: "nope", items: [{ text: "unknown desk", source: "x", url: "" }] },
+      ],
+      events: [
+        { name: "Saga Monkes meetup", when: "2026-12-20", where: "Online", source: "Luma", url: "https://lu.ma/monkes" },
+        { name: "Old thing", when: "2026-11-01", where: "Online", source: "x", url: "" },
+      ],
+      feedLines: ["🛠 New releases: agave v4.5.0", "see scam.com"],
+    }, NOW);
+    expect(p.status).toBe(200);
+    const r = p.posted!;
+    expect(r.issueNo).toBe(1);
+    expect(r.edited).toBe(true);
+    expect(r.desks!.map((d) => d.id)).toEqual(["mobile", "games"]); // print order, unknown desk dropped
+    expect(r.desks![0].items.map((i) => i.url)).toEqual(["https://solanamobile.com/blog/x", null]);
+    expect(r.events!.map((e) => e.name)).toEqual(["Saga Monkes meetup"]);
+    expect(r.feedLines).toEqual(["🛠 New releases: agave v4.5.0"]);
+    expect(JSON.parse(kv.m.get("agent:newspaper:index:v1")!)).toEqual(["2026-12-09"]);
+    const html = renderDailyPage(r, []);
+    expect(html).toContain('href="https://x.com/monkebounce/status/1" rel="nofollow noopener noreferrer"');
+    expect(html).toContain("On the calendar");
+    expect(html).not.toContain("evil");
+    expect(await (await handleDailyPage(kv, "/daily")).text()).toContain("Big day");
+  });
+
+  test("a short edition is not labelled as checked; a bad text creates nothing", async () => {
+    const kv = memKv();
+    const p = await setStatus(kv, { date: "2026-12-09", status: "posted", kind: "short", headline: "Short edition", finalText: "📰 THE DAILY MONKE · SHORT EDITION · Wed, Dec 9\nNo news desk today.\nInfo only, not advice." }, NOW);
+    expect(p.posted?.edited).toBeUndefined();
+    expect(renderDailyPage(p.posted!, [])).toContain("Short edition:");
+    const kv2 = memKv();
+    expect((await setStatus(kv2, { date: "2026-12-09", status: "posted", headline: "x", finalText: "📰 THE DAILY MONKE\nbuy now\nInfo only, not advice." }, NOW)).status).toBe(404);
+  });
+
+  test("Grok's wire: allowed desks and links only, dupes skipped, posts capped", async () => {
+    expect(linkOk("https://sagamonkes.com/x")).toBe(true);
+    expect(linkOk("https://sagamonkes.com.evil.io/x")).toBe(false);
+    expect(linkOk("http://x.com/a")).toBe(false);
+    const { items, rejected } = cleanWire({ items: [
+      { desk: "sagamonkes", text: "Saga Monkes teased wave 04.", source: "@sagamonkes", url: "https://x.com/sagamonkes/status/9", postedAt: "2026-12-09T01:00:00Z" },
+      { desk: "games", text: "Bounce is going to pump", source: "x" },
+      { desk: "weather", text: "rain", source: "x" },
+      { desk: "events", text: "Meetup Dec 20", source: "Luma", url: "https://phish.example" },
+    ] });
+    expect(items.map((i) => i.desk)).toEqual(["sagamonkes"]);
+    expect(rejected.length).toBe(3);
+    const kv = memKv();
+    const body = { items: [{ desk: "mobile", text: "Seeker news.", source: "Solana Mobile" }] };
+    expect((await postWire(kv, body, NOW)).body.added).toBe(1);
+    expect((await postWire(kv, body, NOW)).body.added).toBe(0);
+    expect((await readWire(kv, "2026-12-09")).length).toBe(1);
+    for (let i = 0; i < 10; i++) await postWire(kv, { items: [{ desk: "mobile", text: `n${i}`, source: "s" }] }, NOW);
+    expect((await postWire(kv, { items: [{ desk: "mobile", text: "late", source: "s" }] }, NOW)).status).toBe(429);
+    expect(cleanEvents([{ name: "a", when: "2026-02-30", where: "b", source: "c" }], "2026-12-09")).toEqual([]);
+    expect(cleanDesks("x")).toEqual([]);
   });
 });
