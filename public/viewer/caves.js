@@ -27,6 +27,7 @@ import { ARENAS } from "/viewer/caves-arenas.js";
 import { createMatch, VS, ROYALE_VERSION } from "/viewer/caves-royale.js";
 import { landscapeButton } from "/viewer/landscape.js";
 import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
+import { createGL, SPAN_FLOATS, T_FLOOR, T_CEIL, T_SKY, T_WALL } from "/viewer/caves-gl.js";
 
 // ?mode=royale: Jungle Royale (versus, caves-royale.js). Saga Monke holders only:
 // it plays only inside the OnlyMonkes app, which proves holder status to the match
@@ -721,6 +722,9 @@ const settings = {
   motion: store.get("motion") !== "0",
   // Sharp graphics (2026-12-03): draw at up to 2× and step down on a slow phone (hdWatch). Off = the classic picture.
   sharp: store.get("sharp") !== "0",
+  // Graphics chip (2026-12-11, beta, off by default): floors, ceilings, walls and sky drawn by the GPU
+  // (caves-gl.js). ?gl=1 / ?gl=0 overrides it for one visit.
+  gpu: new URLSearchParams(location.search).get("gl") === "1" || (new URLSearchParams(location.search).get("gl") !== "0" && store.get("gpu") === "1"),
 };
 // A computer gets a 3× step (960×600) for a big window or full screen (fit() caps a small one at 2×).
 const HD_STEPS = isTouch ? [2, 1.5, 1] : [3, 2, 1.5, 1], HD_KEY = isTouch ? "hd" : "hdD";
@@ -1162,7 +1166,9 @@ function drawMap(now) {
 
 // ── Render ──
 function addLight(c, r, g, b) {
-  return ((255 << 24) | Math.min(255, ((c >>> 16) & 255) + (b | 0)) << 16 | Math.min(255, ((c >>> 8) & 255) + (g | 0)) << 8 | Math.min(255, (c & 255) + (r | 0))) >>> 0;
+  // Keeps the pixel's alpha: on the CPU picture it's always 255; on the GPU layer alpha 0 means
+  // "add this light to the world under it" (caves-gl.js).
+  return ((c & 0xff000000) | Math.min(255, ((c >>> 16) & 255) + (b | 0)) << 16 | Math.min(255, ((c >>> 8) & 255) + (g | 0)) << 8 | Math.min(255, (c & 255) + (r | 0))) >>> 0;
 }
 // A shot: a soft glow in its colour, then the 8×8 shape over it.
 function drawShot(s, x0, y0, size, tY) {
@@ -1269,7 +1275,38 @@ const panoAt = (u, y, half) => pano[Math.max(0, Math.min(PANO_H - 1, PANO_H - 1 
 // One column of a ceiling plane at height eye + k/H: rows yTop..yBot, light blended every LSPAN rows.
 // One column of floor at height eye − k/H: rows yTop..yBot (a stretch shorter than LSPAN takes one
 // light look-up from its middle).
+// ── GPU spans (caves-gl.js): with GLF on, the column walk records stretches instead of filling them ──
+let GL = null, GLF = false, colF = -1, colC = -1, colS = -1, layer8 = null;
+function span(x, yTop, yBot, type, tile, tx, v0, step, r, g, b, k, A, B, minF, maxF, glowRow, glow, eyeTile, eyeRow) {
+  GL.grow(1);
+  const s = GL.spans, o = GL.n * SPAN_FLOATS;
+  s[o] = x; s[o + 1] = yTop; s[o + 2] = yBot; s[o + 3] = type; s[o + 4] = tile; s[o + 5] = tx; s[o + 6] = v0; s[o + 7] = step;
+  s[o + 8] = r; s[o + 9] = g; s[o + 10] = b; s[o + 11] = k; s[o + 12] = A; s[o + 13] = B; s[o + 14] = minF; s[o + 15] = maxF;
+  s[o + 16] = glowRow; s[o + 17] = glow; s[o + 18] = eyeTile; s[o + 19] = eyeRow;
+  return GL.n++;
+}
+// Floor (near to far = up the screen) and ceiling (down the screen) stretches of one height and
+// texture join into one span; the GPU picks each pixel's spot on the plane itself.
+function glFloor(x, yTop, yBot, k, ft, flow) {
+  if (yBot <= yTop) return;
+  const tile = GL.tile(ft), kf = Math.fround(k), s = GL.spans;
+  if (colF >= 0) { const o = colF * SPAN_FLOATS; if (s[o + 1] === yBot && s[o + 4] === tile && s[o + 5] === flow && s[o + 11] === kf) { s[o + 1] = yTop; return; } }
+  colF = span(x, yTop, yBot, T_FLOOR, tile, flow, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, 0, -1, 0);
+}
+function glCeil(x, yTop, yBot, k, ct) {
+  if (yBot <= yTop) return;
+  const tile = GL.tile(ct), kf = Math.fround(k), s = GL.spans;
+  if (colC >= 0) { const o = colC * SPAN_FLOATS; if (s[o + 2] === yTop && s[o + 4] === tile && s[o + 11] === kf) { s[o + 2] = yBot; return; } }
+  colC = span(x, yTop, yBot, T_CEIL, tile, 0, 0, 0, 0, 0, 0, k, 0, 0, 0, 0, 0, 0, -1, 0);
+}
+function glSky(x, yTop, yBot, pu) {
+  if (yBot <= yTop) return;
+  const s = GL.spans;
+  if (colS >= 0) { const o = colS * SPAN_FLOATS; if (s[o + 2] === yTop && s[o + 5] === pu) { s[o + 2] = yBot; return; } }
+  colS = span(x, yTop, yBot, T_SKY, 0, pu, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -1, 0);
+}
 function floorSpan(x, yTop, yBot, k, ft, flow, rx, ry, half) {
+  if (GLF) { glFloor(x, yTop, yBot, k, ft, flow); return; }
   const p = player; let r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
   if (yBot - yTop < LSPAN && yBot > yTop) { const dm = k / ((yTop + yBot) / 2 - half); (yBot - yTop < 3 ? cellLight : lightAt)(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
   // Perf (2026-12-11): 1/(row − horizon) from a table, and texture coordinates with bit ops
@@ -1287,6 +1324,7 @@ function floorSpan(x, yTop, yBot, k, ft, flow, rx, ry, half) {
   }
 }
 function ceilSpan(x, yTop, yBot, k, ct, rx, ry, half) {
+  if (GLF) { glCeil(x, yTop, yBot, k, ct); return; }
   const p = player; let r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
   if (yBot - yTop < LSPAN) { const dm = k / (half - (yTop + yBot) / 2); (yBot - yTop < 3 ? cellLight : lightAt)(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
   const px = p.x, py = p.y, kx = k * rx * TEX, ky = k * ry * TEX, X = px * TEX, Y = py * TEX, long = yBot - yTop >= LSPAN;
@@ -1308,6 +1346,7 @@ function wallSpan(x, yT, yB, d, side, rx, ry, low, sky) {
   const tx = Math.floor(wx * TEX) & (TEX - 1), tex = TEXTURES["#"];
   lightAt(p.x + (d - 0.02) * rx, p.y + (d - 0.02) * ry, fog(d) * (side ? 0.7 : 0.88));
   const fk = sky ? 0 : d / H * 0.32;
+  if (GLF) { span(x, yT, yB, T_WALL, GL.tile(tex), tx, (yT - half0) * step, step, lr, lg, lb, 0, half0, fk * 0.6, 0.3, 1e9, H + 1, 0, -1, 0); return; }
   let v = (yT - half0) * step;
   for (let y = yT; y < yB; y++) {
     const c = tex[((((v | 0) % TEX) + TEX) % TEX) * TEX + tx], f = Math.max(0.3, 1 - (half0 - y) * fk * 0.6); v += step;
@@ -1344,6 +1383,11 @@ function render() {
   } else { feel.vz = 0; camZ += (fz - camZ) * 0.22; }
   const eye = camZ + 0.5 + (mo ? feel.bobZ - feel.dip : 0);
   updateLight(now);
+  GLF = !!GL && settings.gpu && GL.ok && !showMap && !window.__forceCPU;
+  if (GLF) {
+    buf.fill(0); GL.resize(W, H); GL.setLight(LR, LG, LB, MW, MH);
+    if (pano) GL.setPano(pano, PANO_W, PANO_H);
+  }
   const r0x = p.dx - p.px, r0y = p.dy - p.py, r1x = p.dx + p.px, r1y = p.dy + p.py;
   for (const s of shots) s.c = shotColour((s.w || WEAPON).shot.color, now);
   const rowOf = (h, d) => half + (eye - h) * H / d; // screen row of height h at distance d
@@ -1351,6 +1395,7 @@ function render() {
   // walls + floors, column by column, near to far
   for (let x = 0; x < W; x++) {
     const cam = 2 * x / W - 1, rx = p.dx + p.px * cam, ry = p.dy + p.py * cam;
+    colF = colC = colS = -1;
     let mx = Math.floor(p.x), my = Math.floor(p.y);
     const ddx = Math.abs(1 / rx), ddy = Math.abs(1 / ry);
     const stx = rx < 0 ? -1 : 1, sty = ry < 0 ? -1 : 1;
@@ -1363,7 +1408,7 @@ function render() {
       // this cell's ceiling (or sky) from d0 to d1 (only seen from below)
       if (cc > eye && yt < half) {
         const k = (cc - eye) * H, yTop = Math.max(yt, Math.floor(half - k / d0)), yBot = Math.min(half, yb, Math.floor(half - k / d1));
-        if (cs) for (let y = yTop; y < yBot; y++) buf[y * W + x] = panoAt(pu, y, half);
+        if (cs) { if (GLF) glSky(x, yTop, yBot, pu); else for (let y = yTop; y < yBot; y++) buf[y * W + x] = panoAt(pu, y, half); }
         else if (yBot > yTop) ceilSpan(x, yTop, yBot, k, ceilAt[my * MW + mx] || baseCeil, rx, ry, half);
         if (yBot > yt) yt = yBot;
       }
@@ -1413,7 +1458,8 @@ function render() {
             lightAt(p.x + (d1 - 0.02) * rx, p.y + (d1 - 0.02) * ry, fog(d1) * (side ? 0.62 : 0.8));
             let v = (yT - rowOf(hn, d1)) * st;
             const face = blk ? TEXTURES[cell] : LEDGE;
-            for (let y = yT; y < yB; y++) { buf[y * W + x] = shade3(face[((v | 0) & (TEX - 1)) * TEX + tx], lr, lg, lb); v += st; }
+            if (GLF) span(x, yT, yB, T_WALL, GL.tile(face), tx, v, st, Math.min(LMAX, lr), Math.min(LMAX, lg), Math.min(LMAX, lb), 0, 0, 0, 1, 1, H + 1, 0, -1, 0);
+            else for (let y = yT; y < yB; y++) { buf[y * W + x] = shade3(face[((v | 0) & (TEX - 1)) * TEX + tx], lr, lg, lb); v += st; }
             yb = yT;
           }
         }
@@ -1433,7 +1479,7 @@ function render() {
       if (fy < yb) { const ft = floorAt[my * MW + mx] || baseFloor; floorSpan(x, fy, yb, k, ft, 0, rx, ry, half); yb = fy; }
     }
     if (top > yt && cc > eye) { // ... and the ceiling between the doorway and it
-      if (cs) for (let y = yt; y < top; y++) buf[y * W + x] = panoAt(pu, y, half);
+      if (cs) { if (GLF) glSky(x, yt, top, pu); else for (let y = yt; y < top; y++) buf[y * W + x] = panoAt(pu, y, half); }
       else ceilSpan(x, yt, Math.min(top, half), (cc - eye) * H, ceilAt[my * MW + mx] || baseCeil, rx, ry, half);
     }
     let wx = side === 0 ? p.y + perp * ry : p.x + perp * rx; wx -= Math.floor(wx);
@@ -1461,6 +1507,7 @@ function render() {
     const glowRow = cell === "S" && looks.has(my * MW + mx) ? rowOf(hc + 0.14, perp) : H + 1, glow = 0.5 + 0.5 * Math.sin(now / 600);
     // Perf (2026-12-11): a tall (near) column repeats its 32 texels many times, so shade them once
     // and copy; only the fading top and the secret glow still shade per pixel. Same pixels.
+    if (GLF) { if (bot >= top) span(x, top, bot + 1, T_WALL, GL.tile(tex), tx, tpos, step, wr, wg, wb, 0, fadeTo, fadeK, 0.28, 1, glowRow, glow, eyeTexNow ? GL.tile(eyeTexNow) : -1, eyeRow); continue; }
     const fast = bot - top > 40;
     if (fast) { shadeColumn(tex, tx, wr, wg, wb, COL_T); if (eyeTexNow) shadeColumn(eyeTexNow, tx, wr, wg, wb, COL_E); }
     for (let y = top; y <= bot; y++) {
@@ -1570,9 +1617,9 @@ function render() {
   if (player.slime > 0) {
     const k = Math.min(1, player.slime) * 0.55;
     for (let i = 0; i < buf.length; i++) { const c = buf[i], x = ((i % W) / SC) | 0, y = ((i / W | 0) / SC) | 0; const drip = ((x * 7 + (y >> 2) * 13) % 23 === 0) || ((x >> 3) % 5 === 2 && y < (40 + ((x * 37) % 50)) * Math.min(1, player.slime)); const kk = drip ? Math.min(0.9, k * 1.8) : k;
-      buf[i] = ((255 << 24) | Math.round(((c >>> 16) & 255) * (1 - kk) + 40 * kk) << 16 | Math.round(((c >>> 8) & 255) * (1 - kk) + 220 * kk) << 8 | Math.round((c & 255) * (1 - kk) + 50 * kk)) >>> 0; }
+      buf[i] = (((255 - Math.round((255 - (c >>> 24)) * (1 - kk))) << 24) | Math.round(((c >>> 16) & 255) * (1 - kk) + 40 * kk) << 16 | Math.round(((c >>> 8) & 255) * (1 - kk) + 220 * kk) << 8 | Math.round((c & 255) * (1 - kk) + 50 * kk)) >>> 0; }
   }
-  if (player.hurt > 0) for (let i = 0; i < buf.length; i += 1) { const c = buf[i]; buf[i] = ((255 << 24) | ((c >>> 16) & 255) * 0.6 << 16 | ((c >>> 8) & 255) * 0.6 << 8 | Math.min(255, (c & 255) + 70)) >>> 0; }
+  if (player.hurt > 0 && !GLF) for (let i = 0; i < buf.length; i += 1) { const c = buf[i]; buf[i] = ((255 << 24) | ((c >>> 16) & 255) * 0.6 << 16 | ((c >>> 8) & 255) * 0.6 << 8 | Math.min(255, (c & 255) + 70)) >>> 0; }
   if (boss && boss.hp > 0 && boss.seen) {
     const bw = Math.floor(W * 0.6), bx = (W - bw) >> 1, fill = Math.floor(bw * boss.hp / boss.max);
     const y0 = Math.round(6 * SC), y1 = Math.round(11 * SC), e = Math.max(1, Math.round(SC));
@@ -1608,7 +1655,11 @@ function render() {
     const E = 14 * SC;
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const e = Math.min(x, W - 1 - x, y, H - 1 - y); if (e < E) { const kk = k * (1 - e / E); buf[y * W + x] = addLight(buf[y * W + x], 255 * kk, 0, 0); } }
   }
-  ctx.putImageData(frame, mo ? Math.round(feel.sx * SC) : 0, 0);
+  if (GLF) {
+    if (!layer8 || layer8.buffer !== frame.data.buffer) layer8 = new Uint8Array(frame.data.buffer);
+    GL.draw({ W, H, half, pos: [p.x, p.y], dir: [p.dx, p.dy], plane: [p.px, p.py], lmax: LMAX, shift: mo ? Math.round(feel.sx * SC) : 0, layer: layer8, hurt: player.hurt > 0 });
+    ctx.drawImage(GL.canvas, 0, 0);
+  } else ctx.putImageData(frame, mo ? Math.round(feel.sx * SC) : 0, 0);
 
   $("hp").textContent = Math.max(0, Math.round(player.hp));
   $("ammo").textContent = player.ammo;
@@ -2122,6 +2173,11 @@ toggle("m-autofire", "autofire", "Auto-fire");
 toggle("m-tilt", "tilt", "Tilt to aim", "tilt2", "Tilts while your right thumb is down");
 toggle("m-motion", "motion", "Screen motion");
 toggle("m-sharp", "sharp", "Sharp graphics");
+// The GPU path starts the first time it's wanted; no WebGL 2 = the setting turns itself back off.
+function startGL() { if (!GL && settings.gpu) { GL = createGL(); if (!GL) { settings.gpu = false; store.set("gpu", "0"); const el = document.getElementById("m-gpu"); if (el) el.textContent = "Graphics chip: not on this device"; } } }
+toggle("m-gpu", "gpu", "Graphics chip (beta)");
+document.getElementById("m-gpu").addEventListener("click", startGL);
+startGL();
 document.getElementById("m-sharp").addEventListener("click", () => {
   // Turning it back on retries full sharpness; hdWatch steps down again if the phone needs it.
   if (settings.sharp) { hdIx = 0; store.set(HD_KEY, "0"); }
@@ -2139,7 +2195,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { buf.fill(0xffff00ff); camZ = null; render(); let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
+if (params.has("debug")) window.__caves = { get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;
@@ -2179,7 +2235,7 @@ function coachTick() {
   coachEl.classList.remove("gone");
 }
 const funnel = funnelMeter("caves", DEMO ? "demo" : TESTER ? "tester" : window.ReactNativeWebView ? "app" : "web");
-const perf = perfMeter("caves", () => (SC === 1 ? (settings.sharp ? "1" : "classic") : String(SC)) + (pace.half ? "/half" : ""));
+const perf = perfMeter("caves", () => (SC === 1 ? (settings.sharp ? "1" : "classic") : String(SC)) + (GLF ? "/gl" : "") + (pace.half ? "/half" : ""));
 function setScale(sc) { if (sc === SC) return; SC = sc; W = H = 0; fit(); }
 // Auto quality: the time render() takes, averaged over 3 s of play after a 2 s warm-up. Over
 // HD_BUDGET_MS steps down one notch (2 → 1.5 → 1) and remembers it on this device.
