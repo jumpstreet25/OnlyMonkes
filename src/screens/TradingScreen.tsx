@@ -206,6 +206,8 @@ export default function TradingScreen() {
 
           {prefs.tab === "signals" ? (
             <FlatList
+              // ONLYMONKES-1S: Android's default subview clipping crashed an overscroll while cards updated live.
+              removeClippedSubviews={false}
               data={signals}
               keyExtractor={(s) => s.id}
               contentContainerStyle={styles.list}
@@ -274,6 +276,7 @@ function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | nul
   const sets = (["A", "B", "C"] as const).filter((x) => all.some((p) => p.kind === "copy" && (p.set ?? "A") === x));
   return (
     <FlatList
+      removeClippedSubviews={false}
       data={list}
       keyExtractor={(p) => p.id}
       contentContainerStyle={styles.list}
