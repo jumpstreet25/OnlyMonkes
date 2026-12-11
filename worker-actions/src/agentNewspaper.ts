@@ -557,23 +557,56 @@ function shortDay(d: string): string {
   return new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 }
 
-/** Pure: the posted issue as a page. The chat text already passed the rules; it is escaped anyway. */
+/** The paper always has 12 pages: front page, one page per desk (10), back page. */
+export const PAGE_COUNT = 2 + DESKS.length;
+
+const srcLink = (url: string | null, label: string) =>
+  url && linkOk(url) ? `<a href="${escHtml(url)}" rel="nofollow noopener noreferrer" target="_blank">${escHtml(label)} ↗</a>` : escHtml(label);
+
+/** Pure: the posted issue as a 12-page paper, one page on screen at a time. The chat text already passed the rules; it is escaped anyway. */
 export function renderDailyPage(r: IssueRecord, older: string[]): string {
   const img = imageUrl(r);
   const lines = r.chatText.split("\n").filter((l, i) => l.trim() !== "{{NUMBERS}}" && !(i === 0 && l.startsWith("📰")));
   const body = lines.map((l) => (l.trim() ? `<p>${escHtml(l)}</p>` : "")).join("");
-  const pages = r.pages ? r.pages.split("\n").map((l) => (l.trim() ? `<p>${escHtml(l)}</p>` : "<br>")).join("") : "";
+  const monkePages = r.pages ? r.pages.split("\n").map((l) => (l.trim() ? `<p>${escHtml(l)}</p>` : "<br>")).join("") : "";
   const title = `The Daily Monke · ${longDate(r.date)}`;
   const desc = r.headline;
-  const desks = (r.desks ?? []).map((d) => {
-    const meta = DESKS.find((x) => x.id === d.id);
-    if (!meta) return "";
-    const items = d.items.map((it) => `<li>${escHtml(it.text)} <span class="src">${it.url && linkOk(it.url) ? `<a href="${escHtml(it.url)}" rel="nofollow noopener noreferrer" target="_blank">${escHtml(it.source)} ↗</a>` : escHtml(it.source)}</span></li>`).join("");
-    return `<section class="desk"><h2>${meta.emoji} ${escHtml(meta.title)}</h2><ul>${items}</ul></section>`;
-  }).join("");
+  const day = shortDay(r.date);
   const own = (r.feedLines ?? []).map((l) => `<li>${escHtml(l)}</li>`).join("");
-  const cal = (r.events ?? []).map((e) => `<tr><td class="when">${escHtml(shortDay(e.when))}</td><td>${e.url && linkOk(e.url) ? `<a href="${escHtml(e.url)}" rel="nofollow noopener noreferrer" target="_blank">${escHtml(e.name)} ↗</a>` : escHtml(e.name)}<span class="src"> · ${escHtml(e.where)} · ${escHtml(e.source)}</span></td></tr>`).join("");
+  const cal = (r.events ?? []).map((e) => `<tr><td class="when">${escHtml(shortDay(e.when))}</td><td>${srcLink(e.url, e.name)}<span class="src"> · ${escHtml(e.where)} · ${escHtml(e.source)}</span></td></tr>`).join("");
   const back = older.filter((d) => d !== r.date).slice(0, 7).map((d) => `<a href="/daily/${d}">${escHtml(longDate(d))}</a>`).join("");
+
+  const page = (n: number, section: string, inner: string) =>
+    `<section class="page${n === 1 ? " on" : ""}" id="p${n}" data-n="${n}" aria-label="Page ${n} of ${PAGE_COUNT}">` +
+    `<div class="run"><span>THE DAILY MONKE</span><span>${escHtml(section)}</span><span>${escHtml(day)}</span></div>${inner}` +
+    `<div class="folio">Page ${n} of ${PAGE_COUNT}${n < PAGE_COUNT ? ` · <button type="button" data-go="${n + 1}">turn the page →</button>` : ""}</div></section>`;
+
+  const deskPages = DESKS.map((meta, i) => {
+    const d = (r.desks ?? []).find((x) => x.id === meta.id);
+    const items = d?.items.length
+      ? `<ul class="items">${d.items.map((it) => `<li>${escHtml(it.text)} <span class="src">${srcLink(it.url, it.source)}</span></li>`).join("")}</ul>`
+      : `<p class="quiet">Quiet on this desk today. Nothing new made it past the editor's checks.</p>`;
+    return page(i + 2, meta.title, `<h2 class="desk">${meta.emoji} ${escHtml(meta.title)}</h2>${items}`);
+  });
+  const inside = DESKS.map((meta, i) => {
+    const count = (r.desks ?? []).find((x) => x.id === meta.id)?.items.length ?? 0;
+    return `<li><button type="button" data-go="${i + 2}"><span>${meta.emoji} ${escHtml(meta.title)}</span><span class="dots"></span><span>${count ? `${count} · ` : ""}p. ${i + 2}</span></button></li>`;
+  }).join("") + `<li><button type="button" data-go="${PAGE_COUNT}"><span>🗓 Calendar &amp; Monke pages</span><span class="dots"></span><span>p. ${PAGE_COUNT}</span></button></li>`;
+
+  const front = page(1, "Front page",
+    `<header class="mast"><a href="/daily">THE DAILY MONKE</a><small>${escHtml(longDate(r.date))} · No. ${r.issueNo} · printed in the OnlyMonkes Main Chat</small></header>` +
+    `<div class="lead">${img ? `<img class="front" src="${escHtml(img)}" alt="${escHtml(r.imageAlt)}" width="${IMAGE_W}" height="${IMAGE_H}">` : ""}` +
+    `<article>${r.headline ? `<h1>${escHtml(r.headline)}</h1>` : ""}${body}</article></div>` +
+    `<h2>Inside today</h2><ol class="inside">${inside}</ol>`);
+
+  const backPage = page(PAGE_COUNT, "Back page",
+    `<h2 class="desk">🗓 On the calendar</h2>${cal ? `<table class="cal">${cal}</table>` : `<p class="quiet">No dates on the calendar yet.</p>`}` +
+    (monkePages ? `<h2>Monke pages</h2><article>${monkePages}</article>` : "") +
+    (own ? `<h2>🛠 From the bot's wire</h2><ul class="items">${own}</ul>` : "") +
+    `<div class="cta"><a class="go" href="/open/chat">Read it live in the app</a><a href="/get">Get OnlyMonkes</a></div>` +
+    `<p>Saga Monkes holders get the paper in Main Chat every morning, can play the puzzle by DMing the bot <b>/guess</b>, and can turn on a morning ping with <b>/paper push on</b>.</p>` +
+    (back ? `<h2>Earlier issues</h2><nav class="back">${back}</nav>` : ""));
+
   return `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${escHtml(title)}</title>
@@ -587,33 +620,88 @@ ${img ? `<meta property="og:image" content="${escHtml(img)}"><meta property="og:
 <meta name="twitter:card" content="summary_large_image"><meta name="twitter:title" content="${escHtml(title)}"><meta name="twitter:description" content="${escHtml(desc)}">
 ${img ? `<meta name="twitter:image" content="${escHtml(img)}">` : ""}
 <style>
-:root{color-scheme:light;--paper:#f1ead9;--ink:#24211c;--rule:#3b362e;--muted:#6b6355;--accent:#7a3cff}
-*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:17px/1.6 Georgia,"Times New Roman",serif}
-main{max-width:980px;margin:0 auto;padding:24px 18px 56px}
-.mast{text-align:center;border-bottom:3px double var(--rule);padding-bottom:10px;margin-bottom:18px}
-.mast a{color:inherit;text-decoration:none;font:700 clamp(30px,7vw,46px)/1.05 Georgia,serif;letter-spacing:.02em}
+:root{color-scheme:light;--paper:#f3ecdb;--table:#2a2620;--ink:#24211c;--rule:#3b362e;--muted:#6b6355;--dot:#b7ad98}
+*{box-sizing:border-box}html,body{margin:0}body{background:var(--table);color:var(--ink);font:17px/1.6 Georgia,"Times New Roman",serif}
+main{max-width:760px;margin:0 auto;padding:18px 12px 96px}
+.book{position:relative}
+.page{background:var(--paper);padding:18px 22px 22px;margin:0 0 18px;border-radius:2px;box-shadow:0 1px 0 #d8cfba,0 10px 30px rgba(0,0,0,.45);
+ background-image:linear-gradient(90deg,rgba(0,0,0,.07),rgba(0,0,0,0) 14px,rgba(0,0,0,0) calc(100% - 10px),rgba(0,0,0,.05))}
+.run{display:flex;justify-content:space-between;gap:10px;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);border-bottom:1px solid var(--rule);padding-bottom:6px;margin-bottom:12px}
+.run span:nth-child(2){font-weight:700;color:var(--ink);text-align:center}
+.folio{text-align:center;color:var(--muted);font-size:13px;border-top:1px solid var(--rule);margin-top:22px;padding-top:8px}
+.folio button,.inside button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:underline}
+.mast{text-align:center;border-bottom:3px double var(--rule);padding-bottom:10px;margin-bottom:16px}
+.mast a{color:inherit;text-decoration:none;font:700 clamp(30px,8vw,52px)/1.05 Georgia,serif;letter-spacing:.02em}
 .mast small{display:block;color:var(--muted);font-size:14px;margin-top:6px}
-img.front{width:100%;height:auto;border:1px solid var(--rule);display:block}
-article p{margin:.35em 0}h2{font-size:15px;letter-spacing:.08em;text-transform:uppercase;border-top:1px solid var(--rule);padding-top:12px;margin:26px 0 6px}
-.cta{display:flex;flex-wrap:wrap;gap:10px;margin:28px 0}.cta a{flex:1 1 200px;text-align:center;padding:12px 14px;border:2px solid var(--ink);color:var(--ink);text-decoration:none;font-weight:700}
+.lead img.front{width:100%;height:auto;border:1px solid var(--rule);display:block}
+@media (min-width:700px){.lead{display:grid;grid-template-columns:44% 1fr;gap:22px;align-items:start}.lead h1{margin-top:0}}
+article p{margin:.35em 0}h1{font:700 clamp(24px,4.6vw,32px)/1.15 Georgia,serif;margin:14px 0 10px}
+h2{font-size:15px;letter-spacing:.08em;text-transform:uppercase;border-top:1px solid var(--rule);padding-top:12px;margin:24px 0 6px}
+h2.desk{font:700 clamp(26px,6vw,36px)/1.1 Georgia,serif;letter-spacing:0;text-transform:none;border-top:0;border-bottom:3px double var(--rule);padding:4px 0 10px;margin:4px 0 8px}
+ul.items{list-style:none;padding:0;margin:0}ul.items li{padding:9px 0;border-bottom:1px dotted var(--dot)}
+@media (min-width:700px){ul.items{columns:2;column-gap:30px;column-rule:1px solid #cfc5ad}ul.items li{break-inside:avoid}}
+.quiet{color:var(--muted);font-style:italic;margin:28px 0;text-align:center}
+.src{color:var(--muted);font-size:14px;overflow-wrap:anywhere}.src a{color:var(--muted)}
+ol.inside{list-style:none;padding:0;margin:0}.inside li button{display:flex;width:100%;gap:8px;text-decoration:none;padding:5px 0;text-align:left}
+.inside .dots{flex:1;border-bottom:1px dotted var(--dot);margin-bottom:6px}
+table.cal{width:100%;border-collapse:collapse}.cal td{padding:6px 4px;border-bottom:1px dotted var(--dot);vertical-align:top}.cal td.when{width:80px;font-weight:700;white-space:nowrap}.cal a{color:var(--ink)}
+.cta{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0}.cta a{flex:1 1 200px;text-align:center;padding:12px 14px;border:2px solid var(--ink);color:var(--ink);text-decoration:none;font-weight:700}
 .cta a.go{background:var(--ink);color:var(--paper)}.back a{display:inline-block;margin:0 14px 6px 0;color:var(--muted)}
-.front-page{max-width:720px;margin:0 auto}h1{font:700 clamp(24px,4.6vw,34px)/1.15 Georgia,serif;margin:14px 0 10px}
-.desks{columns:2 380px;column-gap:34px;margin-top:10px}.desk{break-inside:avoid;margin-bottom:6px}.desk ul{list-style:none;padding:0;margin:0}
-.desk li{padding:6px 0;border-bottom:1px dotted #b7ad98}.src{color:var(--muted);font-size:14px;white-space:nowrap}.src a{color:var(--muted)}
-table.cal{width:100%;border-collapse:collapse}.cal td{padding:6px 4px;border-bottom:1px dotted #b7ad98;vertical-align:top}.cal td.when{width:80px;font-weight:700;white-space:nowrap}.cal a{color:var(--ink)}
-footer{color:var(--muted);font-size:13px;border-top:1px solid var(--rule);padding-top:10px;margin-top:30px}
+footer{color:#b9b09e;font-size:13px;padding:6px 4px}
+nav.turn{display:none}
+/* One page at a time (only with JS; without it every page is shown in order) */
+.js .book{display:grid;grid-template-columns:minmax(0,1fr);perspective:2200px}
+.js .page{grid-area:1/1;min-width:0;margin:0;visibility:hidden;transform-origin:left center;position:relative}
+.js .page.flip{transform-style:preserve-3d;will-change:transform}.js .page.flip>*{backface-visibility:hidden}
+.js .page.flip::after{content:"";position:absolute;inset:0;border-radius:2px;transform:rotateY(180deg);backface-visibility:hidden;background:#e8dfc8 linear-gradient(270deg,rgba(0,0,0,.18),rgba(0,0,0,0) 40%)}
+.js .page.on,.js .page.under,.js .page.flip{visibility:visible}
+.js .page.under{z-index:1}.js .page.on{z-index:2}.js .page.flip{z-index:3}
+.shade{position:absolute;inset:0;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.35),rgba(0,0,0,0) 60%);opacity:0;border-radius:2px}
+.js nav.turn{display:flex;position:fixed;left:0;right:0;bottom:0;z-index:10;justify-content:center;align-items:center;gap:14px;padding:10px 12px calc(10px + env(safe-area-inset-bottom));background:rgba(20,18,15,.92);color:#efe6d2;font-size:15px}
+.turn button{font:700 15px Georgia,serif;color:var(--ink);background:var(--paper);border:0;border-radius:3px;padding:9px 16px;cursor:pointer;min-width:96px}
+.turn button:disabled{opacity:.35;cursor:default}.turn .count{min-width:104px;text-align:center}
 </style></head><body><main>
-<header class="mast"><a href="/daily">THE DAILY MONKE</a><small>${escHtml(longDate(r.date))} · No. ${r.issueNo} · printed in the OnlyMonkes Main Chat</small></header>
-${img ? `<img class="front" src="${escHtml(img)}" alt="${escHtml(r.imageAlt)}" width="${IMAGE_W}" height="${IMAGE_H}">` : ""}
-<article class="front-page">${r.headline ? `<h1>${escHtml(r.headline)}</h1>` : ""}${body}</article>
-${desks || own ? `<div class="desks">${desks}${own ? `<section class="desk"><h2>🛠 From the bot's wire</h2><ul>${own}</ul></section>` : ""}</div>` : ""}
-${cal ? `<h2>🗓 On the calendar</h2><table class="cal">${cal}</table>` : ""}
-${pages ? `<h2>Monke pages</h2><article>${pages}</article>` : ""}
-<div class="cta"><a class="go" href="/open/chat">Read it live in the app</a><a href="/get">Get OnlyMonkes</a></div>
-<p>Saga Monkes holders get the paper in Main Chat every morning, can play the puzzle by DMing the bot <b>/guess</b>, and can turn on a morning ping with <b>/paper push on</b>.</p>
-${back ? `<h2>Earlier issues</h2><nav class="back">${back}</nav>` : ""}
+<div class="book" id="book">
+${front}
+${deskPages.join("\n")}
+${backPage}
+</div>
 <footer>Information only, not financial advice. ${r.kind === "short" ? "Short edition: figures from OnlyMonkes' own data and public GitHub and Solana feeds." : r.edited ? "Collection and trading figures come from OnlyMonkes' own data. Outside news was gathered by AI reporters and checked against public sources by an AI editor before printing; links open the source." : "Written by an AI editor from public sources; sources are named in each line."}</footer>
-</main></body></html>`;
+</main>
+<nav class="turn" aria-label="Turn the page"><button type="button" id="prev">← Back</button><span class="count" id="count" aria-live="polite">Page 1 of ${PAGE_COUNT}</span><button type="button" id="next">Next →</button></nav>
+<script>
+(function(){
+  var d=document;d.documentElement.className+=" js";
+  var pages=[].slice.call(d.querySelectorAll(".page")),N=pages.length,cur=1,busy=false;
+  var calm=window.matchMedia&&matchMedia("(prefers-reduced-motion: reduce)").matches;
+  var prev=d.getElementById("prev"),next=d.getElementById("next"),count=d.getElementById("count"),book=d.getElementById("book");
+  function P(n){return pages[n-1]}
+  function label(){count.textContent="Page "+cur+" of "+N;prev.disabled=cur<=1;next.disabled=cur>=N;history.replaceState(null,"",cur>1?"#p"+cur:location.pathname+location.search)}
+  function top(){var t=book.getBoundingClientRect().top;if(t<0)window.scrollTo({top:window.scrollY+t-12,behavior:calm?"auto":"smooth"})}
+  function show(n){pages.forEach(function(p){p.className="page"});P(n).className="page on";cur=n;label()}
+  function shade(p,from,to,ms){var s=d.createElement("div");s.className="shade";p.appendChild(s);var a=s.animate?s.animate([{opacity:from},{opacity:to}],{duration:ms,easing:"ease-in-out"}):null;var done=function(){s.remove()};if(a)a.onfinish=done;else done()}
+  function go(n){
+    n=Math.max(1,Math.min(N,n));if(n===cur||busy)return;
+    var a=P(cur),b=P(n),fwd=n>cur,ms=calm||!a.animate?0:700;
+    if(!ms){show(n);top();return}
+    busy=true;
+    var turner=fwd?a:b,rest=fwd?b:a;
+    rest.className="page under";turner.className="page flip";
+    shade(rest,fwd?1:0,fwd?0:1,ms);
+    var k=[{transform:"rotateY(0deg)"},{transform:"rotateY(-180deg)"}];
+    var anim=turner.animate(fwd?k:k.slice().reverse(),{duration:ms,easing:"cubic-bezier(.45,.05,.3,1)"});
+    anim.onfinish=function(){busy=false;show(n);top()};
+  }
+  d.addEventListener("click",function(e){var t=e.target.closest&&e.target.closest("[data-go]");if(t){e.preventDefault();go(+t.getAttribute("data-go"))}});
+  prev.onclick=function(){go(cur-1)};next.onclick=function(){go(cur+1)};
+  d.addEventListener("keydown",function(e){if(e.altKey||e.ctrlKey||e.metaKey)return;if(e.key==="ArrowRight"||e.key==="PageDown")go(cur+1);else if(e.key==="ArrowLeft"||e.key==="PageUp")go(cur-1)});
+  var sx=0,sy=0,st=0;
+  book.addEventListener("touchstart",function(e){var t=e.touches[0];sx=t.clientX;sy=t.clientY;st=Date.now()},{passive:true});
+  book.addEventListener("touchend",function(e){var t=e.changedTouches[0],dx=t.clientX-sx,dy=t.clientY-sy;if(Math.abs(dx)>50&&Math.abs(dx)>1.5*Math.abs(dy)&&Date.now()-st<900)go(dx<0?cur+1:cur-1)},{passive:true});
+  var m=/^#p(\\d+)$/.exec(location.hash);show(m?Math.max(1,Math.min(N,+m[1])):1);
+})();
+</script>
+</body></html>`;
 }
 
 /** GET /daily or /daily/<date>: only posted issues are public. */
