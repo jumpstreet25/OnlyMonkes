@@ -1389,5 +1389,15 @@
     "koSub": "Box your way up the crypto circuit. Tap to punch, swipe to dodge.",
     "stunt": "StuntMonke",
     "stuntSub": "Wheelies, stoppies, flips and tailwhips on the Banana Bike. Land tricks for BananaPoints."
+  },
+  "dailyMonke": {
+    "readPaper": "Read the paper · {{count}} pages",
+    "edition": "Today's edition",
+    "reader": {
+      "title": "The Daily Monke",
+      "close": "Close",
+      "failed": "The paper didn't load. Check your connection and try again.",
+      "retry": "Try again"
+    }
   }
 }

@@ -1389,5 +1389,15 @@
     "koSub": "Sube por el circuito cripto a puñetazos. Toca para golpear, desliza para esquivar.",
     "stunt": "StuntMonke",
     "stuntSub": "Caballitos, stoppies, mortales y tailwhips en la Banana Bike. Aterriza trucos para ganar BananaPoints."
+  },
+  "dailyMonke": {
+    "readPaper": "Leer el periódico · {{count}} páginas",
+    "edition": "Edición de hoy",
+    "reader": {
+      "title": "The Daily Monke",
+      "close": "Cerrar",
+      "failed": "El periódico no cargó. Revisa tu conexión e inténtalo de nuevo.",
+      "retry": "Reintentar"
+    }
   }
 }
