@@ -8,8 +8,10 @@
 <!--
   Game tester keys (2026-12-03, tester.js + worker-actions/src/testers.ts). Enter a key to take a
   seat, then play MonkeCaves and MonkeKart in full. #t=<token> is a tester's personal link;
-  #k=<key> is an invite link (2026-12-06): the key field is hidden, the page shows the seats left
-  and asks only for a username, then straight to the games.
+  #k=<key> is an invite link (2026-12-06): the key field is hidden, the page shows the seats left.
+  2026-12-11 (1.5k views, 1 seat in 4 days): the invite shows the two games at once. Tapping one takes
+  the seat (no username needed: the worker names it "Tester N"; the box is optional) and opens that
+  game. The seat is taken on the tap, never on load, so link previews can't use seats up.
 -->
 <style>
   :root { --bg: #07070b; --card: #12101a; --line: #2a2436; --text: #EDEDF3; --muted: #9a9ab0; --banana: #FFD23F; --accent: #E91671; }
@@ -48,6 +50,10 @@
     <label id="keyrow">TESTER KEY<input id="key" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="OMT-XXXX-XXXX-XXXX" maxlength="40" /></label>
     <label><span id="namelabel">YOUR NAME ON THE BOARD</span><input id="name" autocomplete="nickname" maxlength="16" placeholder="Letters, numbers . _ -" /></label>
     <button class="go" id="start">START TESTING</button>
+    <div class="play" id="quick" hidden>
+      <button class="go" data-game="/viewer/caves">▶ MONKECAVES</button>
+      <button class="go" data-game="/viewer/racer">▶ MONKEKART</button>
+    </div>
     <div class="err" id="err"></div>
     <div class="dim" id="enterhint">Taking a seat gives you a personal link to keep your progress.</div>
   </section>
@@ -101,11 +107,10 @@
       const key = km[1].toUpperCase();
       $("key").value = key;
       $("keyrow").hidden = true; $("invite").hidden = false;
-      $("namelabel").textContent = "PICK A USERNAME";
-      $("name").placeholder = "Shown on the TESTERS board";
-      $("start").textContent = "PLAY";
-      $("enterhint").textContent = "Free, no wallet needed. You get a personal link to keep your progress.";
-      setTimeout(() => $("name").focus(), 50);
+      $("namelabel").textContent = "USERNAME (OPTIONAL)";
+      $("name").placeholder = "Skip it and you're Tester #";
+      $("start").hidden = true; $("quick").hidden = false;
+      $("enterhint").textContent = "Free, no wallet, no sign-up. Tap a game to play. Your progress stays in this browser.";
       seatsLeft(key).then((s) => {
         if (!s) return;
         $("left").textContent = s.left > 0 ? `${s.left} of ${s.seats} seats left` : `All ${s.seats} seats are taken`;
@@ -127,8 +132,20 @@
     $("start").disabled = false;
     if (r.seat) show(r.seat); else $("err").textContent = r.error;
   });
+  // Invite: one tap takes the seat and opens that game.
+  for (const b of document.querySelectorAll("#quick [data-game]")) {
+    b.addEventListener("click", async () => {
+      const all = document.querySelectorAll("#quick button");
+      all.forEach((x) => { x.disabled = true; }); $("err").textContent = "";
+      const label = b.textContent; b.textContent = "STARTING…";
+      const r = await redeemKey($("key").value.trim(), $("name").value.trim());
+      if (r.seat) { location.href = b.dataset.game; return; }
+      all.forEach((x) => { x.disabled = false; }); b.textContent = label;
+      $("err").textContent = r.error;
+    });
+  }
   $("key").addEventListener("keydown", (e) => { if (e.key === "Enter") $("name").focus(); });
-  $("name").addEventListener("keydown", (e) => { if (e.key === "Enter") $("start").click(); });
+  $("name").addEventListener("keydown", (e) => { if (e.key === "Enter") ($("quick").hidden ? $("start") : document.querySelector("#quick button")).click(); });
   $("copy").addEventListener("click", async () => {
     try { await navigator.clipboard.writeText($("link").value); $("copy").textContent = "COPIED"; }
     catch { $("link").select(); $("copy").textContent = "SELECTED"; }
