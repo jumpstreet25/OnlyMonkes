@@ -58,9 +58,9 @@ export function parseReport(body: unknown): { key: string; g: Group } | null {
   g.fps[bucket(fps, FPS_EDGES)]++; g.p95[bucket(p95, P95_EDGES)]++;
   const hzKey = !hz ? "?" : hz < 75 ? "60" : hz < 105 ? "90" : hz < 135 ? "120" : "144+";
   g.hz[hzKey] = 1;
-  // MonkeKart: high | low. MonkeCaves (2026-12-11): its sharpness (classic, 1, 1.5, 2, 3) plus "/half"
-  // when the frame pacer drew every other refresh. Anything else is "-".
-  const q = typeof b.q === "string" && /^(high|low|classic|1|1\.5|2|3)(\/half)?$/.test(b.q) ? b.q : "-";
+  // MonkeKart: high | low. MonkeCaves (2026-12-11): its sharpness (classic, 1, 1.5, 2, 3) plus "/gl" on
+  // the graphics chip renderer and "/half" when the frame pacer drew every other refresh. Anything else is "-".
+  const q = typeof b.q === "string" && /^(high|low|classic|1|1\.5|2|3)(\/gl)?(\/half)?$/.test(b.q) ? b.q : "-";
   g.q[q] = 1;
   return { key: `${b.game}:${b.dev}`, g };
 }
