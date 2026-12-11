@@ -67,6 +67,8 @@ import { getFlairSync } from "@/lib/monkeClout";
 import type { ChatMessage, ReactionEmoji } from "@/types";
 import type { ProfileTarget } from "@/components/UserProfileModal";
 import { LinkPreviewCard } from "@/components/LinkPreviewCard";
+import { DailyMonkeCard } from "@/components/DailyMonkeCard";
+import { parsePaperPost } from "@/lib/dailyMonkePost";
 import { BlinkCard } from "@/components/BlinkCard";
 import { extractBlinkUrl, stripBlinkUrlLine } from "@/lib/blinkActions";
 import { OnlineDot } from "@/components/OnlineDot";
@@ -750,9 +752,11 @@ export const MessageBubble = memo(function MessageBubble({
   // Blink action line followed by a closing "DYOR" sentence — collapsing
   // them by default clipped that tail off (2026-09-03 bug report). Alerts
   // stay fully expanded; only ordinary long chat replies still collapse.
+  // The Daily Monke (bot sender only): drawn as the newspaper card, never folded.
+  const paperPost = useMemo(() => (isBot ? parsePaperPost(message.editedContent ?? message.content) : null), [isBot, message.editedContent, message.content]);
   const showBotExpand = useMemo(
-    () => isBot && !extractBlinkUrl(displayContent) && (message.content.split("\n").length > 9 || message.content.length > 380),
-    [isBot, message.content, displayContent],
+    () => isBot && !paperPost && !extractBlinkUrl(displayContent) && (message.content.split("\n").length > 9 || message.content.length > 380),
+    [isBot, paperPost, message.content, displayContent],
   );
   const isLegendarySender = isOwn
     ? useAppStore.getState().isLegendary
@@ -1148,6 +1152,7 @@ export const MessageBubble = memo(function MessageBubble({
                     // instead of a wall of carved text. Detected via the
                     // /Top Sales/ pattern; if parsing fails the IIFE falls
                     // through to default routing.
+                    if (paperPost) return <DailyMonkeCard post={paperPost} onLongPress={handleLongPress} />;
                     if (isBot && /Top Sales/i.test(displayContent)) {
                       const parsed = parseTopSalesAlert(displayContent);
                       if (parsed) {
