@@ -1,21 +1,41 @@
-<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#15121c;color:#ddd;font:12px monospace}.r{display:flex;gap:12px;padding:8px 12px;align-items:center}canvas{width:96px;height:96px;image-rendering:pixelated;background:#2a2436;border:2px solid #3a3150}</style>
+<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#15121c;color:#ddd;font:12px monospace}.r{display:flex;gap:10px;padding:8px 12px;align-items:center}.c{display:grid;gap:3px;justify-items:center}canvas{width:96px;height:96px;image-rendering:pixelated;background:#2a2436;border:2px solid #3a3150}</style>
 <div id="o"></div>
-<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js" } }</script>
 <script type="module">
+// MonkeCaves face test sheet (2026-12-11): every reaction for a few monkes. ?n=1,2,3 picks monkes.
 import { imageFor, loadImage, readGrid } from "/viewer/monkeImage.js";
-import { paintFace } from "/viewer/caves-face.js";
-const hps = [100, 70, 50, 30, 10];
-for (const n of [8982, 1234, 4321, 777]) {
+import { S, faceShape, createFaceLife, faceHit, stepFace, paintFace2 } from "/viewer/caves-face.js";
+const q = new URLSearchParams(location.search).get("n");
+const list = q ? q.split(",").map(Number) : [8982, 1234, 4321, 777, 2737];
+const states = [
+  ["calm", 100, () => {}],
+  ["hit", 80, (l, s) => { faceHit(l, s, 10, -1); }],
+  ["big hit", 70, (l, s) => { faceHit(l, s, 24, 1); }],
+  ["shooting", 90, () => {}, { firing: true, dt: 0.6 }],
+  ["grin", 100, () => {}, { grin: 1 }],
+  ["blink", 100, (l) => { l.blinkAt = 0; }],
+  ["hurt x4", 35, (l, s) => { for (let i = 0; i < 4; i++) faceHit(l, s, 12, i % 2 ? 1 : -1); }, { dt: 2, settle: true }],
+  ["beaten", 12, () => {}],
+  ["dead", 0, () => {}],
+];
+for (const n of list) {
   const g = readGrid(await loadImage(imageFor(n)));
   let x0 = 16, y0 = 16, x1 = -1, y1 = -1;
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) if (g.solid[y][x]) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
   const k = Math.max(8, Math.min(16, Math.max(x1 - x0 + 1, Math.min(y1 - y0 + 1, 13))));
   const crop = { x: Math.max(0, Math.min(16 - k, Math.round((x0 + x1 + 1) / 2 - k / 2))), y: Math.max(0, Math.min(16 - k, y0 - 1)), n: k };
-  const row = document.createElement("div"); row.className = "r"; row.textContent = "#" + n;
-  for (const hp of hps) {
-    const c = document.createElement("canvas"); c.width = c.height = k; const x = c.getContext("2d");
-    paintFace(g.px, g.solid, crop, { hp, look: 0, ouch: 0, grin: 0, hurt: 0, t: 0 }).forEach((r, j) => r.forEach((p, i) => { if (p) { x.fillStyle = `rgb(${p})`; x.fillRect(i, j, 1, 1); } }));
-    row.append(c);
+  const shape = faceShape(g.px, g.solid);
+  const row = document.createElement("div"); row.className = "r"; row.textContent = `#${n}${shape.eyesOk ? "" : " (still face)"}`;
+  for (const [label, hp, act, o = {}] of states) {
+    const life = createFaceLife(n); life.lastHp = hp; life.blinkAt = 1e9;
+    stepFace(life, shape, 0, 1000, { hp, firing: false, grin: 0 });
+    act(life, shape);
+    // Let drips run and reactions show: a short step (or a long one to see settled wounds).
+    stepFace(life, shape, o.dt ?? 0.12, 1000, { hp, firing: !!o.firing, grin: o.grin ?? 0 });
+    if (o.settle) for (let i = 0; i < 20; i++) stepFace(life, shape, 0.1, 1000, { hp, firing: false, grin: 0 });
+    const c = document.createElement("canvas"); c.width = c.height = k * S;
+    const x = c.getContext("2d"), img = x.createImageData(k * S, k * S);
+    x.putImageData(paintFace2(img, g.px, g.solid, crop, shape, life, { hp, look: 0, hurt: label.includes("hit") ? 0.2 : 0 }), 0, 0);
+    const cell = document.createElement("div"); cell.className = "c"; cell.append(c, label); row.append(cell);
   }
   document.getElementById("o").append(row);
 }
