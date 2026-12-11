@@ -11,7 +11,7 @@ import {
   grnd, dsin, dcos, dhypot, datan2, fh, floorH, simLoad, simPre, simPlay, movePlayer, turn, hurtPlayer, wallAt, solidAt, doorAt, isFoe, dmg,
   lineOfSight, hearing, assistTarget, flowAt, chase, stateSum, replayReader, cleanCarry,
 } from "/viewer/caves-sim.js";
-import { paintFace } from "/viewer/caves-face.js";
+import { S as FACE_S, faceShape, createFaceLife, faceHit, stepFace, paintFace2 } from "/viewer/caves-face.js";
 import { makeAutopilot } from "/viewer/caves-auto.js";
 import { perfMeter } from "/viewer/perf.js";
 import { funnelMeter } from "/viewer/funnel.js";
@@ -721,6 +721,34 @@ function blip(freq, dur, type = "square", vol = 0.08, slide = 0) {
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
   o.connect(g).connect(audio.destination); o.start(t); o.stop(t + dur);
 }
+// Grunts (2026-12-11): a short voiced "uh / oof / ngh" made from a buzzing tone through two vowel
+// filters plus a breath of noise. Pitch is set per monke (facePitch, in setFace), so every monke sounds
+// a bit different. One at a time: a small hit never cuts off a big one.
+let noiseBuf = null, gruntUntil = 0, facePitch = 1;
+const VOWELS = [[640, 1150], [480, 900], [720, 1240], [560, 1000]];
+function grunt(kind) {
+  if (!audio || muted) return;
+  const t = audio.currentTime, big = kind === "big", die = kind === "die";
+  if (!die && !big && t < gruntUntil) return;
+  const dur = die ? 0.75 : big ? 0.34 : 0.2;
+  gruntUntil = t + dur * 0.8;
+  const f0 = (die ? 92 : big ? 112 : 128) * facePitch * (0.94 + Math.random() * 0.12);
+  const vox = audio.createOscillator(); vox.type = "sawtooth";
+  vox.frequency.setValueAtTime(f0 * (die ? 1.25 : 1.18), t); vox.frequency.exponentialRampToValueAtTime(f0 * (die ? 0.62 : 0.82), t + dur);
+  const [a, b] = VOWELS[(Math.random() * VOWELS.length) | 0];
+  const f1 = audio.createBiquadFilter(), f2 = audio.createBiquadFilter();
+  f1.type = f2.type = "bandpass"; f1.frequency.value = a; f2.frequency.value = b; f1.Q.value = 7; f2.Q.value = 9;
+  const g = audio.createGain(), vol = die ? 0.5 : big ? 0.45 : 0.32;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.018); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+  vox.connect(f1).connect(g); vox.connect(f2).connect(g); g.connect(audio.destination);
+  vox.start(t); vox.stop(t + dur + 0.02);
+  if (!noiseBuf) { noiseBuf = audio.createBuffer(1, Math.floor(audio.sampleRate * 0.4), audio.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const ns = audio.createBufferSource(), hp = audio.createBiquadFilter(), ng = audio.createGain();
+  ns.buffer = noiseBuf; hp.type = "highpass"; hp.frequency.value = 1400;
+  ng.gain.setValueAtTime(big || die ? 0.05 : 0.03, t); ng.gain.exponentialRampToValueAtTime(0.001, t + dur * 0.7);
+  ns.connect(hp).connect(ng).connect(audio.destination); ns.start(t); ns.stop(t + dur);
+  blip(big ? 62 : 74, 0.09, "sine", big ? 0.16 : 0.1, -20);
+}
 const sfx = {
   throw: () => { const [f, d, w, sl] = GFX.sound; blip(f, d, w, w === "sawtooth" ? 0.05 : 0.06, sl); if (GFX.back) blip(120, 0.18, "sawtooth", 0.03, -60); },
   hit: () => blip(180, 0.1, "sawtooth", 0.08, -80),
@@ -754,7 +782,7 @@ const sfx = {
 // ── HUD ──
 const $ = (id) => document.querySelector(`#${id} b`);
 const faceEl = document.getElementById("face"), face = faceEl.getContext("2d");
-let facePx = null, crop = { x: 0, y: 0, n: 16 };
+let facePx = null, crop = { x: 0, y: 0, n: 16 }, faceImg = null, shape = null, life = createFaceLife(), faceT = 0;
 // Crop the PFP to the monke itself (its pixels, not the background) so it fills the frame.
 let faceSolid = null;
 function setFace(g) {
@@ -764,22 +792,38 @@ function setFace(g) {
   if (x1 < 0) return;
   const n = Math.max(8, Math.min(16, Math.max(x1 - x0 + 1, Math.min(y1 - y0 + 1, 13))));
   crop = { x: Math.max(0, Math.min(16 - n, Math.round((x0 + x1 + 1) / 2 - n / 2))), y: Math.max(0, Math.min(16 - n, y0 - 1)), n };
-  faceEl.width = faceEl.height = n;
+  shape = faceShape(g.px, g.solid);
+  const who = Number.isInteger(monkeOf()) ? monkeOf() : 1;
+  life = createFaceLife(who);
+  facePitch = 0.86 + ((Math.imul(who, 2654435761) >>> 0) % 30) / 100;
+  faceEl.width = faceEl.height = n * FACE_S;
+  faceImg = face.createImageData(n * FACE_S, n * FACE_S);
 }
 function drawFace() {
-  const { n } = crop;
-  face.clearRect(0, 0, n, n);
-  if (!facePx) return;
-  const now = performance.now(), p = player;
-  const img = paintFace(facePx, faceSolid, crop, { hp: p.hp, look: now < p.lookUntil ? p.look : 0, ouch: p.ouch, grin: p.grin, hurt: p.hurt, t: now });
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const c = img[y][x]; if (!c) continue; face.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; face.fillRect(x, y, 1, 1); }
+  if (!facePx || !faceImg) return;
+  const now = performance.now(), p = player, dt = Math.min(0.1, faceT ? (now - faceT) / 1000 : 0);
+  faceT = now;
+  stepFace(life, shape, dt, now, { hp: p.hp, firing: p.kick > 0.05, grin: p.grin });
+  face.putImageData(paintFace2(faceImg, facePx, faceSolid, crop, shape, life, { hp: p.hp, look: now < p.lookUntil ? p.look : 0, hurt: p.hurt }), 0, 0);
 }
+// The rules play "hurt" for a hit (hurtPlayer, followed at once by fx.hurt) and for bumping a locked door
+// (no fx.hurt). A real hit grunts instead of beeping; the door keeps its beep.
+let hurtBeep = false;
 // Every hit on the player goes through here: the face glances toward the attacker
 const msg = document.getElementById("msg");
 // The rules (caves-sim.js) make sounds and show lines through these.
 Object.assign(fx, {
-  sfx: (name) => { sfx[name]?.(); if (name === "hit" || name === "crack" || name === "clink") feel.mark = { t: performance.now(), kill: false }; else if (name === "die") feel.mark = { t: performance.now(), kill: true }; },
+  sfx: (name) => {
+    if (name === "hurt") { hurtBeep = true; queueMicrotask(() => { if (hurtBeep) sfx.hurt(); hurtBeep = false; }); return; }
+    sfx[name]?.();
+    if (name === "hit" || name === "crack" || name === "clink") feel.mark = { t: performance.now(), kill: false }; else if (name === "die") feel.mark = { t: performance.now(), kill: true }; },
   hurt: (amount, from) => {
+    hurtBeep = false;
+    const hit = amount > 0 ? amount : 12;
+    let side = 0;
+    if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx), d = Math.atan2(Math.sin(a), Math.cos(a)); side = Math.abs(d) < 0.35 ? 0 : d > 0 ? 1 : -1; }
+    if (shape) faceHit(life, shape, hit, side);
+    grunt(player.hp <= 0 ? "die" : hit >= 20 ? "big" : "hit");
     feel.shake = Math.max(feel.shake, Math.min(0.35, amount / 60)); feel.shakeMag = amount >= 20 ? 3 : 1.5;
     if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx); feel.hurtDir = { ang: Math.atan2(Math.sin(a), Math.cos(a)), t: performance.now(), big: amount >= 20 }; }
   },
@@ -1558,7 +1602,8 @@ function render() {
 // ── Layout: the view fills the width (landscape: the height), crisp pixels ──
 function fit() {
   const hud = document.getElementById("hud");
-  const hudH = 64;
+  // The real bar height (the 64 px face makes it taller in portrait); never less than the old 64.
+  const hudH = Math.max(64, hud.offsetHeight || 64);
   const portrait = innerHeight > innerWidth * 1.15;
   // Portrait leaves room under the HUD for the stick and FIRE (touch only).
   const controls = portrait && isTouch ? 190 : 0;
@@ -1578,6 +1623,7 @@ fit();
 const params = new URLSearchParams(location.search);
 if (params.has("debug") && params.has("auto")) { AUTO = makeAutopilot({ phase: Math.max(0, parseInt(params.get("autophase") || "0", 10) || 0) }); AUTO_CAVE = Math.max(0, Math.min(LEVELS.length, parseInt(params.get("cave") || "0", 10) || 0)); }
 let n = TESTER?.n ?? parseInt(params.get("n") || "", 10);
+const monkeOf = () => n;
 // Only a monke the app handed us (?n=) gets a share card, never the random stand-in (or a tester's look).
 const OWN_MONKE = !TESTER && !!imageFor(n);
 if (!imageFor(n)) { do n = 1 + Math.floor(Math.random() * 8888); while (!imageFor(n)); }
@@ -2100,6 +2146,11 @@ function coachTick() {
   if (coach.i >= COACH.length) { coachEl.classList.add("gone"); store.set("coach", "done"); coach = null; return; }
   const st = COACH[coach.i], html = `<small>${coach.i + 1}/${COACH.length} · ${st.tag}</small>${st.say}`;
   if (coachEl.innerHTML !== html) coachEl.innerHTML = html;
+  // The cave's start line ("LOST TEMPLE · the clock starts when you move") sits where the tip does:
+  // while it shows, the tip goes just under it instead of on top of it.
+  const line = msg.className !== "card" && msg.textContent ? msg.getBoundingClientRect() : null;
+  const top = line && line.height ? `${Math.round(line.bottom + 8)}px` : "";
+  if (coachEl.style.top !== top) coachEl.style.top = top;
   coachEl.classList.remove("gone");
 }
 const funnel = funnelMeter("caves", DEMO ? "demo" : TESTER ? "tester" : window.ReactNativeWebView ? "app" : "web");
