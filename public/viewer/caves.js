@@ -56,13 +56,14 @@ const ctx = view.getContext("2d");
 // fills the phone instead of a thin strip (fit()). SC multiplies both (2026-12-03): 2 draws
 // four times the pixels for smoother edges, and drops to 1.5 then 1 on its own when a phone
 // can't keep up (hdWatch). Every fixed pixel size in the drawing code is × SC.
-let W = 0, H = 0, SC = 1, frame, buf, zbuf;
+let W = 0, H = 0, SC = 1, frame, buf, zbuf, INV = new Float64Array(2); // INV[i] = 1 / i (rows from the horizon)
 function setRes(w, h) {
   if (w === W && h === H) return;
   W = w; H = h; view.width = w; view.height = h;
   frame = ctx.createImageData(W, H);
   buf = new Uint32Array(frame.data.buffer);
   zbuf = new Float32Array(W);
+  INV = new Float64Array(2 * h + 2); for (let i = 1; i < INV.length; i++) INV[i] = 1 / i;
   clipD = new Float32Array(W * CLIPS); clipY = new Int16Array(W * CLIPS); clipN = new Uint8Array(W);
 }
 
@@ -269,7 +270,7 @@ const panoCache = {};
 // muzzle flash, enemies dying, badges and idols glowing). Light can go over 1 (brighter than
 // the texture), capped per channel. Drawing only: the rules (caves-sim.js) never read it.
 let LR = new Float32Array(1), LG = new Float32Array(1), LB = new Float32Array(1);
-let AR = new Float32Array(1), AG = new Float32Array(1), AB = new Float32Array(1), openCell = new Uint8Array(1);
+let AR = new Float32Array(1), AG = new Float32Array(1), AB = new Float32Array(1), openCell = new Uint8Array(1), wallEdge = new Int32Array(0);
 let lamps = [];
 const LAMP_KIND = {
   torch: { c: [1.0, 0.62, 0.3], r: 6, k: 0.95, flicker: 1 },
@@ -294,6 +295,9 @@ function buildLight(lv, theme) {
     AR[i] = Math.min(1, a * t[0]); AG[i] = Math.min(1, a * t[1]); AB[i] = Math.min(1, a * t[2]); // only lamps and moving lights go past 1
     if (lv.floor?.[y]?.[x] === "c") { AR[i] += 0.05; AG[i] += 0.22; AB[i] += 0.3; } // coolant glows
   }
+  const edge = [];
+  for (let i = MW; i < MW * MH - MW; i++) if (!openCell[i] && (openCell[i - 1] || openCell[i + 1] || openCell[i - MW] || openCell[i + MW])) edge.push(i);
+  wallEdge = Int32Array.from(edge);
   lamps = [];
   for (const t of things) {
     const L = t.kind === "decor" && LAMP_KIND[t.d]; if (!L) continue;
@@ -362,11 +366,15 @@ function updateLight(now) {
     else if (t.kind === "idol") addLamp(t.x, t.y, 1.8, 1, 0.82, 0.3, 0.35 + 0.1 * Math.sin(now / 350));
   }
   // walls take the light of the open cells next to them, so blending at a wall face doesn't go dark
-  for (let i = MW; i < MW * MH - MW; i++) {
-    if (openCell[i]) continue;
+  // (only the walls that touch an open cell, listed once per cave: no per-frame arrays)
+  for (let e = 0; e < wallEdge.length; e++) {
+    const i = wallEdge[e];
     let r = 0, g = 0, b = 0, c = 0;
-    for (const j of [i - 1, i + 1, i - MW, i + MW]) if (openCell[j]) { r += LR[j]; g += LG[j]; b += LB[j]; c++; }
-    if (c) { LR[i] = r / c; LG[i] = g / c; LB[i] = b / c; }
+    if (openCell[i - 1]) { r += LR[i - 1]; g += LG[i - 1]; b += LB[i - 1]; c++; }
+    if (openCell[i + 1]) { r += LR[i + 1]; g += LG[i + 1]; b += LB[i + 1]; c++; }
+    if (openCell[i - MW]) { r += LR[i - MW]; g += LG[i - MW]; b += LB[i - MW]; c++; }
+    if (openCell[i + MW]) { r += LR[i + MW]; g += LG[i + MW]; b += LB[i + MW]; c++; }
+    LR[i] = r / c; LG[i] = g / c; LB[i] = b / c;
   }
 }
 // Light at a world point, blended between the four nearest cell centres; times f (fog / side).
@@ -378,6 +386,12 @@ function lightAt(wx, wy, f) {
   lr = (LR[i] * a + LR[i + 1] * b + LR[i + MW] * c + LR[i + MW + 1] * d) * f;
   lg = (LG[i] * a + LG[i + 1] * b + LG[i + MW] * c + LG[i + MW + 1] * d) * f;
   lb = (LB[i] * a + LB[i + 1] * b + LB[i + MW] * c + LB[i + MW + 1] * d) * f;
+}
+// A far floor/ceiling sliver (1–2 rows) just takes its cell's own light: same look, a quarter of the reads.
+function cellLight(wx, wy, f) {
+  const ix = wx | 0, iy = wy | 0;
+  if (ix < 0 || iy < 0 || ix >= MW || iy >= MH) { lr = lg = lb = f; return; }
+  const i = iy * MW + ix; lr = LR[i] * f; lg = LG[i] * f; lb = LB[i] * f;
 }
 const LMAX = 1.6, LSPAN = 8;
 const shade3 = (c, r, g, b) => ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * Math.min(LMAX, b)) << 16 | Math.min(255, ((c >>> 8) & 255) * Math.min(LMAX, g)) << 8 | Math.min(255, (c & 255) * Math.min(LMAX, r))) >>> 0;
@@ -1257,31 +1271,33 @@ const panoAt = (u, y, half) => pano[Math.max(0, Math.min(PANO_H - 1, PANO_H - 1 
 // light look-up from its middle).
 function floorSpan(x, yTop, yBot, k, ft, flow, rx, ry, half) {
   const p = player; let r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
-  if (yBot - yTop < LSPAN && yBot > yTop) { const dm = k / ((yTop + yBot) / 2 - half); lightAt(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
-  for (let y = yTop; y < yBot; y++) {
-    const d = k / (y - half), wx = p.x + d * rx, wy = p.y + d * ry;
-    if (yBot - yTop >= LSPAN && (y - yTop) % LSPAN === 0) {
+  if (yBot - yTop < LSPAN && yBot > yTop) { const dm = k / ((yTop + yBot) / 2 - half); (yBot - yTop < 3 ? cellLight : lightAt)(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+  // Perf (2026-12-11): 1/(row − horizon) from a table, and texture coordinates with bit ops
+  // (open floor is never at a negative world coordinate), same pixels as before.
+  const px = p.x, py = p.y, kx = k * rx * TEX, ky = k * ry * TEX, X = px * TEX, Y = py * TEX, long = yBot - yTop >= LSPAN;
+  for (let y = yTop, o = yTop * W + x; y < yBot; y++, o += W) {
+    if (long && (y - yTop) % LSPAN === 0) {
       const n = Math.min(LSPAN, yBot - y), d2 = k / (y + n - half);
-      if (y === yTop) { lightAt(wx, wy, fog(d)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
-      lightAt(p.x + d2 * rx, p.y + d2 * ry, fog(d2)); dr = (Math.min(LMAX, lr) - r) / n; dg = (Math.min(LMAX, lg) - g) / n; db = (Math.min(LMAX, lb) - b) / n;
+      if (y === yTop) { const d = k / (y - half); lightAt(px + d * rx, py + d * ry, fog(d)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+      lightAt(px + d2 * rx, py + d2 * ry, fog(d2)); dr = (Math.min(LMAX, lr) - r) / n; dg = (Math.min(LMAX, lg) - g) / n; db = (Math.min(LMAX, lb) - b) / n;
     }
-    const tx = (TEX * (wx - Math.floor(wx))) & (TEX - 1), ty = (TEX * (wy - Math.floor(wy)) + flow) & (TEX - 1), c = ft[ty * TEX + tx];
-    buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
+    const iv = INV[y - half], c = ft[((((Y + ky * iv) | 0) + flow) & (TEX - 1)) * TEX + (((X + kx * iv) | 0) & (TEX - 1))];
+    buf[o] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
     r += dr; g += dg; b += db;
   }
 }
 function ceilSpan(x, yTop, yBot, k, ct, rx, ry, half) {
   const p = player; let r = 0, g = 0, b = 0, dr = 0, dg = 0, db = 0;
-  if (yBot - yTop < LSPAN) { const dm = k / (half - (yTop + yBot) / 2); lightAt(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
-  for (let y = yTop; y < yBot; y++) {
-    const d = k / (half - y), wx = p.x + d * rx, wy = p.y + d * ry;
-    if (yBot - yTop >= LSPAN && (y - yTop) % LSPAN === 0) {
+  if (yBot - yTop < LSPAN) { const dm = k / (half - (yTop + yBot) / 2); (yBot - yTop < 3 ? cellLight : lightAt)(p.x + dm * rx, p.y + dm * ry, fog(dm)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+  const px = p.x, py = p.y, kx = k * rx * TEX, ky = k * ry * TEX, X = px * TEX, Y = py * TEX, long = yBot - yTop >= LSPAN;
+  for (let y = yTop, o = yTop * W + x; y < yBot; y++, o += W) {
+    if (long && (y - yTop) % LSPAN === 0) {
       const n = Math.min(LSPAN, yBot - y), d2 = k / Math.max(0.5, half - (y + n));
-      if (y === yTop) { lightAt(wx, wy, fog(d)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
-      lightAt(p.x + d2 * rx, p.y + d2 * ry, fog(d2)); dr = (Math.min(LMAX, lr) - r) / n; dg = (Math.min(LMAX, lg) - g) / n; db = (Math.min(LMAX, lb) - b) / n;
+      if (y === yTop) { const d = k / (half - y); lightAt(px + d * rx, py + d * ry, fog(d)); r = Math.min(LMAX, lr); g = Math.min(LMAX, lg); b = Math.min(LMAX, lb); }
+      lightAt(px + d2 * rx, py + d2 * ry, fog(d2)); dr = (Math.min(LMAX, lr) - r) / n; dg = (Math.min(LMAX, lg) - g) / n; db = (Math.min(LMAX, lb) - b) / n;
     }
-    const tx = (TEX * (wx - Math.floor(wx))) & (TEX - 1), ty = (TEX * (wy - Math.floor(wy))) & (TEX - 1), c = ct[ty * TEX + tx];
-    buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
+    const iv = INV[half - y], c = ct[(((Y + ky * iv) | 0) & (TEX - 1)) * TEX + (((X + kx * iv) | 0) & (TEX - 1))];
+    buf[o] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0;
     r += dr; g += dg; b += db;
   }
 }
@@ -1299,6 +1315,10 @@ function wallSpan(x, yT, yB, d, side, rx, ry, low, sky) {
   }
 }
 let rowOf0 = () => 0;
+const COL_T = new Uint32Array(TEX), COL_E = new Uint32Array(TEX);
+function shadeColumn(tex, tx, r, g, b, out) {
+  for (let i = 0; i < TEX; i++) { const c = tex[i * TEX + tx]; out[i] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * b) << 16 | Math.min(255, ((c >>> 8) & 255) * g) << 8 | Math.min(255, (c & 255) * r)) >>> 0; }
+}
 function render() {
   // Whole pixels: on an odd-height canvas H / 2 lands between rows, and the floor rows
   // were then written half a row (= half the screen) to the side.
@@ -1439,7 +1459,12 @@ function render() {
     // A secret wall that looks like the wall around it gives itself away only by a faint warm glow
     // along its foot that slowly breathes.
     const glowRow = cell === "S" && looks.has(my * MW + mx) ? rowOf(hc + 0.14, perp) : H + 1, glow = 0.5 + 0.5 * Math.sin(now / 600);
+    // Perf (2026-12-11): a tall (near) column repeats its 32 texels many times, so shade them once
+    // and copy; only the fading top and the secret glow still shade per pixel. Same pixels.
+    const fast = bot - top > 40;
+    if (fast) { shadeColumn(tex, tx, wr, wg, wb, COL_T); if (eyeTexNow) shadeColumn(eyeTexNow, tx, wr, wg, wb, COL_E); }
     for (let y = top; y <= bot; y++) {
+      if (fast && y >= fadeTo && y < glowRow) { buf[y * W + x] = (eyeTexNow && y >= eyeRow ? COL_E : COL_T)[(tpos | 0) & (TEX - 1)]; tpos += step; continue; }
       const c = (eyeTexNow && y >= eyeRow ? eyeTexNow : tex)[(((tpos | 0) & (TEX - 1)) * TEX) + tx]; tpos += step;
       const f = y < fadeTo ? Math.max(0.28, 1 - (fadeTo - y) * fadeK) : 1;
       if (y >= glowRow) { const g = 1 + 0.55 * glow; buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * wb * 0.7 + 10) << 16 | Math.min(255, ((c >>> 8) & 255) * wg * g + 18 * glow) << 8 | Math.min(255, (c & 255) * wr * g + 30 * glow)) >>> 0; continue; }
@@ -2154,7 +2179,7 @@ function coachTick() {
   coachEl.classList.remove("gone");
 }
 const funnel = funnelMeter("caves", DEMO ? "demo" : TESTER ? "tester" : window.ReactNativeWebView ? "app" : "web");
-const perf = perfMeter("caves", () => (SC === 1 ? (settings.sharp ? "1" : "classic") : String(SC)));
+const perf = perfMeter("caves", () => (SC === 1 ? (settings.sharp ? "1" : "classic") : String(SC)) + (pace.half ? "/half" : ""));
 function setScale(sc) { if (sc === SC) return; SC = sc; W = H = 0; fit(); }
 // Auto quality: the time render() takes, averaged over 3 s of play after a 2 s warm-up. Over
 // HD_BUDGET_MS steps down one notch (2 → 1.5 → 1) and remembers it on this device.
@@ -2169,7 +2194,35 @@ function hdTick(ms, dtMs) {
   hdWatch.t = hdWatch.ms = hdWatch.n = 0;
 }
 let lastFrame = performance.now();
+// Frame pacing (2026-12-11, owner: "why is it slow on the Seeker"): the picture is drawn by the
+// CPU, and on a 120 Hz screen a frame that takes more than ~8 ms misses its slot, so frames came
+// 8 and 17 ms apart in turn (telemetry: Seeker avg 99 fps, p95 17–25 ms) — a judder. When the
+// phone can't hold the fast rate, draw every other refresh instead: a steady 60 (or 45 on 90 Hz),
+// half the heat. The rules tick at 60 Hz either way, so nothing about play changes. ?fps=max skips it.
+const pace = { gaps: [], hz: 0, half: false, last: 0, work: 0, n: 0, calm: 0, off: params.get("fps") === "max" };
+function paceFrame(now, gap) {
+  if (pace.off) return true;
+  if (!pace.hz && gap > 4 && gap < 40) { pace.gaps.push(gap); if (pace.gaps.length >= 90) { pace.gaps.sort((a, b) => a - b); pace.hz = Math.round(1000 / pace.gaps[45]); } }
+  if (pace.hz < 85 || !pace.half) { pace.last = now; return true; }
+  // By the clock, not every other call: a late frame doesn't push the next one off the beat.
+  const P = 1000 / pace.hz;
+  if (now - pace.last < 1.5 * P) return false;
+  pace.last = now; return true;
+}
+function paceCost(ms, playing) {
+  if (pace.off || pace.hz < 85 || !playing) { pace.work = pace.n = 0; return; }
+  pace.work += ms; pace.n++;
+  if (pace.n < 60) return;
+  const avg = pace.work / pace.n, budget = 1000 / pace.hz;
+  if (!pace.half && avg > budget * 0.7) pace.half = true;
+  else if (pace.half) { pace.calm = avg < budget * 0.4 ? pace.calm + 1 : 0; if (pace.calm >= 3) { pace.half = false; pace.calm = 0; } }
+  pace.work = pace.n = 0;
+}
+let rafLast = 0;
 function loop(now) {
+  const gap = rafLast ? now - rafLast : 0; rafLast = now;
+  if (!paceFrame(now, gap)) { requestAnimationFrame(loop); return; }
+  const w0 = performance.now();
   perf.frame(now, state === "play" && !paused);
   coachTick();
   if (!ROYALE && !replay && !AUTO) {
@@ -2192,6 +2245,7 @@ function loop(now) {
   const r0 = performance.now(); render(); hdTick(performance.now() - r0, now - lastFrame); lastFrame = now;
   if (window.__caves) window.__caves.frames++;
   if (real) Object.assign(player, real.exact); // the exact values back, bit for bit
+  paceCost(performance.now() - w0, state === "play" && !paused);
   requestAnimationFrame(loop);
 }
 requestAnimationFrame(loop);
