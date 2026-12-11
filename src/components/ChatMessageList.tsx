@@ -76,6 +76,7 @@ export interface ChatMessageListProps {
 }
 
 const SCROLL_THRESHOLD = 270; // ~3 message heights
+const SCROLL_REPLY_GUARD_MS = 500;
 
 /**
  * Bucket each message into a coarse content type so FlashList only recycles
@@ -163,6 +164,9 @@ const ChatMessageListInner = React.forwardRef<FlashListRef<ChatMessage>, ChatMes
   const bridgeTag = useBridgeTag((st) => st.tag);
 
   const swipeableRefs = useRef<Map<string, SwipeableMethods>>(new Map());
+  // Last time the list scrolled. A swipe that "opens" while the list is moving is a scroll
+  // with sideways drift, not a reply (gesture-handler 3 has no vertical fail offset).
+  const lastScrollAtRef = useRef(0);
 
   const renderMessage = useCallback(
     ({ item, index }: { item: ChatMessage; index: number }) => {
@@ -184,16 +188,22 @@ const ChatMessageListInner = React.forwardRef<FlashListRef<ChatMessage>, ChatMes
             else swipeableRefs.current.delete(item.id);
           }}
           renderLeftActions={() => <SwipeReplyAction />}
-          // Only left (reply) actions exist, so any open is a reply. ReanimatedSwipeable
+          // Only left (reply) actions exist, so any open is a reply (decided at release, before the
+          // open animation, so the scroll guard sees the gesture's own timing). ReanimatedSwipeable
           // (gesture-handler 3) reports the swipe direction, not the side opened.
-          onSwipeableOpen={() => {
-            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
-            setReplyingTo(item);
+          onSwipeableWillOpen={() => {
             const ref = swipeableRefs.current.get(item.id);
             ref?.close();
+            if (Date.now() - lastScrollAtRef.current < SCROLL_REPLY_GUARD_MS) return;
+            Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light);
+            setReplyingTo(item);
           }}
+          // Leftward drags never start the swipe (no right actions), and a reply needs a
+          // clear rightward pull: 3.0's swipeable lost the touch to the list scroll, this one doesn't.
+          dragOffsetFromLeft={24}
+          dragOffsetFromRight={-10000}
           overshootLeft={false}
-          leftThreshold={40}
+          leftThreshold={56}
           friction={2}
           containerStyle={{ overflow: "visible" }}
         >
@@ -228,8 +238,11 @@ const ChatMessageListInner = React.forwardRef<FlashListRef<ChatMessage>, ChatMes
   const keyExtractor = useCallback((item: ChatMessage) => item.id, []);
   const getItemType = useCallback((item: ChatMessage) => getMessageType(item), []);
 
+  const markScrolling = useCallback(() => { lastScrollAtRef.current = Date.now(); }, []);
+
   const handleScroll = useCallback(
     (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+      lastScrollAtRef.current = Date.now();
       // Inverted: contentOffset.y === 0 means parked at the visual bottom
       // (newest messages). Distance from bottom is just contentOffset.y.
       const nearBottom = e.nativeEvent.contentOffset.y <= SCROLL_THRESHOLD;
@@ -269,6 +282,8 @@ const ChatMessageListInner = React.forwardRef<FlashListRef<ChatMessage>, ChatMes
         onEndReached={loadOlderMessages}
         onEndReachedThreshold={0.3}
         onScroll={handleScroll}
+        onScrollBeginDrag={markScrolling}
+        onMomentumScrollEnd={markScrolling}
         scrollEventThrottle={200}
         ListFooterComponent={isLoadingHistory ? (
           <View style={{ paddingVertical: 16, alignItems: 'center' }}>
