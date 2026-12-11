@@ -72,6 +72,21 @@ export interface IssueRecord {
   feedLines?: string[];
   /** Who wrote the front page: the Claude editor, Grok's issue as it came, or the bot's short edition. */
   kind?: "checked" | "grok" | "short";
+  /** Today's Guess the Monke picture (bot upload), shown with the Monke pages. */
+  puzzleImage?: string | null;
+}
+
+/** Pure: the bot's puzzle picture — an https Cloudinary upload or our media host, nothing else. */
+export function puzzleImageOk(u: unknown): u is string {
+  if (typeof u !== "string" || u.length > 300) return false;
+  try {
+    const x = new URL(u);
+    if (x.protocol !== "https:" || x.username || x.password || x.port || x.search || x.hash) return false;
+    if (x.hostname === "media.onlymonkes.app") return /\.(jpe?g|png)$/i.test(x.pathname);
+    return x.hostname === "res.cloudinary.com" && /^\/[\w-]+\/image\/upload\/[\w/.,-]+\.(jpe?g|png)$/i.test(x.pathname);
+  } catch {
+    return false;
+  }
 }
 
 // ─── The full paper: desks, calendar, source links ────────────────────────────
@@ -492,6 +507,7 @@ export async function setStatus(kv: KV, body: unknown, nowMs = Date.now()): Prom
     next.desks = cleanDesks(b.desks);
     next.events = cleanEvents(b.events, date);
     next.feedLines = Array.isArray(b.feedLines) ? b.feedLines.filter((l): l is string => plainOk(l, 300)).slice(0, 6) : [];
+    next.puzzleImage = puzzleImageOk(b.puzzleImage) ? b.puzzleImage : null;
     const kind = str(b.kind);
     if (kind === "checked" || kind === "grok" || kind === "short") next.kind = kind;
     if (created && next.kind === "checked") next.edited = true;
@@ -564,7 +580,8 @@ const srcLink = (url: string | null, label: string) =>
   url && linkOk(url) ? `<a href="${escHtml(url)}" rel="nofollow noopener noreferrer" target="_blank">${escHtml(label)} ↗</a>` : escHtml(label);
 
 /** Pure: the posted issue as a 12-page paper, one page on screen at a time. The chat text already passed the rules; it is escaped anyway. */
-export function renderDailyPage(r: IssueRecord, older: string[]): string {
+export function renderDailyPage(r: IssueRecord, older: string[], opts: { app?: boolean } = {}): string {
+  const app = !!opts.app;
   const img = imageUrl(r);
   const lines = r.chatText.split("\n").filter((l, i) => l.trim() !== "{{NUMBERS}}" && !(i === 0 && l.startsWith("📰")));
   const body = lines.map((l) => (l.trim() ? `<p>${escHtml(l)}</p>` : "")).join("");
@@ -574,7 +591,8 @@ export function renderDailyPage(r: IssueRecord, older: string[]): string {
   const day = shortDay(r.date);
   const own = (r.feedLines ?? []).map((l) => `<li>${escHtml(l)}</li>`).join("");
   const cal = (r.events ?? []).map((e) => `<tr><td class="when">${escHtml(shortDay(e.when))}</td><td>${srcLink(e.url, e.name)}<span class="src"> · ${escHtml(e.where)} · ${escHtml(e.source)}</span></td></tr>`).join("");
-  const back = older.filter((d) => d !== r.date).slice(0, 7).map((d) => `<a href="/daily/${d}">${escHtml(longDate(d))}</a>`).join("");
+  const back = older.filter((d) => d !== r.date).slice(0, 7).map((d) => `<a href="/daily/${d}${app ? "?app=1" : ""}">${escHtml(longDate(d))}</a>`).join("");
+  const puzzle = r.puzzleImage && puzzleImageOk(r.puzzleImage) ? `<img class="puzzle" src="${escHtml(r.puzzleImage)}" alt="Guess the Monke: today's close-up" loading="lazy">` : "";
 
   const page = (n: number, section: string, inner: string) =>
     `<section class="page${n === 1 ? " on" : ""}" id="p${n}" data-n="${n}" aria-label="Page ${n} of ${PAGE_COUNT}">` +
@@ -594,17 +612,19 @@ export function renderDailyPage(r: IssueRecord, older: string[]): string {
   }).join("") + `<li><button type="button" data-go="${PAGE_COUNT}"><span>🗓 Calendar &amp; Monke pages</span><span class="dots"></span><span>p. ${PAGE_COUNT}</span></button></li>`;
 
   const front = page(1, "Front page",
-    `<header class="mast"><a href="/daily">THE DAILY MONKE</a><small>${escHtml(longDate(r.date))} · No. ${r.issueNo} · printed in the OnlyMonkes Main Chat</small></header>` +
+    `<header class="mast"><a href="/daily${app ? "?app=1" : ""}">THE DAILY MONKE</a><small>${escHtml(longDate(r.date))} · No. ${r.issueNo} · printed in the OnlyMonkes Main Chat</small></header>` +
     `<div class="lead">${img ? `<img class="front" src="${escHtml(img)}" alt="${escHtml(r.imageAlt)}" width="${IMAGE_W}" height="${IMAGE_H}">` : ""}` +
     `<article>${r.headline ? `<h1>${escHtml(r.headline)}</h1>` : ""}${body}</article></div>` +
     `<h2>Inside today</h2><ol class="inside">${inside}</ol>`);
 
   const backPage = page(PAGE_COUNT, "Back page",
     `<h2 class="desk">🗓 On the calendar</h2>${cal ? `<table class="cal">${cal}</table>` : `<p class="quiet">No dates on the calendar yet.</p>`}` +
-    (monkePages ? `<h2>Monke pages</h2><article>${monkePages}</article>` : "") +
+    (monkePages ? `<h2>Monke pages</h2><article>${monkePages}</article>${puzzle}` : puzzle) +
     (own ? `<h2>🛠 From the bot's wire</h2><ul class="items">${own}</ul>` : "") +
-    `<div class="cta"><a class="go" href="/open/chat">Read it live in the app</a><a href="/get">Get OnlyMonkes</a></div>` +
-    `<p>Saga Monkes holders get the paper in Main Chat every morning, can play the puzzle by DMing the bot <b>/guess</b>, and can turn on a morning ping with <b>/paper push on</b>.</p>` +
+    (app
+      ? `<p>Play the puzzle by DMing the bot <b>/guess</b>. Turn on a morning ping with <b>/paper push on</b>.</p>`
+      : `<div class="cta"><a class="go" href="/open/chat">Read it live in the app</a><a href="/get">Get OnlyMonkes</a></div>` +
+        `<p>Saga Monkes holders get the paper in Main Chat every morning, can play the puzzle by DMing the bot <b>/guess</b>, and can turn on a morning ping with <b>/paper push on</b>.</p>`) +
     (back ? `<h2>Earlier issues</h2><nav class="back">${back}</nav>` : ""));
 
   return `<!DOCTYPE html>
@@ -648,6 +668,7 @@ table.cal{width:100%;border-collapse:collapse}.cal td{padding:6px 4px;border-bot
 .cta{display:flex;flex-wrap:wrap;gap:10px;margin:26px 0}.cta a{flex:1 1 200px;text-align:center;padding:12px 14px;border:2px solid var(--ink);color:var(--ink);text-decoration:none;font-weight:700}
 .cta a.go{background:var(--ink);color:var(--paper)}.back a{display:inline-block;margin:0 14px 6px 0;color:var(--muted)}
 footer{color:#b9b09e;font-size:13px;padding:6px 4px}
+img.puzzle{display:block;width:100%;max-width:520px;height:auto;margin:12px auto 0;border:1px solid var(--rule)}
 nav.turn{display:none}
 /* One page at a time (only with JS; without it every page is shown in order) */
 .js .book{display:grid;grid-template-columns:minmax(0,1fr);perspective:2200px}
@@ -705,7 +726,7 @@ ${backPage}
 }
 
 /** GET /daily or /daily/<date>: only posted issues are public. */
-export async function handleDailyPage(kv: KV, path: string): Promise<Response> {
+export async function handleDailyPage(kv: KV, path: string, app = false): Promise<Response> {
   const m = path.match(/^\/daily(?:\/(\d{4}-\d{2}-\d{2}))?\/?$/);
   const index = await readIndex(kv);
   let date = m?.[1] ?? null;
@@ -723,7 +744,7 @@ export async function handleDailyPage(kv: KV, path: string): Promise<Response> {
       headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" },
     });
   }
-  return new Response(renderDailyPage(r, index), {
+  return new Response(renderDailyPage(r, index, { app }), {
     headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=600", "X-Content-Type-Options": "nosniff" },
   });
 }

@@ -9,6 +9,7 @@ import {
   readIssue,
   renderDailyPage,
   PAGE_COUNT,
+  puzzleImageOk,
   setStatus,
   cleanFinalText,
   sniffJpeg,
@@ -234,6 +235,32 @@ describe("public page", () => {
     expect(html).toContain("Page 1 of 12");
     expect(html).toContain("rotateY(");
     expect(html).toContain("/^#p(\\d+)$/");
+  });
+  test("puzzle picture: bot uploads only; in-app view drops the get-the-app buttons", () => {
+    expect(puzzleImageOk("https://res.cloudinary.com/demo/image/upload/v1/daily-monke-puzzle-2026-12-11.jpg")).toBe(true);
+    expect(puzzleImageOk("https://media.onlymonkes.app/news/x.png")).toBe(true);
+    expect(puzzleImageOk("https://res.cloudinary.com/demo/raw/upload/x.jpg")).toBe(false);
+    expect(puzzleImageOk("https://evil.example/x.jpg")).toBe(false);
+    expect(puzzleImageOk("http://res.cloudinary.com/demo/image/upload/x.jpg")).toBe(false);
+    expect(puzzleImageOk("https://res.cloudinary.com/demo/image/upload/x.jpg?a=1")).toBe(false);
+    const r = { ...rec("posted"), puzzleImage: "https://res.cloudinary.com/demo/image/upload/p.jpg" };
+    const web = renderDailyPage(r, ["2026-12-09", "2026-12-08"]);
+    expect(web).toContain('class="puzzle" src="https://res.cloudinary.com/demo/image/upload/p.jpg"');
+    expect(web).toContain('href="/get"');
+    const app = renderDailyPage(r, ["2026-12-09", "2026-12-08"], { app: true });
+    expect(app).not.toContain('href="/get"');
+    expect(app).not.toContain('href="/open/chat"');
+    expect(app).toContain('href="/daily/2026-12-08?app=1"');
+    expect(renderDailyPage({ ...r, puzzleImage: "https://evil.example/p.jpg" }, [])).not.toContain("evil");
+  });
+  test("setStatus keeps only an allowed puzzle picture", async () => {
+    const kv = memKv();
+    kv.m.set("agent:newspaper:v1:2026-12-09", JSON.stringify(rec("pending")));
+    const ok = await setStatus(kv, { date: "2026-12-09", status: "posted", pages: "🐒 MONKE PAGES", puzzleImage: "https://res.cloudinary.com/demo/image/upload/p.jpg" }, NOW);
+    expect(ok.posted?.puzzleImage).toBe("https://res.cloudinary.com/demo/image/upload/p.jpg");
+    const kv2 = memKv();
+    kv2.m.set("agent:newspaper:v1:2026-12-09", JSON.stringify(rec("pending")));
+    expect((await setStatus(kv2, { date: "2026-12-09", status: "posted", pages: "x", puzzleImage: "https://evil.example/p.jpg" }, NOW)).posted?.puzzleImage).toBeNull();
   });
   test("only posted issues are public", async () => {
     const kv = memKv();
