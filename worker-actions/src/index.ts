@@ -3663,7 +3663,7 @@ export default {
       return errorResponse("Method not allowed", 405);
     }
     if (/^\/daily(?:\/\d{4}-\d{2}-\d{2})?\/?$/.test(path)) {
-      if (isPageRead) return handleDailyPage(env.FRAME_ALERTS, path);
+      if (isPageRead) return handleDailyPage(env.FRAME_ALERTS, path, url.searchParams.get("app") === "1");
       return errorResponse("Method not allowed", 405);
     }
     if (path === "/get") {
