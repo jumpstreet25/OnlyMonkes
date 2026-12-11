@@ -8,6 +8,7 @@ import {
   queueIssue,
   readIssue,
   renderDailyPage,
+  PAGE_COUNT,
   setStatus,
   cleanFinalText,
   sniffJpeg,
@@ -220,6 +221,19 @@ describe("public page", () => {
     expect(html).not.toContain("{{NUMBERS}}");
     expect(html).toContain('href="/open/chat"');
     expect(html).toContain("/daily/2026-12-08");
+  });
+  test("always 12 pages, one per desk, empty desks marked quiet, page-turn controls", () => {
+    const r = { ...rec("posted"), desks: [{ id: "games" as const, items: [{ text: "Kart cup <live>", source: "OnlyMonkes", url: null }] }] };
+    const html = renderDailyPage(r, []);
+    expect(PAGE_COUNT).toBe(12);
+    expect(html.match(/<section class="page/g)!.length).toBe(12);
+    expect(html).toContain('id="p12"');
+    expect(html).toContain("Kart cup &#60;live&#62;");
+    expect(html.match(/Quiet on this desk today/g)!.length).toBe(9);
+    expect(html).toContain('data-go="7"');
+    expect(html).toContain("Page 1 of 12");
+    expect(html).toContain("rotateY(");
+    expect(html).toContain("/^#p(\\d+)$/");
   });
   test("only posted issues are public", async () => {
     const kv = memKv();
