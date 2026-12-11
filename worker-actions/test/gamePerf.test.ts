@@ -20,6 +20,10 @@ describe("game perf reports", () => {
     expect(parseReport({ ...good, secs: 4 })).toBeNull();
     expect(parseReport(null)).toBeNull();
   });
+  test("MonkeCaves sharpness and pacing labels are kept; anything else is \"-\"", () => {
+    for (const q of ["2", "1.5", "classic", "2/half", "3/half"]) expect(parseReport({ ...good, q })!.g.q).toEqual({ [q]: 1 });
+    for (const q of ["4", "2/quarter", "high-ish", "<script>", 2]) expect(parseReport({ ...good, q })!.g.q).toEqual({ "-": 1 });
+  });
   test("numbers are clamped, extra fields are dropped", () => {
     const r = parseReport({ ...good, fps: 9999, wallet: "abc", inbox: "def" })!;
     expect(r.g.fpsSum).toBe(240);
