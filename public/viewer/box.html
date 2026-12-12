@@ -61,6 +61,16 @@
   #msg .vs span { font: 900 18px/1 ui-monospace, monospace; color: var(--accent); }
   #msg .who { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin: -6px 6px 10px; }
   #msg ul { text-align: left; margin: 8px 0 12px; padding-left: 18px; color: var(--muted); font-size: 12px; } #msg li b { color: var(--text); }
+  #msg .roster { display: flex; justify-content: center; gap: 6px; margin: 10px 0 2px; }
+  #msg .roster button { position: relative; padding: 0; width: 46px; height: 46px; border-radius: 9px; border: 2px solid rgba(255,255,255,0.18); background: #1a1424; cursor: pointer; }
+  #msg .roster button.on { border-color: var(--banana); box-shadow: 0 0 0 2px rgba(255,210,63,0.25); }
+  #msg .roster button.locked { opacity: 0.35; cursor: default; }
+  #msg .roster img { width: 100%; height: 100%; image-rendering: pixelated; border-radius: 7px; display: block; }
+  #msg .roster i { position: absolute; right: -4px; bottom: -4px; min-width: 16px; height: 16px; border-radius: 8px; background: #000; color: var(--text); font: 700 10px/16px ui-monospace, monospace; font-style: normal; }
+  #msg .blurb { color: var(--text); font-size: 12px; margin: 0 4px 6px; line-height: 1.45; }
+  #msg .unlock { color: var(--banana); font: 700 13px/1.4 ui-monospace, monospace; margin: 0 0 10px; }
+  #msg .acts2 { display: flex; gap: 8px; justify-content: center; margin-top: 8px; }
+  #msg .acts2 button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: var(--text); font: 800 13px ui-monospace, monospace; cursor: pointer; }
   #msg .stats { color: var(--muted); font-size: 12px; margin: 8px 0 12px; line-height: 1.6; }
   #msg button.go { width: 100%; padding: 14px; border: 0; border-radius: 12px; background: var(--banana); color: #1a1200; font: 900 16px/1 ui-monospace, monospace; letter-spacing: 1px; }
   #msg .note { margin-top: 8px; font-size: 11px; color: var(--muted); }

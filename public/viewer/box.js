@@ -8,7 +8,7 @@ import { solidFromPx } from "/viewer/blockShape.js";
 import { landscapeButton } from "/viewer/landscape.js";
 import { createRecognizer } from "/viewer/box-input.js";
 import { looksFromGrid, palette, hex } from "/viewer/box-looks.js";
-import { FOES } from "/viewer/box-foes.js";
+import { FOES, ROSTER } from "/viewer/box-foes.js";
 import { createSprite, reach } from "/viewer/box-sprite.js";
 import { fighterLook, drawOutfitBack, FUR_TONES } from "/viewer/box-outfits.js";
 import { traitsOf } from "/viewer/box-traits.js";
@@ -32,7 +32,12 @@ const saveOpts = () => { try { localStorage.setItem(OPT_KEY, JSON.stringify(opts
 let n = parseInt(params.get("n") || "", 10);
 const OWN = !!imageFor(n);
 if (!OWN) { do n = 1 + Math.floor(Math.random() * 8888); while (!imageFor(n)); }
-const foeDef = FOES.rookie;
+// Circuit (M3): beating an opponent unlocks the next. ?foe=<id> picks one directly (tests, links).
+const CAREER_KEY = "om:box:career";
+let beaten = 0;
+try { beaten = Math.max(0, Math.min(ROSTER.length, parseInt(localStorage.getItem(CAREER_KEY) || "0", 10) || 0)); } catch { /* private mode */ }
+let foeDef = FOES[params.get("foe")] || FOES[ROSTER[Math.min(beaten, ROSTER.length - 1)]];
+const unlocked = (id) => ROSTER.indexOf(id) <= beaten || id === params.get("foe");
 
 // Stand-in looks until the art arrives (and if arweave can't be reached).
 function standInGrid(furC, clothC) {
@@ -78,6 +83,7 @@ function setMe(g, loaded) { me.headBox = null; const tr = loaded ? traitsOf(n) :
 function setFoe(c) { foe.c = c; foe.rows = headRows(c); foe.head = rowsCanvas(foe.rows); foe.headW = rowsCanvas(foe.rows, "#fff"); foe.loaded = true; foe.pic = rowsCanvas(portraitRows(c)).toDataURL(); }
 setMe(standInGrid([110, 92, 98], [70, 70, 90]), false);
 setFoe(CAST[foeDef.cast]);
+function pickFoe(id) { foeDef = FOES[id]; setFoe(CAST[foeDef.cast]); foeSf = null; $("foename").textContent = foeDef.name; $("foepic").src = foe.pic; }
 gridFor(n).then((g) => setMe(g, true)).catch(() => {});
 
 // ── Canvas + layout ──
@@ -176,7 +182,8 @@ function whoosh(vol = 0.06) {
   s.connect(bp).connect(g).connect(a.destination); s.start(t); s.stop(t + 0.16);
 }
 const bell = () => { tone(880, 0.9, "sine", 0.09); tone(1320, 0.6, "sine", 0.05); };
-const TELL_SOUND = { jab: () => tone(660, 0.06), hook: () => { tone(520, 0.06); }, upper: () => { tone(400, 0.06); setTimeout(() => tone(400, 0.06), 90); } };
+const TELL_SOUND = { jab: () => tone(660, 0.06), hook: () => { tone(520, 0.06); }, upper: () => { tone(400, 0.06); setTimeout(() => tone(400, 0.06), 90); }, rug: () => { tone(260, 0.08, "sawtooth", 0.05); setTimeout(() => tone(220, 0.1, "sawtooth", 0.05), 100); } };
+let feeT = 0;
 const buzz = (p) => { if (!opts.vibe || navigator.userActivation?.hasBeenActive === false) return; try { navigator.vibrate?.(p); } catch { /* not allowed */ } };
 
 // ── Fight state ──
@@ -230,6 +237,12 @@ function handleEvents(events) {
       case "gassed": callout("GASSED — dodge to get your wind back", "bad", 1500); tone(200, 0.15, "sawtooth", 0.05, 0.6); break;
       case "second-wind": callout("SECOND WIND", "good", 900); break;
       case "shell": fx.shell = 40; break;
+      case "feint": { const a = f.foe.atk; if (a) { fx.recoverPose = foeWindup(a.k, a.side); fx.recover = RECOVER_FRAMES; } callout(e.fooled ? "FOOLED! Here it comes" : "FAKE!", e.fooled ? "bad" : "", e.fooled ? 700 : 500); break; }
+      case "panic": callout(`${foeDef.name} panics! Hit him!`, "good", 900); tone(880, 0.06, "square", 0.05); break;
+      case "steal": callout(e.n > 1 ? `RUGGED! −${e.n} 🍌` : "−1 🍌 stolen", "bad", 900); tone(300, 0.12, "sawtooth", 0.05, 0.5); break;
+      case "fee": if (f.tick - feeT > 90) { feeT = f.tick; callout("⛽ GAS FEE: −2 stamina", "bad", 900); } break;
+      case "pump": callout(`📈 PUMP ×${e.n}`, "bad", 600); tone(500 + 120 * e.n, 0.07, "triangle", 0.05); break;
+      case "dump": callout("📉 DUMP! He's wide open", "good", 1000); tone(700, 0.08, "triangle", 0.06); setTimeout(() => tone(350, 0.14, "triangle", 0.06), 90); break;
       case "taunt": callout(`${foeDef.name}: "come on!"`, "", 800); break;
       case "down": pop("DOWN!"); buzz(60); bell(); break;
       case "count": pop(String(e.n)); tone(500, 0.05, "square", 0.05); break;
@@ -344,12 +357,14 @@ function foeWindup(k, side) {
   const sg = side === "L" ? -1 : 1, G = side;
   if (k === "jab") return pose(FOE_GUARD, { lean: sg * 3, s: 0.97, y: -2, [G]: { x: sg * 20, y: -56, s: 1 } });
   if (k === "hook") return pose(FOE_GUARD, { lean: -sg * 6, crouch: 2, [G]: { x: sg * 38, y: -44, s: 1.05 } });
+  if (k === "rug") return pose(FOE_GUARD, { crouch: 11, lean: sg * 3, L: { x: -16, y: 2, s: 1 }, R: { x: 16, y: 2, s: 1 } }); // both gloves low, reaching for the rug
   return pose(FOE_GUARD, { crouch: 9, lean: sg * 2, [G]: { x: sg * 16, y: -6, s: 1 } });
 }
 function foeStrike(k, side, whiff = false) {
   const sg = side === "L" ? -1 : 1, G = side, w = whiff ? 1.06 : 1;
   if (k === "jab") return pose(FOE_GUARD, { s: 1.3 * w, y: 16 * w, lean: -sg * 2, [G]: { x: sg * 4, y: 0, s: 1.85 } });
   if (k === "hook") return pose(FOE_GUARD, { s: 1.28 * w, y: 14 * w, lean: -sg * 7, [G]: { x: -sg * 8, y: -4, s: 1.85 } });
+  if (k === "rug") return pose(FOE_GUARD, { s: 1.3 * w, y: 18 * w, crouch: 6, lean: -sg * 3, L: { x: -10, y: 8, s: 1.8 }, R: { x: 10, y: 8, s: 1.8 } }); // low sweep at your feet
   return pose(FOE_GUARD, { s: 1.3 * w, y: 16 * w, crouch: -4, [G]: { x: sg * 3, y: -8, s: 1.95 } });
 }
 const FOE_OPEN = pose(FOE_GUARD, { crouch: 4, hdy: 3, L: { x: -18, y: -6, s: 1 }, R: { x: 18, y: -6, s: 1 } });
@@ -380,6 +395,11 @@ function foePose(F, act, t) {
       y: -2 - (Math.floor(ft / 8) % 2) * 2, lean: -3, hdx: 3, hdy: -3,
       L: { x: -26, y: -2, s: 1 }, R: { x: 40, y: -58 + wave, s: 1.05 },
     }), sp);
+  }
+  else if (act === "pump") {
+    // Pump: both gloves up, flexing, bouncing higher with every pump.
+    const ft = F.t ?? t, sp = ease(Math.min(1, ft / 6)), b = Math.floor(ft / 6) % 2;
+    p = lerpPose(FOE_GUARD, pose(FOE_GUARD, { y: -3 - b * 2 - (F.pumps || 0), crouch: -2, hdy: -2, L: { x: -30, y: -62 - b * 3, s: 1.05 }, R: { x: 30, y: -62 - b * 3, s: 1.05 } }), sp);
   }
   else if (act === "hurt") { p = lerpPose(FOE_HURT, FOE_GUARD, ease(F.t / F.wait)); p.hdx = F.t < 6 ? (fx.hitSide === "L" ? 4 : -4) : 0; }
   else p = fx.shell > 0 ? pose(FOE_SHELL, {}) : pose(FOE_GUARD, {});
@@ -414,32 +434,59 @@ const FOE_SPR = { w: 76, h: 68, ox: 38, oy: 48 };
 const ME_SPR = { w: 52, h: 50, ox: 26, oy: 38 };
 let foeSf = null, meSf = null;
 
+// Opponent body: shared boxer build, dressed per character (box-cast.js): tank top, velvet jacket or
+// hi-vis vest, a chest emblem, and a tail/fin. Taller heads (ears) grow upward from the same chin.
+function foeTail(sp, O, Q, c, wag) {
+  const m = sp.material(c.tail, true);
+  if (c.tailKind === "rat") sp.part().line(O(6), Q(4), O(13), Q(2), 2, m).line(O(13), Q(2), O(16 + wag), Q(-4), 2, m).line(O(16 + wag), Q(-4), O(14 + wag), Q(-9), 2, m);
+  else if (c.tailKind === "fox") {
+    sp.part().line(O(6), Q(2), O(13), Q(-1), 4, m).line(O(13), Q(-1), O(16 + wag), Q(-7), 4, m);
+    sp.part().oval(O(16 + wag), Q(-9), 2.2, 2.2, sp.material(c.tailTip));
+  } else if (c.tailKind === "fin") {
+    sp.part().line(O(6), Q(3), O(12), Q(1), 3, m).line(O(12), Q(1), O(16 + wag), Q(-4), 2, m).line(O(12), Q(1), O(17), Q(4 + wag), 2, m);
+  } else if (c.tailKind === "puff") sp.part().oval(O(8), Q(2), 2.2, 2, m);
+}
 function buildFoe(sp, p, c) {
   sp.clear();
   const O = (x) => FOE_SPR.ox + x, Q = (y) => FOE_SPR.oy + y;
   const fur = sp.material(c.fur, true), shirt = sp.material(c.shirt, true), trim = sp.material(c.trim);
   const shorts = sp.material(c.shorts, true), band = sp.material([236, 236, 244]), shoe = sp.material([44, 38, 52]);
-  const glove = sp.material(c.gloves, true), cuff = sp.material([236, 236, 236]), tail = sp.material(c.tail, true);
+  const glove = sp.material(c.gloves, true), cuff = sp.material([236, 236, 236]), fold = sp.material([150, 146, 140]);
   const tx = p.lean / 3, ty = p.crouch / 3, wag = Math.round(Math.sin(fx.frame / 9) * 1.5);
-  // tail behind him, curling up on his left (your right)
-  sp.part().line(O(6), Q(4), O(13), Q(2), 2, tail).line(O(13), Q(2), O(16 + wag), Q(-4), 2, tail).line(O(16 + wag), Q(-4), O(14 + wag), Q(-9), 2, tail);
+  if (c.tailKind) foeTail(sp, O, Q, c, wag); // behind him, on his left (your right)
   sp.part().rect(O(-6), Q(5), 4, 10, fur); sp.part().rect(O(2), Q(5), 4, 10, fur);
   sp.part().rect(O(-7), Q(14), 6, 3, shoe); sp.part().rect(O(1), Q(14), 6, 3, shoe);
   sp.part().taper(O(0), Q(0), 16, 17, 6, shorts).rect(O(-8), Q(0), 16, 1, band);
-  // tank top: fur at the neckline and shoulders, white trim round the neck and hem
   const y0 = Q(-15 + ty), h = 15 - ty;
-  sp.part().taper(O(tx), y0, 17, 14, h, shirt).rect(O(-7 + tx), y0 + h - 1, 14, 1, trim);
-  sp.part().rect(O(-3 + tx), y0, 6, 2, fur).rect(O(-2 + tx), y0 + 2, 4, 1, fur);
-  sp.dot(O(-4 + tx), y0, trim).dot(O(-3 + tx), y0 + 2, trim).dot(O(-2 + tx), y0 + 3, trim).dot(O(-1 + tx), y0 + 3, trim).dot(O(tx), y0 + 3, trim).dot(O(1 + tx), y0 + 3, trim).dot(O(2 + tx), y0 + 2, trim).dot(O(3 + tx), y0, trim);
-  sp.part().art(foe.rows, O(-8 + tx + p.hdx / 3), Q(-28 + ty + p.hdy / 3));
+  sp.part().taper(O(tx), y0, 17, 14, h, shirt);
+  if (c.jacket) {
+    // velvet jacket: white shirt V at the neck, gold lapels and hem
+    const inner = sp.material([244, 240, 236]);
+    for (let i = 0; i < 6; i++) { const w2 = Math.max(0, 3 - Math.floor(i / 2)); sp.rect(O(-w2 + tx), y0 + i, w2 * 2, 1, inner); sp.dot(O(-w2 - 1 + tx), y0 + i, trim).dot(O(w2 + tx), y0 + i, trim); }
+    sp.rect(O(-7 + tx), y0 + h - 1, 14, 1, trim);
+    sp.dot(O(-4 + tx), y0 + 8, trim, 3).dot(O(-4 + tx), y0 + 10, trim, 3);
+  } else if (c.vest) {
+    // hi-vis vest over bare fur: fur neck and shoulders, two reflective stripes
+    sp.part().rect(O(-4 + tx), y0, 8, 3, fur).rect(O(-3 + tx), y0 + 3, 6, 1, fur);
+    sp.rect(O(-7 + tx), y0 + Math.round(h * 0.38), 14, 1, trim).rect(O(-7 + tx), y0 + Math.round(h * 0.68), 14, 1, trim);
+  } else {
+    // tank top: fur at the neckline and shoulders, white trim round the neck and hem
+    sp.rect(O(-7 + tx), y0 + h - 1, 14, 1, trim);
+    sp.part().rect(O(-3 + tx), y0, 6, 2, fur).rect(O(-2 + tx), y0 + 2, 4, 1, fur);
+    sp.dot(O(-4 + tx), y0, trim).dot(O(-3 + tx), y0 + 2, trim).dot(O(-2 + tx), y0 + 3, trim).dot(O(-1 + tx), y0 + 3, trim).dot(O(tx), y0 + 3, trim).dot(O(1 + tx), y0 + 3, trim).dot(O(2 + tx), y0 + 2, trim).dot(O(3 + tx), y0, trim);
+  }
+  if (c.emblem) sp.pattern(c.emblem, O(-2 + tx), y0 + 5, { W: [trim, 2] });
+  sp.part().art(foe.rows, O(-8 + tx + p.hdx / 3), Q(-28 + ty + p.hdy / 3) - (foe.rows.length - 13));
   const order = p.L.s > p.R.s ? ["R", "L"] : ["L", "R"];
   const out = {};
   for (const side of order) {
     const sg = side === "L" ? -1 : 1, g = p[side];
     const sx = O(sg * 8 + tx), sy = Q(-13 + ty);
     const a = reach(sx, sy, O(g.x / 3 + tx * 0.5), Q(g.y / 3 + ty), 7.6, 7.6, -sg);
-    sp.part().oval(sx, sy, 2.6, 2.6, fur).line(sx, sy, a.ex, a.ey, 3, fur).line(a.ex, a.ey, a.gx, a.gy, 3, fur);
+    const sleeve = c.jacket ? shirt : fur;
+    sp.part().oval(sx, sy, 2.6, 2.6, sleeve).line(sx, sy, a.ex, a.ey, 3, sleeve).line(a.ex, a.ey, a.gx, a.gy, 3, fur);
     sprGlove(sp, a.gx, a.gy, a.ex, a.ey, 3.1 * g.s, glove, cuff, -sg);
+    if (c.gloveLines) { const r = 3.1 * g.s; sp.dot(a.gx - r * 0.5, a.gy + 0.5, fold, 1).dot(a.gx, a.gy - r * 0.1, fold, 1).dot(a.gx + r * 0.45, a.gy + r * 0.4, fold, 1); } // creased paper
     out[side] = { x: a.gx - FOE_SPR.ox, y: a.gy - FOE_SPR.oy };
   }
   return out;
@@ -447,14 +494,14 @@ function buildFoe(sp, p, c) {
 function buildFoeDown(sp, c) {
   sp.clear();
   const O = (x) => FOE_SPR.ox + x, Q = (y) => FOE_SPR.oy + y;
-  const fur = sp.material(c.fur, true), shirt = sp.material(c.shirt, true), shorts = sp.material(c.shorts, true), tail = sp.material(c.tail, true);
+  const fur = sp.material(c.fur, true), shirt = sp.material(c.shirt, true), shorts = sp.material(c.shorts, true);
   const shoe = sp.material([44, 38, 52]), glove = sp.material(c.gloves, true), cuff = sp.material([236, 236, 236]);
-  sp.part().line(O(20), Q(5), O(26), Q(8), 2, tail).line(O(26), Q(8), O(30), Q(6), 2, tail);
+  if (c.tailKind) { const tail = sp.material(c.tail, true); sp.part().line(O(20), Q(5), O(26), Q(8), c.tailKind === "fox" ? 4 : 2, tail).line(O(26), Q(8), O(30), Q(6), c.tailKind === "fox" ? 4 : 2, tail); }
   sp.part().rect(O(10), Q(-1), 10, 3, fur); sp.part().rect(O(10), Q(3), 10, 3, fur);
   sp.part().rect(O(19), Q(-2), 3, 4, shoe); sp.part().rect(O(19), Q(3), 3, 4, shoe);
   sp.part().rect(O(4), Q(-3), 7, 10, shorts);
   sp.part().rect(O(-11), Q(-3), 15, 10, shirt);
-  sp.part().art(foe.rows, O(-24), Q(-5));
+  sp.part().art(foe.rows, O(-24), Q(-5) - (foe.rows.length - 13));
   sprGlove(sp, O(-5), Q(-1), O(-9), Q(2), 3, glove, cuff, 0);
   sprGlove(sp, O(1), Q(4), O(-3), Q(4), 3, glove, cuff, 0);
 }
@@ -470,6 +517,10 @@ function drawFoe() {
   const g = buildFoe(foeSf.spr, p, foe.c);
   const ax = S.foeX + p.x, ay = S.foeHip + p.y;
   blitSprite(foeSf, ax, ay, FOE_SPR.ox, FOE_SPR.oy, k, white);
+  if (F?.pumps && (act === "pump" || act === "tell" || act === "guard")) {
+    // 📈 one green candle per pump over his head
+    for (let i = 0; i < F.pumps; i++) { const cx = ax + (13 + i * 3) * k, hgt = (3 + i * 2) * k, cy = ay - 18 * k - hgt; /* beside his head, growing */ rect(cx, cy - k, Math.max(1, k / 3), hgt + 2 * k, "#7dffb0"); rect(cx - k, cy, 2 * k + 1, hgt, "#2ecc71"); }
+  }
   const blinkSide = act === "tell" && F.t < F.atk.tell * 0.6 && Math.floor(F.t / 4) % 2 === 0 ? F.atk.side : null;
   if (blinkSide) { const q = g[blinkSide]; rect(ax + q.x * k - 1, ay + q.y * k - 1, 3, 3, "#fff"); }
   if (act === "open") {
@@ -636,15 +687,31 @@ function showZones(on) { const z = $("zones"); clearTimeout(zonesT); z.classList
 
 // ── Cards: title, end, pause ──
 const pic = (num) => imageFor(num) || "";
+const castPic = {};
+const foePic = (id) => castPic[id] || (castPic[id] = rowsCanvas(portraitRows(CAST[FOES[id].cast])).toDataURL());
+function rosterStrip() {
+  return `<div class="roster">${ROSTER.map((id, i) => {
+    const open = unlocked(id), won = i < beaten;
+    return `<button data-foe="${id}" class="${id === foeDef.id ? "on" : ""} ${open ? "" : "locked"}" ${open ? "" : "disabled"} aria-label="${FOES[id].name}${open ? "" : " (locked)"}">
+      <img src="${foePic(id)}" alt=""><i>${open ? (won ? "✓" : i + 1) : "🔒"}</i></button>`;
+  }).join("")}</div>`;
+}
 function titleCard() {
   $("msg").hidden = false;
   $("msg").innerHTML = `<div class="card"><h1>MONKE KO</h1>
+    ${rosterStrip()}
     <div class="vs"><img src="${pic(n)}" alt=""><span>VS</span><img src="${foe.pic}" alt=""></div>
     <div class="who"><span>Monke #${n}${OWN ? "" : " (stand-in)"}</span><span>${foeDef.name}</span></div>
+    <div class="blurb">${foeDef.blurb || ""}</div>
     <ul><li><b>Tap</b> left / right to jab · higher up to hook</li><li><b>Swipe</b> ← → to dodge · ↓ to duck</li><li><b>Two thumbs</b> at once to block</li><li>Counter openings to fill 🍌, then <b>tap the banana</b> to uppercut</li></ul>
     <button class="go">FIGHT</button>
     ${OWN ? "" : `<div class="note">In the OnlyMonkes app you box as your own Saga Monke.</div>`}</div>`;
   $("msg").querySelector(".go").addEventListener("click", () => { audio(); startFight(); });
+  $("msg").querySelector(".roster").addEventListener("click", (e) => {
+    const b = e.target.closest("button[data-foe]");
+    if (!b || b.disabled || b.dataset.foe === foeDef.id) return;
+    pickFoe(b.dataset.foe); titleCard();
+  });
 }
 function showEnd() {
   if (!f?.result) return;
@@ -652,14 +719,22 @@ function showEnd() {
   const r = f.result;
   const head = r.how === "DRAW" ? "DRAW" : r.win ? (r.how === "DEC" ? "YOU WIN" : `${r.how}!`) : r.how === "DEC" ? "DECISION LOSS" : `${r.how}'D`;
   const secs = Math.round(r.ticks / 60);
+  const idx = ROSTER.indexOf(foeDef.id), firstWin = r.win && idx === beaten;
+  if (firstWin) { beaten = idx + 1; try { localStorage.setItem(CAREER_KEY, String(beaten)); } catch { /* private mode */ } }
+  const next = r.win && idx >= 0 && idx + 1 < ROSTER.length ? ROSTER[idx + 1] : null;
+  const unlockLine = firstWin ? (next ? `<div class="unlock">🔓 ${FOES[next].name} unlocked</div>` : `<div class="unlock">🏆 Circuit cleared! More opponents are coming.</div>`) : "";
   $("msg").hidden = false;
   $("msg").innerHTML = `<div class="card"><h1>${head}</h1>
     <div class="vs"><img src="${pic(n)}" alt=""><span>${r.win ? "🏆" : "VS"}</span><img src="${foe.pic}" alt=""></div>
     <div class="stats">${r.win ? `You beat ${foeDef.name}` : `${foeDef.name} wins`} · round ${r.round} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}<br>
     Perfect dodges ${r.perfects} · counters ${r.counters} · damage ${r.dealt} dealt / ${r.taken} taken</div>
-    <button class="go">FIGHT AGAIN</button></div>`;
-  $("msg").querySelector(".go").addEventListener("click", () => { audio(); startFight(); });
-  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type: "box", event: "end", win: r.win, how: r.how, ticks: r.ticks }));
+    ${unlockLine}
+    ${next ? `<button class="go next">NEXT: ${FOES[next].name.toUpperCase()}</button>` : ""}
+    <div class="acts2"><button class="again">FIGHT AGAIN</button><button class="circuit">CIRCUIT</button></div></div>`;
+  $("msg").querySelector(".next")?.addEventListener("click", () => { audio(); pickFoe(next); startFight(); });
+  $("msg").querySelector(".again").addEventListener("click", () => { audio(); startFight(); });
+  $("msg").querySelector(".circuit").addEventListener("click", () => { pageState = "title"; f = null; titleCard(); });
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(JSON.stringify({ type: "box", event: "end", foe: foeDef.id, win: r.win, how: r.how, ticks: r.ticks }));
 }
 function menu() {
   const seg = (k, vals) => `<div class="seg">${vals.map(([v, l]) => `<button data-k="${k}" data-v="${v}" class="${opts[k] === v ? "on" : ""}">${l}</button>`).join("")}</div>`;
@@ -725,6 +800,9 @@ const api = {
   get own() { return OWN; },
   get monkeLoaded() { return me.loaded; },
   fighter() { return me.look; },
+  get foe() { return foeDef.id; },
+  get beaten() { return beaten; },
+  pickFoe(id) { if (FOES[id]) { pickFoe(id); if (pageState !== "fight") titleCard(); } },
   looks() { return { fur: hex(me.looks.fur), cloth: hex(me.looks.cloth), back: [...palette(me.looks.back)] }; },
   /** Colours actually on the canvas inside the player's head box (likeness check). */
   drawnPlayerColours() {

@@ -212,5 +212,62 @@ const toFight = (f) => { while (f.phase !== "fight") sim.step(f); };
   check(rows.every((r) => r.length === 16) && rows.flat().every((v) => v === null || Array.isArray(v)) && portraitRows(c).length === 16, "Rookie Rugrat: 16-wide head art with every letter in its palette, 16×16 portrait");
 }
 
+// ── 6. The circuit (M3): every opponent's pattern is valid, its mechanic works, the autopilot beats it ──
+{
+  const { FOES, ROSTER } = await load("box-foes.js");
+  const { CAST } = await load("box-cast.js");
+  const KINDS = ["jab", "hook", "upper", "rug"];
+  for (const id of ROSTER) {
+    const d = FOES[id], steps = [...d.pattern, ...d.phase2];
+    const ok = steps.every((st) => st.wait > 0 || st.taunt > 0 || st.pump > 0 || st.dump > 0 ||
+      ((KINDS.includes(st.atk) || KINDS.includes(st.feint)) && (st.side === "L" || st.side === "R") && st.tell >= 28));
+    check(ok && CAST[d.cast] && d.name && d.blurb, `${d.name}: valid pattern (${steps.length} steps), art "${d.cast}", blurb`);
+    const f = sim.createFight({ seed: 1, foe: id });
+    while (f.phase !== "done" && f.tick < 60 * 60 * 6) { for (const a of sim.autopilot(f)) sim.input(f, a); sim.step(f); }
+    check(f.result?.win === true, `autopilot beats ${d.name} (${f.result?.how} in round ${f.result?.round}, ${Math.round((f.result?.ticks || 0) / 60)} s)`);
+  }
+  const fresh = (foe) => { const f = sim.createFight({ seed: 1, foe }); toFight(f); return f; };
+  const until = (f, pred, max = 200) => { for (let i = 0; i < max; i++) { sim.step(f); for (const e of f.events) if (pred(e)) return e; } return null; };
+  // Feint: pulls back at 70%, never lands.
+  { const f = fresh("paper"); f.foe.act = "tell"; f.foe.t = 0; f.foe.atk = { k: "jab", side: "L", tell: 40, feint: true };
+    const e = until(f, (e) => e.e === "feint" || (e.e === "hit" && e.who === "me"), 60);
+    check(e?.e === "feint" && !e.fooled && f.me.hp === 100, "Paper Hands' feint pulls back without landing");
+    const g = fresh("paper"); g.foe.def = { ...g.foe.def, pattern: [{ atk: "jab", side: "R", tell: 46 }] }; g.foe.step = 0;
+    g.foe.act = "tell"; g.foe.t = 0; g.foe.atk = { k: "jab", side: "L", tell: 40, feint: true };
+    for (let i = 0; i < 24; i++) sim.step(g);
+    sim.input(g, { a: "dodge", side: "L" });
+    const e2 = until(g, (e) => e.e === "feint", 30); until(g, (e) => e.e === "tell", 10);
+    check(e2?.fooled && g.foe.atk?.tell === 36, `dodging the fake → "fooled": his real 46-tick jab comes in ${g.foe.atk?.tell}`); }
+  // Panic: a 3-punch combo opens him (open), instead of covering up.
+  { const f = fresh("paper"); f.foe.act = "open"; f.foe.t = 0; f.foe.wait = 400;
+    let panic = false;
+    for (let i = 0; i < 200 && !panic; i++) { if (i % 4 === 0) sim.input(f, { a: "punch", k: "jab", side: i % 8 ? "L" : "R", id: 100 + i }); sim.step(f); for (const e of f.events) if (e.e === "panic") panic = true; }
+    check(panic && f.foe.act === "open", "Paper Hands panics (opens up) after a 3-hit combo");
+    const g = fresh("rookie"); g.foe.act = "open"; g.foe.t = 0; g.foe.wait = 400; let shell = false;
+    for (let i = 0; i < 200 && !shell; i++) { if (i % 4 === 0) sim.input(g, { a: "punch", k: "jab", side: i % 8 ? "L" : "R", id: 100 + i }); sim.step(g); for (const e of g.events) if (e.e === "shell") shell = true; }
+    check(shell, "…while Rookie Rugrat covers up after the same combo"); }
+  // Rug pull: can't be blocked, can't be ducked, a dodge avoids it; a landed one takes all Banana Power.
+  for (const [move, want] of [[{ a: "block", on: true }, false], [{ a: "duck" }, false], [{ a: "dodge", side: "L" }, true]]) {
+    const f = fresh("rug"); f.me.power = 2; f.foe.act = "tell"; f.foe.t = 0; f.foe.atk = { k: "rug", side: "R", tell: 20 };
+    let got = null, stole = 0;
+    for (let i = 0; i < 30 && got === null; i++) { if (f.foe.atk.tell - f.foe.t === 5) sim.input(f, move); sim.step(f); for (const e of f.events) { if (e.e === "avoid") got = true; if (e.e === "hit" && e.who === "me") got = false; if (e.e === "steal") stole = e.n; } }
+    check(got === want && (want || (stole === 2 && f.me.power === 0)), `rug pull vs ${move.a}${move.side ? " " + move.side : ""} → ${want ? "avoided" : "hit, all 🍌 stolen"}`);
+  }
+  // Gas Fee: a punch into his guard costs 2 stamina.
+  { const f = fresh("gas"); f.foe.act = "guard"; f.foe.t = 0; f.foe.wait = 300; const st = f.me.st;
+    sim.input(f, { a: "punch", k: "jab", side: "L", id: 1 }); until(f, (e) => e.e === "block" && e.who === "foe", 40);
+    check(st - f.me.st === 2, `Gas Fee: punching his guard costs 2 stamina (was ${st}, now ${f.me.st})`); }
+  // Pump & Dump: each pump makes the next punch 6 ticks faster (never under 28); the dump opens him and resets.
+  { const f = fresh("pump"); f.foe.pumps = 3; f.foe.def = { ...f.foe.def, pattern: [{ atk: "jab", side: "L", tell: 46 }, { dump: 30 }] }; f.foe.step = 0; f.foe.act = "guard"; f.foe.t = 0; f.foe.wait = 1;
+    sim.step(f); sim.step(f);
+    const t1 = f.foe.atk?.tell;
+    f.foe.pumps = 5; f.foe.step = 0; f.foe.act = "guard"; f.foe.t = 0; f.foe.wait = 1; sim.step(f); sim.step(f);
+    const t2 = f.foe.atk?.tell;
+    f.foe.act = "guard"; f.foe.t = 0; f.foe.wait = 1; f.foe.step = 1; sim.step(f); sim.step(f);
+    check(t1 === 28 && t2 === 28 && f.foe.act === "open" && f.foe.pumps === 0, `pumped tells: 3 pumps → ${t1}, 5 pumps → ${t2} (floor 28); dump opens him, pumps reset`);
+    const g = fresh("pump"); g.foe.pumps = 1; g.foe.def = { ...g.foe.def, pattern: [{ atk: "jab", side: "L", tell: 46 }] }; g.foe.step = 0; g.foe.act = "guard"; g.foe.t = 0; g.foe.wait = 1; sim.step(g); sim.step(g);
+    check(g.foe.atk?.tell === 40, `one pump: 46-tick jab comes in 40 ticks (${g.foe.atk?.tell})`); }
+}
+
 console.log(bad ? `\n${bad} Monke KO check(s) failed` : "\nall Monke KO checks passed");
 process.exit(bad ? 1 : 0);

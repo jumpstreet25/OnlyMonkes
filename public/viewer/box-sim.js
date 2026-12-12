@@ -39,8 +39,12 @@ export const ATTACK = {
   jab: { dmg: 8, stop: 4, landRec: 22, openRec: 40 },
   hook: { dmg: 12, stop: 5, landRec: 24, openRec: 44 },
   upper: { dmg: 20, stop: 6, landRec: 28, openRec: 52 },
+  rug: { dmg: 16, stop: 6, landRec: 30, openRec: 56 }, // The Rug Puller's low two-hand yank
 };
-const HURT_TICKS = 14, ME_HURT_TICKS = 18, COMBO_MAX = 3, SHELL_TICKS = 40, PERFECT_BONUS = 20, SLOW_TICKS = 24;
+/** Attacks a block can't stop. Uppercut: dodge. Rug pull (low, both hands): dodge — ducking walks into it. */
+const UNBLOCKABLE = { upper: true, rug: true };
+const HURT_TICKS = 14, ME_HURT_TICKS = 18, COMBO_MAX = 3, SHELL_TICKS = 40, PERFECT_BONUS = 20, SLOW_TICKS = 24, PANIC_TICKS = 28;
+const PUMP_SPEEDUP = 6, MIN_TELL = 28, FOOLED_TICKS = 10; // 28 ticks ≈ 470 ms: never faster than the late-boss floor
 
 export function createFight({ seed = 1, foe = "rookie" } = {}) {
   const def = FOES[foe];
@@ -50,7 +54,7 @@ export function createFight({ seed = 1, foe = "rookie" } = {}) {
     phase: "intro", phaseT: 0, round: 1, clock: ROUND_TICKS, count: 0,
     stop: 0, slow: 0, events: [], queue: [], log: [], result: null,
     me: { hp: 100, st: STAM_MAX, tired: false, avoids: 0, power: 0, act: "idle", t: 0, k: null, side: null, id: 0, hit: false, buf: null, blockHeld: false, downs: 0, roundDowns: 0, mash: 0, need: 0, dmg: 0, landed: 0, counters: 0, perfects: 0 },
-    foe: { def, hp: def.hp, act: "guard", t: 0, wait: 40, step: 0, atk: null, combo: 0, downs: 0, roundDowns: 0, dmg: 0, phase2: false },
+    foe: { def, hp: def.hp, act: "guard", t: 0, wait: 40, step: 0, atk: null, combo: 0, downs: 0, roundDowns: 0, dmg: 0, phase2: false, pumps: 0, quick: 0 },
     autoSeq: 0,
   };
 }
@@ -63,7 +67,7 @@ const free = (me) => me.act === "idle";
 
 function startPunch(f, k, side, id) {
   const me = f.me;
-  me.act = "punch"; me.t = 0; me.k = k; me.side = side; me.id = id ?? 0; me.hit = false;
+  me.act = "punch"; me.t = 0; me.k = k; me.side = side; me.id = id ?? 0; me.hit = false; me.rec = PUNCH[k].r;
   ev(f, { e: "swing", k, side });
 }
 function startEvade(f, a, side) {
@@ -108,7 +112,16 @@ function nextStep(f) {
   foe.t = 0; foe.combo = 0;
   if (s.wait != null) { foe.act = "guard"; foe.wait = s.wait; }
   else if (s.taunt != null) { foe.act = "taunt"; foe.wait = s.taunt; ev(f, { e: "taunt" }); }
-  else { foe.act = "tell"; foe.atk = { k: s.atk, side: s.side, tell: s.tell }; ev(f, { e: "tell", k: s.atk, side: s.side }); }
+  // A feint starts like the real wind-up but pulls back at 70% (Paper Hands). Punch him while he bluffs.
+  else if (s.feint != null) { foe.act = "tell"; foe.atk = { k: s.feint, side: s.side, tell: s.tell, feint: true }; ev(f, { e: "tell", k: s.feint, side: s.side }); }
+  // Pump & Dump: each pump (guard up, flexing) makes his next punches 6 ticks faster; the dump leaves him wide open.
+  else if (s.pump != null) { foe.act = "pump"; foe.wait = s.pump; foe.pumps++; ev(f, { e: "pump", n: foe.pumps }); }
+  else if (s.dump != null) { foe.act = "open"; foe.wait = s.dump; foe.pumps = 0; ev(f, { e: "dump" }); }
+  else {
+    const tell = Math.max(MIN_TELL, s.tell - PUMP_SPEEDUP * foe.pumps - (foe.quick || 0));
+    foe.quick = 0;
+    foe.act = "tell"; foe.atk = { k: s.atk, side: s.side, tell }; ev(f, { e: "tell", k: s.atk, side: s.side });
+  }
 }
 
 function avoided(me, atk) {
@@ -117,7 +130,7 @@ function avoided(me, atk) {
     if (atk.k === "hook") return me.side !== atk.side;
     return true;
   }
-  if (me.act === "duck" && inWin) return atk.k !== "upper";
+  if (me.act === "duck" && inWin) return atk.k !== "upper" && atk.k !== "rug";
   return false;
 }
 
@@ -132,7 +145,7 @@ function foeImpact(f) {
     ev(f, { e: "avoid", k: atk.k, perfect });
     return;
   }
-  if (me.act === "block" && atk.k !== "upper") {
+  if (me.act === "block" && !UNBLOCKABLE[atk.k]) {
     me.hp -= 1; me.st = Math.max(0, me.st - 1);
     if (me.st === 0 && !me.tired) { me.tired = true; me.avoids = 0; ev(f, { e: "gassed" }); }
     foe.act = "guard"; foe.t = 0; foe.wait = A.landRec;
@@ -143,6 +156,8 @@ function foeImpact(f) {
   }
   me.hp -= A.dmg; foe.dmg += A.dmg;
   me.st = Math.max(0, me.st - 3);
+  // The Rug Puller: a landed rug pull takes all your Banana Power; any other landed hit takes one.
+  if (foe.def.steal && me.power > 0) { const took = atk.k === "rug" ? me.power : 1; me.power -= took; ev(f, { e: "steal", n: took }); }
   if (me.st === 0 && !me.tired) { me.tired = true; me.avoids = 0; ev(f, { e: "gassed" }); }
   me.act = "hurt"; me.t = 0; me.buf = null;
   foe.act = "guard"; foe.t = 0; foe.wait = A.landRec;
@@ -159,12 +174,16 @@ function myImpact(f) {
   else if (foe.act === "tell" && foe.t < foe.atk.tell * 0.6) { lands = true; counter = true; }
   if (!lands) {
     if (me.k === "upper") { ev(f, { e: "block", who: "foe", k: me.k }); f.stop = 2; return; }
-    me.st = Math.max(0, me.st - 1);
+    // Gas Fee: punching into his guard costs double stamina.
+    me.st = Math.max(0, me.st - (foe.def.fee ? 2 : 1));
+    if (foe.def.fee) ev(f, { e: "fee" });
     if (me.st === 0 && !me.tired) { me.tired = true; me.avoids = 0; ev(f, { e: "gassed" }); }
     f.stop = 1;
     ev(f, { e: "block", who: "foe", k: me.k });
     return;
   }
+  // A landed punch recovers in a third of the time, so jabs chain into a staggered opponent (a combo).
+  me.rec = Math.round(P.r / 3);
   const dmg = me.k === "upper" ? P.dmg : counter ? P.dmg * 2 : P.dmg;
   foe.hp -= dmg; me.dmg += dmg; me.landed++;
   if (counter && me.k !== "upper") { me.counters++; if (me.power < POWER_MAX) { me.power++; ev(f, { e: "power", n: me.power }); } }
@@ -172,7 +191,9 @@ function myImpact(f) {
   ev(f, { e: "hit", who: "foe", k: me.k, counter });
   if (foe.hp <= 0) { knockdown(f, "foe"); return; }
   if (foe.act === "hurt") foe.combo++; else foe.combo = 1;
-  if (foe.combo >= COMBO_MAX) { foe.act = "guard"; foe.t = 0; foe.wait = SHELL_TICKS; foe.combo = 0; ev(f, { e: "shell" }); }
+  // Paper Hands folds under pressure: a full combo makes him panic (guard down) instead of covering up.
+  if (foe.combo >= COMBO_MAX && foe.def.panics) { foe.act = "open"; foe.t = 0; foe.wait = PANIC_TICKS; foe.combo = 0; ev(f, { e: "panic" }); }
+  else if (foe.combo >= COMBO_MAX) { foe.act = "guard"; foe.t = 0; foe.wait = SHELL_TICKS; foe.combo = 0; ev(f, { e: "shell" }); }
   else { foe.act = "hurt"; foe.t = 0; foe.wait = HURT_TICKS; }
 }
 
@@ -246,14 +267,23 @@ export function step(f) {
   if (me.act === "punch") {
     const P = PUNCH[me.k];
     if (me.t === P.s && !me.hit) { me.hit = true; myImpact(f); if (f.phase !== "fight") return; }
-    if (me.t >= P.s + P.a + P.r) { me.act = "idle"; me.t = 0; }
+    if (me.t >= P.s + P.a + me.rec) { me.act = "idle"; me.t = 0; }
   } else if ((me.act === "dodge" || me.act === "duck") && me.t >= EVADE.dur) { me.act = "idle"; me.t = 0; }
   else if (me.act === "hurt" && me.t >= ME_HURT_TICKS) { me.act = "idle"; me.t = 0; }
 
   foe.t++;
   if (foe.act === "tell") {
-    if (foe.t >= foe.atk.tell) { foeImpact(f); if (f.phase !== "fight") return; }
-  } else if (foe.act === "guard" || foe.act === "open" || foe.act === "taunt" || foe.act === "hurt") {
+    if (foe.atk.feint && foe.t >= Math.round(foe.atk.tell * 0.7)) {
+      // Fell for it (dodging or ducking at the fake)? His real punch comes 10 ticks sooner.
+      const fooled = me.act === "dodge" || me.act === "duck";
+      foe.act = "guard"; foe.t = 0; foe.wait = fooled ? 1 : 6; foe.quick = fooled ? FOOLED_TICKS : 0;
+      ev(f, { e: "feint", fooled });
+    }
+    else if (foe.t >= foe.atk.tell) {
+      if (foe.atk.feint) { foe.act = "guard"; foe.t = 0; foe.wait = 4; ev(f, { e: "feint" }); }
+      else { foeImpact(f); if (f.phase !== "fight") return; }
+    }
+  } else if (foe.act === "guard" || foe.act === "open" || foe.act === "taunt" || foe.act === "hurt" || foe.act === "pump") {
     if (foe.t >= foe.wait) nextStep(f);
   }
 
@@ -276,7 +306,7 @@ function countTick(f) {
     const upAt = foe.downs === 1 ? 4 : 7;
     if (f.count >= upAt) {
       foe.hp = Math.round(foe.def.hp * (foe.downs === 1 ? 0.6 : 0.4));
-      foe.phase2 = true; foe.step = 0;
+      foe.phase2 = true; foe.step = 0; foe.pumps = 0;
       ev(f, { e: "up", who: "foe" });
       resume(f);
     }
