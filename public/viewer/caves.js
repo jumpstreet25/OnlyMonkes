@@ -6,7 +6,7 @@ import { imageFor, loadImage, readGrid } from "/viewer/monkeImage.js";
 import { weaponFor, heldSprite, shotMask, shotColour, gunFx, shotStyle } from "/viewer/caves-weapons.js";
 import { LEVELS } from "/viewer/caves-levels.js";
 import {
-  CAVES_VERSION, TICK, TICK_MS, AMMO_START, BADGES, DOOR_BADGE, DOOR_CHARS, BLOCKING_DECOR, REPLAY_FORMAT, SUM_EVERY, KEEPER_LOCK, fx,
+  POWERUPS, CAVES_VERSION, TICK, TICK_MS, AMMO_START, BADGES, DOOR_BADGE, DOOR_CHARS, BLOCKING_DECOR, REPLAY_FORMAT, SUM_EVERY, KEEPER_LOCK, fx,
   cave, MW, MH, secrets, secretsFound, boss, door, simMs, t0, setT0, runTime, blockers, doors, totals, map, things, shots, spits, player,
   grnd, dsin, dcos, dhypot, datan2, fh, floorH, simLoad, simPre, simPlay, movePlayer, turn, hurtPlayer, wallAt, solidAt, doorAt, isFoe, dmg,
   lineOfSight, hearing, assistTarget, flowAt, chase, stateSum, replayReader, cleanCarry,
@@ -366,6 +366,7 @@ function updateLight(now) {
     if (t.dieAt && simMs - t.dieAt < 260) addLamp(t.x, t.y, 2.4, 1, 0.55, 0.25, 0.9 * (1 - (simMs - t.dieAt) / 260));
     else if (t.kind === "badge") { const c = BADGES[t.b].c, k = 0.45 + 0.15 * Math.sin(now / 300); addLamp(t.x, t.y, 2.2, c[0] / 255, c[1] / 255, c[2] / 255, k); }
     else if (t.kind === "idol") addLamp(t.x, t.y, 1.8, 1, 0.82, 0.3, 0.35 + 0.1 * Math.sin(now / 350));
+    else if (t.kind === "power") { const c = POWERUPS[t.pu].c; addLamp(t.x, t.y, 2.4, c[0] / 255, c[1] / 255, c[2] / 255, 0.55 + 0.25 * Math.sin(now / 200)); }
   }
   // walls take the light of the open cells next to them, so blending at a wall face doesn't go dark
   // (only the walls that touch an open cell, listed once per cave: no per-frame arrays)
@@ -471,7 +472,20 @@ const CASE_PAL = { ...PHONE_PAL, w: [46, 60, 92], y: [255, 210, 63] };
 const SLIME = makeSprite(["................", "................", ".....kkkk.......", "....kGGGGk......", "...kGgggGGk.....", "...kGgwgggk.....",
   "...kGggggGk.....", "....kGGGGk......", ".....kkkk.......", "................", "................", "................",
   "................", "................", "................", "................"], { ...PAL, G: [80, 200, 60], g: [125, 255, 80] });
+// Power-ups (v16): a bolt (Banana Rush), a diamond (Diamond Hands), a fist (Ape Strength), a moon (Moon Vision).
+const PU_PAL = { k: [20, 16, 24], y: [255, 214, 70], Y: [214, 150, 20], c: [140, 225, 255], C: [60, 140, 210], w: [245, 250, 255], b: [150, 96, 60], B: [100, 60, 36], r: [230, 60, 50], p: [205, 160, 255], P: [130, 80, 200] };
+const PU_ROWS = {
+  rush: ["................", "........kkkkk...", ".......kyyyyk...", "......kyyyyk....", ".....kyyyyk.....", "....kyyyYkkkk...", "...kyyyyyyyyk...", "...kkkkyyyYk....",
+    "......kyyYk.....", ".....kyyYk......", "....kyYk........", "....kyk.........", "...kyk..........", "...kk...........", "................", "................"],
+  shield: ["................", "................", "....kkkkkkkk....", "...kwcccccCCk...", "..kwwcccccCCCk..", ".kkkkkkkkkkkkkk.", ".kwcccccccccCCk.", "..kwccccccccCk..",
+    "...kwcccccccCk..", "....kwccccCk....", ".....kwccCk.....", "......kcCk......", ".......kk.......", "................", "................", "................"],
+  strength: ["................", "................", "....kkkkkkkk....", "...kbbkbbkbbk...", "...kbbkbbkbbkk..", "...kbbkbbkbbkbk.", "...kkkkkkkkkbbk.", "...kbbbbbbbbbbk.",
+    "...kbbbbbbbbbBk.", "...kBbbbbbbbBBk.", "....kBBBBBBBBk..", ".....kkkkkkkk...", ".....krrrrrrk...", ".....kkkkkkkk...", "................", "................"],
+  vision: ["................", ".....kkkk.......", "...kkppppk......", "..kpppPkk.......", "..kppPk.........", ".kppPk..........", ".kppPk..........", ".kppPk..........",
+    ".kppPk......kk..", "..kppPk...kkpk..", "..kpppPkkkpppk..", "...kkppppppkk...", ".....kkkkkk.....", "................", "................", "................"],
+};
 const SPR = {
+  ...Object.fromEntries(Object.entries(PU_ROWS).map(([k, rows]) => ["pu_" + k, makeSprite(rows, PU_PAL)])),
   phone: [makeSprite(PHONE(0), PHONE_PAL), makeSprite(PHONE(1), PHONE_PAL)],
   phoneCase: [makeSprite(PHONE(0), CASE_PAL), makeSprite(PHONE(1), CASE_PAL)],
   bear: [makeSprite(BEAR, PAL), makeSprite(BEAR, PAL)],
@@ -775,6 +789,8 @@ const sfx = {
   throw: () => { const [f, d, w, sl] = GFX.sound; blip(f, d, w, w === "sawtooth" ? 0.05 : 0.06, sl); if (GFX.back) blip(120, 0.18, "sawtooth", 0.03, -60); },
   hit: () => blip(180, 0.1, "sawtooth", 0.08, -80),
   die: () => { blip(300, 0.25, "sawtooth", 0.08, -250); blip(90, 0.3, "square", 0.05, -40); },
+  power: () => [392, 523, 659, 784, 1046].forEach((f, i) => setTimeout(() => blip(f, 0.14, "square", 0.06, 40), i * 55)),
+  powerOff: () => [784, 523, 330].forEach((f, i) => setTimeout(() => blip(f, 0.12, "triangle", 0.06), i * 70)),
   pick: () => { blip(660, 0.08, "triangle", 0.08); setTimeout(() => blip(990, 0.1, "triangle", 0.08), 70); },
   hurt: () => blip(120, 0.18, "square", 0.1, -60),
   steal: () => blip(900, 0.25, "triangle", 0.07, -700),
@@ -1173,6 +1189,17 @@ function drawMap(now) {
     const col = rgb(...b);
     for (let j = 0; j < cs; j++) for (let i = 0; i < cs; i++) buf[(oy + y * cs + j) * W + ox + x * cs + i] = col;
   }
+  if (player.vision) {
+    // Moon Vision: every sealed secret wall glows purple and every living foe is a red dot, seen or not.
+    const sec = rgb(200, 140, 255), foe = rgb(255, 70, 70), pw = rgb(255, 255, 255);
+    for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) { const c = map[y][x]; if (c === "S" || c === "U" || c === "O") for (let j = 0; j < cs; j++) for (let i = 0; i < cs; i++) buf[(oy + y * cs + j) * W + ox + x * cs + i] = sec; }
+    const r = Math.max(1, cs >> 1);
+    for (const t of things) {
+      const col = isFoe(t) && t.hp > 0 && !t.dieAt ? foe : t.kind === "power" ? pw : 0; if (!col) continue;
+      const tx = Math.round(ox + t.x * cs), ty = Math.round(oy + t.y * cs);
+      for (let j = -r; j < r; j++) for (let i = -r; i < r; i++) { const x = tx + i, y = ty + j; if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = col; }
+    }
+  }
   const px = ox + player.x * cs, py = oy + player.y * cs, blink = Math.floor(now / 250) % 2 ? rgb(255, 210, 63) : rgb(255, 255, 255);
   for (let k = 0; k < cs * 2.5; k += 0.5) { const x = Math.round(px + player.dx * k), y = Math.round(py + player.dy * k); if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = blink; }
   const d = Math.max(1, Math.round(SC));
@@ -1259,11 +1286,12 @@ function feelTick(dt, now) {
   if (state === "play" && p.hp > 0 && p.hp < 30 && now > feel.heartAt) { sfx.heart(); feel.heartAt = now + 600 + p.hp * 14; }
   // Pickup flash: health green, ammo cyan, bananas gold.
   if (state === "play" && feel.hp >= 0) {
-    if (p.hp > feel.hp) feel.flash = { c: [60, 255, 120], t: now };
+    if ((p.pu && p.pu !== feel.pu) || (p.vision && !feel.vision)) feel.flash = { c: POWERUPS[p.pu && p.pu !== feel.pu ? p.pu : "vision"].c, t: now };
+    else if (p.hp > feel.hp) feel.flash = { c: [60, 255, 120], t: now };
     else if (p.ammo > feel.ammo) feel.flash = { c: [80, 210, 255], t: now };
     else if (p.bananas > feel.bananas) feel.flash = { c: [255, 210, 63], t: now };
   }
-  feel.hp = state === "play" ? p.hp : -1; feel.ammo = p.ammo; feel.bananas = p.bananas;
+  feel.hp = state === "play" ? p.hp : -1; feel.ammo = p.ammo; feel.bananas = p.bananas; feel.pu = p.pu; feel.vision = p.vision;
   for (let i = parts.length - 1; i >= 0; i--) {
     const q = parts[i]; q.life -= dt; if (q.life <= 0) { parts.splice(i, 1); continue; }
     const nx = q.x + q.vx * dt, ny = q.y + q.vy * dt;
@@ -1274,6 +1302,19 @@ function feelTick(dt, now) {
   }
 }
 // Screen-edge glow on one side (dir: 0 top, 1 right, 2 bottom, 3 left).
+function puRing(kind, f, now) {
+  const R = Math.round(11 * SC), T = Math.max(2, Math.round(2 * SC)), cx = Math.round(6 * SC) + R, cy = H - Math.round(6 * SC) - R, [r, g, b] = POWERUPS[kind].c;
+  const on = rgb(r, g, b), off = rgb(r * 0.25, g * 0.25, b * 0.25), back = rgb(14, 12, 20);
+  for (let y = cy - R; y <= cy + R; y++) for (let x = cx - R; x <= cx + R; x++) {
+    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+    const d = Math.hypot(x - cx, y - cy); if (d > R) continue;
+    const o = y * W + x;
+    if (d > R - T) { const a = (Math.atan2(x - cx, cy - y) / (2 * Math.PI) + 1) % 1; buf[o] = a <= f ? on : off; } // clockwise from the top
+    else buf[o] = mixPx(buf[o], 14, 12, 20, 0.7);
+  }
+  const spr = SPR["pu_" + kind], S = (R - T) * 2 - 2, x0 = cx - (S >> 1), y0 = cy - (S >> 1);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = spr.data[Math.floor(y * spr.h / S) * spr.w + Math.floor(x * spr.w / S)]; if (c >>> 24) buf[(y0 + y) * W + x0 + x] = c | 0xff000000; }
+}
 function edgeGlow(dir, r, g, b, k, depth = Math.round(18 * SC)) {
   for (let i = 0; i < depth; i++) {
     const kk = k * (1 - i / depth) ** 1.5;
@@ -1614,6 +1655,7 @@ function render() {
     else if (t.kind === "ammo") { spr = t.big ? SPR.ammoBig : SPR.ammo; scale = 0.4; }
     else if (t.kind === "decor") { spr = SPR[t.d]; scale = DECOR_SCALE[t.d] ?? 0.38; }
     else if (t.kind === "idol") { spr = SPR.idol; scale = 0.42; lift = 0.06 + Math.sin(now / 350) * 0.03; }
+    else if (t.kind === "power") { spr = SPR["pu_" + t.pu]; scale = 0.4; lift = 0.14 + Math.sin(now / 260) * 0.05; }
     else if (t.kind === "health" && t.big) { spr = SPR.healthBig; scale = 0.42; }
     else { spr = SPR[t.kind]; scale = 0.4; }
     sprites.push({ age: t.dieAt ? simMs - t.dieAt : 0, x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
@@ -1730,6 +1772,13 @@ function render() {
     const k = 0.35 * (1 - (now - feel.flash.t) / 220), [r, g, b] = feel.flash.c; for (let d = 0; d < 4; d++) edgeGlow(d, r, g, b, k, Math.round(10 * SC));
     // A quick wash over the whole picture for the first 120 ms (the classic pickup flash).
     if (now - feel.flash.t < 120) { const w = 0.16 * (1 - (now - feel.flash.t) / 120), wr = r * w, wg = g * w, wb = b * w; for (let i = 0; i < buf.length; i++) buf[i] = addLight(buf[i], wr, wg, wb); }
+  }
+  // An active power-up: a soft glow in its colour at the edges (blinking its last 2 s) and a ring in
+  // the bottom-left corner, just above the face, that empties as it runs out.
+  if (state === "play" && player.pu) {
+    const P = POWERUPS[player.pu], left = Math.max(0, player.puUntil - simMs), f = left / P.ms, [r, g, b] = P.c;
+    if (left > 2000 || Math.floor(now / 150) % 2) { const k = 0.16 + 0.06 * Math.sin(now / 160); for (let d = 0; d < 4; d++) edgeGlow(d, r, g, b, k, Math.round(12 * SC)); }
+    puRing(player.pu, f, now);
   }
   // Low health: a red pulse at the edges.
   if (state === "play" && player.hp > 0 && player.hp < 30) {
@@ -2347,7 +2396,7 @@ function musicTick(now) {
     let near = 0;
     for (const t of things) if (isFoe(t) && t.seen && t.hp > 0 && !t.dieAt && Math.abs(t.x - player.x) + Math.abs(t.y - player.y) < 12) near++;
     if (near || (boss && boss.hp > 0 && boss.seen) || player.hurt > 0) fightUntil = now + 4000;
-    music.setIntensity(now < fightUntil ? Math.min(1, 0.5 + near * 0.25 + (boss && boss.hp > 0 && boss.seen ? 0.5 : 0)) : 0);
+    music.setIntensity(player.pu ? 1 : now < fightUntil ? Math.min(1, 0.5 + near * 0.25 + (boss && boss.hp > 0 && boss.seen ? 0.5 : 0)) : 0);
   } else music.setIntensity(0);
   music.setVolume(state === "play" ? 0.85 : 0.55);
   music.start();
