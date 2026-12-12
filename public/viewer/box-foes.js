@@ -1,25 +1,36 @@
 /**
- * Monke KO opponents. Each one is a monke (its 16×16 art is the head) with a fixed attack pattern,
- * so a fight is learnable and the same for everyone (fair boards later).
+ * Monke KO opponents: original characters (art in box-cast.js, not Saga Monkes), each with a fixed
+ * attack pattern, so a fight is learnable and the same for everyone (fair boards later).
  *
  * Pattern steps, played in order and looped:
  *   { wait: ticks }                      guard up, waiting (punches into the guard are blocked)
  *   { atk: "jab"|"hook"|"upper", side: "L"|"R", tell: ticks }
  *        tell = wind-up before the hit lands (60 ticks = 1 s). side = the side of YOUR screen it comes from.
  *   { taunt: ticks }                     arms down: free hits, each one charges Banana Power
+ *   { feint: "jab"|"hook", side, tell }  a fake: same wind-up, pulled back at 70% (punch him during it)
+ *   { pump: ticks }                      flexing, guard up; each pump makes his next punches 6 ticks faster
+ *   { dump: ticks }                      the pump is over: wide open, pumps reset
+ * Traits: panics (a 3-hit combo opens him instead of a cover-up), steal (landed hits take Banana Power,
+ * a landed rug pull takes all of it), fee (punching into his guard costs 2 stamina, not 1).
  * phase2 replaces the pattern after the first knockdown.
  *
  * How to avoid (box-sim.js): jab: dodge either way or duck · hook from a side: duck or dodge away
- * from it · uppercut: dodge left or right only, can't be blocked. Jabs and hooks can be blocked.
+ * from it · uppercut and rug pull: dodge left or right only, can't be blocked (ducking into a rug pull
+ * gets you swept). Jabs and hooks can be blocked.
+ * Tell windows follow the controls doc (60 ticks = 1 s): tutorial 900–1100 ms, early 650–800 ms,
+ * mid 500–600 ms; pumped punches never under 470 ms.
  *
  * Roster plan (M3, crypto archetypes, owner 2026-12-12): Rookie Rugrat (tutorial) → Paper Hands →
  * The Rug Puller → Gas Fee → Pump & Dump → The Whale → Bear Market → AI Agent #9385.
  */
+/** The circuit, in order. Beating one unlocks the next. */
+export const ROSTER = ["rookie", "paper", "rug", "gas", "pump"];
 export const FOES = {
   rookie: {
     id: "rookie",
     name: "Rookie Rugrat",
     cast: "rugrat", // original character art in box-cast.js (opponents aren't Saga Monkes)
+    blurb: "First fight on the circuit. Slow wind-ups: watch the glove, dodge, then punish.",
     hp: 60,
     gloves: "#d23a3a",
     shorts: "#3a4bd2",
@@ -52,6 +63,165 @@ export const FOES = {
       { wait: 40 },
       { atk: "hook", side: "L", tell: 58 },
       { wait: 50 },
+    ],
+  },
+  paper: {
+    id: "paper",
+    name: "Paper Hands",
+    cast: "hare",
+    blurb: "Fakes a lot and folds under pressure. Hit him while he bluffs; a 3-punch combo makes him panic.",
+    hp: 90,
+    panics: true,
+    pattern: [
+      { wait: 50 },
+      { feint: "jab", side: "L", tell: 40 },
+      { wait: 10 },
+      { atk: "jab", side: "R", tell: 40 },
+      { wait: 40 },
+      { feint: "hook", side: "R", tell: 42 },
+      { wait: 10 },
+      { atk: "hook", side: "L", tell: 42 },
+      { wait: 46 },
+      { taunt: 45 },
+      { wait: 30 },
+      { atk: "jab", side: "L", tell: 38 },
+      { wait: 30 },
+      { atk: "upper", side: "R", tell: 46 },
+      { wait: 40 },
+    ],
+    phase2: [
+      { wait: 36 },
+      { feint: "jab", side: "R", tell: 36 },
+      { wait: 8 },
+      { atk: "jab", side: "L", tell: 36 },
+      { wait: 30 },
+      { feint: "upper", side: "L", tell: 40 },
+      { wait: 8 },
+      { atk: "hook", side: "R", tell: 38 },
+      { wait: 34 },
+      { atk: "jab", side: "R", tell: 34 },
+      { wait: 20 },
+      { atk: "upper", side: "L", tell: 42 },
+      { wait: 40 },
+    ],
+  },
+  rug: {
+    id: "rug",
+    name: "The Rug Puller",
+    cast: "fox",
+    blurb: "Smooth talker. His low rug pull can't be blocked or ducked: dodge it. Every hit he lands steals Banana Power.",
+    hp: 80,
+    steal: true,
+    pattern: [
+      { wait: 50 },
+      { atk: "jab", side: "L", tell: 44 },
+      { wait: 30 },
+      { atk: "jab", side: "R", tell: 44 },
+      { wait: 40 },
+      { atk: "rug", side: "L", tell: 50 },
+      { wait: 40 },
+      { atk: "hook", side: "R", tell: 46 },
+      { wait: 34 },
+      { taunt: 45 },
+      { wait: 30 },
+      { atk: "hook", side: "L", tell: 46 },
+      { wait: 40 },
+      { atk: "rug", side: "R", tell: 48 },
+      { wait: 40 },
+      { atk: "upper", side: "L", tell: 50 },
+      { wait: 44 },
+    ],
+    phase2: [
+      { wait: 36 },
+      { atk: "rug", side: "R", tell: 44 },
+      { wait: 30 },
+      { atk: "jab", side: "L", tell: 40 },
+      { wait: 16 },
+      { atk: "hook", side: "R", tell: 42 },
+      { wait: 34 },
+      { taunt: 36 },
+      { wait: 24 },
+      { atk: "rug", side: "L", tell: 42 },
+      { wait: 26 },
+      { atk: "upper", side: "R", tell: 46 },
+      { wait: 40 },
+    ],
+  },
+  gas: {
+    id: "gas",
+    name: "Gas Fee",
+    cast: "bulldog",
+    blurb: "Sits behind a high guard and charges you for it: punching his guard costs double stamina. Wait for the opening.",
+    hp: 110,
+    fee: true,
+    pattern: [
+      { wait: 70 },
+      { atk: "hook", side: "L", tell: 39 },
+      { wait: 44 },
+      { atk: "hook", side: "R", tell: 39 },
+      { wait: 60 },
+      { atk: "jab", side: "L", tell: 35 },
+      { wait: 10 },
+      { atk: "jab", side: "R", tell: 35 },
+      { wait: 54 },
+      { atk: "upper", side: "R", tell: 41 },
+      { wait: 60 },
+      { taunt: 40 },
+      { wait: 50 },
+    ],
+    phase2: [
+      { wait: 50 },
+      { atk: "hook", side: "R", tell: 33 },
+      { wait: 12 },
+      { atk: "hook", side: "L", tell: 35 },
+      { wait: 50 },
+      { atk: "jab", side: "L", tell: 31 },
+      { wait: 8 },
+      { atk: "jab", side: "R", tell: 31 },
+      { wait: 8 },
+      { atk: "upper", side: "L", tell: 37 },
+      { wait: 56 },
+      { taunt: 34 },
+      { wait: 40 },
+    ],
+  },
+  pump: {
+    id: "pump",
+    name: "Pump & Dump",
+    cast: "puffer",
+    blurb: "Every pump makes his punches faster. Survive the pump, then hit the dump: he's wide open.",
+    hp: 120,
+    pattern: [
+      { wait: 40 },
+      { pump: 24 },
+      { atk: "jab", side: "L", tell: 44 },
+      { wait: 14 },
+      { pump: 24 },
+      { atk: "jab", side: "R", tell: 44 },
+      { wait: 12 },
+      { pump: 24 },
+      { atk: "hook", side: "L", tell: 44 },
+      { wait: 10 },
+      { atk: "hook", side: "R", tell: 44 },
+      { dump: 50 },
+      { wait: 40 },
+      { atk: "upper", side: "L", tell: 46 },
+      { wait: 40 },
+    ],
+    phase2: [
+      { wait: 30 },
+      { pump: 20 },
+      { atk: "jab", side: "R", tell: 40 },
+      { wait: 10 },
+      { pump: 20 },
+      { atk: "hook", side: "L", tell: 42 },
+      { wait: 10 },
+      { pump: 20 },
+      { atk: "jab", side: "L", tell: 40 },
+      { wait: 8 },
+      { atk: "upper", side: "R", tell: 44 },
+      { dump: 40 },
+      { wait: 30 },
     ],
   },
 };
