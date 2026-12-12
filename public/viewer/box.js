@@ -9,6 +9,7 @@ import { landscapeButton } from "/viewer/landscape.js";
 import { createRecognizer } from "/viewer/box-input.js";
 import { looksFromGrid, palette, hex } from "/viewer/box-looks.js";
 import { FOES } from "/viewer/box-foes.js";
+import { createSprite, reach } from "/viewer/box-sprite.js";
 import { createFight, input, step, autopilot, replay, fightHash, TICK_MS, PUNCH, EVADE, ROUND_TICKS, POWER_MAX, STAM_MAX } from "/viewer/box-sim.js";
 
 const $ = (id) => document.getElementById(id);
@@ -68,11 +69,11 @@ function rowsCanvas(rows, fill = null) {
   return c;
 }
 function frontRows(g) { return g.px.slice(0, 13).map((r, y) => r.map((c, x) => (g.solid[y][x] ? c.slice(0, 3) : null))); }
-const me = { looks: null, head: null, headW: null, headD: null, loaded: false };
-const foe = { looks: null, head: null, headW: null, headD: null, loaded: false };
-// head = the art, headW = white silhouette (hit flash), headD = dark silhouette (outline)
-function setMe(g, loaded) { me.looks = looksFromGrid(g.px, g.solid); me.head = rowsCanvas(me.looks.back); me.headW = rowsCanvas(me.looks.back, "#fff"); me.headD = rowsCanvas(me.looks.back, "#0b0710"); me.loaded = loaded; }
-function setFoe(g, loaded) { foe.looks = looksFromGrid(g.px, g.solid); const rows = frontRows(g); foe.head = rowsCanvas(rows); foe.headW = rowsCanvas(rows, "#fff"); foe.headD = rowsCanvas(rows, "#0b0710"); foe.loaded = loaded; }
+const me = { looks: null, head: null, headW: null, loaded: false };
+const foe = { looks: null, head: null, headW: null, loaded: false };
+// head = the art, headW = white silhouette; foe.rows / me.looks.back feed the sprite grid
+function setMe(g, loaded) { me.looks = looksFromGrid(g.px, g.solid); me.head = rowsCanvas(me.looks.back); me.headW = rowsCanvas(me.looks.back, "#fff"); me.loaded = loaded; }
+function setFoe(g, loaded) { foe.looks = looksFromGrid(g.px, g.solid); const rows = frontRows(g); foe.rows = rows; foe.head = rowsCanvas(rows); foe.headW = rowsCanvas(rows, "#fff"); foe.loaded = loaded; }
 setMe(standInGrid([110, 92, 98], [70, 70, 90]), false);
 setFoe(standInGrid([150, 110, 70], [40, 40, 40]), false);
 gridFor(n).then((g) => setMe(g, true)).catch(() => {});
@@ -297,18 +298,6 @@ function buildCrowd() {
 }
 let crowdFor = "";
 function rect(x, y, w, h, c) { ctx.fillStyle = c; ctx.fillRect(Math.round(x), Math.round(y), Math.max(1, Math.round(w)), Math.max(1, Math.round(h))); }
-function line(x0, y0, x1, y1, wdt, col) {
-  ctx.strokeStyle = col; ctx.lineWidth = Math.max(1, wdt); ctx.lineCap = "round";
-  ctx.beginPath(); ctx.moveTo(Math.round(x0), Math.round(y0)); ctx.lineTo(Math.round(x1), Math.round(y1)); ctx.stroke();
-}
-function glove(x, y, scale, col, dark, white = false, blink = false) {
-  const w = Math.max(4, Math.round(14 * scale)), h = Math.max(4, Math.round(12 * scale));
-  const gx = Math.round(x - w / 2), gy = Math.round(y - h / 2);
-  rect(gx - 1, gy, w + 2, h, blink ? "#fff" : C.out); rect(gx, gy - 1, w, h + 2, blink ? "#fff" : C.out);
-  rect(gx, gy + 1, w, h - 2, white ? "#fff" : col);
-  rect(gx + 1, gy, w - 2, h, white ? "#fff" : col);
-  if (!white) { rect(gx + 1, gy + h - Math.max(2, Math.round(h / 4)), w - 2, Math.max(2, Math.round(h / 4)), dark); rect(gx + 2, gy + 2, Math.max(1, Math.round(w / 4)), Math.max(1, Math.round(h / 6)), "rgba(255,255,255,0.45)"); rect(gx + w - Math.round(w / 3), gy + Math.round(h / 3), 1, Math.round(h / 3), dark); }
-}
 const ease = (t) => { t = Math.max(0, Math.min(1, t)); return t * t * (3 - 2 * t); };
 const lerp = (a, b, k) => a + (b - a) * k;
 function lerpPose(A, B, k) {
@@ -322,23 +311,6 @@ function lerpPose(A, B, k) {
 const pose = (base, over) => ({ ...base, L: { ...base.L }, R: { ...base.R }, ...over });
 function evadeAmount(t) { if (t <= 4) return ease(t / 4); if (t >= EVADE.dur - 6) return ease(Math.max(0, (EVADE.dur - t) / 6)); return 1; }
 
-/** Two-bone arm from the shoulder toward the glove; returns where the glove actually ends up. */
-function arm(sx, sy, gx, gy, a, b, bend, wdt, col, outline) {
-  let dx = gx - sx, dy = gy - sy, d = Math.hypot(dx, dy) || 0.001;
-  const max = (a + b) * 0.98;
-  if (d > max) { gx = sx + (dx / d) * max; gy = sy + (dy / d) * max; dx = gx - sx; dy = gy - sy; d = max; }
-  const cos = Math.max(-1, Math.min(1, (a * a + d * d - b * b) / (2 * a * d)));
-  const ang = Math.atan2(dy, dx) + bend * Math.acos(cos);
-  const ex = sx + Math.cos(ang) * a, ey = sy + Math.sin(ang) * a;
-  if (outline) { line(sx, sy, ex, ey, wdt + 2, C.out); line(ex, ey, gx, gy, wdt + 2, C.out); }
-  else { line(sx, sy, ex, ey, wdt, col); line(ex, ey, gx, gy, wdt, col); }
-  return { x: gx, y: gy };
-}
-function outlinedImage(img, dark, x, y, w, h) {
-  x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
-  for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ctx.drawImage(dark, x + ox, y + oy, w, h);
-  ctx.drawImage(img, x, y, w, h);
-}
 
 // The ring is static except for the crowd's bob (4 phases): drawn once per size into 4 canvases.
 let ringCache = null;
@@ -366,7 +338,7 @@ function drawRing() {
 }
 
 // ── Opponent poses (local units at scale 1; origin = top of the shorts; y up is negative) ──
-const FOE_GUARD = { x: 0, y: 0, s: 1, lean: 0, crouch: 0, hdx: 0, hdy: 0, L: { x: -14, y: -48, s: 1 }, R: { x: 14, y: -48, s: 1 } };
+const FOE_GUARD = { x: 0, y: 0, s: 1, lean: 0, crouch: 0, hdx: 0, hdy: 0, L: { x: -19, y: -40, s: 1.15 }, R: { x: 19, y: -40, s: 1.15 } };
 function foeWindup(k, side) {
   const sg = side === "L" ? -1 : 1, G = side;
   if (k === "jab") return pose(FOE_GUARD, { lean: sg * 3, s: 0.97, y: -2, [G]: { x: sg * 20, y: -56, s: 1 } });
@@ -415,66 +387,91 @@ function foePose(F, act, t) {
   return p;
 }
 
-function foeParts(p, white, outline) {
-  const L = foe.looks, s = p.s, ax = S.foeX + p.x, ay = S.foeHip + p.y;
-  const X = (lx) => ax + lx * s, Y = (ly) => ay + ly * s;
-  const fur = white ? "#fff" : hex(L.fur), cloth = white ? "#fff" : hex(L.cloth), clothD = white ? "#fff" : hex(L.clothDark);
-  const shorts = white ? "#fff" : foeDef.shorts;
-  const o = outline ? 1 : 0, R = (x, y, w, h, c) => rect(x - o, y - o, w + 2 * o, h + 2 * o, outline ? C.out : c);
-  const tx = p.lean, ty = p.crouch;
-  // legs + shoes
-  R(X(-15), Y(14), 11 * s, 26 * s, fur); R(X(4), Y(14), 11 * s, 26 * s, fur);
-  R(X(-17), Y(38), 14 * s, 5 * s, outline ? C.out : white ? "#fff" : C.shoe); R(X(3), Y(38), 14 * s, 5 * s, outline ? C.out : white ? "#fff" : C.shoe);
-  // shorts
-  R(X(-23), Y(0), 46 * s, 16 * s, shorts);
-  if (!outline && !white) { rect(X(-23), Y(0), 46 * s, 2 * s, "rgba(255,255,255,0.35)"); rect(X(-1), Y(3), 2 * s, 12 * s, "rgba(0,0,0,0.25)"); }
-  // torso (leans and crouches)
-  R(X(-22 + tx), Y(-44 + ty), 44 * s, (46 - ty) * s, cloth);
-  if (!outline && !white) { rect(X(-22 + tx), Y(-44 + ty), 5 * s, (46 - ty) * s, clothD); rect(X(17 + tx), Y(-44 + ty), 5 * s, (46 - ty) * s, clothD); rect(X(-12 + tx), Y(-38 + ty), 24 * s, 2 * s, "rgba(255,255,255,0.12)"); }
-  // head (the monke's own art) sits on the shoulders
-  const hx = X(-24 + tx + p.hdx), hy = Y(-82 + ty + p.hdy), hw = 48 * s, hh = 39 * s;
-  if (outline) { for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ctx.drawImage(foe.headD, Math.round(hx + ox), Math.round(hy + oy), Math.round(hw), Math.round(hh)); }
-  else ctx.drawImage(white ? foe.headW : foe.head, Math.round(hx), Math.round(hy), Math.round(hw), Math.round(hh));
-  // arms (fixed length) — the glove ends where the arm can reach
+// ── Fighter sprites (box-sprite.js): one grid cell = one head-art pixel; foe ×3 (×4 at the lunge), you ×2 ──
+const rgbOf = (h) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+function sprSurface(w, h) {
+  const c = document.createElement("canvas"); c.width = w; c.height = h;
+  const x = c.getContext("2d"); const img = x.createImageData(w, h);
+  return { spr: createSprite(w, h), c, x, img };
+}
+function blitSprite(sf, ax, ay, ox, oy, k, white) {
+  sf.spr.render(sf.img.data, { white });
+  sf.x.putImageData(sf.img, 0, 0);
+  ctx.drawImage(sf.c, Math.round(ax - ox * k), Math.round(ay - oy * k), sf.w * k, sf.h * k);
+}
+/** A glove: padded oval, cuff toward the elbow, thumb on the inside. */
+function sprGlove(sp, gx, gy, ex, ey, r, m, cuff, inner) {
+  const dx = ex - gx, dy = ey - gy, d = Math.hypot(dx, dy) || 1;
+  // Small gloves stay one clean shape; detail (cuff, thumb) only where there are pixels for it.
+  if (r >= 4) sp.part().oval(gx + (dx / d) * r * 0.95, gy + (dy / d) * r * 0.95, r * 0.45, r * 0.45, cuff);
+  sp.part().oval(gx, gy, r + 0.4, r, m);
+  if (r >= 4.5 && inner) sp.part().oval(gx + inner * r * 0.72, gy + r * 0.2, r * 0.34, r * 0.44, m);
+}
+const FOE_SPR = { w: 76, h: 68, ox: 38, oy: 48 };
+const ME_SPR = { w: 52, h: 50, ox: 26, oy: 38 };
+let foeSf = null, meSf = null;
+
+function buildFoe(sp, p, L) {
+  sp.clear();
+  const O = (x) => FOE_SPR.ox + x, Q = (y) => FOE_SPR.oy + y;
+  const fur = sp.material(L.fur, true), shirt = sp.material(L.cloth, true), shirtD = sp.material(L.clothDark);
+  const shorts = sp.material(rgbOf(foeDef.shorts), true), band = sp.material([232, 232, 240]), shoe = sp.material([44, 38, 52]);
+  const glove = sp.material(rgbOf(foeDef.gloves), true), cuff = sp.material([236, 236, 236]);
+  const tx = p.lean / 3, ty = p.crouch / 3;
+  sp.part().rect(O(-7), Q(5), 5, 10, fur); sp.part().rect(O(2), Q(5), 5, 10, fur);
+  sp.part().rect(O(-8), Q(14), 6, 3, shoe); sp.part().rect(O(2), Q(14), 6, 3, shoe);
+  sp.part().taper(O(0), Q(0), 16, 17, 6, shorts).rect(O(-8), Q(1), 16, 1, band).rect(O(0), Q(3), 1, 3, shirtD);
+  sp.part().taper(O(tx), Q(-15 + ty), 20, 14, 15 - ty, shirt).rect(O(-1 + tx), Q(-12 + ty), 2, 1, shirtD).rect(O(-6 + tx), Q(-8 + ty), 5, 1, shirtD).rect(O(1 + tx), Q(-8 + ty), 5, 1, shirtD).rect(O(tx), Q(-6 + ty), 1, 5, shirtD);
+  sp.part().rect(O(-3 + tx), Q(-17 + ty), 6, 3, fur);
+  sp.part().art(foe.rows, O(-8 + tx + p.hdx / 3), Q(-28 + ty + p.hdy / 3));
+  const order = p.L.s > p.R.s ? ["R", "L"] : ["L", "R"];
   const out = {};
-  for (const side of ["L", "R"]) {
+  for (const side of order) {
     const sg = side === "L" ? -1 : 1, g = p[side];
-    out[side] = arm(X(sg * 20 + tx), Y(-40 + ty), X(g.x + tx * 0.5), Y(g.y + ty), 22 * s, 22 * s, sg * -1, 8 * s, fur, outline);
+    const sx = O(sg * 9 + tx), sy = Q(-13 + ty);
+    const a = reach(sx, sy, O(g.x / 3 + tx * 0.5), Q(g.y / 3 + ty), 7.6, 7.6, -sg);
+    sp.part().oval(sx, sy, 3.2, 3, fur).line(sx, sy, a.ex, a.ey, 4, fur).line(a.ex, a.ey, a.gx, a.gy, 3, fur);
+    sprGlove(sp, a.gx, a.gy, a.ex, a.ey, 3.1 * g.s, glove, cuff, -sg);
+    out[side] = { x: a.gx - FOE_SPR.ox, y: a.gy - FOE_SPR.oy };
   }
   return out;
+}
+function buildFoeDown(sp, L) {
+  sp.clear();
+  const O = (x) => FOE_SPR.ox + x, Q = (y) => FOE_SPR.oy + y;
+  const fur = sp.material(L.fur, true), shirt = sp.material(L.cloth, true), shorts = sp.material(rgbOf(foeDef.shorts), true);
+  const shoe = sp.material([44, 38, 52]), glove = sp.material(rgbOf(foeDef.gloves), true), cuff = sp.material([236, 236, 236]);
+  sp.part().rect(O(10), Q(-1), 10, 3, fur); sp.part().rect(O(10), Q(3), 10, 3, fur);
+  sp.part().rect(O(19), Q(-2), 3, 4, shoe); sp.part().rect(O(19), Q(3), 3, 4, shoe);
+  sp.part().rect(O(4), Q(-3), 7, 10, shorts);
+  sp.part().rect(O(-11), Q(-3), 15, 10, shirt);
+  sp.part().art(foe.rows, O(-24), Q(-5));
+  sprGlove(sp, O(-5), Q(-1), O(-9), Q(2), 3, glove, cuff, 0);
+  sprGlove(sp, O(1), Q(4), O(-3), Q(4), 3, glove, cuff, 0);
 }
 
 function drawFoe() {
   const F = f?.foe, t = fx.frame;
   const act = F ? (f.phase === "foedown" || (f.phase === "done" && f.result?.win) ? "down" : F.act) : "guard";
   const white = fx.flashFoe > 0;
-  if (act === "down") {
-    // Flat on the canvas, feet toward you.
-    const L = foe.looks, y = S.foeHip + 24, x = S.foeX - 26;
-    rect(x - 1, y - 1, 82, 18, C.out);
-    rect(x, y, 40, 16, white ? "#fff" : hex(L.cloth)); rect(x + 40, y, 16, 16, white ? "#fff" : foeDef.shorts);
-    rect(x + 56, y + 1, 22, 6, white ? "#fff" : hex(L.fur)); rect(x + 56, y + 9, 22, 6, white ? "#fff" : hex(L.fur));
-    rect(x + 77, y, 4, 7, C.shoe); rect(x + 77, y + 8, 4, 7, C.shoe);
-    outlinedImage(white ? foe.headW : foe.head, foe.headD, x - 34, y - 10, 36, 29);
-    glove(x + 10, y - 4, 0.9, foeDef.gloves, "#5a1010"); glove(x + 26, y + 18, 0.9, foeDef.gloves, "#5a1010");
-    return;
-  }
+  if (!foeSf) foeSf = { ...sprSurface(FOE_SPR.w, FOE_SPR.h), w: FOE_SPR.w, h: FOE_SPR.h };
+  if (act === "down") { buildFoeDown(foeSf.spr, foe.looks); blitSprite(foeSf, S.foeX, S.foeHip + 24, FOE_SPR.ox, FOE_SPR.oy, 3, white); return; }
   const p = foePose(F || { act: "guard" }, act, t);
-  foeParts(p, false, true);
-  const g = foeParts(p, white, false);
+  const k = p.s >= 1.15 ? 4 : 3;
+  const g = buildFoe(foeSf.spr, p, foe.looks);
+  const ax = S.foeX + p.x, ay = S.foeHip + p.y;
+  blitSprite(foeSf, ax, ay, FOE_SPR.ox, FOE_SPR.oy, k, white);
   const blinkSide = act === "tell" && F.t < F.atk.tell * 0.6 && Math.floor(F.t / 4) % 2 === 0 ? F.atk.side : null;
+  if (blinkSide) { const q = g[blinkSide]; rect(ax + q.x * k - 1, ay + q.y * k - 1, 3, 3, "#fff"); }
   if (act === "open") {
-    const hx = S.foeX + p.x + (p.lean + p.hdx) * p.s, hy = S.foeHip + p.y - 70 * p.s;
+    const hx = ax + (p.lean + p.hdx) / 3 * k, hy = ay - 23 * k;
     for (let i = 0; i < 3; i++) { const a = t / 6 + (i * Math.PI * 2) / 3, sx = hx + Math.cos(a) * 18, sy = hy + Math.sin(a) * 4; rect(sx - 1, sy, 3, 1, "#FFD23F"); rect(sx, sy - 1, 1, 3, "#FFD23F"); }
-    if (Math.floor(t / 12) % 2) rect(hx + 22, hy + 12 + (t % 12) / 3, 2, 3, "#9fd8ff");
+    if (Math.floor(t / 12) % 2) rect(hx + 24, hy + 14 + (t % 12) / 3, 2, 3, "#9fd8ff");
   }
   if (act === "taunt" && Math.floor(t / 15) % 2 === 0) {
-    const hx = S.foeX + p.x - 34 * p.s, hy = S.foeHip + p.y - 88 * p.s;
+    const hx = ax - 14 * k, hy = ay - 31 * k;
     rect(hx, hy, 9, 9, C.out); rect(hx + 1, hy + 1, 7, 7, "#fff"); rect(hx + 4, hy + 2, 1, 3, C.out); rect(hx + 4, hy + 6, 1, 1, C.out);
   }
-  // the glove coming at you is drawn last (in front of everything of his)
-  const order = p.L.s > p.R.s ? ["R", "L"] : ["L", "R"];
-  for (const side of order) glove(g[side].x, g[side].y, p[side].s * p.s, foeDef.gloves, "#5a1010", white, blinkSide === side);
 }
 
 // ── Your boxer (from behind, smaller than the opponent so his whole upper body stays in view) ──
@@ -511,36 +508,28 @@ function mePose(M, t) {
   return p;
 }
 
-function meParts(p, white, outline) {
-  const L = me.looks, s = p.s, ax = S.playerX + p.x, ay = S.playerHip + p.y;
-  const X = (lx) => ax + lx * s, Y = (ly) => ay + ly * s;
-  const fur = white ? "#fff" : hex(L.fur), cloth = white ? "#fff" : hex(L.cloth), clothD = white ? "#fff" : hex(L.clothDark);
-  const furD = white ? "#fff" : hex(L.furDark);
-  const o = outline ? 1 : 0, R = (x, y, w, h, c) => rect(x - o, y - o, w + 2 * o, h + 2 * o, outline ? C.out : c);
-  const tx = p.lean, ty = p.crouch, legH = Math.max(6, 14 - ty * 0.5);
-  // legs + shoes, shorts
-  R(X(-9), Y(8), 7 * s, legH * s, fur); R(X(2), Y(8), 7 * s, legH * s, fur);
-  R(X(-10), Y(7 + legH), 9 * s, 3 * s, outline ? C.out : white ? "#fff" : C.shoe); R(X(1), Y(7 + legH), 9 * s, 3 * s, outline ? C.out : white ? "#fff" : C.shoe);
-  R(X(-12), Y(-1), 24 * s, 10 * s, white ? "#fff" : clothD);
-  if (!outline && !white) rect(X(-12), Y(-1), 24 * s, 1, "rgba(255,255,255,0.3)");
-  // back (shirt), with shoulder blades and spine
-  R(X(-12 + tx), Y(-22 + ty), 24 * s, (22 - ty) * s, cloth);
-  if (!outline && !white) {
-    rect(X(-12 + tx), Y(-22 + ty), 3 * s, (22 - ty) * s, clothD); rect(X(9 + tx), Y(-22 + ty), 3 * s, (22 - ty) * s, clothD);
-    rect(X(-0.5 + tx), Y(-18 + ty), 1, 14 * s, clothD);
-    rect(X(-8 + tx), Y(-19 + ty), 5 * s, 2, "rgba(255,255,255,0.15)"); rect(X(3 + tx), Y(-19 + ty), 5 * s, 2, "rgba(255,255,255,0.15)");
-  }
-  R(X(-3 + tx + p.hdx * 0.5), Y(-24 + ty), 6 * s, 4 * s, furD);
-  // arms behind the head (the gloves sit beside it)
+function buildMe(sp, p, L) {
+  sp.clear();
+  const O = (x) => ME_SPR.ox + x, Q = (y) => ME_SPR.oy + y;
+  const fur = sp.material(L.fur, true), shirt = sp.material(L.cloth, true), shirtD = sp.material(L.clothDark);
+  const shorts = sp.material(L.clothDark, true), shoe = sp.material([44, 38, 52]);
+  const glove = sp.material(rgbOf(C.glove), true), cuff = sp.material([236, 236, 236]);
+  const tx = p.lean / 2, ty = p.crouch / 2, legH = Math.max(3, 7 - ty * 0.5);
+  sp.part().rect(O(-4.5), Q(4), 4, legH, fur); sp.part().rect(O(0.5), Q(4), 4, legH, fur);
+  sp.part().rect(O(-5), Q(3.5 + legH), 5, 2, shoe); sp.part().rect(O(0), Q(3.5 + legH), 5, 2, shoe);
+  sp.part().taper(O(0), Q(-1), 11, 12, 5, shorts);
+  sp.part().taper(O(tx), Q(-11 + ty), 14, 10, 10 - ty, shirt).rect(O(tx), Q(-9 + ty), 1, 6, shirtD).rect(O(-4 + tx), Q(-9 + ty), 2, 1, shirtD).rect(O(3 + tx), Q(-9 + ty), 2, 1, shirtD);
   const out = {};
   for (const side of ["L", "R"]) {
     const sg = side === "L" ? -1 : 1, g = p[side];
-    out[side] = arm(X(sg * 11 + tx), Y(-19 + ty), X(g.x + tx * 0.5), Y(g.y + ty), 20 * s, 20 * s, -sg, 5 * s, fur, outline);
+    const sx = O(sg * 5.5 + tx), sy = Q(-9.5 + ty);
+    const a = reach(sx, sy, O(g.x / 2 + tx * 0.5), Q(g.y / 2 + ty), 10, 10, -sg);
+    sp.part().oval(sx, sy, 2.2, 2.2, fur).line(sx, sy, a.ex, a.ey, 2, fur).line(a.ex, a.ey, a.gx, a.gy, 2, fur);
+    out[side] = { a, s: g.s, sg };
   }
-  // back of the head (from your monke's own art)
-  const hx = X(-16 + tx + p.hdx), hy = Y(-45 + ty + p.hdy), hw = 32 * s, hh = 26 * s;
-  if (outline) { for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) ctx.drawImage(me.headD, Math.round(hx + ox), Math.round(hy + oy), Math.round(hw), Math.round(hh)); }
-  else ctx.drawImage(white ? me.headW : me.head, Math.round(hx), Math.round(hy), Math.round(hw), Math.round(hh));
+  sp.part().rect(O(-1.5 + tx), Q(-12.5 + ty), 3, 2, fur);
+  sp.part().art(me.looks.back, O(-8 + tx + p.hdx / 2), Q(-23 + ty + p.hdy / 2));
+  for (const side of ["L", "R"]) { const { a, s, sg } = out[side]; sprGlove(sp, a.gx, a.gy, a.ex, a.ey, 4.4 * s, glove, cuff, 0); out[side] = { x: a.gx - ME_SPR.ox, y: a.gy - ME_SPR.oy }; }
   return out;
 }
 
@@ -548,11 +537,12 @@ function drawMe() {
   const M = f?.me;
   const white = fx.flashMe > 0;
   const p = mePose(M, fx.frame);
-  meParts(p, false, true);
-  const g = meParts(p, white, false);
-  if (M?.tired && Math.floor(fx.frame / 10) % 2) { rect(S.playerX + p.x + 12, S.playerHip + p.y - 44, 2, 3, "#9fd8ff"); rect(S.playerX + p.x - 14, S.playerHip + p.y - 40, 2, 3, "#9fd8ff"); }
-  for (const side of ["L", "R"]) glove(g[side].x, g[side].y, p[side].s * p.s, C.glove, C.gloveDark, white);
-  if (M?.act === "punch") fx.meGlove = g[M.side];
+  if (!meSf) meSf = { ...sprSurface(ME_SPR.w, ME_SPR.h), w: ME_SPR.w, h: ME_SPR.h };
+  const g = buildMe(meSf.spr, p, me.looks);
+  const ax = S.playerX + p.x, ay = S.playerHip + p.y;
+  blitSprite(meSf, ax, ay, ME_SPR.ox, ME_SPR.oy, 2, white);
+  if (M?.tired && Math.floor(fx.frame / 10) % 2) { rect(ax + 12, ay - 44, 2, 3, "#9fd8ff"); rect(ax - 14, ay - 40, 2, 3, "#9fd8ff"); }
+  if (M?.act === "punch") { const q = g[M.side]; fx.meGlove = { x: ax + q.x * 2, y: ay + q.y * 2 }; }
 }
 
 function draw() {

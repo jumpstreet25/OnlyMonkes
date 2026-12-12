@@ -156,5 +156,32 @@ const toFight = (f) => { while (f.phase !== "fight") sim.step(f); };
   check(ears.some((r) => r[4]) && ears.some((r) => r[11]), "ears on both sides");
 }
 
+// ── 4. Pixel sprites (box-sprite.js): hard pixels, ordered ramps, outline around the silhouette ──
+{
+  const { createSprite, ramp, reach } = await load("box-sprite.js");
+  const lum = (c) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+  const rampsOk = [[255, 210, 63], [210, 58, 58], [28, 30, 30], [103, 82, 90], [240, 240, 240]].every((c) => { const r = ramp(c); return lum(r[0]) < lum(r[1]) && lum(r[1]) < lum(r[2]) && lum(r[2]) < lum(r[3]); });
+  check(rampsOk, "colour ramps run outline < shadow < base < light (near-black cloth lifted so it shades)");
+  const sp = createSprite(32, 32);
+  const fur = sp.material([103, 82, 90], true), red = sp.material([210, 58, 58], true);
+  sp.part().taper(16, 8, 14, 10, 12, fur);
+  sp.part().line(6, 6, 26, 24, 3, fur);
+  sp.part().oval(20, 20, 4.4, 4, red);
+  sp.part().art([[[250, 0, 0], null], [null, [0, 250, 0]]], 2, 2);
+  const px = sp.render(new Uint8ClampedArray(32 * 32 * 4));
+  let soft = 0, opaque = 0;
+  for (let i = 3; i < px.length; i += 4) { if (px[i] !== 0 && px[i] !== 255) soft++; if (px[i] === 255) opaque++; }
+  check(soft === 0 && opaque > 100, `every sprite pixel is fully on or off: no anti-aliasing (${opaque} drawn, ${soft} blended)`);
+  check(px[(2 * 32 + 2) * 4] === 250 && px[(3 * 32 + 3) * 4 + 1] === 250, "head art pixels keep their exact colours");
+  const at = (x, y) => [px[(y * 32 + x) * 4], px[(y * 32 + x) * 4 + 1], px[(y * 32 + x) * 4 + 2], px[(y * 32 + x) * 4 + 3]];
+  const outl = ramp([210, 58, 58])[0];
+  const edge = at(20, 24); // the row just under the glove oval
+  check(edge[3] === 255 && lum(edge) <= lum(outl) + 1, "silhouette edge takes the darkest step of the part it touches");
+  const white = sp.render(new Uint8ClampedArray(32 * 32 * 4), { white: true });
+  check(white[(20 * 32 + 20) * 4] === 255 && white[(20 * 32 + 20) * 4 + 1] === 255, "hit flash turns the fighter white");
+  const a = reach(0, 0, 100, 0, 7, 7, 1);
+  check(Math.abs(Math.hypot(a.gx, a.gy) - 13.72) < 0.01 && Math.abs(Math.hypot(a.ex, a.ey) - 7) < 1e-6, "arms keep their length: an out-of-reach glove stops at the arm's end");
+}
+
 console.log(bad ? `\n${bad} Monke KO check(s) failed` : "\nall Monke KO checks passed");
 process.exit(bad ? 1 : 0);
