@@ -27,6 +27,7 @@ import { ARENAS } from "/viewer/caves-arenas.js";
 import { createMatch, VS, ROYALE_VERSION } from "/viewer/caves-royale.js";
 import { landscapeButton } from "/viewer/landscape.js";
 import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
+import { createMusic } from "/viewer/caves-music.js";
 import { createGL, SPAN_FLOATS, T_FLOOR, T_CEIL, T_SKY, T_WALL } from "/viewer/caves-gl.js";
 
 // ?mode=royale: Jungle Royale (versus, caves-royale.js). Saga Monke holders only:
@@ -549,6 +550,7 @@ let seen = new Uint8Array(1); // map cells the player has seen (automap)
 let daily = null, dailyShare = "", dailyTop = null;
 const currentLevel = () => (ROYALE ? ARENAS[0] : daily ?? LEVELS[levelIx]);
 function loadLevel(keepStats = false) {
+  splats.length = 0;
   pendTurn = 0;
   const lv = currentLevel(), theme = THEMES[lv.theme] || null;
   Object.assign(TEXTURES, JUNGLE_WALLS, theme ? theme.walls : ROCK);
@@ -722,6 +724,8 @@ const settings = {
   motion: store.get("motion") !== "0",
   // Sharp graphics (2026-12-03): draw at up to 2× and step down on a slow phone (hdWatch). Off = the classic picture.
   sharp: store.get("sharp") !== "0",
+  // Music (2026-12-11, on by default): a loop per cave theme (caves-music.js). "Sound: off" mutes it too.
+  music: store.get("music") !== "0",
   // Graphics chip (2026-12-11, beta, off by default): floors, ceilings, walls and sky drawn by the GPU
   // (caves-gl.js). ?gl=1 / ?gl=0 overrides it for one visit.
   gpu: new URLSearchParams(location.search).get("gl") === "1" || (new URLSearchParams(location.search).get("gl") !== "0" && store.get("gpu") === "1"),
@@ -852,12 +856,23 @@ Object.assign(fx, {
       spark(x, y, z, hot || (Math.random() < st.white ? rgb(255, 255, 255) : rgb(c[0], c[1], c[2])), v, (st.slow ? 0.45 : 0.25) + Math.random() * 0.2);
     }
     bursts.push({ x, y, c, t: performance.now(), r: st.boom || 1 });
+    if (!onFoe) { let bx = x, by = y; const vl = Math.hypot(s.vx || 0, s.vy || 0) || 1; for (let i = 0; i < 6 && solidAt(bx, by); i++) { bx -= (s.vx || 0) / vl * 0.05; by -= (s.vy || 0) / vl * 0.05; } addSplat(bx, by, z, [Math.round(18 + c[0] * 0.12), Math.round(14 + c[1] * 0.12), Math.round(12 + c[2] * 0.12)], 0.09 * (st.boom || 1), false); }
   },
   death: (e) => {
     const set = e.kind === "phone" ? SPR.phone : SPR[e.kind], spr = set?.[0] || set; const cols = [];
     if (spr?.data) for (let i = 0; i < spr.data.length && cols.length < 48; i += 3) if (spr.data[i]) cols.push(spr.data[i]);
     const n = e.kind === "phone" || e.kind === "bear" ? 30 : 14;
     for (let i = 0; i < n; i++) spark(e.x, e.y, floorH(e.x, e.y) + 0.15 + Math.random() * 0.35, cols.length ? cols[(Math.random() * cols.length) | 0] : rgb(200, 120, 60), 2.4, 0.6 + Math.random() * 0.5);
+    // Goo on the wall behind it (away from you), if there's one within ~1.6 tiles.
+    const dx = e.x - player.x, dy = e.y - player.y, dl = Math.hypot(dx, dy) || 1;
+    for (let k = 0.2; k <= 1.6; k += 0.1) {
+      const wx = e.x + dx / dl * k, wy = e.y + dy / dl * k;
+      if (solidAt(wx, wy)) {
+        const c0 = cols.length ? cols[(cols.length / 2) | 0] : rgb(200, 120, 60);
+        addSplat(e.x + dx / dl * (k - 0.1), e.y + dy / dl * (k - 0.1), floorH(e.x, e.y) + 0.35 + Math.random() * 0.2, [Math.round((c0 & 255) * 0.6), Math.round(((c0 >>> 8) & 255) * 0.6), Math.round(((c0 >>> 16) & 255) * 0.6)], e.kind === "bear" || e.kind === "phone" ? 0.3 : 0.2, true);
+        break;
+      }
+    }
   },
   say: (title, line, ms) => { say(title, line); if (ms) setTimeout(() => { if (state === "play") say(""); }, ms); },
   // A Like Bomb popping: a pink flash and hearts flying.
@@ -1275,6 +1290,68 @@ const panoAt = (u, y, half) => pano[Math.max(0, Math.min(PANO_H - 1, PANO_H - 1 
 // One column of a ceiling plane at height eye + k/H: rows yTop..yBot, light blended every LSPAN rows.
 // One column of floor at height eye − k/H: rows yTop..yBot (a stretch shorter than LSPAN takes one
 // light look-up from its middle).
+// Mix a pixel toward a colour by k. Works on the CPU picture (alpha 255) and on the GPU layer, where
+// alpha says how much of the world under the pixel is hidden (caves-gl.js).
+function mixPx(c, r, g, b, k) {
+  const a = 255 - Math.round((255 - (c >>> 24)) * (1 - k));
+  return ((a << 24) | Math.round(((c >>> 16) & 255) * (1 - k) + b * k) << 16 | Math.round(((c >>> 8) & 255) * (1 - k) + g * k) << 8 | Math.round((c & 255) * (1 - k) + r * k)) >>> 0;
+}
+// ── Wall splats (2026-12-11, owner: classic features): a scorch where a shot hits a wall, goo where a
+// foe dies against one. Each sticks to the wall face for 40 s (fading the last 8), at most 60.
+// Drawing only: kept here, never in the rules, so replays are unchanged.
+const splats = [], MAX_SPLATS = 60, SPLAT_LIFE = 40000, SPLAT_FADE = 8000;
+function addSplat(x, y, z, c, r, goo) {
+  if (solidAt(x, y)) return;
+  const ix = Math.floor(x), iy = Math.floor(y), fx = x - ix, fy = y - iy;
+  let best = null, bd = 0.42;
+  const face = (d, nx, ny, px, py) => { if (d < bd && solidAt(ix + nx + 0.5, iy + ny + 0.5)) { bd = d; best = [nx, ny, px, py]; } };
+  face(fx, -1, 0, ix, y); face(1 - fx, 1, 0, ix + 1, y); face(fy, 0, -1, x, iy); face(1 - fy, 0, 1, x, iy + 1);
+  if (!best) return;
+  const [nx, ny, px, py] = best;
+  // Never below the floor in front of the wall (a raised floor) or into the ceiling.
+  const f0 = floorH(x, y), top = f0 + (roofH[iy * MW + ix] || 1);
+  z = Math.max(f0 + r * 0.8, Math.min(top - r * 0.8, z));
+  splats.push({ x: px - nx * 0.015, y: py - ny * 0.015, z, nx, ny, c, r, goo, t: performance.now(), seed: (Math.random() * 1e6) | 0 });
+  if (splats.length > MAX_SPLATS) splats.shift();
+}
+const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+function drawSplats(now, half, eye, inv) {
+  const p = player;
+  for (let i = splats.length - 1; i >= 0; i--) {
+    const s = splats[i], age = now - s.t;
+    if (age > SPLAT_LIFE) { splats.splice(i, 1); continue; }
+    const sx = s.x - p.x, sy = s.y - p.y;
+    if (sx * s.nx + sy * s.ny <= 0) continue; // we're on the wall's far side
+    const tX = inv * (p.dy * sx - p.dx * sy), tY = inv * (-p.py * sx + p.px * sy);
+    if (tY <= 0.25 || tY > 14) continue;
+    const cosA = (sx * s.nx + sy * s.ny) / Math.hypot(sx, sy);
+    const cx = (W / 2) * (1 + tX / tY), cy = half + (eye - s.z) * H / tY, ry = s.r * H / tY, rx = ry * Math.max(0.2, cosA);
+    if (ry < 0.7) continue;
+    const fade = age > SPLAT_LIFE - SPLAT_FADE ? (SPLAT_LIFE - age) / SPLAT_FADE : 1;
+    lightAt(s.x - s.nx * 0.05, s.y - s.ny * 0.05, fog(tY));
+    const l = Math.min(1.2, (lr + lg + lb) / 3), cr = s.c[0] * l, cg = s.c[1] * l, cb = s.c[2] * l;
+    const drip = s.goo ? ry * 1.6 : 0;
+    for (let x = Math.max(0, Math.floor(cx - rx)); x < Math.min(W, Math.ceil(cx + rx)); x++) {
+      if (Math.abs(zbuf[x] - tY) > 0.15) continue; // only on the wall face seen in this column
+      let yEnd = H;
+      for (let k = clipN[x] - 1; k >= 0; k--) if (clipD[x * CLIPS + k] < tY) { yEnd = Math.min(yEnd, clipY[x * CLIPS + k]); break; }
+      const u = (x - cx) / rx, col = Math.floor((u + 1) * 6);
+      const run = s.goo && hash(s.seed, col) > 0.55 ? drip * hash(col, s.seed) : 0;
+      for (let y = Math.max(0, Math.floor(cy - ry)); y < Math.min(yEnd, Math.ceil(cy + ry + run)); y++) {
+        const v = (y - cy) / ry, a = Math.atan2(v, u), edge = 0.72 + 0.28 * hash(s.seed, ((a + 3.2) * 2.2) | 0);
+        const d = u * u + v * v;
+        let k;
+        // Three flat bands (pixel-art look, no soft blur): dense middle, then lighter rings.
+        const e2 = edge * edge;
+        if (d < e2) k = s.goo ? (d < e2 * 0.3 ? 0.9 : d < e2 * 0.65 ? 0.72 : 0.5) : (d < e2 * 0.3 ? 0.78 : d < e2 * 0.65 ? 0.55 : 0.32);
+        else if (run && v > 0 && Math.abs(u - (col / 6 - 1 + 1 / 12)) < 0.08 && y < cy + ry * 0.6 + run) k = 0.7;
+        else continue;
+        k *= fade; if (k <= 0.02) continue;
+        const o = y * W + x; buf[o] = mixPx(buf[o], cr, cg, cb, k);
+      }
+    }
+  }
+}
 // ── GPU spans (caves-gl.js): with GLF on, the column walk records stretches instead of filling them ──
 let GL = null, GLF = false, colF = -1, colC = -1, colS = -1, layer8 = null;
 function span(x, yTop, yBot, type, tile, tx, v0, step, r, g, b, k, A, B, minF, maxF, glowRow, glow, eyeTile, eyeRow) {
@@ -1518,6 +1595,7 @@ function render() {
       buf[y * W + x] = ((255 << 24) | Math.min(255, ((c >>> 16) & 255) * wb * f) << 16 | Math.min(255, ((c >>> 8) & 255) * wg * f) << 8 | Math.min(255, (c & 255) * wr * f)) >>> 0;
     }
   }
+  if (splats.length) drawSplats(now, half, eye, 1 / (p.px * p.dy - p.dx * p.py));
   // sprites, far to near
   const sprites = [];
   for (const t of things) {
@@ -1648,7 +1726,11 @@ function render() {
     const a = feel.hurtDir.ang, k = (1 - (now - feel.hurtDir.t) / 700) * (feel.hurtDir.big ? 0.9 : 0.6);
     edgeGlow(Math.abs(a) < 0.7 ? 0 : Math.abs(a) > 2.4 ? 2 : a > 0 ? 1 : 3, 255, 30, 20, k);
   }
-  if (state === "play" && feel.flash && now - feel.flash.t < 220) { const k = 0.35 * (1 - (now - feel.flash.t) / 220), [r, g, b] = feel.flash.c; for (let d = 0; d < 4; d++) edgeGlow(d, r, g, b, k, Math.round(10 * SC)); }
+  if (state === "play" && feel.flash && now - feel.flash.t < 220) {
+    const k = 0.35 * (1 - (now - feel.flash.t) / 220), [r, g, b] = feel.flash.c; for (let d = 0; d < 4; d++) edgeGlow(d, r, g, b, k, Math.round(10 * SC));
+    // A quick wash over the whole picture for the first 120 ms (the classic pickup flash).
+    if (now - feel.flash.t < 120) { const w = 0.16 * (1 - (now - feel.flash.t) / 120), wr = r * w, wg = g * w, wb = b * w; for (let i = 0; i < buf.length; i++) buf[i] = addLight(buf[i], wr, wg, wb); }
+  }
   // Low health: a red pulse at the edges.
   if (state === "play" && player.hp > 0 && player.hp < 30) {
     const k = 0.35 + 0.25 * Math.sin(now / 180);
@@ -2173,6 +2255,7 @@ toggle("m-autofire", "autofire", "Auto-fire");
 toggle("m-tilt", "tilt", "Tilt to aim", "tilt2", "Tilts while your right thumb is down");
 toggle("m-motion", "motion", "Screen motion");
 toggle("m-sharp", "sharp", "Sharp graphics");
+toggle("m-music", "music", "Music");
 // The GPU path starts the first time it's wanted; no WebGL 2 = the setting turns itself back off.
 function startGL() { if (!GL && settings.gpu) { GL = createGL(); if (!GL) { settings.gpu = false; store.set("gpu", "0"); const el = document.getElementById("m-gpu"); if (el) el.textContent = "Graphics chip: not on this device"; } } }
 toggle("m-gpu", "gpu", "Graphics chip (beta)");
@@ -2195,7 +2278,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
+if (params.has("debug")) window.__caves = { addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;
@@ -2250,6 +2333,25 @@ function hdTick(ms, dtMs) {
   hdWatch.t = hdWatch.ms = hdWatch.n = 0;
 }
 let lastFrame = performance.now();
+// Music follows the cave's theme; the fight layer comes in when awake foes are close, a boss is up or
+// you just got hit, and stays ~4 s after the last of those so it doesn't flicker.
+let music = null, fightUntil = 0;
+function musicTick(now) {
+  if (!audio) return;
+  if (!music) { try { music = createMusic(audio); } catch { music = false; } }
+  if (!music) return;
+  const want = settings.music && !muted && !paused && !document.hidden && audio.state === "running";
+  if (!want) { music.stop(); return; }
+  music.setTheme(currentLevel()?.theme || "jungle");
+  if (state === "play") {
+    let near = 0;
+    for (const t of things) if (isFoe(t) && t.seen && t.hp > 0 && !t.dieAt && Math.abs(t.x - player.x) + Math.abs(t.y - player.y) < 12) near++;
+    if (near || (boss && boss.hp > 0 && boss.seen) || player.hurt > 0) fightUntil = now + 4000;
+    music.setIntensity(now < fightUntil ? Math.min(1, 0.5 + near * 0.25 + (boss && boss.hp > 0 && boss.seen ? 0.5 : 0)) : 0);
+  } else music.setIntensity(0);
+  music.setVolume(state === "play" ? 0.85 : 0.55);
+  music.start();
+}
 // Frame pacing (2026-12-11, owner: "why is it slow on the Seeker"): the picture is drawn by the
 // CPU, and on a 120 Hz screen a frame that takes more than ~8 ms misses its slot, so frames came
 // 8 and 17 ms apart in turn (telemetry: Seeker avg 99 fps, p95 17–25 ms) — a judder. When the
@@ -2280,6 +2382,7 @@ function loop(now) {
   if (!paceFrame(now, gap)) { requestAnimationFrame(loop); return; }
   const w0 = performance.now();
   perf.frame(now, state === "play" && !paused);
+  musicTick(now);
   coachTick();
   if (!ROYALE && !replay && !AUTO) {
     funnel.playing(state === "play" && !daily ? levelIx + 1 : 0);
