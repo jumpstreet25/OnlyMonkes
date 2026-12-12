@@ -36,7 +36,8 @@
   #fire.down { filter: brightness(1.25); transform: scale(0.95); }
   #fire { right: max(22px, env(safe-area-inset-right)); bottom: max(34px, env(safe-area-inset-bottom)); width: 86px; height: 86px; border-radius: 50%; background: rgba(233,22,113,0.55); border: 2px solid rgba(255,255,255,0.25); color: #fff; font-weight: 700; display: grid; place-items: center; }
   .desktop #pad, .desktop #fire, .desktop #turn, .desktop #movezone { display: none; }
-  #help { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 120px); text-align: center; color: var(--muted); font-size: 11px; pointer-events: none; transition: opacity .8s; }
+  /* Left-aligned and kept clear of the ↻ / MAP / II buttons on the right (they overlapped it in portrait). */
+  #help { position: fixed; top: 8px; left: 10px; width: max-content; max-width: calc(100vw - 180px); text-align: left; color: var(--muted); font-size: 11px; pointer-events: none; transition: opacity .8s; }
   #help.gone { opacity: 0; }
   /* Hands-on tutorial (2026-12-05): one step at a time in cave 1, gone once you've done them. */
   #coach { position: fixed; left: 50%; top: max(44px, 13%); transform: translateX(-50%); max-width: calc(100vw - 40px); width: max-content; text-align: center; pointer-events: none;
@@ -142,6 +143,7 @@
   <button id="m-resume">Resume</button>
   <button id="m-restart">Restart this cave</button>
   <button id="m-sound">Sound: on</button>
+  <button id="m-music">Music: on</button>
   <label id="m-sensrow" class="slider">Turn speed <span id="m-sensv">1.0×</span><input id="m-sens" type="range" min="0.4" max="2.2" step="0.1" /></label>
   <button id="m-assist">Aim assist: on</button>
   <button id="m-autofire">Auto-fire: on</button>
