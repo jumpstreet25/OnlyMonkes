@@ -53,7 +53,7 @@ import {
   readWire as readNewswire,
 } from "./agentNewspaper";
 import { filterInbox, parseInbound, readInbox, storeInbound } from "./agentInbox";
-import { renderLanding, renderGet, renderOpen, renderLive, renderBot, LEGAL_PATHS, SITE_BASE, type BotCommand } from "./site";
+import { renderLanding, renderGet, renderOpen, renderLive, renderBot, renderFounders, foundersStatusFrom, LEGAL_PATHS, SITE_BASE, type BotCommand } from "./site";
 import botCommands from "../../config/bot-commands.json";
 import {
   Connection,
@@ -3661,6 +3661,13 @@ export default {
     if (path === "/live" || path === "/live/") {
       if (isPageRead) { const r = (url.searchParams.get("r") ?? "").toUpperCase(); return renderLive(Date.now(), /^[2-9A-HJ-NP-Z]{6}$/.test(r) ? r : null); }
       return errorResponse("Method not allowed", 405);
+    }
+    if (path === "/founders" || path === "/founders/" || path === "/api/founders/status") {
+      if (!isPageRead) return errorResponse("Method not allowed", 405);
+      const st = foundersStatusFrom(await env.COMMUNITY_DATA.get("founders:status").catch(() => null));
+      return path === "/api/founders/status"
+        ? new Response(JSON.stringify(st), { headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60", "Access-Control-Allow-Origin": "*" } })
+        : renderFounders(st);
     }
     if (/^\/daily(?:\/\d{4}-\d{2}-\d{2})?\/?$/.test(path)) {
       if (isPageRead) return handleDailyPage(env.FRAME_ALERTS, path, url.searchParams.get("app") === "1");
