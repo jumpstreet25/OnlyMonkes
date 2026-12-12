@@ -915,7 +915,9 @@ const card = (title, lines) => { msg.className = "card"; msg.innerHTML = `<h1>${
 // scrolling inside itself when it doesn't (a short website pane used to cut its top off, cave 1 and all).
 function fitCard() {
   if (msg.className !== "card") { msg.style.top = msg.style.maxHeight = msg.style.transform = msg.style.pointerEvents = ""; return; }
-  const top = 56, bottom = Math.max(top + 120, document.getElementById("hud").getBoundingClientRect().top - 8);
+  // Short screens (landscape phones): the whole height, over the HUD; the corner buttons sit beside the card.
+  const short = innerHeight < 520;
+  const top = short ? 6 : 56, bottom = short ? innerHeight - 6 : Math.max(top + 120, document.getElementById("hud").getBoundingClientRect().top - 8);
   msg.style.maxHeight = `${bottom - top}px`; msg.style.transform = "translateX(-50%)";
   const h = msg.offsetHeight, mid = top + (bottom - top) * 0.45;
   msg.style.top = `${Math.round(Math.max(top, Math.min(bottom - h, mid - h / 2)))}px`;

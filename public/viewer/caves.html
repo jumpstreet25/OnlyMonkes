@@ -104,7 +104,21 @@
   .landtip[hidden] { display: none; }
   #landbtn, #fsbtn { right: calc(max(8px, env(safe-area-inset-right)) + 104px); }
   /* A phone on its side (2026-12-03): cards centred and tighter so the title fits. */
-  @media (max-height: 480px) { #msg, #msg.card { top: 46%; } #msg.card { max-height: calc(100vh - 12px); padding: 8px 14px; gap: 4px; overflow: hidden; } #msg h1 { font-size: 22px; } }
+  /* Short screens (phones in landscape): the card scrolls (it used to be cut off with overflow hidden,
+     owner 2026-12-12 on the Seeker) and everything in it is tighter. fitCard() gives it the full height. */
+  @media (max-height: 480px) {
+    #msg, #msg.card { top: 46%; }
+    #msg.card { max-height: calc(100vh - 12px); padding: 8px 14px; gap: 4px; overflow-y: auto; touch-action: pan-y; }
+    #msg h1 { font-size: 22px; }
+    #msg .grade b { font-size: 40px; }
+    #msg .big { font-size: 26px; }
+    #msg button.daily { padding: 6px 10px; font-size: 13px; }
+    #msg .demofoes canvas { width: 40px; height: 40px; }
+    /* the cave list in two columns: landscape has the width, not the height */
+    #msg .pick { grid-template-columns: 1fr 1fr; max-width: 460px; gap: 4px; }
+    #msg .pick button { font-size: 11px; padding: 6px 6px; letter-spacing: 0; }
+    #msg .pick button:disabled { grid-column: 1 / -1; }
+  }
   #mapbtn { position: fixed; top: max(8px, env(safe-area-inset-top)); right: calc(max(8px, env(safe-area-inset-right)) + 48px); height: 40px; padding: 0 8px; border: 2px solid rgba(255,255,255,0.2); background: rgba(12,10,18,0.6); color: #fff; font: 700 12px/1 ui-monospace, monospace; z-index: 3; touch-action: none; }
   #menu { position: fixed; inset: 0; background: rgba(5,4,9,0.78); display: grid; place-items: center; z-index: 4; }
   #menu[hidden] { display: none; }
