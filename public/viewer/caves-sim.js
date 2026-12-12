@@ -11,8 +11,10 @@ import { HQ_DECOR_LETTERS } from "./caves-hq.js";
 import { TECH_DECOR_LETTERS } from "./caves-tech.js";
 import { FEED_DECOR_LETTERS } from "./caves-feed.js";
 import { FACTORY_DECOR_LETTERS } from "./caves-factory.js";
+import { POWERUPS, POWERUP_SPOTS, RUSH_COOL, RUSH_SPEED, STRENGTH_HIT } from "./caves-powerups.js";
+export { POWERUPS };
 
-export const CAVES_VERSION = 15; // 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
+export const CAVES_VERSION = 16; // 16: power-ups (Banana Rush, Diamond Hands, Ape Strength, Moon Vision) in secret closets of every cave and on the route in caves 6–10, fresh boards; 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
@@ -134,6 +136,7 @@ export function lineOfSight(ax, ay, bx, by) {
 // (DOOM's status face does the same) and pulls an "ouch" on a big hit.
 export function hurtPlayer(amount, from, flash = 0.3) {
   const p = player;
+  if (p.pu === "shield") { fx.sfx("clink"); return; } // Diamond Hands: nothing gets through
   p.hp -= amount; p.hurt = flash; fx.sfx("hurt"); fx.hurt(amount, from); fx.rumble(amount >= 20 ? 260 : 120, amount >= 20 ? 0.9 : 0.45);
   if (amount >= 20) p.ouch = 0.6;
   if (from) {
@@ -152,7 +155,7 @@ export function turn(a) {
 export function movePlayer(fwd, side, dt) {
   const p = player;
   const len = dhypot(fwd, side); if (len > 1) { fwd /= len; side /= len; }
-  const speed = 3.2 * dt, R = 0.22;
+  const speed = 3.2 * dt * (p.pu === "rush" ? RUSH_SPEED : 1), R = 0.22;
   const mx = (p.dx * fwd - p.dy * side) * speed, my = (p.dy * fwd + p.dx * side) * speed;
   const ex = p.x + mx + Math.sign(mx) * R, ey = p.y + my + Math.sign(my) * R, ox = p.x, oy = p.y;
   if (!solidAt(ex, p.y) && !tooHigh(p.x, p.y, ex, p.y)) p.x += mx; else if (mx) bump(ex, p.y);
@@ -199,7 +202,7 @@ export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
     }
     map.push(row);
   }
-  Object.assign(player, { dx: 1, dy: 0, px: 0, py: 0.66, hp: 100, bananas: 0, ammo: AMMO_START, kills: 0, hurt: 0, slime: 0, cool: 0, kick: 0, flash: 0, badges: new Set(), lockedAt: 0, look: 0, lookUntil: 0, ouch: 0, grin: 0 }, carry || {});
+  Object.assign(player, { dx: 1, dy: 0, px: 0, py: 0.66, hp: 100, bananas: 0, ammo: AMMO_START, kills: 0, hurt: 0, slime: 0, cool: 0, kick: 0, flash: 0, badges: new Set(), lockedAt: 0, look: 0, lookUntil: 0, ouch: 0, grin: 0, pu: null, puUntil: 0, vision: false }, carry || {});
   if (lv.face != null) {
     const a = lv.face * Math.PI / 180;
     Object.assign(player, { dx: dcos(a), dy: dsin(a), px: -dsin(a) * 0.66, py: dcos(a) * 0.66 });
@@ -210,6 +213,7 @@ export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
     const solid = (c) => c && c !== "." && !DOOR_CHARS.has(c);
     doors.set(y * MW + x, { x, y, alongX: solid(map[y][x - 1]) && solid(map[y][x + 1]), open: 0, want: 0, wait: 0, stay: false });
   }
+  if (!royale && !arena) for (const [x, y, pu] of POWERUP_SPOTS[lv.name] || []) things.push({ kind: "power", x: x + 0.5, y: y + 0.5, pu });
   totals = { foes: things.filter(isFoe).length, items: things.filter((t) => t.kind === "banana" || t.kind === "idol").length };
   player.items = 0;
 }
@@ -230,6 +234,7 @@ export function simPlay(inp, dt = TICK) {
 
   // throw
   p.cool -= dt; p.kick = Math.max(0, p.kick - dt * 5); p.hurt = Math.max(0, p.hurt - dt);
+  if (p.pu && simMs >= p.puUntil) { p.pu = null; fx.sfx("powerOff"); }
   // Every weapon plays the same: 1 damage, one shot per 0.32 s, speed 9, 1 ammo per shot.
   p.flash = Math.max(0, p.flash - dt);
   if (firing && p.cool <= 0 && p.ammo <= 0) {
@@ -237,7 +242,7 @@ export function simPlay(inp, dt = TICK) {
     if (simMs - (p.emptySaid || 0) > 2500) { p.emptySaid = simMs; fx.say("OUT OF AMMO", "Find Seeker batteries", 1200); }
   }
   if (firing && p.cool <= 0 && p.ammo > 0) {
-    p.cool = 0.32; p.kick = 1; p.flash = 0.06; p.ammo--;
+    p.cool = p.pu === "rush" ? RUSH_COOL : 0.32; p.kick = 1; p.flash = 0.06; p.ammo--;
     // Phones: aim assist bends the shot onto an enemy within ~6° of the crosshair
     // (DOOM's auto-aim checks a few degrees either side the same way).
     let vx = p.dx, vy = p.dy;
@@ -245,7 +250,7 @@ export function simPlay(inp, dt = TICK) {
       const t = assistTarget(0.105, 14);
       if (t) { const d = dhypot(t.x - p.x, t.y - p.y); vx = (t.x - p.x) / d; vy = (t.y - p.y) / d; }
     }
-    shots.push({ x: p.x + vx * 0.3, y: p.y + vy * 0.3, vx: vx * 9, vy: vy * 9, life: 1.4, z: floorH(p.x, p.y) });
+    shots.push({ x: p.x + vx * 0.3, y: p.y + vy * 0.3, vx: vx * 9, vy: vy * 9, life: 1.4, z: floorH(p.x, p.y), ...(p.pu === "strength" ? { pow: STRENGTH_HIT } : {}) });
     fx.sfx("throw");
     // Gunfire carries through open floor and open doors (a shut door muffles it),
     // like DOOM's sound flood, and wakes whatever hears it.
@@ -269,7 +274,7 @@ export function simPlay(inp, dt = TICK) {
           if (e.lock >= KEEPER_LOCK) { e.broken = true; fx.sfx("crack"); } else fx.sfx("clink");
           continue;
         }
-        e.hp--; e.flash = 0.12;
+        e.hp -= s.pow || 1; e.flash = 0.12; // Ape Strength shots hit 3×
         if (e.kind === "phone" && e.armour > 0 && --e.armour === 0) {
           fx.sfx("crack"); fx.say("CASE CRACKED", "SALE! UPGRADE NOW", 1300);
         }
@@ -343,8 +348,15 @@ export function simPlay(inp, dt = TICK) {
     const t = things[i];
     // A pile of likes (The Feed) is a little health since v13: it looked like a pickup and did nothing.
     const likes = t.kind === "decor" && t.d === "likes";
-    if (t.kind !== "banana" && t.kind !== "health" && t.kind !== "badge" && t.kind !== "ammo" && t.kind !== "idol" && !likes) continue;
+    if (t.kind !== "banana" && t.kind !== "health" && t.kind !== "badge" && t.kind !== "ammo" && t.kind !== "idol" && t.kind !== "power" && !likes) continue;
     if (dhypot(t.x - p.x, t.y - p.y) < 0.5) {
+      if (t.kind === "power") {
+        // One timed power at a time (a new one replaces it); Moon Vision lasts the rest of the cave.
+        const P = POWERUPS[t.pu]; things.splice(i, 1); p.grin = 1.5; fx.sfx("power");
+        if (P.ms) { p.pu = t.pu; p.puUntil = simMs + P.ms; } else p.vision = true;
+        fx.say(P.name, P.desc, 1500);
+        continue;
+      }
       if (t.kind === "badge") {
         p.badges.add(t.b); p.grin = 1.5; things.splice(i, 1); fx.sfx("badge");
         fx.say(`${BADGES[t.b].name} BADGE`, `Opens the ${BADGES[t.b].name.toLowerCase()} doors.`, 1500);
