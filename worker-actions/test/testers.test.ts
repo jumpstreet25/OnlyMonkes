@@ -121,7 +121,7 @@ describe("tester boards", () => {
     expect(d.bananas).toBeUndefined();
     expect(d.top[0]).toMatchObject({ name: "Jo", n, t: 70_000 }); // seat's name + look, not the page's
     const keys = [...e.COMMUNITY_DATA.m.keys()] as string[];
-    expect(keys.some((k) => k.startsWith("caves:ttop:all:c3v4"))).toBe(true);
+    expect(keys.some((k) => k.startsWith("caves:ttop:all:c3v16"))).toBe(true);
     expect(keys.some((k) => k.startsWith("caves:top:"))).toBe(false);
     expect(keys.some((k) => k.startsWith("caves:earned:"))).toBe(false);
     const holders = await body(await handleCaves(new Request("https://x/api/caves/board"), e, "/api/caves/board"));

@@ -53,7 +53,7 @@ import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
-export const CAVES_VERSION = 15;
+export const CAVES_VERSION = 16;
 /** Older game versions still accepted for the caves they didn't change (v2 → v3 rebuilt cave 2 only;
  *  v3 → v4 added Data Center as cave 3 and moved Big Tech HQ to cave 4), so a page cached through
  *  the deploy doesn't lose a run. A v3 "cave 3" run was Big Tech HQ, so it isn't accepted as cave 3;
@@ -75,8 +75,10 @@ export const CAVES_VERSION = 15;
  *  back up cave 2's canyon and changed only looks elsewhere (no banana walls, sky only outside), so a
  *  v13 run counts everywhere too. v14 → v15 (2026-12-05) added checkpoints (a run that died and
  *  carried on is sent with replay "checkpoint": progress and bananas, no board time); the caves are
- *  unchanged, so a v14 run counts everywhere. */
-const STILL_VALID: Record<number, number[]> = { 2: [1], 3: [1, 2], 4: [1, 2, 3], 5: [1, 2, 3, 4], 11: [3, 4, 5, 6, 7, 8, 9, 10], 12: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 13: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 14: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+ *  unchanged, so a v14 run counts everywhere. v15 → v16 (2026-12-12, owner: "start fresh boards") added
+ *  power-ups (caves-powerups.js) to every cave: every board starts a new edition and no older run counts
+ *  (the old times stay stored, unshown). */
+const STILL_VALID: Record<number, number[]> = {};
 /**
  * Fastest possible clear per cave (ms), a little under the shortest walkable route at full
  * speed (3.2 cells/s, secret walls and doors counted open) plus the boss kill. v2 (Lost Temple
@@ -227,9 +229,9 @@ type TopRow = Entry & { id: string };
  *  v11: Big Tech HQ moved to cave 10 and plays exactly as before, so cave 10 keeps its slot (c5v6:
  *  times, replays and the all-time board come along); the new cave 5 (The Feed) starts fresh. */
 // v12 (2026-12-04, owner: "fresh boards"): caves 1–2 rebuilt, new slots; the old times stay stored.
-const EDITION: Record<number, string> = { 1: "v12", 2: "v12", 3: "v4", 4: "v5", 5: "v11" };
-const SLOT: Record<number, string> = { 10: "c5v6" };
-const caveSlot = (cave: number) => SLOT[cave] ?? `c${cave}${EDITION[cave] ?? ""}`;
+// v16 (2026-12-12, owner: power-ups, "start fresh boards"): every cave gets a new slot. The slots before
+// it (c1v12, c2v12, c3v4, c4v5, c5v11, c6–c9, Big Tech HQ's c5v6) stay stored, unshown.
+const caveSlot = (cave: number) => `c${cave}v16`;
 /** Board book: "" holders, "t" tester-key seats (testers.ts) — separate keys, never mixed. */
 type Book = "" | "t";
 const topKey = (week: string, cave: number, book: Book = "") => `caves:${book}top:${week}:${caveSlot(cave)}`;
