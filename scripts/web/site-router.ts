@@ -102,7 +102,7 @@ async function cspReport(request: Request): Promise<Response> {
 
 function isSitePath(path: string): boolean {
   return (
-    path === "/welcome" || path === "/get" || path === "/live" || path === "/bot" || path === "/health" || path === "/actions.json" || path === "/claim" || path === "/escrow" ||
+    path === "/welcome" || path === "/get" || path === "/live" || path === "/founders" || path === "/founders/" || path === "/bot" || path === "/health" || path === "/actions.json" || path === "/claim" || path === "/escrow" ||
     path === "/robots.txt" || path === "/sitemap.xml" ||
     path === "/referrals" || path === "/referrals/" || /^\/r\/[^/]+(\/card\.png)?\/?$/.test(path) ||
     /^\/daily(\/\d{4}-\d{2}-\d{2})?\/?$/.test(path) ||
