@@ -608,3 +608,118 @@ export function renderBot(commands: BotCommand[]): Response {
 ${foot()}`;
   return html(body);
 }
+
+// ── /founders: the MonkeCaves Founders Pack (owner 2026-12-12). 50 free soulbound packs for the first
+// Saga Monke holders who sign in to the MonkeCaves dApp, plus 4 Founding Team copies outside the 50.
+// Claims aren't built yet; `claimed` and `open` come from KV (founders:status) so the page needs no
+// deploy when claims open.
+export const FOUNDERS_TOTAL = 50;
+export interface FoundersStatus { total: number; claimed: number; open: boolean }
+
+export function foundersStatusFrom(raw: string | null): FoundersStatus {
+  let claimed = 0, open = false;
+  try {
+    const j = raw ? (JSON.parse(raw) as { claimed?: unknown; open?: unknown }) : {};
+    const c = Number(j.claimed);
+    if (Number.isFinite(c)) claimed = Math.max(0, Math.min(FOUNDERS_TOTAL, Math.floor(c)));
+    open = j.open === true;
+  } catch { /* bad value: show the pre-launch state */ }
+  return { total: FOUNDERS_TOTAL, claimed, open };
+}
+
+export function foundersLine(s: FoundersStatus): string {
+  const left = s.total - s.claimed;
+  if (left <= 0) return `All ${s.total} claimed`;
+  return s.open
+    ? `${left} of ${s.total} left · claim now in the MonkeCaves dApp`
+    : `${left} of ${s.total} left · claims open when MonkeCaves launches on the dApp Store`;
+}
+
+const FOUNDERS_ITEMS: [string, string, string][] = [
+  ["🔫", "Founders Monkegun", "A gun look only founders will ever have."],
+  ["✨", "3 finishes", "Founders Gold, Chrome Peel and Jungle Camo. Put them on any gun, your monke's own trait gun too."],
+  ["💥", "3 tracers", "Founders-only shot colours with their own trail and hit flash."],
+  ["🍌", "The biggest Banana Clip", "Carry the most ammo. Same damage as every other gun, everywhere you play."],
+  ["🏆", "Golden Monkegun badge", "A golden Monkegun with a Banana Clip next to your name across OnlyMonkes, MonkeCaves and everything we build next, numbered #1–#50."],
+];
+
+export function renderFounders(s: FoundersStatus): Response {
+  const left = s.total - s.claimed, pct = Math.round((100 * s.claimed) / s.total);
+  const desc = "Only 50 will ever exist. The first 50 Saga Monke holders to sign in to the MonkeCaves dApp get the Founders Pack free, locked to their wallet forever.";
+  const items = FOUNDERS_ITEMS.map(([ic, t, d]) => `<div class="item"><div class="ic">${ic}</div><div><b>${esc(t)}</b><p>${esc(d)}</p></div></div>`).join("");
+  const body = `${head("MonkeCaves Founders Pack · only 50", desc, "/founders", PAGE_CSS + FOUNDERS_CSS)}
+<main class="page founders">
+  <img class="mascot" src="/site/icon-512.png" alt="">
+  <div class="pill">MONKECAVES · FOUNDERS PACK</div>
+  <h1>Only <span>${s.total}</span> will ever exist</h1>
+  <p>MonkeCaves is getting its own dApp on the Solana dApp Store. The first ${s.total} Saga Monke holders to sign in get the Founders Pack, free.</p>
+  <div class="meter">
+    <div class="num"><b id="left">${left}</b> of ${s.total} left</div>
+    <div class="bar"><i id="bar" style="width:${pct}%"></i></div>
+    <div class="sub" id="line">${esc(foundersLine(s))}</div>
+  </div>
+
+  <h2>What's in it</h2>
+  <div class="items">${items}</div>
+
+  <h2>How to get one</h2>
+  <ol class="list">
+    <li><b>Hold a Saga Monke</b> in your wallet when you sign in. <a href="${TENSOR_URL}" target="_blank" rel="noopener">Get one on Tensor</a><span id="floor"></span>.</li>
+    <li><b>Get MonkeCaves</b> from the Solana dApp Store when it launches.</li>
+    <li><b>Sign in and claim.</b> One per wallet, one per monke.</li>
+  </ol>
+  <div class="stack">
+    <a class="btn primary" href="${TENSOR_URL}" target="_blank" rel="noopener">Get a Saga Monke on Tensor</a>
+    <a class="btn ghost" href="/open/chat">Holders: launch news in Main Chat</a>
+  </div>
+
+  <h2>The rules</h2>
+  <ul class="list">
+    <li>The pack is a compressed NFT <b>locked to the wallet that claims it</b>. It can't be sold, sent or moved to another wallet.</li>
+    <li>You must hold a Saga Monke when you claim. Each monke can claim once, so moving one monke between wallets doesn't get two packs.</li>
+    <li>First come, first served. Once ${s.total} are claimed, there will never be more.</li>
+    <li>4 more copies, marked <b>Founding Team</b> instead of a number, go to the team. They don't count toward the ${s.total}.</li>
+    <li>The Founders Pack is a game reward. It has no cash value and isn't an investment.</li>
+  </ul>
+
+  <h2>Questions</h2>
+  <details><summary>Does it cost anything?</summary><p>No. The pack is free. You just approve the claim in your wallet.</p></details>
+  <details><summary>Is the Banana Clip pay-to-win?</summary><p>Every gun in MonkeCaves does the same damage. A bigger Banana Clip only lets you carry more ammo, and board times show which clip each run used.</p></details>
+  <details><summary>I'm not a holder. Can I still play?</summary><p>Yes. The MonkeCaves dApp is for everyone. The Founders Pack is the one thing only the first ${s.total} holders get.</p></details>
+  <details><summary>Where does the badge show?</summary><p>Next to your name in OnlyMonkes (chat, profile, leaderboards), in MonkeCaves (boards, replays, share cards) and in anything we build next. It's checked against the wallet that holds the pack, so it can't be copied.</p></details>
+</main>
+<script>
+(function(){
+fetch('/api/founders/status').then(function(r){return r.ok?r.json():null}).then(function(s){if(!s||!s.total)return;
+var left=Math.max(0,s.total-s.claimed);document.getElementById('left').textContent=left;
+document.getElementById('bar').style.width=Math.round(100*s.claimed/s.total)+'%';
+document.getElementById('line').textContent=left<=0?'All '+s.total+' claimed':(s.open?left+' of '+s.total+' left · claim now in the MonkeCaves dApp':left+' of '+s.total+' left · claims open when MonkeCaves launches on the dApp Store');}).catch(function(){});
+fetch('/api/floor').then(function(r){return r.ok?r.json():null}).then(function(f){if(f&&f.floorSol)document.getElementById('floor').textContent=' (floor ~'+(Math.round(f.floorSol*100)/100)+' SOL)';}).catch(function(){});
+})();
+</script>
+${foot()}`;
+  return html(body, 200, "public, max-age=60");
+}
+
+const FOUNDERS_CSS = `
+.founders img.mascot{display:block;margin:0 auto 14px}
+.founders .pill{display:table;margin:0 auto 12px;font-size:13px;font-weight:700;letter-spacing:1px;padding:4px 12px;border-radius:999px;border:1px solid #d9a826;color:#ffd23f}
+.founders h1 span{color:#ffd23f}
+.founders h2{font-size:24px;margin:34px 0 14px}
+.founders .meter{background:var(--card);border:1px solid #d9a826;border-radius:18px;padding:18px;margin:0 auto 6px;max-width:420px}
+.founders .meter .num{font-family:"Fredoka",sans-serif;font-size:22px}
+.founders .meter .num b{color:#ffd23f;font-size:34px}
+.founders .meter .bar{height:10px;border-radius:999px;background:#0a1630;overflow:hidden;margin:10px 0 8px}
+.founders .meter .bar i{display:block;height:100%;background:linear-gradient(90deg,#ffd23f,#ff9f1c)}
+.founders .meter .sub{font-size:14px;color:var(--mut);margin:0}
+.founders .items{display:flex;flex-direction:column;gap:10px;text-align:left}
+.founders .item{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.founders .item .ic{font-size:26px;line-height:1.2}
+.founders .item p{margin:2px 0 0;font-size:14px}
+.founders .list{text-align:left;margin:0 0 18px 20px;color:var(--mut)}
+.founders .list li{margin-bottom:8px}
+.founders .list b{color:var(--fg)}
+.founders details{text-align:left;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 16px;margin-bottom:10px}
+.founders details summary{cursor:pointer;font-weight:600}
+.founders details p{margin:8px 0 0;font-size:14px}
+`;
