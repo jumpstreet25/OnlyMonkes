@@ -80,7 +80,7 @@ gridFor(foeN).then((g) => setFoe(g, true)).catch(() => {});
 
 // ── Canvas + layout ──
 const view = $("view");
-const ctx = view.getContext("2d");
+let ctx = view.getContext("2d");
 let W = 180, H = 320, land = false, S = null;
 const SCENES = {
   // Portrait: the ring is the top ~60% of the screen and the control deck sits under it, so
@@ -340,19 +340,29 @@ function outlinedImage(img, dark, x, y, w, h) {
   ctx.drawImage(img, x, y, w, h);
 }
 
+// The ring is static except for the crowd's bob (4 phases): drawn once per size into 4 canvases.
+let ringCache = null;
 function drawRing() {
-  const g = ctx.createLinearGradient(0, 0, 0, S.floor);
-  g.addColorStop(0, C.bgTop); g.addColorStop(1, C.bgBot);
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  if (crowdFor !== `${W}x${H}`) { buildCrowd(); crowdFor = `${W}x${H}`; }
-  const bob = Math.floor(fx.frame / 8);
-  for (const p of crowd) { const up = (bob + p.p) % 4 === 0 ? 1 : 0; rect(p.x, p.y - up, 3, 3, p.c); }
-  // Floor with a little perspective: lines closer together toward the back.
-  rect(0, S.floor, W, H - S.floor, C.mat);
-  for (let i = 1, y = S.floor + 3; y < H; i++, y += 3 + i * 2) rect(0, y, W, 1, C.matLine);
-  rect(6, S.ropes[0] - 10, 4, S.floor - S.ropes[0] + 12, C.post);
-  rect(W - 10, S.ropes[0] - 10, 4, S.floor - S.ropes[0] + 12, C.post);
-  S.ropes.forEach((y, i) => rect(8, y, W - 16, 2, C.ropes[i]));
+  if (crowdFor !== `${W}x${H}`) {
+    buildCrowd(); crowdFor = `${W}x${H}`; ringCache = [];
+    const real = ctx;
+    for (let ph = 0; ph < 4; ph++) {
+      const c = document.createElement("canvas"); c.width = W; c.height = H;
+      ctx = c.getContext("2d");
+      const g = ctx.createLinearGradient(0, 0, 0, S.floor);
+      g.addColorStop(0, C.bgTop); g.addColorStop(1, C.bgBot);
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+      for (const p of crowd) { const up = (ph + p.p) % 4 === 0 ? 1 : 0; rect(p.x, p.y - up, 3, 3, p.c); }
+      rect(0, S.floor, W, H - S.floor, C.mat);
+      for (let i = 1, y = S.floor + 3; y < H; i++, y += 3 + i * 2) rect(0, y, W, 1, C.matLine);
+      rect(6, S.ropes[0] - 10, 4, S.floor - S.ropes[0] + 12, C.post);
+      rect(W - 10, S.ropes[0] - 10, 4, S.floor - S.ropes[0] + 12, C.post);
+      S.ropes.forEach((y, i) => rect(8, y, W - 16, 2, C.ropes[i]));
+      ringCache.push(c);
+    }
+    ctx = real;
+  }
+  ctx.drawImage(ringCache[Math.floor(fx.frame / 8) % 4], 0, 0);
 }
 
 // ── Opponent poses (local units at scale 1; origin = top of the shorts; y up is negative) ──
@@ -382,8 +392,22 @@ function foePose(F, act, t) {
     const wu = foeWindup(k, side), lungeAt = tell - 10;
     if (F.t < lungeAt) { p = lerpPose(FOE_GUARD, wu, ease(F.t / 8)); if (F.t % 6 < 3 && F.t > 8) p.x += 1; }
     else p = lerpPose(wu, foeStrike(k, side), Math.pow((F.t - lungeAt) / 10, 2));
-  } else if (act === "open") { p = pose(FOE_OPEN, { x: Math.sin(t / 9) * 3 }); }
-  else if (act === "taunt") { p = pose(FOE_TAUNT, { hdx: Math.sin(t / 5) > 0 ? 3 : -3, y: -2 + (Math.floor(t / 10) % 2) }); }
+  } else if (act === "open") {
+    // Dazed: he stumbles off his whiffed punch, body and head wobbling out of step, gloves hanging.
+    const ft = F.t ?? t, w = Math.min(1, ft / 8), a = ft / 5;
+    p = pose(FOE_OPEN, {
+      x: Math.sin(a * 0.5) * 6 * w, y: 2 + Math.abs(Math.sin(a * 0.5)) * 2,
+      lean: Math.sin(a) * 6 * w, hdx: Math.sin(a + 1.4) * 5 * w, hdy: 4 + Math.sin(a * 2) * 1.5,
+      L: { x: -20 + Math.sin(a) * 3, y: -4 + Math.sin(a + 1) * 3, s: 1 }, R: { x: 20 + Math.sin(a) * 3, y: -2 + Math.sin(a + 2) * 3, s: 1 },
+    });
+  } else if (act === "taunt") {
+    // Taunt: chin up, one glove on the hip, the other waving you in, a little bounce.
+    const ft = F.t ?? t, sp = ease(Math.min(1, ft / 10)), wave = Math.sin(ft / 3.5) > 0 ? 0 : 9;
+    p = lerpPose(FOE_GUARD, pose(FOE_TAUNT, {
+      y: -2 - (Math.floor(ft / 8) % 2) * 2, lean: -3, hdx: 3, hdy: -3,
+      L: { x: -26, y: -2, s: 1 }, R: { x: 40, y: -58 + wave, s: 1.05 },
+    }), sp);
+  }
   else if (act === "hurt") { p = lerpPose(FOE_HURT, FOE_GUARD, ease(F.t / F.wait)); p.hdx = F.t < 6 ? (fx.hitSide === "L" ? 4 : -4) : 0; }
   else p = fx.shell > 0 ? pose(FOE_SHELL, {}) : pose(FOE_GUARD, {});
   if (act === "guard" || act === "open") { p.x += Math.sin(t / 45) * 3; p.y += Math.floor(t / 20) % 2; p.L.y += Math.floor(t / 20) % 2 ? 1 : 0; }
@@ -439,7 +463,15 @@ function drawFoe() {
   foeParts(p, false, true);
   const g = foeParts(p, white, false);
   const blinkSide = act === "tell" && F.t < F.atk.tell * 0.6 && Math.floor(F.t / 4) % 2 === 0 ? F.atk.side : null;
-  if (act === "open") for (let i = 0; i < 3; i++) { const a = t / 6 + (i * Math.PI * 2) / 3; rect(S.foeX + p.x + Math.cos(a) * 16, S.foeHip + p.y - 88 + Math.sin(a) * 4, 2, 2, "#FFD23F"); }
+  if (act === "open") {
+    const hx = S.foeX + p.x + (p.lean + p.hdx) * p.s, hy = S.foeHip + p.y - 70 * p.s;
+    for (let i = 0; i < 3; i++) { const a = t / 6 + (i * Math.PI * 2) / 3, sx = hx + Math.cos(a) * 18, sy = hy + Math.sin(a) * 4; rect(sx - 1, sy, 3, 1, "#FFD23F"); rect(sx, sy - 1, 1, 3, "#FFD23F"); }
+    if (Math.floor(t / 12) % 2) rect(hx + 22, hy + 12 + (t % 12) / 3, 2, 3, "#9fd8ff");
+  }
+  if (act === "taunt" && Math.floor(t / 15) % 2 === 0) {
+    const hx = S.foeX + p.x - 34 * p.s, hy = S.foeHip + p.y - 88 * p.s;
+    rect(hx, hy, 9, 9, C.out); rect(hx + 1, hy + 1, 7, 7, "#fff"); rect(hx + 4, hy + 2, 1, 3, C.out); rect(hx + 4, hy + 6, 1, 1, C.out);
+  }
   // the glove coming at you is drawn last (in front of everything of his)
   const order = p.L.s > p.R.s ? ["R", "L"] : ["L", "R"];
   for (const side of order) glove(g[side].x, g[side].y, p[side].s * p.s, foeDef.gloves, "#5a1010", white, blinkSide === side);
