@@ -26,7 +26,17 @@ jobs:
           node-version: 24
       # Only the two tools the games need, not the whole app tree.
       - run: npm install --no-save --no-package-lock --ignore-scripts --prefix "$RUNNER_TEMP/gt" esbuild@0.25.10 playwright-core@1.49.1
-      - run: '"$RUNNER_TEMP/gt/node_modules/.bin/playwright-core" install --with-deps chromium'
+      # A third-party apt source on the runner image (packages.microsoft.com) answered 403 on
+      # 2026-12-11 and failed the whole run before any test. Retry, dropping that source if needed.
+      - run: |
+          pw="$RUNNER_TEMP/gt/node_modules/.bin/playwright-core"
+          for i in 1 2 3; do
+            "$pw" install --with-deps chromium && exit 0
+            echo "browser install failed (try $i), dropping the Microsoft apt source and retrying"
+            sudo rm -f /etc/apt/sources.list.d/microsoft-prod.list /etc/apt/sources.list.d/microsoft*.list
+            sleep 10
+          done
+          exit 1
       - run: git fetch -q origin master && node scripts/web/check-game-versions.mjs origin/master
       - run: node --no-warnings scripts/web/check-kart-replay.mjs
       - run: node scripts/web/games-playtest.mjs

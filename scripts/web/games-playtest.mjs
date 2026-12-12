@@ -48,7 +48,9 @@ async function open(url, appMode = false) {
   page.on("pageerror", (e) => errors.push(String(e)));
   // Off-site art (monke images) can fail to load on a CI box; that is not a game error.
   page.on("console", (m) => { if (m.type() === "error" && !/Failed to load resource|net::ERR_/.test(m.text())) errors.push(m.text()); });
-  await page.goto(BASE + url);
+  // Don't wait for the off-site monke art (the "load" event): a slow image host timed the run out
+  // (2026-12-11). The game itself starts on DOMContentLoaded; the checks below wait for its hook.
+  await page.goto(BASE + url, { waitUntil: "domcontentloaded" });
   return { page, errors };
 }
 const fps = (page, ms) => page.evaluate((ms) => new Promise((res) => { let n = 0; const t0 = performance.now(); const f = () => { n++; if (performance.now() - t0 < ms) requestAnimationFrame(f); else res(n / ((performance.now() - t0) / 1000)); }; requestAnimationFrame(f); }), ms);
