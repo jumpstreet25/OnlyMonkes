@@ -915,7 +915,9 @@ const card = (title, lines) => { msg.className = "card"; msg.innerHTML = `<h1>${
 // scrolling inside itself when it doesn't (a short website pane used to cut its top off, cave 1 and all).
 function fitCard() {
   if (msg.className !== "card") { msg.style.top = msg.style.maxHeight = msg.style.transform = msg.style.pointerEvents = ""; return; }
-  const top = 56, bottom = Math.max(top + 120, document.getElementById("hud").getBoundingClientRect().top - 8);
+  // Short screens (landscape phones): the whole height, over the HUD; the corner buttons sit beside the card.
+  const short = innerHeight < 520;
+  const top = short ? 6 : 56, bottom = short ? innerHeight - 6 : Math.max(top + 120, document.getElementById("hud").getBoundingClientRect().top - 8);
   msg.style.maxHeight = `${bottom - top}px`; msg.style.transform = "translateX(-50%)";
   const h = msg.offsetHeight, mid = top + (bottom - top) * 0.45;
   msg.style.top = `${Math.round(Math.max(top, Math.min(bottom - h, mid - h / 2)))}px`;
@@ -1156,12 +1158,12 @@ function update(dt) {
         par ? `<div class="${clearTime <= par ? "tag" : "dim"}">PAR ${fmt(par)}${clearTime <= par ? " · BEAT IT" : ""}</div>` : "",
         cpRun ? `<div class="dim">Checkpoint run: cleared, no board time${best ? ` · best ${fmtRun(best)}` : ""}</div>` : isBest ? `<div class="tag">${best ? "NEW BEST" : "FIRST CLEAR"}</div>` : `<div class="dim">best ${fmtRun(best)}</div>`,
         `<div class="stats"><span>KILLS</span><b>${pct(p.kills, totals.foes)}</b><span>ITEMS</span><b>${pct(p.items, totals.items)}</b><span>SECRETS</span><b>${secretsFound}/${secrets}</b></div>`,
-        missedSecrets(),
-        DEMO ? `<div class="dim">${LEVELS.length - 1} more caves and the Banana Phone wait for Saga Monke holders<br>${GET_APP}</div>` : "",
+        DEMO ? demoPitch() : missedSecrets(),
         share ? `<button class="share" id="sharebtn">SHARE CLEAR</button>` : "",
         lastRun ? `<button class="share" id="replaybtn">WATCH REPLAY</button>` : "",
         `<div class="cta">${tap} ${last ? "to play again" : `for cave ${levelIx + 2}`}</div>`,
       ]);
+      if (DEMO) fillDemoEnd(Math.round(clearTime));
       document.getElementById("sharebtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastClear) post({ event: "share", n, ...lastClear }); });
       document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun, "clear", "YOUR RUN"); });
       if (t0) post({ event: "clear", v: CAVES_VERSION, level: levelIx + 1, timeMs: Math.round(clearTime), kills: p.kills, secrets: secretsFound, bananas: p.bananas, replay: cpRun ? "checkpoint" : lastRun || undefined });
@@ -1864,6 +1866,43 @@ if (ROYALE) {
   ]);
 } else if (DEMO) demoCard();
 else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp || TESTER) post({ event: "progress" }); }
+// ── Demo ending (2026-12-12, owner: "keep the demo going"): after cave 1, show what the full game holds
+// and where your time would stand on the holders' board, then the two ways in (the app, a Saga Monke).
+const TENSOR = "https://www.tensor.trade/trade/sagamonkes";
+const DEMO_FOES = [["phone", "BANANA PHONE", "boss"], ["bear", "THE BEAR", "boss"], ["keeper", "GATEKEEPER", ""], ["video", "AUTOPLAY VIDEO", ""]];
+const THEME_TINT = { jungle: "#5fd068", tech: "#46d4ff", garden: "#ff8fc8", hq: "#ffd23f", feed: "#ff6b6b", factory: "#ff9f43", cloud: "#b7d4ff" };
+function demoPitch() {
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const caves = LEVELS.slice(1).map((lv, i) => `<span class="dc" style="border-color:${THEME_TINT[lv.theme] || "#6a6080"}">${i + 2} · ${esc(lv.name)}</span>`).join("");
+  return [
+    `<div class="dim" id="demorank">Checking the holders' board…</div>`,
+    `<div class="tag">THE FULL GAME</div>`,
+    `<div class="demofoes" id="demofoes">${DEMO_FOES.map(([, name, boss]) => `<figure><canvas width="32" height="32"></canvas><figcaption>${name}${boss ? "<b> BOSS</b>" : ""}</figcaption></figure>`).join("")}</div>`,
+    `<div class="democaves">${caves}</div>`,
+    `<div class="dim">Power-ups · a Daily Cave and streaks · a weekly challenge · all-time boards · bananas for every clear</div>`,
+    `<div class="demobtns"><a class="share" href="https://onlymonkes.app/get" target="_blank" rel="noopener" data-cta="getapp">GET ONLYMONKES</a><a class="share" href="${TENSOR}" target="_blank" rel="noopener" data-cta="tensor">GET A SAGA MONKE</a></div>`,
+    `<div class="dim">Saga Monke holders play all ${LEVELS.length} caves in the app · <a href="/viewer/tester">tester key?</a></div>`,
+  ].join("");
+}
+function fillDemoEnd(ms) {
+  funnel.step("demoend");
+  // Enemy portraits from the game's own sprites (first frame), drawn pixel-sharp.
+  msg.querySelectorAll("#demofoes canvas").forEach((cv, i) => {
+    const set = SPR[DEMO_FOES[i][0]], spr = Array.isArray(set) ? set[0] : set; if (!spr) return;
+    cv.width = spr.w; cv.height = spr.h;
+    const img = new ImageData(spr.w, spr.h); new Uint32Array(img.data.buffer).set(spr.data); cv.getContext("2d").putImageData(img, 0, 0);
+  });
+  msg.querySelectorAll("a[data-cta]").forEach((a) => a.addEventListener("pointerdown", (e) => { e.stopPropagation(); funnel.step(a.dataset.cta); }));
+  // Where this time would rank among holders (public all-time board, cave 1).
+  fetch("/api/caves/board").then((r) => (r.ok ? r.json() : null)).then((d) => {
+    const el = document.getElementById("demorank"); if (!el || state !== "won") return;
+    const top = Array.isArray(d?.caves?.[1]) ? d.caves[1] : null;
+    if (!top) { el.textContent = ""; return; }
+    const rank = top.filter((r) => r.t < ms).length + 1;
+    el.className = "tag";
+    el.textContent = rank <= 10 ? `${fmtRun(ms)} would be #${rank} on the holders' all-time board` : `Holders' #10 time is ${fmtRun(top[9].t)} · can you beat it?`;
+  }).catch(() => { const el = document.getElementById("demorank"); if (el) el.textContent = ""; });
+}
 function demoCard() {
   card("MONKECAVES", [
     `<div class="tag">DEMO · CAVE 1</div>`,

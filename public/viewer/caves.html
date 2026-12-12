@@ -82,6 +82,16 @@
   /* Daily Cave button on the start card (2026-12-05). */
   #msg button.daily { pointer-events: auto; display: grid; gap: 2px; width: min(320px, 86vw); margin: 2px auto; padding: 10px 12px; font: 800 15px/1.1 inherit; font-family: inherit; letter-spacing: 1px; color: #1a1408; background: linear-gradient(180deg, #ffe27a, #FFD23F); border: 2px solid #000; border-radius: 10px; box-shadow: 0 3px 0 #000; cursor: pointer; }
   #msg button.daily small { font-size: 11px; font-weight: 700; letter-spacing: 0; opacity: .8; }
+  /* Demo ending: enemy portraits, the locked caves, the two ways in. */
+  #msg .demofoes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; width: min(320px, 86vw); }
+  #msg .demofoes figure { margin: 0; display: grid; justify-items: center; gap: 2px; }
+  #msg .demofoes canvas { width: 52px; height: 52px; image-rendering: pixelated; background: #1d1828; border: 1px solid #3a3150; }
+  #msg .demofoes figcaption { font-size: 9px; color: var(--muted); text-align: center; line-height: 1.15; }
+  #msg .demofoes figcaption b { color: var(--accent); }
+  #msg .democaves { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; width: min(330px, 88vw); }
+  #msg .democaves .dc { font-size: 10px; padding: 2px 6px; border: 1px solid; border-radius: 6px; color: var(--text); opacity: .85; }
+  #msg .demobtns { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; pointer-events: auto; }
+  #msg .demobtns a { text-decoration: none; }
   #msg button.daily.weekly { font-size: 12px; background: linear-gradient(180deg, #e2ccff, #b48cff); }
   #msg button.daily.weekly:disabled { opacity: .55; cursor: default; }
   #msg .share { pointer-events: auto; font: 700 14px/1 inherit; font-family: inherit; padding: 10px 16px; background: var(--banana); color: #1a1408; border: 2px solid #000; letter-spacing: 1px; cursor: pointer; }
@@ -94,7 +104,21 @@
   .landtip[hidden] { display: none; }
   #landbtn, #fsbtn { right: calc(max(8px, env(safe-area-inset-right)) + 104px); }
   /* A phone on its side (2026-12-03): cards centred and tighter so the title fits. */
-  @media (max-height: 480px) { #msg, #msg.card { top: 46%; } #msg.card { max-height: calc(100vh - 12px); padding: 8px 14px; gap: 4px; overflow: hidden; } #msg h1 { font-size: 22px; } }
+  /* Short screens (phones in landscape): the card scrolls (it used to be cut off with overflow hidden,
+     owner 2026-12-12 on the Seeker) and everything in it is tighter. fitCard() gives it the full height. */
+  @media (max-height: 480px) {
+    #msg, #msg.card { top: 46%; }
+    #msg.card { max-height: calc(100vh - 12px); padding: 8px 14px; gap: 4px; overflow-y: auto; touch-action: pan-y; }
+    #msg h1 { font-size: 22px; }
+    #msg .grade b { font-size: 40px; }
+    #msg .big { font-size: 26px; }
+    #msg button.daily { padding: 6px 10px; font-size: 13px; }
+    #msg .demofoes canvas { width: 40px; height: 40px; }
+    /* the cave list in two columns: landscape has the width, not the height */
+    #msg .pick { grid-template-columns: 1fr 1fr; max-width: 460px; gap: 4px; }
+    #msg .pick button { font-size: 11px; padding: 6px 6px; letter-spacing: 0; }
+    #msg .pick button:disabled { grid-column: 1 / -1; }
+  }
   #mapbtn { position: fixed; top: max(8px, env(safe-area-inset-top)); right: calc(max(8px, env(safe-area-inset-right)) + 48px); height: 40px; padding: 0 8px; border: 2px solid rgba(255,255,255,0.2); background: rgba(12,10,18,0.6); color: #fff; font: 700 12px/1 ui-monospace, monospace; z-index: 3; touch-action: none; }
   #menu { position: fixed; inset: 0; background: rgba(5,4,9,0.78); display: grid; place-items: center; z-index: 4; }
   #menu[hidden] { display: none; }
