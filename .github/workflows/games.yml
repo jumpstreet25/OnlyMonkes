@@ -1,14 +1,14 @@
 name: Games
 
-# Builds the MonkeCaves / MonkeKart bundles and play-tests them headless
+# Builds the MonkeCaves / MonkeKart / Monke KO bundles and play-tests them headless
 # (scripts/web/games-playtest.mjs): page errors, frame-rate floor, caves replay
 # determinism, every weapon type fires, kart autopilot gets round the track.
 on:
   push:
     branches: [web-app]
-    paths: ["public/viewer/**", "scripts/web/build-games.mjs", "scripts/web/games-playtest.mjs", "scripts/web/check-game-versions.mjs", "scripts/web/check-kart-replay.mjs", "scripts/web/kart-golden.json", ".github/workflows/games.yml"]
+    paths: ["public/viewer/**", "scripts/web/build-games.mjs", "scripts/web/games-playtest.mjs", "scripts/web/check-game-versions.mjs", "scripts/web/check-kart-replay.mjs", "scripts/web/check-box.mjs", "scripts/web/kart-golden.json", ".github/workflows/games.yml"]
   pull_request:
-    paths: ["public/viewer/**", "scripts/web/build-games.mjs", "scripts/web/games-playtest.mjs", "scripts/web/check-game-versions.mjs", "scripts/web/check-kart-replay.mjs", "scripts/web/kart-golden.json", ".github/workflows/games.yml"]
+    paths: ["public/viewer/**", "scripts/web/build-games.mjs", "scripts/web/games-playtest.mjs", "scripts/web/check-game-versions.mjs", "scripts/web/check-kart-replay.mjs", "scripts/web/check-box.mjs", "scripts/web/kart-golden.json", ".github/workflows/games.yml"]
 
 permissions:
   contents: read
@@ -39,6 +39,7 @@ jobs:
           exit 1
       - run: git fetch -q origin master && node scripts/web/check-game-versions.mjs origin/master
       - run: node --no-warnings scripts/web/check-kart-replay.mjs
+      - run: node --no-warnings scripts/web/check-box.mjs
       - run: node scripts/web/games-playtest.mjs
         env:
           NODE_PATH: ${{ runner.temp }}/gt/node_modules

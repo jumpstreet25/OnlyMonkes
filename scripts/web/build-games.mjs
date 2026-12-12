@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Bundles the two games (MonkeCaves, MonkeKart) for the deployed site (2026-11-25).
+// Bundles the games (MonkeCaves, MonkeKart, Monke KO) for the deployed site (2026-11-25).
 //
 // Before: each game loaded as 12–15 separate ES modules, revalidated on every visit, plus
 // three.js from jsdelivr through an import map (a second origin on the critical path).
@@ -29,7 +29,7 @@ const { build } = createRequire(import.meta.url)("esbuild");
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const OUT = path.resolve(ROOT, process.argv[2] || "dist-web");
 const THREE = { version: "0.185.1", integrity: "sha512-5aojFCXKwnjBRZvUnt3WFfEcvUJgkN5LlijRFN95hMy8WVkG4I0QNcJE+OuWvuJ0bOdStrbfXn0pkd6/QyiAlg==" };
-const GAMES = { caves: "public/viewer/caves.js", racer: "public/viewer/racer.js" };
+const GAMES = { caves: "public/viewer/caves.js", racer: "public/viewer/racer.js", box: "public/viewer/box.js" };
 
 async function threeModule() {
   const dir = path.join(ROOT, "node_modules/.cache/games-three", THREE.version);

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Headless play-tests for the two games, run against the BUILT bundles (2026-11-25).
+// Headless play-tests for the games, run against the BUILT bundles (2026-11-25; Monke KO 2026-12-12).
 //
 //   node scripts/web/games-playtest.mjs            (CHROMIUM=/path/to/chrome to pick a browser)
 //
@@ -182,6 +182,97 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   (r.medal === "medal s" && r.rows === 10 && r.me === "4" && /20/.test(r.earn || "") && r.share ? ok : fail)(`kart: results screen (${r.medal}, ${r.rows} board rows, you #${r.me}, earn "${r.earn}", share ${r.share})`);
   if (errors.length) fail("kart results errors: " + errors.slice(0, 3).join(" | "));
   await page.close();
+}
+
+// ── Monke KO ──
+// Box helpers: the recogniser's recent actions as short strings ("punch:jab:L", "dodge:L*" = cancels its punch).
+const boxActs = (page) => page.evaluate(() => window.__box.input.map((a) => a.a + (a.k ? ":" + a.k : "") + (a.side ? ":" + a.side : "") + (a.cancel != null ? "*" : "") + (a.on != null ? (a.on ? "+" : "-") : "")));
+{
+  const { page, errors } = await open("/viewer/box.html?debug=1&auto&n=1234");
+  if (!(await until(page, () => window.__box?.state === "fight", 15000))) fail(`box: never reached the fight (${await page.evaluate(() => window.__box?.state)})`);
+  const rate = await fps(page, 3000);
+  (rate >= 30 ? ok : fail)(`box: ${rate.toFixed(1)} fps (floor 30)`);
+  // Likeness: the back-of-head boxer on screen uses this monke's own fur (stand-in only if arweave is unreachable).
+  if (await until(page, () => window.__box.monkeLoaded, 15000)) {
+    // Sampled with the fight held on a frame where the boxer stands still (not dodging, ducking or hit).
+    const l = await page.evaluate(() => {
+      const b = window.__box; b.hold = true;
+      for (let i = 0; i < 600 && !(b.fight.phase === "fight" && b.fight.me.act === "idle" && b.fight.me.t > 4 && !b.fight.me.tired); i++) b.step(1);
+      const out = { looks: b.looks(), drawn: b.drawnPlayerColours() };
+      b.hold = false;
+      return out;
+    });
+    (l.drawn.includes(l.looks.fur) && l.looks.back.includes(l.looks.fur) ? ok : fail)(`box: boxer drawn from Monke #1234's own colours (fur ${l.looks.fur}, shirt ${l.looks.cloth})`);
+  } else console.log("skip box: likeness (monke art didn't load from arweave)");
+  // The autopilot's whole fight, fast-forwarded, must win; its input log must replay to the same state.
+  const r = await page.evaluate(() => {
+    const b = window.__box; b.hold = true;
+    for (let i = 0; i < 60 * 60 * 6 && b.fight.phase !== "done"; i++) b.step(1);
+    return { res: b.fight.result, hash: b.hash(), again: b.replayHash(b.fight.log), inputs: b.fight.log.length };
+  });
+  (r.res?.win ? ok : fail)(`box: autopilot beats Rookie Rugrat (${r.res?.how ?? "no result"}, ${Math.round((r.res?.ticks ?? 0) / 60)} s)`);
+  (r.hash === r.again ? ok : fail)(`box: fight replays tick for tick from its ${r.inputs} inputs`);
+  await page.waitForTimeout(1600);
+  const end = await page.evaluate(() => ({ st: window.__box.state, card: !document.getElementById("msg").hidden && /FIGHT AGAIN/.test(document.getElementById("msg").textContent) }));
+  (end.st === "done" && end.card ? ok : fail)(`box: end card shown (${end.st})`);
+  if (errors.length) fail("box errors: " + errors.slice(0, 3).join(" | ")); else ok("box: no page errors");
+  await page.close();
+}
+// Real touches (Chrome DevTools touch events) in both orientations: taps punch on touch-down, swipes are
+// recognised before the finger lifts, a slow swipe still dodges, two fingers block.
+for (const [label, vp] of [["portrait", { width: 412, height: 915 }], ["landscape", { width: 915, height: 412 }]]) {
+  const ctx = await browser.newContext({ viewport: vp, hasTouch: true, isMobile: true, deviceScaleFactor: 1 });
+  const page = await ctx.newPage();
+  await page.addInitScript(() => { localStorage.setItem("om:landscape:ask", "0"); localStorage.setItem("om:box:fights", "9"); });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.goto(BASE + "/viewer/box.html?debug=1&n=1234", { waitUntil: "domcontentloaded" });
+  await until(page, () => !!window.__box, 15000);
+  await page.evaluate(() => { window.__box.start(); window.__box.hold = true; });
+  const L = await page.evaluate(() => window.__box.layout);
+  const cdp = await ctx.newCDPSession(page);
+  const touch = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], i) => ({ x, y, id: i })) });
+  const tail = async (k) => (await boxActs(page)).slice(-k);
+  const jabY = L.h - 70, hookY = L.split - 50;
+  const sameAs = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  await touch("touchStart", [[90, jabY]]);
+  const onDown = await tail(1);
+  await touch("touchEnd", []);
+  (sameAs(onDown, ["punch:jab:L"]) ? ok : fail)(`box ${label}: tap lower-left → left jab at touch-down (${onDown})`);
+  await touch("touchStart", [[L.w - 90, hookY]]); await touch("touchEnd", []);
+  (sameAs(await tail(1), ["punch:hook:R"]) ? ok : fail)(`box ${label}: tap upper-right → right hook (${await tail(1)})`);
+  await page.waitForTimeout(80);
+  await touch("touchStart", [[L.w - 90, jabY]]);
+  for (let i = 1; i <= 3; i++) { await touch("touchMove", [[L.w - 90 - 12 * i, jabY]]); }
+  const beforeLift = await tail(2);
+  await touch("touchEnd", []);
+  (sameAs(beforeLift, ["punch:jab:R", "dodge:L*"]) ? ok : fail)(`box ${label}: swipe left → dodge before lift, jab taken back (${beforeLift})`);
+  await page.waitForTimeout(80);
+  await touch("touchStart", [[90, jabY - 40]]);
+  await page.waitForTimeout(150);
+  for (let i = 1; i <= 3; i++) await touch("touchMove", [[90, jabY - 40 + 12 * i]]);
+  await touch("touchEnd", []);
+  // The jab is already out after the rest, so the duck follows it (it only takes a punch back while it winds up).
+  const slow = await tail(2);
+  (slow[0] === "punch:jab:L" && /^duck\*?$/.test(slow[1]) ? ok : fail)(`box ${label}: slow swipe down (150 ms rest) → duck, not a second punch (${slow})`);
+  await page.waitForTimeout(80);
+  await touch("touchStart", [[90, jabY], [L.w - 90, jabY]]);
+  const blk = await tail(1);
+  await touch("touchEnd", []);
+  (sameAs(blk, ["block*+"]) && sameAs(await tail(1), ["block-"]) ? ok : fail)(`box ${label}: two fingers → block, lift → release (${blk}, ${await tail(1)})`);
+  await page.waitForTimeout(80);
+  await touch("touchStart", [[90, jabY]]); await touch("touchMove", [[96, jabY + 4]]); await touch("touchMove", [[100, jabY + 4]]); await touch("touchEnd", []);
+  (sameAs(await tail(1), ["punch:jab:L"]) ? ok : fail)(`box ${label}: 10 px drag → just the tap (${await tail(1)})`);
+  // Latency smoke test: running fight, three taps, touch → drawn frame.
+  await page.evaluate(() => { window.__box.hold = false; window.__box.clearLatency(); });
+  for (let i = 0; i < 3; i++) { await touch("touchStart", [[90, jabY]]); await touch("touchEnd", []); await page.waitForTimeout(250); }
+  const lat = await page.evaluate(() => window.__box.latency);
+  const med = lat.length ? [...lat].sort((a, b) => a - b)[Math.floor(lat.length / 2)] : null;
+  (med != null && med < 100 ? ok : fail)(`box ${label}: touch → drawn frame median ${med?.toFixed(1)} ms (${lat.length} samples, smoke limit 100)`);
+  const fit = await page.evaluate(() => { const ins = (el) => { const r = el.getBoundingClientRect(); return r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 && r.width > 0; }; return { canvas: ins(document.getElementById("view")), hud: ins(document.getElementById("hud")), land: window.__box.layout.land }; });
+  (fit.canvas && fit.hud && fit.land === (label === "landscape") ? ok : fail)(`box ${label}: ring and HUD on screen (${JSON.stringify(fit)})`);
+  if (errors.length) fail(`box ${label} errors: ` + errors.slice(0, 3).join(" | "));
+  await ctx.close();
 }
 
 await browser.close();
