@@ -19,8 +19,7 @@ export const FOES = {
   rookie: {
     id: "rookie",
     name: "Rookie Rugrat",
-    n: 1234, // the monke whose art is its head
-    alt: 2500, // used instead when the player is that same monke
+    cast: "rugrat", // original character art in box-cast.js (opponents aren't Saga Monkes)
     hp: 60,
     gloves: "#d23a3a",
     shorts: "#3a4bd2",

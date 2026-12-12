@@ -31,12 +31,13 @@ function mode(px, solid, cells, skip = () => false) {
 const box = (x0, x1, y0, y1) => { const out = []; for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) out.push([x, y]); return out; };
 
 /** Colours + the back-of-head grid (16 wide, rows 0..12; null = empty). */
-export function looksFromGrid(px, solid) {
+/** furTones = [base, shadow] from the monke's Fur trait when known (hair can hang where fur is sampled). */
+export function looksFromGrid(px, solid, furTones = null) {
   const skin = mode(px, solid, box(7, 10, 10, 11)) || [240, 210, 174];
   const isSkin = (c) => dist(c, skin) < 40;
-  const fur = mode(px, solid, box(3, 12, 5, 12), isSkin) || [102, 84, 90];
+  const fur = furTones?.[0] || mode(px, solid, box(3, 12, 5, 12), isSkin) || [102, 84, 90];
   const isFur = (c) => dist(c, fur) < 24;
-  const furDark = mode(px, solid, box(3, 12, 5, 12), (c) => isSkin(c) || isFur(c) || lum(c) >= lum(fur) || dist(c, fur) > 90) || shade(fur, 0.82);
+  const furDark = furTones?.[1] || mode(px, solid, box(3, 12, 5, 12), (c) => isSkin(c) || isFur(c) || lum(c) >= lum(fur) || dist(c, fur) > 90) || shade(fur, 0.82);
   const isFurDark = (c) => dist(c, furDark) < 24;
   const cloth = mode(px, solid, box(2, 10, 13, 15), (c) => isSkin(c) || isFur(c) || isFurDark(c)) || fur;
   const clothDark = shade(cloth, 0.72);

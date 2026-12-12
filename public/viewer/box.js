@@ -10,6 +10,9 @@ import { createRecognizer } from "/viewer/box-input.js";
 import { looksFromGrid, palette, hex } from "/viewer/box-looks.js";
 import { FOES } from "/viewer/box-foes.js";
 import { createSprite, reach } from "/viewer/box-sprite.js";
+import { fighterLook, drawOutfitBack, FUR_TONES } from "/viewer/box-outfits.js";
+import { traitsOf } from "/viewer/box-traits.js";
+import { CAST, headRows, portraitRows } from "/viewer/box-cast.js";
 import { createFight, input, step, autopilot, replay, fightHash, TICK_MS, PUNCH, EVADE, ROUND_TICKS, POWER_MAX, STAM_MAX } from "/viewer/box-sim.js";
 
 const $ = (id) => document.getElementById(id);
@@ -30,7 +33,6 @@ let n = parseInt(params.get("n") || "", 10);
 const OWN = !!imageFor(n);
 if (!OWN) { do n = 1 + Math.floor(Math.random() * 8888); while (!imageFor(n)); }
 const foeDef = FOES.rookie;
-const foeN = foeDef.n === n ? foeDef.alt : foeDef.n;
 
 // Stand-in looks until the art arrives (and if arweave can't be reached).
 function standInGrid(furC, clothC) {
@@ -68,16 +70,15 @@ function rowsCanvas(rows, fill = null) {
   rows.forEach((r, y) => r.forEach((col, i) => { if (col) { x.fillStyle = fill || hex(col); x.fillRect(i, y, 1, 1); } }));
   return c;
 }
-function frontRows(g) { return g.px.slice(0, 13).map((r, y) => r.map((c, x) => (g.solid[y][x] ? c.slice(0, 3) : null))); }
 const me = { looks: null, head: null, headW: null, loaded: false };
 const foe = { looks: null, head: null, headW: null, loaded: false };
 // head = the art, headW = white silhouette; foe.rows / me.looks.back feed the sprite grid
-function setMe(g, loaded) { me.looks = looksFromGrid(g.px, g.solid); me.head = rowsCanvas(me.looks.back); me.headW = rowsCanvas(me.looks.back, "#fff"); me.loaded = loaded; }
-function setFoe(g, loaded) { foe.looks = looksFromGrid(g.px, g.solid); const rows = frontRows(g); foe.rows = rows; foe.head = rowsCanvas(rows); foe.headW = rowsCanvas(rows, "#fff"); foe.loaded = loaded; }
+function setMe(g, loaded) { me.headBox = null; const tr = loaded ? traitsOf(n) : null; me.looks = looksFromGrid(g.px, g.solid, FUR_TONES[tr?.fur] || null); me.look = fighterLook(n, g.px, g.solid, me.looks, tr); me.head = rowsCanvas(me.looks.back); me.headW = rowsCanvas(me.looks.back, "#fff"); me.loaded = loaded; }
+// Opponents are original characters (box-cast.js), not Saga Monkes.
+function setFoe(c) { foe.c = c; foe.rows = headRows(c); foe.head = rowsCanvas(foe.rows); foe.headW = rowsCanvas(foe.rows, "#fff"); foe.loaded = true; foe.pic = rowsCanvas(portraitRows(c)).toDataURL(); }
 setMe(standInGrid([110, 92, 98], [70, 70, 90]), false);
-setFoe(standInGrid([150, 110, 70], [40, 40, 40]), false);
+setFoe(CAST[foeDef.cast]);
 gridFor(n).then((g) => setMe(g, true)).catch(() => {});
-gridFor(foeN).then((g) => setFoe(g, true)).catch(() => {});
 
 // ── Canvas + layout ──
 const view = $("view");
@@ -394,8 +395,9 @@ function sprSurface(w, h) {
   const x = c.getContext("2d"); const img = x.createImageData(w, h);
   return { spr: createSprite(w, h), c, x, img };
 }
+const SPR_LINE = [18, 12, 24];
 function blitSprite(sf, ax, ay, ox, oy, k, white) {
-  sf.spr.render(sf.img.data, { white });
+  sf.spr.render(sf.img.data, { white, flat: true, line: SPR_LINE });
   sf.x.putImageData(sf.img, 0, 0);
   ctx.drawImage(sf.c, Math.round(ax - ox * k), Math.round(ay - oy * k), sf.w * k, sf.h * k);
 }
@@ -406,41 +408,48 @@ function sprGlove(sp, gx, gy, ex, ey, r, m, cuff, inner) {
   if (r >= 4) sp.part().oval(gx + (dx / d) * r * 0.95, gy + (dy / d) * r * 0.95, r * 0.45, r * 0.45, cuff);
   sp.part().oval(gx, gy, r + 0.4, r, m);
   if (r >= 4.5 && inner) sp.part().oval(gx + inner * r * 0.72, gy + r * 0.2, r * 0.34, r * 0.44, m);
+  if (r >= 2) { sp.dot(gx - r * 0.45, gy - r * 0.5, m, 3); if (r >= 4) sp.dot(gx - r * 0.45 + 1, gy - r * 0.5, m, 3); }
 }
 const FOE_SPR = { w: 76, h: 68, ox: 38, oy: 48 };
 const ME_SPR = { w: 52, h: 50, ox: 26, oy: 38 };
 let foeSf = null, meSf = null;
 
-function buildFoe(sp, p, L) {
+function buildFoe(sp, p, c) {
   sp.clear();
   const O = (x) => FOE_SPR.ox + x, Q = (y) => FOE_SPR.oy + y;
-  const fur = sp.material(L.fur, true), shirt = sp.material(L.cloth, true), shirtD = sp.material(L.clothDark);
-  const shorts = sp.material(rgbOf(foeDef.shorts), true), band = sp.material([232, 232, 240]), shoe = sp.material([44, 38, 52]);
-  const glove = sp.material(rgbOf(foeDef.gloves), true), cuff = sp.material([236, 236, 236]);
-  const tx = p.lean / 3, ty = p.crouch / 3;
-  sp.part().rect(O(-7), Q(5), 5, 10, fur); sp.part().rect(O(2), Q(5), 5, 10, fur);
-  sp.part().rect(O(-8), Q(14), 6, 3, shoe); sp.part().rect(O(2), Q(14), 6, 3, shoe);
-  sp.part().taper(O(0), Q(0), 16, 17, 6, shorts).rect(O(-8), Q(1), 16, 1, band).rect(O(0), Q(3), 1, 3, shirtD);
-  sp.part().taper(O(tx), Q(-15 + ty), 20, 14, 15 - ty, shirt).rect(O(-1 + tx), Q(-12 + ty), 2, 1, shirtD).rect(O(-6 + tx), Q(-8 + ty), 5, 1, shirtD).rect(O(1 + tx), Q(-8 + ty), 5, 1, shirtD).rect(O(tx), Q(-6 + ty), 1, 5, shirtD);
-  sp.part().rect(O(-3 + tx), Q(-17 + ty), 6, 3, fur);
+  const fur = sp.material(c.fur, true), shirt = sp.material(c.shirt, true), trim = sp.material(c.trim);
+  const shorts = sp.material(c.shorts, true), band = sp.material([236, 236, 244]), shoe = sp.material([44, 38, 52]);
+  const glove = sp.material(c.gloves, true), cuff = sp.material([236, 236, 236]), tail = sp.material(c.tail, true);
+  const tx = p.lean / 3, ty = p.crouch / 3, wag = Math.round(Math.sin(fx.frame / 9) * 1.5);
+  // tail behind him, curling up on his left (your right)
+  sp.part().line(O(6), Q(4), O(13), Q(2), 2, tail).line(O(13), Q(2), O(16 + wag), Q(-4), 2, tail).line(O(16 + wag), Q(-4), O(14 + wag), Q(-9), 2, tail);
+  sp.part().rect(O(-6), Q(5), 4, 10, fur); sp.part().rect(O(2), Q(5), 4, 10, fur);
+  sp.part().rect(O(-7), Q(14), 6, 3, shoe); sp.part().rect(O(1), Q(14), 6, 3, shoe);
+  sp.part().taper(O(0), Q(0), 16, 17, 6, shorts).rect(O(-8), Q(0), 16, 1, band);
+  // tank top: fur at the neckline and shoulders, white trim round the neck and hem
+  const y0 = Q(-15 + ty), h = 15 - ty;
+  sp.part().taper(O(tx), y0, 17, 14, h, shirt).rect(O(-7 + tx), y0 + h - 1, 14, 1, trim);
+  sp.part().rect(O(-3 + tx), y0, 6, 2, fur).rect(O(-2 + tx), y0 + 2, 4, 1, fur);
+  sp.dot(O(-4 + tx), y0, trim).dot(O(-3 + tx), y0 + 2, trim).dot(O(-2 + tx), y0 + 3, trim).dot(O(-1 + tx), y0 + 3, trim).dot(O(tx), y0 + 3, trim).dot(O(1 + tx), y0 + 3, trim).dot(O(2 + tx), y0 + 2, trim).dot(O(3 + tx), y0, trim);
   sp.part().art(foe.rows, O(-8 + tx + p.hdx / 3), Q(-28 + ty + p.hdy / 3));
   const order = p.L.s > p.R.s ? ["R", "L"] : ["L", "R"];
   const out = {};
   for (const side of order) {
     const sg = side === "L" ? -1 : 1, g = p[side];
-    const sx = O(sg * 9 + tx), sy = Q(-13 + ty);
+    const sx = O(sg * 8 + tx), sy = Q(-13 + ty);
     const a = reach(sx, sy, O(g.x / 3 + tx * 0.5), Q(g.y / 3 + ty), 7.6, 7.6, -sg);
-    sp.part().oval(sx, sy, 3.2, 3, fur).line(sx, sy, a.ex, a.ey, 4, fur).line(a.ex, a.ey, a.gx, a.gy, 3, fur);
+    sp.part().oval(sx, sy, 2.6, 2.6, fur).line(sx, sy, a.ex, a.ey, 3, fur).line(a.ex, a.ey, a.gx, a.gy, 3, fur);
     sprGlove(sp, a.gx, a.gy, a.ex, a.ey, 3.1 * g.s, glove, cuff, -sg);
     out[side] = { x: a.gx - FOE_SPR.ox, y: a.gy - FOE_SPR.oy };
   }
   return out;
 }
-function buildFoeDown(sp, L) {
+function buildFoeDown(sp, c) {
   sp.clear();
   const O = (x) => FOE_SPR.ox + x, Q = (y) => FOE_SPR.oy + y;
-  const fur = sp.material(L.fur, true), shirt = sp.material(L.cloth, true), shorts = sp.material(rgbOf(foeDef.shorts), true);
-  const shoe = sp.material([44, 38, 52]), glove = sp.material(rgbOf(foeDef.gloves), true), cuff = sp.material([236, 236, 236]);
+  const fur = sp.material(c.fur, true), shirt = sp.material(c.shirt, true), shorts = sp.material(c.shorts, true), tail = sp.material(c.tail, true);
+  const shoe = sp.material([44, 38, 52]), glove = sp.material(c.gloves, true), cuff = sp.material([236, 236, 236]);
+  sp.part().line(O(20), Q(5), O(26), Q(8), 2, tail).line(O(26), Q(8), O(30), Q(6), 2, tail);
   sp.part().rect(O(10), Q(-1), 10, 3, fur); sp.part().rect(O(10), Q(3), 10, 3, fur);
   sp.part().rect(O(19), Q(-2), 3, 4, shoe); sp.part().rect(O(19), Q(3), 3, 4, shoe);
   sp.part().rect(O(4), Q(-3), 7, 10, shorts);
@@ -455,10 +464,10 @@ function drawFoe() {
   const act = F ? (f.phase === "foedown" || (f.phase === "done" && f.result?.win) ? "down" : F.act) : "guard";
   const white = fx.flashFoe > 0;
   if (!foeSf) foeSf = { ...sprSurface(FOE_SPR.w, FOE_SPR.h), w: FOE_SPR.w, h: FOE_SPR.h };
-  if (act === "down") { buildFoeDown(foeSf.spr, foe.looks); blitSprite(foeSf, S.foeX, S.foeHip + 24, FOE_SPR.ox, FOE_SPR.oy, 3, white); return; }
+  if (act === "down") { buildFoeDown(foeSf.spr, foe.c); blitSprite(foeSf, S.foeX, S.foeHip + 24, FOE_SPR.ox, FOE_SPR.oy, 3, white); return; }
   const p = foePose(F || { act: "guard" }, act, t);
   const k = p.s >= 1.15 ? 4 : 3;
-  const g = buildFoe(foeSf.spr, p, foe.looks);
+  const g = buildFoe(foeSf.spr, p, foe.c);
   const ax = S.foeX + p.x, ay = S.foeHip + p.y;
   blitSprite(foeSf, ax, ay, FOE_SPR.ox, FOE_SPR.oy, k, white);
   const blinkSide = act === "tell" && F.t < F.atk.tell * 0.6 && Math.floor(F.t / 4) % 2 === 0 ? F.atk.side : null;
@@ -475,7 +484,7 @@ function drawFoe() {
 }
 
 // ── Your boxer (from behind, smaller than the opponent so his whole upper body stays in view) ──
-const ME_GUARD = { x: 0, y: 0, s: 1, lean: 0, crouch: 0, hdx: 0, hdy: 0, L: { x: -12, y: -31, s: 0.85 }, R: { x: 12, y: -31, s: 0.85 } };
+const ME_GUARD = { x: 0, y: 0, s: 1, lean: 0, crouch: 0, hdx: 0, hdy: 0, L: { x: -17, y: -28, s: 0.85 }, R: { x: 17, y: -28, s: 0.85 } };
 function mePose(M, t) {
   let p = pose(ME_GUARD, { y: Math.floor(t / 30) % 2 });
   if (!M) return p;
@@ -508,28 +517,49 @@ function mePose(M, t) {
   return p;
 }
 
-function buildMe(sp, p, L) {
+// Your fighter at the PFP's own proportions: the head is ~10 cells wide, the body narrower (as in
+// the NFT's bottom rows), drawn ×3 like the opponent. Pose numbers are canvas px → cells = /ME_K.
+const ME_K = 3;
+function headBox(rows) {
+  let x0 = 99, x1 = -1, y1 = -1;
+  rows.forEach((r, y) => r.forEach((c, x) => { if (c) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y1 = Math.max(y1, y); } }));
+  return { cx: (x0 + x1 + 1) / 2, bottom: y1 + 1 };
+}
+function buildMe(sp, p, look, punching = null) {
   sp.clear();
   const O = (x) => ME_SPR.ox + x, Q = (y) => ME_SPR.oy + y;
-  const fur = sp.material(L.fur, true), shirt = sp.material(L.cloth, true), shirtD = sp.material(L.clothDark);
-  const shorts = sp.material(L.clothDark, true), shoe = sp.material([44, 38, 52]);
-  const glove = sp.material(rgbOf(C.glove), true), cuff = sp.material([236, 236, 236]);
-  const tx = p.lean / 2, ty = p.crouch / 2, legH = Math.max(3, 7 - ty * 0.5);
-  sp.part().rect(O(-4.5), Q(4), 4, legH, fur); sp.part().rect(O(0.5), Q(4), 4, legH, fur);
-  sp.part().rect(O(-5), Q(3.5 + legH), 5, 2, shoe); sp.part().rect(O(0), Q(3.5 + legH), 5, 2, shoe);
-  sp.part().taper(O(0), Q(-1), 11, 12, 5, shorts);
-  sp.part().taper(O(tx), Q(-11 + ty), 14, 10, 10 - ty, shirt).rect(O(tx), Q(-9 + ty), 1, 6, shirtD).rect(O(-4 + tx), Q(-9 + ty), 2, 1, shirtD).rect(O(3 + tx), Q(-9 + ty), 2, 1, shirtD);
+  const o = look.outfit, bare = o.body === "fur";
+  const fur = sp.material(look.fur, true), shorts = sp.material(look.shorts, true), shoe = sp.material(look.shoes, true);
+  const glove = sp.material(look.gloves, true), cuff = sp.material([236, 236, 236]);
+  const main = bare ? fur : sp.material(o.main, true);
+  const acc = o.accent ? sp.material(o.accent) : null, chain = o.chain ? sp.material(o.chain) : null;
+  const upper = o.sleeve === "none" ? fur : main, lower = o.sleeve === "long" ? main : fur;
+  const tx = p.lean / ME_K, ty = p.crouch / ME_K, legH = Math.max(2, Math.round(4 - ty * 0.4));
+  sp.part().rect(O(-3), Q(3), 2, legH, fur); sp.part().rect(O(1), Q(3), 2, legH, fur);
+  sp.part().rect(O(-3.5), Q(3 + legH), 3, 2, shoe); sp.part().rect(O(0.5), Q(3 + legH), 3, 2, shoe);
+  sp.part().taper(O(0), Q(0), 8, 9, 3, shorts);
+  for (let x = -4; x < 4; x++) sp.dot(O(x), Q(0), shorts, 3);
+  // back of the outfit (or bare fur), with its trait detail
+  const w = 9, x0 = O(tx) - 4, y0 = Q(-7 + ty), h = Math.max(4, Math.round(7 - ty));
+  sp.part().taper(O(tx), y0, w, 8, h, main);
+  drawOutfitBack(sp, look, { main, accent: acc, chain, fur }, x0, y0, w, h);
   const out = {};
   for (const side of ["L", "R"]) {
     const sg = side === "L" ? -1 : 1, g = p[side];
-    const sx = O(sg * 5.5 + tx), sy = Q(-9.5 + ty);
-    const a = reach(sx, sy, O(g.x / 2 + tx * 0.5), Q(g.y / 2 + ty), 10, 10, -sg);
-    sp.part().oval(sx, sy, 2.2, 2.2, fur).line(sx, sy, a.ex, a.ey, 2, fur).line(a.ex, a.ey, a.gx, a.gy, 2, fur);
-    out[side] = { a, s: g.s, sg };
+    const sx = O(sg * 3.5 + tx), sy = Q(-6 + ty);
+    const a = reach(sx, sy, O(g.x / ME_K + tx * 0.5), Q(g.y / ME_K + ty), 7, 7, -sg);
+    sp.part().oval(sx, sy, 1.6, 1.6, upper).line(sx, sy, a.ex, a.ey, 2, upper);
+    sp.part().line(a.ex, a.ey, a.gx, a.gy, 2, lower);
+    out[side] = { a, s: g.s };
   }
-  sp.part().rect(O(-1.5 + tx), Q(-12.5 + ty), 3, 2, fur);
-  sp.part().art(me.looks.back, O(-8 + tx + p.hdx / 2), Q(-23 + ty + p.hdy / 2));
-  for (const side of ["L", "R"]) { const { a, s, sg } = out[side]; sprGlove(sp, a.gx, a.gy, a.ex, a.ey, 4.4 * s, glove, cuff, 0); out[side] = { x: a.gx - ME_SPR.ox, y: a.gy - ME_SPR.oy }; }
+  if (o.hood) sp.part().taper(O(tx), Q(-9 + ty), 7, 9, 2, main);
+  // From behind, the gloves are in front of the face: drawn before the head, peeking out at its
+  // sides; a punch carries the glove up past the head.
+  const gloveOf = (side) => { const { a, s } = out[side]; sprGlove(sp, a.gx, a.gy, a.ex, a.ey, 2.9 * s, glove, cuff, 0); out[side] = { x: a.gx - ME_SPR.ox, y: a.gy - ME_SPR.oy }; };
+  for (const side of ["L", "R"]) if (side !== punching) gloveOf(side);
+  const hb = me.headBox || (me.headBox = headBox(me.looks.back));
+  sp.part().art(me.looks.back, O(tx + p.hdx / ME_K) - hb.cx, Q(-6 + ty + p.hdy / ME_K) - hb.bottom);
+  if (punching) gloveOf(punching); // a thrown punch is out in front of the head
   return out;
 }
 
@@ -538,11 +568,11 @@ function drawMe() {
   const white = fx.flashMe > 0;
   const p = mePose(M, fx.frame);
   if (!meSf) meSf = { ...sprSurface(ME_SPR.w, ME_SPR.h), w: ME_SPR.w, h: ME_SPR.h };
-  const g = buildMe(meSf.spr, p, me.looks);
+  const g = buildMe(meSf.spr, p, me.look, M?.act === "punch" ? M.side : null);
   const ax = S.playerX + p.x, ay = S.playerHip + p.y;
-  blitSprite(meSf, ax, ay, ME_SPR.ox, ME_SPR.oy, 2, white);
+  blitSprite(meSf, ax, ay, ME_SPR.ox, ME_SPR.oy, ME_K, white);
   if (M?.tired && Math.floor(fx.frame / 10) % 2) { rect(ax + 12, ay - 44, 2, 3, "#9fd8ff"); rect(ax - 14, ay - 40, 2, 3, "#9fd8ff"); }
-  if (M?.act === "punch") { const q = g[M.side]; fx.meGlove = { x: ax + q.x * 2, y: ay + q.y * 2 }; }
+  if (M?.act === "punch") { const q = g[M.side]; fx.meGlove = { x: ax + q.x * ME_K, y: ay + q.y * ME_K }; }
 }
 
 function draw() {
@@ -609,7 +639,7 @@ const pic = (num) => imageFor(num) || "";
 function titleCard() {
   $("msg").hidden = false;
   $("msg").innerHTML = `<div class="card"><h1>MONKE KO</h1>
-    <div class="vs"><img src="${pic(n)}" alt=""><span>VS</span><img src="${pic(foeN)}" alt=""></div>
+    <div class="vs"><img src="${pic(n)}" alt=""><span>VS</span><img src="${foe.pic}" alt=""></div>
     <div class="who"><span>Monke #${n}${OWN ? "" : " (stand-in)"}</span><span>${foeDef.name}</span></div>
     <ul><li><b>Tap</b> left / right to jab · higher up to hook</li><li><b>Swipe</b> ← → to dodge · ↓ to duck</li><li><b>Two thumbs</b> at once to block</li><li>Counter openings to fill 🍌, then <b>tap the banana</b> to uppercut</li></ul>
     <button class="go">FIGHT</button>
@@ -624,7 +654,7 @@ function showEnd() {
   const secs = Math.round(r.ticks / 60);
   $("msg").hidden = false;
   $("msg").innerHTML = `<div class="card"><h1>${head}</h1>
-    <div class="vs"><img src="${pic(n)}" alt=""><span>${r.win ? "🏆" : "VS"}</span><img src="${pic(foeN)}" alt=""></div>
+    <div class="vs"><img src="${pic(n)}" alt=""><span>${r.win ? "🏆" : "VS"}</span><img src="${foe.pic}" alt=""></div>
     <div class="stats">${r.win ? `You beat ${foeDef.name}` : `${foeDef.name} wins`} · round ${r.round} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}<br>
     Perfect dodges ${r.perfects} · counters ${r.counters} · damage ${r.dealt} dealt / ${r.taken} taken</div>
     <button class="go">FIGHT AGAIN</button></div>`;
@@ -694,6 +724,7 @@ const api = {
   get n() { return n; },
   get own() { return OWN; },
   get monkeLoaded() { return me.loaded; },
+  fighter() { return me.look; },
   looks() { return { fur: hex(me.looks.fur), cloth: hex(me.looks.cloth), back: [...palette(me.looks.back)] }; },
   /** Colours actually on the canvas inside the player's head box (likeness check). */
   drawnPlayerColours() {
@@ -714,7 +745,7 @@ const api = {
 window.__box = api;
 
 // ── Go ──
-$("mepic").src = pic(n); $("foepic").src = pic(foeN);
+$("mepic").src = pic(n); $("foepic").src = foe.pic;
 $("mename").textContent = `Monke #${n}`; $("foename").textContent = foeDef.name;
 addEventListener("resize", layout);
 layout();

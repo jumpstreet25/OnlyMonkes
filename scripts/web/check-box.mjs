@@ -183,5 +183,34 @@ const toFight = (f) => { while (f.phase !== "fight") sim.step(f); };
   check(Math.abs(Math.hypot(a.gx, a.gy) - 13.72) < 0.01 && Math.abs(Math.hypot(a.ex, a.ey) - 7) < 1e-6, "arms keep their length: an out-of-reach glove stops at the arm's end");
 }
 
+// ── 5. Fighters from traits (box-outfits.js, box-traits.js) and the opponent cast (box-cast.js) ──
+{
+  const { fighterLook, FUR_TONES, OUTFITS } = await load("box-outfits.js");
+  const { traitsOf, CLOTHING, FUR } = await load("box-traits.js");
+  const { CAST, headRows, portraitRows } = await load("box-cast.js");
+  check(same(traitsOf(1), { fur: "Dark", clothing: "IP Deal" }) && traitsOf(8982) === null, "trait table: #1 is Dark / IP Deal, a Wave 2 1/1 has no traits");
+  check(CLOTHING.every((c) => OUTFITS[c]) && FUR.filter((f) => f !== "Solana").every((f) => FUR_TONES[f]), "every Clothing trait has an outfit, every plain Fur trait its tones");
+  // A synthetic PFP: fur head, pink hair, white tee with a green logo in the bottom rows.
+  const fur = [83, 82, 103], pink = [233, 22, 113], white = [250, 250, 250], green = [0, 183, 76], skin = [239, 211, 172];
+  const px = [], solid = [];
+  for (let y = 0; y < 16; y++) { px.push([]); solid.push([]); for (let x = 0; x < 16; x++) {
+    let c = null;
+    if (y >= 4 && y < 6 && x >= 5 && x < 10) c = pink; else if (y >= 6 && y < 13 && x >= 3 && x < 12) c = x >= 7 && y >= 7 ? skin : fur;
+    else if (y >= 13 && x >= 3 && x < 10) c = x === 8 && y === 15 ? green : white;
+    px[y].push(c ? [...c, 255] : [30, 30, 30, 255]); solid[y].push(!!c);
+  } }
+  const looks = { fur, furDark: [66, 65, 82], skin };
+  const dressed = fighterLook(1, px, solid, looks, { fur: "Dark", clothing: "IP Deal" });
+  check(dressed.outfit.name === "IP Deal" && same(dressed.outfit.main, white) && same(dressed.outfit.accent, green), "outfit colours come from the clothes visible in the PFP (white tee, green logo)");
+  const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  check(d(dressed.gloves, dressed.shorts) > 120 && d(dressed.gloves, fur) > 70, `gloves stand out from trunks and fur (shorts ${dressed.shorts}, gloves ${dressed.gloves})`);
+  const naked = fighterLook(5, px, solid, looks, { fur: "Dark", clothing: "None" });
+  check(naked.outfit.body === "fur" && same(naked.shorts, pink) && d(naked.gloves, naked.shorts) > 120, `naked monke still gets trunks (from its pink hair) and contrasting gloves (${naked.gloves})`);
+  const wave2 = fighterLook(8982, px, solid, looks, null);
+  check(wave2.outfit.name === "PFP" && same(wave2.outfit.main, white), "no traits (Wave 2 1/1): outfit read from the PFP alone");
+  const c = CAST.rugrat, rows = headRows(c);
+  check(rows.every((r) => r.length === 16) && rows.flat().every((v) => v === null || Array.isArray(v)) && portraitRows(c).length === 16, "Rookie Rugrat: 16-wide head art with every letter in its palette, 16×16 portrait");
+}
+
 console.log(bad ? `\n${bad} Monke KO check(s) failed` : "\nall Monke KO checks passed");
 process.exit(bad ? 1 : 0);

@@ -47,17 +47,25 @@ export function createSprite(w, h) {
   const mat = new Int16Array(w * h).fill(EMPTY);
   const part = new Uint16Array(w * h);
   const art = new Uint32Array(w * h);
+  const tone = new Int8Array(w * h).fill(-1); // -1 = shade by rule, 0..3 = this ramp step (hand-placed)
   const mats = []; // { r: ramp, band }
   let cur = 0;
-  const put = (x, y, m) => {
+  const put = (x, y, m, t = -1) => {
     x = Math.round(x); y = Math.round(y);
     if (x < 0 || y < 0 || x >= w || y >= h) return;
-    const i = y * w + x; mat[i] = m; part[i] = cur;
+    const i = y * w + x; mat[i] = m; part[i] = cur; tone[i] = t;
   };
   const S = {
     w, h,
     material(rgb, band = false) { mats.push({ r: ramp(rgb), band }); return mats.length - 1; },
-    clear() { mat.fill(EMPTY); part.fill(0); cur = 0; mats.length = 0; },
+    clear() { mat.fill(EMPTY); part.fill(0); tone.fill(-1); cur = 0; mats.length = 0; },
+    /** One cell with a hand-picked ramp step (0 outline, 1 shadow, 2 base, 3 light). */
+    dot(x, y, m, t = 2) { put(x, y, m, t); return S; },
+    /** Hand-drawn rows: each character looks up [material, step] in legend; "." and " " are empty. */
+    pattern(rows, x, y, legend) {
+      rows.forEach((row, ry) => [...row].forEach((ch, rx) => { const L = legend[ch]; if (L) put(x + rx, y + ry, L[0], L[1] ?? 2); }));
+      return S;
+    },
     /** Start a new part: parts drawn later are in front. */
     part() { cur++; return S; },
     rect(x, y, rw, rh, m) {
@@ -106,7 +114,7 @@ export function createSprite(w, h) {
       return S;
     },
     /** Shade + outline into RGBA bytes (length w*h*4). white = hit flash (outline stays). */
-    render(out, { white = false } = {}) {
+    render(out, { white = false, flat = false, line = null } = {}) {
       out.fill(0);
       const same = (i, x, y) => x >= 0 && y >= 0 && x < w && y < h && mat[y * w + x] !== EMPTY && part[y * w + x] === part[i];
       const front = (i, x, y) => x >= 0 && y >= 0 && x < w && y < h && mat[y * w + x] !== EMPTY && part[y * w + x] > part[i];
@@ -125,7 +133,7 @@ export function createSprite(w, h) {
             const c = n === ART ? ARTLINE : mats[n].r[0];
             if (!best || c[0] + c[1] + c[2] < best[0] + best[1] + best[2]) best = c;
           }
-          if (best) set(i, best);
+          if (best) set(i, line || best);
           continue;
         }
         if (m === ART) {
@@ -135,7 +143,9 @@ export function createSprite(w, h) {
         }
         const r = mats[m].r;
         let c;
-        if (front(i, x, y - 1) || front(i, x - 1, y) || front(i, x + 1, y) || front(i, x, y + 1)) c = r[0];
+        if (tone[i] >= 0) c = r[tone[i]];
+        else if (flat) c = mats[m].band && !same(i, x + 1, y) ? r[1] : r[2];
+        else if (front(i, x, y - 1) || front(i, x - 1, y) || front(i, x + 1, y) || front(i, x, y + 1)) c = r[0];
         else if (!same(i, x + 1, y) || !same(i, x, y + 1)) c = r[1];
         else if (!same(i, x - 1, y) || !same(i, x, y - 1)) c = r[3];
         else if (mats[m].band && (!same(i, x + 2, y) || !same(i, x, y + 2))) c = r[1];
