@@ -856,7 +856,7 @@ Object.assign(fx, {
     sfx[name]?.();
     if (name === "hit" || name === "crack" || name === "clink") feel.mark = { t: performance.now(), kill: false }; else if (name === "die") feel.mark = { t: performance.now(), kill: true }; },
   hurt: (amount, from) => {
-    hurtBeep = false;
+    hurtBeep = false; runHurt += Math.max(0, amount | 0);
     const hit = amount > 0 ? amount : 12;
     let side = 0;
     if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx), d = Math.atan2(Math.sin(a), Math.cos(a)); side = Math.abs(d) < 0.35 ? 0 : d > 0 ? 1 : -1; }
@@ -940,6 +940,19 @@ function showBoard(d) {
     cpRun ? (d.best ? `Checkpoint run · your board best ${fmtRun(d.best)}` : "Checkpoint run · clear it without dying to post a time") : d.rank ? `${d.improved ? "NEW BEST · " : ""}#${d.rank} ${d.daily ? "today" : "all-time"} · best ${fmtRun(d.best)}` : `Your best ${fmtRun(d.best)} · top 10 shown on the board`);
   const cta = msg.querySelector(".cta");
   msg.insertBefore(board, cta); msg.insertBefore(you, cta);
+  if (d.streak && d.daily) {
+    // Daily streak (worker cavesWeekly.ts): remembered here for the start card.
+    store.set("streak", JSON.stringify({ n: d.streak.n, d: d.daily, best: d.streak.best }));
+    const next = [3, 7, 14, 30].find((k) => k > d.streak.n) ?? Math.ceil((d.streak.n + 1) / 30) * 30;
+    msg.insertBefore(el("div", "tag", `${d.streak.n}-DAY STREAK${d.streak.bonus ? ` · +${d.streak.bonus} BONUS BANANAS` : ""}`), cta);
+    msg.insertBefore(el("div", "dim", `Best ${d.streak.best} · next bonus on day ${next} · come back tomorrow`), cta);
+  }
+  if (d.weekly && !d.daily) {
+    if (d.weekly.done) store.set(`weekly:${d.weekly.week}`, "1");
+    msg.insertBefore(d.weekly.done
+      ? el("div", "tag", d.weekly.first ? `WEEKLY CHALLENGE DONE · +${d.weekly.bananas} BANANAS` : "WEEKLY CHALLENGE · already done this week")
+      : el("div", "dim", `Weekly challenge not met: ${weekly?.text || "try again"}`), cta);
+  }
   if (typeof d.bananas === "number") {
     const cap = d.cap || 100;
     msg.insertBefore(d.bananas > 0
@@ -1009,6 +1022,9 @@ function liveInput(dt) {
 
 // ── Recording: one run of one cave, from startCave to the clear. A death or restart drops it. ──
 let rec = null, replay = null, lastRun = null;
+// Damage taken this run (the weekly "untouched" challenge): rides along in the replay as wk.h.
+let runHurt = 0;
+let weekly = null; // this week's challenge (GET /api/caves/weekly), see weeklyButton
 function startRecording(carry) {
   rec = ROYALE ? null : { v: CAVES_VERSION, cave: levelIx + 1, n: OWN_MONKE ? n : 0, carry, inputs: [], sums: [] };
 }
@@ -1026,7 +1042,7 @@ function encodeReplay(r, ms = 0) {
     while (i + k < r.inputs.length && k < 32767) { const b = r.inputs[i + k]; if (b[0] !== a[0] || b[1] !== a[1] || b[2] !== a[2] || b[3] !== a[3]) break; k++; }
     out.push(k, a[0], a[1], a[2], a[3]); i += k;
   }
-  return JSON.stringify({ f: REPLAY_FORMAT, v: r.v, cave: r.cave, n: r.n, carry: r.carry, ms, ticks: r.inputs.length, data: b64(Int16Array.from(out)), sums: b64(Int16Array.from(r.sums.flat().map((x) => Math.max(-32768, Math.min(32767, x))))) });
+  return JSON.stringify({ f: REPLAY_FORMAT, v: r.v, cave: r.cave, n: r.n, carry: r.carry, ms, wk: { h: runHurt }, ticks: r.inputs.length, data: b64(Int16Array.from(out)), sums: b64(Int16Array.from(r.sums.flat().map((x) => Math.max(-32768, Math.min(32767, x))))) });
 }
 // Clear-time best check before the clear card overwrites the stored best.
 const isBestRun = (ms) => { const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10); return !best || ms < best; };
@@ -1866,9 +1882,32 @@ function demoCard() {
 // posted with cave = the date as a number, which every app already forwards); the demo plays it too.
 function dailyButton() {
   const day = dailyDay(), best = parseInt(store.get(`daily:${DAILY_VERSION}:${day}`) || "0", 10), lead = dailyTop?.[0];
-  const sub = [best ? `your best ${fmtRun(best)}` : "new today", lead ? `#1 ${String(lead.name || "Monke").replace(/[&<>"']/g, "")} ${fmtRun(lead.t)}` : ""].filter(Boolean).join(" · ");
+  const sub = [streakLine(day), best ? `your best ${fmtRun(best)}` : "new today", lead ? `#1 ${String(lead.name || "Monke").replace(/[&<>"']/g, "")} ${fmtRun(lead.t)}` : ""].filter(Boolean).join(" · ");
   return `<button class="daily" data-daily>DAILY CAVE #${dailyNumber(day)}<small>${sub}</small></button>`;
 }
+// The streak this phone last heard from the board, while it's still alive (cleared today or yesterday).
+function streakLine(day) {
+  let s = null; try { s = JSON.parse(store.get("streak") || "null"); } catch { /* none */ }
+  if (!s?.n || !s.d) return "";
+  const y = new Date(Date.parse(`${day}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+  return s.d === day ? `STREAK ${s.n} DAYS` : s.d === y ? `STREAK ${s.n} DAYS · keep it going` : "";
+}
+// ── Weekly challenge (worker cavesWeekly.ts): one goal on one cave, Monday to Monday (UTC) ──
+function weeklyButton() {
+  if (!weekly || DEMO || ROYALE) return "";
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const done = store.get(`weekly:${weekly.week}`) === "1", open = weekly.cave <= unlocked();
+  const left = Math.max(0, Math.ceil((Date.parse(weekly.ends) - Date.now()) / 86_400_000));
+  const sub = done ? "✓ done this week" : open ? `+${weekly.bananas} bananas · cave ${weekly.cave} · ${left} day${left === 1 ? "" : "s"} left` : `unlock cave ${weekly.cave} to play it`;
+  const fin = weekly.finished ? ` · ${weekly.finished} done` : "";
+  return `<button class="daily weekly" data-weekly${open ? "" : " disabled"}>WEEKLY · ${esc(weekly.text)}<small>${sub}${fin}</small></button>`;
+}
+function wireWeekly() { msg.querySelector("button[data-weekly]")?.addEventListener("click", (e) => { e.stopPropagation(); if (weekly && state === "title") pickCave(weekly.cave - 1); }); }
+if (!ROYALE && !DEMO) fetch("/api/caves/weekly").then((r) => (r.ok ? r.json() : null)).then((d) => {
+  if (!d?.week || !Number.isInteger(d.cave) || typeof d.text !== "string") return;
+  weekly = d;
+  if (state === "title") titleCard();
+}).catch(() => {});
 function wireDaily() { msg.querySelector("button[data-daily]")?.addEventListener("click", (e) => { e.stopPropagation(); startDaily(); }); }
 function startDaily() {
   if (state !== "title" || ROYALE) return;
@@ -1975,13 +2014,14 @@ function titleCard() {
     `<div class="dim">MONKE #${n}</div>`,
     `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
     dailyButton(),
+    weeklyButton(),
     `<div class="pick${open > 5 ? " wide" : ""}">${caves}</div>`,
     `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>${TESTER ? "Your times go on the TESTERS board" : "Clears pay bananas once per cave a day"}</div>`,
     boardHtml(),
     `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to play cave ${levelIx + 1}</div>`,
   ]);
   msg.querySelectorAll("button[data-cave]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); pickCave(+b.dataset.cave); }));
-  wireDaily();
+  wireDaily(); wireWeekly();
 }
 addEventListener("keydown", (e) => {
   if (state !== "title" || ROYALE || DEMO) return;
@@ -2001,13 +2041,16 @@ function startCave(keepLoadout) {
   checkpoint = null; cpBadges = 0; cpRun = false;
   if (ROYALE) { startMatch(); return; }
   const carry = keepLoadout ? { hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills } : null;
-  loadLevel(keepLoadout); state = "play"; setT0(0); replay = null; startRecording(carry);
+  loadLevel(keepLoadout); state = "play"; setT0(0); replay = null; startRecording(carry); runHurt = 0;
   if (daily) {
     rec = null; // no replays for the daily (yet): its board keeps times only
     const k = `dailytries:${daily.daily}`; store.set(k, String((parseInt(store.get(k) || "0", 10) || 0) + 1));
     say(daily.name, `Daily Cave #${dailyNumber(daily.daily)} · beat every enemy to open the exit · the clock starts when you move`);
   } else say(LEVELS[levelIx].name, `${DEMO ? "Demo" : `Cave ${levelIx + 1} of ${LEVELS.length}`} · the clock starts when you move`);
   setTimeout(() => { if (state === "play") say(""); }, 2200);
+  // This week's challenge is on this cave: say so once the name has shown.
+  if (!daily && !DEMO && weekly && weekly.cave === levelIx + 1 && store.get(`weekly:${weekly.week}`) !== "1")
+    setTimeout(() => { if (state === "play" && !daily) say("WEEKLY CHALLENGE", weekly.text, 2600); }, 2400);
 }
 
 
