@@ -18,6 +18,7 @@
  *   GET  /api/caves/replay ?week=2026-W45&cave=1&rank=1                      → that board row's replay (JSON text)
  *   POST /api/caves/progress { proof }                                       → { max, today, cap }
  *   POST /api/caves/collect  { proof }                                       → { bananas }   (phone only, everything owed, once)
+ *   GET  /api/caves/weekly                                                   → this week's challenge + how many finished it (cavesWeekly.ts)
  *
  * Campaign (owner 2026-11-13): progress is saved per holder (phone and web share it); a cave
  * unlocks when the one before it is beaten. A clear pays CLEAR_BANANAS(cave) once per cave per
@@ -51,6 +52,7 @@ import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
 import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
+import { meetsWeekly, nextStreak, weeklyFor, WEEKLY_BANANAS, type Streak } from "./cavesWeekly";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
 export const CAVES_VERSION = 16;
@@ -104,7 +106,7 @@ export function cavesProofMessage(action: string, nonce: string): string {
   return `OnlyMonkes Caves\naction:${action}\nnonce:${nonce}`;
 }
 
-export const isCavesPath = (path: string) => path === "/api/caves/run" || path === "/api/caves/board" || path === "/api/caves/replay" || path === "/api/caves/daily" || path === "/api/caves/progress" || path === "/api/caves/collect";
+export const isCavesPath = (path: string) => path === "/api/caves/run" || path === "/api/caves/board" || path === "/api/caves/replay" || path === "/api/caves/daily" || path === "/api/caves/progress" || path === "/api/caves/collect" || path === "/api/caves/weekly";
 
 /** Bananas for a clear: deeper caves pay more (caves 9–10 reach the daily cap on their own). Once per
  *  cave per UTC day, DAILY_BANANAS a day. */
@@ -135,6 +137,22 @@ async function recordClear(kv: KVNamespace, holder: string, cave: number, now: n
   await kv.put(dayKey, JSON.stringify(day), { expirationTtl: 3 * 86_400 });
   if (bananas) await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + bananas));
   return { max, bananas, today: day.total };
+}
+
+/** The weekly challenge on a campaign clear: null when this run isn't on its cave. First completion
+ *  of the week pays WEEKLY_BANANAS (testers: noted, no bananas, no count). */
+async function checkWeekly(kv: KVNamespace, holder: string, body: any, now: number, tester: boolean): Promise<Record<string, unknown> | null> {
+  const c = weeklyFor(isoWeek(now));
+  if (!c || body.cave !== c.cave) return null;
+  if (!meetsWeekly(c, body)) return { week: c.week, done: false };
+  if (tester) return { week: c.week, done: true, first: false, bananas: 0 };
+  const doneKey = `caves:wkc:${c.week}:${holder}`;
+  if (await kv.get(doneKey)) return { week: c.week, done: true, first: false, bananas: 0 };
+  await kv.put(doneKey, "1", { expirationTtl: 10 * 86_400 });
+  const countKey = `caves:wkc:${c.week}:n`;
+  await kv.put(countKey, String((await num(kv, countKey)) + 1), { expirationTtl: 30 * 86_400 }); // two at once can lose one: it's a display count
+  await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + WEEKLY_BANANAS));
+  return { week: c.week, done: true, first: true, bananas: WEEKLY_BANANAS };
 }
 
 async function progress(env: Env, body: any, now = Date.now()): Promise<Response> {
@@ -329,6 +347,11 @@ async function submitDaily(env: Env, body: any, day: string, now: number): Promi
       if (bananas) await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + bananas));
     }
     pay = { bananas, today: rec.total, cap: DAILY_BANANAS };
+    // Streak (cavesWeekly.ts): one write on the first clear of a new day; milestone bonus outside the cap.
+    const sk = `caves:streak:${holder}`, st = nextStreak(JSON.parse((await kv.get(sk)) ?? "null") as Streak | null, day);
+    if (st.changed) await kv.put(sk, JSON.stringify(st.s));
+    if (st.bonus) await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + st.bonus));
+    pay.streak = { n: st.s.n, best: st.s.best, bonus: st.bonus };
   }
   let top = await readDaily(env, day, book);
   const prev = (JSON.parse((await kv.get(dailyEntryKey(day, holder, book))) ?? "null") as Entry | null) ?? top.find((r) => r.id === holder) ?? null;
@@ -368,6 +391,7 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   await kv.put(lastKey, String(now), { expirationTtl: 60 });
 
   const cleared = await recordClear(kv, holder, body.cave as number, now, tester);
+  const weekly = await checkWeekly(kv, holder, body, now, tester);
   const week = ALL_TIME;
   const cave = body.cave as number;
   let top = tester ? await readTop(env, week, cave, book) : await ensureAllTime(env, cave, now);
@@ -380,7 +404,7 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const reply = (best: number, improved: boolean) => {
     const at = top.findIndex((r) => r.id === holder);
     const pay = tester ? { tester: true } : { bananas: cleared.bananas, today: cleared.today, cap: DAILY_BANANAS };
-    return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, ...pay });
+    return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, ...pay, ...(weekly ? { weekly } : {}) });
   };
   // A checkpoint run (game v14.1+: died and carried on from a badge) unlocks the next cave and pays
   // its bananas, but never posts a board time. The game marks it in the replay field, which every app
@@ -425,6 +449,13 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
     const week = book ? ALL_TIME : PERIOD_RE.test(q) ? q : ALL_TIME; // default: all-time (old weeks stay readable while stored)
     return new Response(JSON.stringify({ week, ...(book ? { board: "testers" } : {}), caves: await board(env, week, book) }), {
       headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
+    });
+  }
+  if (path === "/api/caves/weekly" && request.method === "GET") {
+    if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
+    const c = weeklyFor(isoWeek(Date.now()))!;
+    return new Response(JSON.stringify({ ...c, bananas: WEEKLY_BANANAS, finished: await num(env.COMMUNITY_DATA, `caves:wkc:${c.week}:n`) }), {
+      headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" },
     });
   }
   if (path === "/api/caves/daily" && request.method === "GET") {
