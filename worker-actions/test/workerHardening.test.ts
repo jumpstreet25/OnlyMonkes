@@ -9,7 +9,7 @@ jest.mock("../src/webAuth", () => ({
 
 import { handleLivekitAuthorize, identityWalletMatch } from "../src/livekitAuth";
 import { publicLimitName, publicRateLimited } from "../src/publicLimits";
-import { handleWebRpc } from "../src/webRpc";
+import { handleWebRpc, quotaAnswer } from "../src/webRpc";
 
 if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
 
@@ -195,5 +195,79 @@ describe("web RPC proxy takes the sign-in token (audit H2)", () => {
     expect(new Set(used.slice(0, 2))).toEqual(new Set(["one", "two"]));
     expect(used.length).toBe(4);
     expect(used[3]).not.toBe(used[2]);
+  });
+});
+
+describe("plain RPC reads stay off Helius (2026-12-12)", () => {
+  const send = (method: string, env: any, params: unknown[] = []) =>
+    handleWebRpc(new Request("https://onlymonkes.app/api/rpc", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }), env);
+  const env = (over: Record<string, unknown> = {}): any => ({
+    HELIUS_API_KEY: "k", PLAIN_RPC_URLS: "https://alchemy.example/v2/a, https://publicnode.example,http://insecure.example", ...over,
+  });
+  let hits: string[] = [];
+  const upstream = (answer: (host: string) => Response | Promise<Response>) => {
+    hits = [];
+    global.fetch = jest.fn(async (url: string) => { const h = new URL(url).hostname; hits.push(h); return answer(h); }) as unknown as typeof fetch;
+  };
+  const ok = () => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: 5 }));
+
+  it("a read goes to the first plain provider, never Helius", async () => {
+    upstream(ok);
+    const res = await send("getBalance", env());
+    expect(res.status).toBe(200);
+    expect(res.headers.get("X-RPC-Upstream")).toBe("plain");
+    expect(hits).toEqual(["alchemy.example"]);
+  });
+
+  it("a throttled, failing or quota-answering provider hands over to the next, Helius last", async () => {
+    upstream((h) => h === "alchemy.example" ? new Response("", { status: 429 }) : ok());
+    await send("getBalance", env());
+    expect(hits).toEqual(["alchemy.example", "publicnode.example"]);
+    upstream((h) => h === "mainnet.helius-rpc.com" ? ok() : new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32005, message: "rate limited" } })));
+    const res = await send("getSlot", env());
+    expect(hits).toEqual(["alchemy.example", "publicnode.example", "mainnet.helius-rpc.com"]);
+    expect(res.headers.get("X-RPC-Upstream")).toBe("helius");
+  });
+
+  it("a normal JSON-RPC error is an answer, not a reason to move on", async () => {
+    upstream(() => new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, error: { code: -32602, message: "Invalid param" } })));
+    await send("getAccountInfo", env());
+    expect(hits).toEqual(["alchemy.example"]);
+  });
+
+  it("DAS, the fee estimate and sends stay on Helius", async () => {
+    for (const m of ["getAssetsByOwner", "getPriorityFeeEstimate", "sendTransaction"]) {
+      upstream(ok);
+      expect((await send(m, env())).headers.get("X-RPC-Upstream")).toBe("helius");
+      expect(hits).toEqual(["mainnet.helius-rpc.com"]);
+    }
+  });
+
+  it("a batch with one Helius-only call goes to Helius whole", async () => {
+    upstream(ok);
+    await handleWebRpc(new Request("https://onlymonkes.app/api/rpc", { method: "POST", body: JSON.stringify([
+      { jsonrpc: "2.0", id: 1, method: "getBalance", params: [] }, { jsonrpc: "2.0", id: 2, method: "getAsset", params: {} }]) }), env());
+    expect(hits).toEqual(["mainnet.helius-rpc.com"]);
+  });
+
+  it("without PLAIN_RPC_URLS everything stays on Helius, as before; http URLs are ignored", async () => {
+    upstream(ok);
+    await send("getBalance", env({ PLAIN_RPC_URLS: undefined }));
+    expect(hits).toEqual(["mainnet.helius-rpc.com"]);
+    upstream((h) => { if (h === "mainnet.helius-rpc.com") return ok(); throw new Error("down"); });
+    expect((await send("getBalance", env())).headers.get("X-RPC-Upstream")).toBe("helius");
+    expect(hits).toEqual(["alchemy.example", "publicnode.example", "mainnet.helius-rpc.com"]);
+  });
+
+  it("works with only plain providers; a Helius-only call then says busy", async () => {
+    upstream(ok);
+    expect((await send("getBalance", env({ HELIUS_API_KEY: undefined }))).status).toBe(200);
+    expect((await send("getAsset", env({ HELIUS_API_KEY: undefined }))).status).toBe(503);
+  });
+
+  it("quotaAnswer reads throttling, not program logs", () => {
+    expect(quotaAnswer('{"error":{"code":429,"message":"Too many"}}')).toBe(true);
+    expect(quotaAnswer('{"error":{"message":"max usage reached"}}')).toBe(true);
+    expect(quotaAnswer('{"result":{"value":{"logs":["Program x consumed 200000 of 200000 compute units","exceeded CUs meter"]}}}')).toBe(false);
   });
 });

@@ -19,6 +19,13 @@
  * (Authorization: Bearer, webAuth.ts) and WEB_RPC_REQUIRE_AUTH="1" makes it
  * required. Phones don't send the token yet, so that flag would lock phones out
  * of RPC: give them one (Device Integrity key) before turning it on.
+ *
+ * Plain reads off Helius (2026-12-12): Helius is a 1M-credit monthly budget shared with the bot, so
+ * only what needs it goes there: DAS (NFT lookups), Helius's own getPriorityFeeEstimate, and
+ * sendTransaction. Every other call goes to PLAIN_RPC_URLS (secret, comma list of https RPC URLs,
+ * e.g. Alchemy then PublicNode) in order; a refused, throttled, failing or slow provider hands the
+ * call to the next, and Helius is the last stop. Without PLAIN_RPC_URLS everything stays on Helius.
+ * The X-RPC-Upstream response header says which way a call went (plain / helius), never the URL.
  */
 
 import { holderWalletFromRequest, type WebAuthEnv } from "./webAuth";
@@ -31,6 +38,8 @@ export interface WebRpcEnv extends WebAuthEnv, HeliusKeyEnv {
   WEB_RPC_LIMITER?: RateLimiter;
   RPC_GLOBAL_LIMITER?: RateLimiter;
   WEB_RPC_REQUIRE_AUTH?: string;
+  /** Comma list of https RPC URLs for plain reads (may hold keys, so a secret). */
+  PLAIN_RPC_URLS?: string;
 }
 
 const RPC_METHODS = new Set([
@@ -55,6 +64,18 @@ const RPC_METHODS = new Set([
 ]);
 
 const DAS_METHODS = new Set(["getAsset", "getAssetsByOwner", "searchAssets", "getAssetProof"]);
+
+/** Calls that stay on Helius: DAS, its own fee API, and sends (Helius lands them well). */
+export const HELIUS_ONLY = new Set([...DAS_METHODS, "getPriorityFeeEstimate", "sendTransaction"]);
+
+export function plainRpcUrls(env: Pick<WebRpcEnv, "PLAIN_RPC_URLS">): string[] {
+  return (env.PLAIN_RPC_URLS ?? "").split(",").map((u) => u.trim()).filter((u) => u.startsWith("https://"));
+}
+
+/** A JSON-RPC answer that means "this provider is throttled / out of quota", even with HTTP 200. */
+export function quotaAnswer(text: string): boolean {
+  return /"code"\s*:\s*(429|-32005|-32429)\b|rate.?limit|(quota|limit) exceeded|max usage/i.test(text.slice(0, 2000));
+}
 
 const MAX_BODY_BYTES = 64 * 1024;
 const MAX_BATCH = 10;
@@ -82,7 +103,7 @@ export async function handleWebRpc(request: Request, env: WebRpcEnv): Promise<Re
   const origin = allowedOrigin(rawOrigin, env);
   if (rawOrigin && !origin) return reply({ error: "origin not allowed" }, 403, null);
   if (request.method !== "POST") return reply({ error: "POST only" }, 405, origin);
-  if (heliusKeys(env).length === 0) return reply({ error: "rpc not configured" }, 503, origin);
+  if (heliusKeys(env).length === 0 && plainRpcUrls(env).length === 0) return reply({ error: "rpc not configured" }, 503, origin);
 
   const wallet = await holderWalletFromRequest(request, env);
   if (!wallet && env.WEB_RPC_REQUIRE_AUTH === "1") return reply({ error: "sign in again" }, 401, origin);
@@ -119,9 +140,29 @@ export async function handleWebRpc(request: Request, env: WebRpcEnv): Promise<Re
       return reply(rpcError(c?.id, -32601, `method not allowed: ${method.slice(0, 64)}`), 400, origin);
     }
   }
+  const body = JSON.stringify(batch ? calls : calls[0]);
+  const answer = (text: string, status: number, via: "plain" | "helius") => {
+    const headers: Record<string, string> = { "Content-Type": "application/json", Vary: "Origin", "X-RPC-Upstream": via };
+    if (origin) headers["Access-Control-Allow-Origin"] = origin;
+    return new Response(text, { status, headers });
+  };
+
+  // Plain reads: the other providers first, in order (a whole batch stays together).
+  if (!calls.some((c) => HELIUS_ONLY.has(c.method as string))) {
+    for (const url of plainRpcUrls(env)) {
+      try {
+        const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(8_000) });
+        if (!res.ok) continue;
+        const text = await res.text();
+        if (quotaAnswer(text)) continue;
+        return answer(text, res.status, "plain");
+      } catch { /* slow or down: next one */ }
+    }
+  }
+  if (heliusKeys(env).length === 0) return reply(rpcError(calls[0]?.id, -32603, "rpc busy — try again"), 503, origin);
+
   // Keys take turns (heliusKeys.ts); a refused or out-of-credit key hands
   // the call to the other account once.
-  const body = JSON.stringify(batch ? calls : calls[0]);
   const send = (key: string) =>
     fetch(`https://mainnet.helius-rpc.com/?api-key=${key}`, { method: "POST", headers: { "Content-Type": "application/json" }, body });
   const first = heliusKey(env);
@@ -131,8 +172,5 @@ export async function handleWebRpc(request: Request, env: WebRpcEnv): Promise<Re
     console.warn(`[rpc] Helius ${upstream.status} — retrying on the other account`);
     upstream = await send(other);
   }
-  const text = await upstream.text();
-  const headers: Record<string, string> = { "Content-Type": "application/json", Vary: "Origin" };
-  if (origin) headers["Access-Control-Allow-Origin"] = origin;
-  return new Response(text, { status: upstream.status, headers });
+  return answer(await upstream.text(), upstream.status, "helius");
 }
