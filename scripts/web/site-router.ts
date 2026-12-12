@@ -198,6 +198,8 @@ export default {
     // Banana Rockets was replaced by Monke RC (2026-11-11); links already shared still work.
     if (/^\/viewer\/rockets?(\.html)?\/?$/.test(path)) return withHsts(Response.redirect(`${url.origin}/viewer/racer${url.search}`, 301));
     if (path === "/play" || path === "/play/") return withHsts(playRedirect(url.origin, env.PLAY_KEY));
+    // Monke KO (2026-12-12): short link to the game page (?n= and other flags pass through).
+    if (/^\/ko\/?$/i.test(path)) return withHsts(Response.redirect(`${url.origin}/viewer/box${url.search}`, 302));
     if (path === "/svc/csp-report") return cspReport(request);
     if (path === "/xmtp/worker/xmtp_sdk.wasm") return xmtpClientWasm(request, env);
     if (path.startsWith("/svc/")) {
