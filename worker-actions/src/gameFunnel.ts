@@ -16,8 +16,9 @@ import type { Env } from "./index";
 export const isGameFunnelPath = (p: string) => p === "/api/games/funnel";
 
 const STEPS: Record<string, string[]> = {
-  // opened the page · moved/turned/shot · first kill · died · cleared a cave · ended the visit mid-cave
-  caves: ["open", "start", "kill", "death", "clear", "quit", "daily", "dailyclear"],
+  // opened the page · moved/turned/shot · first kill · died · cleared a cave · ended the visit mid-cave ·
+  // Daily Cave start/clear · the demo's ending card, and its two buttons (get the app, get a Saga Monke)
+  caves: ["open", "start", "kill", "death", "clear", "quit", "daily", "dailyclear", "demoend", "getapp", "tensor"],
   // opened · started a race · finished one · raced again · won a medal · ended the visit mid-race
   racer: ["open", "start", "finish", "retry", "medal", "quit"],
 };
