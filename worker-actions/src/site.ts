@@ -610,7 +610,8 @@ ${foot()}`;
 }
 
 // ── /founders: the MonkeCaves Founders Pack (owner 2026-12-12). 50 free soulbound packs for the first
-// Saga Monke holders who sign in to the MonkeCaves dApp, plus 4 Founding Team copies outside the 50.
+// Saga Monke holders who sign in to the MonkeCaves dApp, plus 5 Founding Team copies outside the 50
+// (owner, Nifty, KRTV, Rug, WickedMonke).
 // Claims aren't built yet; `claimed` and `open` come from KV (founders:status) so the page needs no
 // deploy when claims open.
 export const FOUNDERS_TOTAL = 50;
@@ -678,7 +679,7 @@ export function renderFounders(s: FoundersStatus): Response {
     <li>The pack is a compressed NFT <b>locked to the wallet that claims it</b>. It can't be sold, sent or moved to another wallet.</li>
     <li>You must hold a Saga Monke when you claim. Each monke can claim once, so moving one monke between wallets doesn't get two packs.</li>
     <li>First come, first served. Once ${s.total} are claimed, there will never be more.</li>
-    <li>4 more copies, marked <b>Founding Team</b> instead of a number, go to the team. They don't count toward the ${s.total}.</li>
+    <li>5 more copies, marked <b>Founding Team</b> instead of a number, go to the team. They don't count toward the ${s.total}.</li>
     <li>The Founders Pack is a game reward. It has no cash value and isn't an investment.</li>
   </ul>
 
