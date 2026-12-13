@@ -1,5 +1,5 @@
 import { generateKeyPairSync, sign, webcrypto } from "crypto";
-import { handleCavesAuth, cavesPlayerFromToken, parseSiws } from "../src/cavesAuth";
+import { handleCavesAuth, cavesPlayerFromToken, parseSiws, monkeNumberFromName } from "../src/cavesAuth";
 import { holderClaimsFromToken } from "../src/webAuth";
 
 if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
@@ -32,10 +32,11 @@ describe("MonkeCaves sign-in", () => {
   const store = kv();
   const env = { DEVICE_INTEGRITY: store, XMTP_JWT_PRIVATE_KEY: jwt, BOT_HTTP_SECRET: "b", WEB_APP_ORIGINS: "https://onlymonkes.app" } as any;
   let holds: boolean | "uncertain" = false;
+  let listFor = "";
   const call = (path: string, body: unknown, headers: Record<string, string> = {}, origin = "https://onlymonkes.app") =>
     handleCavesAuth(path, new Request("https://x" + path, {
       method: "POST", headers: { Origin: origin, "Content-Type": "application/json", ...headers }, body: JSON.stringify(body),
-    }), env, async () => holds);
+    }), env, async () => holds, async (w) => (w === listFor ? [{ n: 8982, image: "b" }, { n: 1760, image: "a" }] : listFor === "down" ? "uncertain" : []));
   async function signIn(w = newWallet(), edit = (m: string) => m) {
     const c = await (await call("/api/caves/auth/challenge", {})).json();
     const msg = Buffer.from(edit(siws(c, w.address)), "utf8");
@@ -91,6 +92,27 @@ describe("MonkeCaves sign-in", () => {
     expect((await signIn()).res.status).toBe(503);
     const r = await call("/api/caves/auth/refresh", {}, { Authorization: `Bearer ${d.token}` });
     expect((await r.json() as any).tier).toBe("monke");
+  });
+
+  it("lists the signed-in wallet's monkes, lowest number first", async () => {
+    holds = true;
+    const { w, res } = await signIn();
+    const { token } = await res.json() as any;
+    listFor = w.address;
+    const r = await call("/api/caves/auth/monkes", {}, { Authorization: `Bearer ${token}` });
+    expect(await r.json()).toEqual({ monkes: [{ n: 1760, image: "a" }, { n: 8982, image: "b" }] });
+    expect((await call("/api/caves/auth/monkes", {})).status).toBe(401);
+    listFor = "down";
+    expect((await call("/api/caves/auth/monkes", {}, { Authorization: `Bearer ${token}` })).status).toBe(503);
+  });
+
+  it("reads monke numbers from names", () => {
+    expect(monkeNumberFromName("MONKE #1760")).toBe(1760);
+    expect(monkeNumberFromName("Saga Monke # 9999")).toBe(9999);
+    expect(monkeNumberFromName("MONKE #0")).toBeNull();
+    expect(monkeNumberFromName("MONKE #10014")).toBe(10014);
+    expect(monkeNumberFromName("MONKE #10015")).toBeNull();
+    expect(monkeNumberFromName(undefined)).toBeNull();
   });
 
   it("parses the sign-in layout", () => {

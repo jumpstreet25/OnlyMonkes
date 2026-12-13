@@ -122,7 +122,8 @@ import { handleShareCard, isShareCardPath } from "./shareCard";
 import { handleReferral, isReferralPath } from "./referrals";
 import { handleLive, isLivePath } from "./liveEvent";
 import { handleCaves, isCavesPath } from "./caves";
-import { handleCavesAuth, isCavesAuthPath } from "./cavesAuth";
+import { handleCavesAuth, isCavesAuthPath, monkeNumberFromName } from "./cavesAuth";
+import { monkeImageForNumber } from "./shareCard";
 import { handleRacer, isRacerPath } from "./racer";
 import { handleTesters, isTestersPath } from "./testers";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
@@ -3746,6 +3747,22 @@ export default {
         try { new PublicKey(wallet); } catch { return false; }
         const { monke, uncertain } = await fetchOwnedMonke(wallet, env);
         return monke ? true : uncertain ? "uncertain" : false;
+      }, async (wallet) => {
+        // Every Saga Monke the wallet holds (MonkeLedger, internal binding, no RPC credits). Max 60 shown.
+        try { new PublicKey(wallet); } catch { return []; }
+        try {
+          const r = await env.MONKELEDGER.fetch(`https://monkeledger.internal/wallet/${wallet}`);
+          if (!r.ok) return "uncertain";
+          const { assets } = await r.json() as { assets?: string[] };
+          const rows = await Promise.all((assets ?? []).slice(0, 60).map(async (a) => {
+            const m = await env.MONKELEDGER.fetch(`https://monkeledger.internal/metadata/${a}`).catch(() => null);
+            const meta = m?.ok ? await m.json().catch(() => null) as { name?: string } | null : null;
+            const n = monkeNumberFromName(meta?.name);
+            const image = n ? monkeImageForNumber(n) : null;
+            return n && image ? { n, image } : null;
+          }));
+          return rows.filter((x): x is { n: number; image: string } => !!x);
+        } catch { return "uncertain"; }
       });
     }
 
