@@ -67,7 +67,7 @@ import { LiquidGlass as BlurView } from "@/components/LiquidGlass";
 import { GLASS_GRADIENT_COLORS, HIGHLIGHT, getBlurProps } from "@/lib/glassTheme";
 import { WorldGlassFill } from "@/components/WorldGlassFill";
 import { LeaderboardView } from "@/components/LeaderboardView";
-import { GameHubCard } from "@/components/GameHubCard";
+import { MonkeGamesView } from "@/components/MonkeGamesView";
 import { EventRsvpModal } from "@/components/EventRsvpModal";
 import { getAttendeeCount } from "@/lib/eventRsvp";
 import { CHAT_THEMES, saveThemeId } from "@/lib/theme";
@@ -80,7 +80,7 @@ const DRAWER_WIDTH_RATIO = 0.82;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const URL_REGEX = /https?:\/\/[^\s"'<>)]+/g;
 
-type ActiveView = "list" | "alerts" | "events" | "images" | "links" | "settings" | "tools" | "leaderboard";
+type ActiveView = "list" | "alerts" | "events" | "images" | "links" | "settings" | "tools" | "games" | "leaderboard";
 
 
 const TOOLS = [
@@ -122,6 +122,7 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
     links:       t("menuDrawer.sharedLinks"),
     settings:    t("menuDrawer.appSettings"),
     tools:       t("menuDrawer.monkeTools"),
+    games:       "MonkeGames",
     /** Empty — LeaderboardView owns the "TOP TRADERS" title so it sits flush under Back. */
     leaderboard: "",
   };
@@ -639,7 +640,6 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
               {/* (v36 2026-05-09) Single combined "Menu" section. Bot
                   channel grid removed — already accessible from the main
                   chat bottom toolbar. Community + Tools merged. */}
-              <GameHubCard showCaves={showMonkeCaves} showRacer={showRacer} open={(route) => { onClose(); setTimeout(() => router.push(route as any), 300); }} />
               <Text style={[styles.navSectionLabel, worldId ? { color: iconAccent } : null]}>{t("menuDrawer.menu")}</Text>
               <View style={styles.gridContainer}>
                 <GridButton
@@ -701,20 +701,11 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                   label={t("menuDrawer.monke3d")}
                   onPress={() => { onClose(); setTimeout(() => router.push('/monke3d' as any), 300); }}
                 />
-                {showMonkeCaves && (
-                  <GridButton
-                    iconName="target"
-                    label={t("menuDrawer.monkeCaves")}
-                    onPress={() => { onClose(); setTimeout(() => router.push('/monkecaves' as any), 300); }}
-                  />
-                )}
-                {showRacer && (
-                  <GridButton
-                    iconName="bolt"
-                    label={t("menuDrawer.monkeRC")}
-                    onPress={() => { onClose(); setTimeout(() => router.push('/racer' as any), 300); }}
-                  />
-                )}
+                <GridButton
+                  iconName="target"
+                  label="MonkeGames"
+                  onPress={() => setActiveView("games")}
+                />
                 <GridButton
                   iconName="gift"
                   label={t("menuDrawer.invite")}
@@ -1310,6 +1301,11 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
           {/* ── Leaderboard ─────────────────────────────────────────────────── */}
           {activeView === "leaderboard" && (
             <LeaderboardView />
+          )}
+
+          {/* ── MonkeGames ───────────────────────────────────────────────────── */}
+          {activeView === "games" && (
+            <MonkeGamesView showCaves={showMonkeCaves} showRacer={showRacer} open={(route) => { onClose(); setTimeout(() => router.push(route as any), 300); }} />
           )}
 
           {/* ── Monke Tools ──────────────────────────────────────────────────── */}
