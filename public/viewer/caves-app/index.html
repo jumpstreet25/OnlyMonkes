@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MonkeCaves</title>
+<meta name="theme-color" content="#14231a">
+<link rel="manifest" href="/viewer/caves-app/manifest.webmanifest">
+<link rel="icon" href="/viewer/caves-app/icon-192.png">
+<style>
+/* MonkeCaves dApp start screen (2026-12-13): sign in with the phone's wallet, then play.
+   Holders (a Saga Monke in the wallet) play everything; everyone else gets caves 1–5 free. */
+:root{--bg:#14231a;--deep:#0c1610;--ink:#f3efd6;--dim:#a9b89c;--gold:#ffc41e;--leaf:#2f5a36}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:radial-gradient(120% 70% at 50% 0%,#24402a 0%,var(--bg) 55%,var(--deep) 100%);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
+main{width:100%;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:14px;flex:1;justify-content:center}
+img.logo{width:132px;height:132px;image-rendering:pixelated;border-radius:28px;box-shadow:0 10px 40px #0008}
+h1{font-size:44px;line-height:1;margin:6px 0 0;letter-spacing:-1px;font-weight:900;color:var(--gold);text-shadow:0 3px 0 #6b4a00}
+p{margin:0;color:var(--dim);text-align:center}
+.card{width:100%;background:#0b150e;border:2px solid var(--leaf);border-radius:16px;padding:16px;display:none;text-align:center}
+.card b{color:var(--ink)}
+.tier{display:inline-block;margin-top:6px;padding:4px 10px;border-radius:999px;font-weight:800;font-size:14px}
+.tier.monke{background:var(--gold);color:#241800}
+.tier.free{background:var(--leaf);color:var(--ink)}
+button{width:100%;min-height:56px;border:0;border-radius:14px;font:900 18px system-ui,sans-serif;cursor:pointer}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+button:disabled{opacity:.6}
+#signin,#play{background:var(--gold);color:#241800;box-shadow:0 4px 0 #8a6300}
+#signout{background:transparent;color:var(--dim);min-height:44px;font-weight:600;font-size:15px}
+#msg{min-height:1.5em;font-size:15px}
+#msg.err{color:#ff9b7a}
+footer{font-size:13px;color:var(--dim);text-align:center}
+footer a{color:var(--dim)}
+</style>
+</head><body>
+<main>
+  <img class="logo" src="/viewer/caves-app/icon-512.png" alt="">
+  <h1>MonkeCaves</h1>
+  <p>Fight your way out of the caves. Caves 1–5 are free. Saga Monke holders play every cave and Jungle Royale.</p>
+  <div class="card" id="who"></div>
+  <button id="signin" type="button">Sign in with wallet</button>
+  <button id="play" type="button" hidden>Play</button>
+  <button id="signout" type="button" hidden>Sign out</button>
+  <p id="msg" role="status"></p>
+</main>
+<footer>Signing in costs nothing and moves no funds. <a href="/legal/privacy">Privacy</a></footer>
+<script type="module">
+import { registerMwa, createDefaultAuthorizationCache, createDefaultChainSelector, createDefaultWalletNotFoundHandler, getWallets } from "/viewer/vendor/mwa-0.7.1.js";
+
+const KEY = "om:caves:player";
+const $ = (id) => document.getElementById(id);
+const say = (t, err) => { $("msg").textContent = t || ""; $("msg").className = err ? "err" : ""; };
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch { return null; } };
+const store = (v) => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch {} };
+const b64 = (u8) => { let s = ""; for (const b of u8) s += String.fromCharCode(b); return btoa(s); };
+const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+
+registerMwa({
+  appIdentity: { name: "MonkeCaves", uri: location.origin, icon: "/viewer/caves-app/icon-192.png" },
+  authorizationCache: createDefaultAuthorizationCache(),
+  chains: ["solana:mainnet"],
+  chainSelector: createDefaultChainSelector(),
+  onWalletNotFound: createDefaultWalletNotFoundHandler(),
+});
+
+async function api(path, body, token) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify(body || {}) });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.error || `error ${r.status}`);
+  return d;
+}
+
+function show(p) {
+  const card = $("who");
+  if (!p) { card.style.display = "none"; $("signin").hidden = false; $("play").hidden = true; $("signout").hidden = true; return; }
+  const monke = p.tier === "monke";
+  card.style.display = "block";
+  card.textContent = "";
+  const line = document.createElement("div"); line.innerHTML = "Signed in as <b></b>"; line.querySelector("b").textContent = short(p.wallet);
+  const tag = document.createElement("span"); tag.className = `tier ${monke ? "monke" : "free"}`;
+  tag.textContent = monke ? "Saga Monke holder · full game + Jungle Royale" : "Caves 1–5 free";
+  card.append(line, tag);
+  $("signin").hidden = true; $("play").hidden = false; $("signout").hidden = false;
+}
+
+function pickWallet() {
+  const ws = getWallets().get().filter((w) => w.features["solana:signIn"] && w.chains.some((c) => c.startsWith("solana:")));
+  return ws.find((w) => /mobile wallet adapter/i.test(w.name)) || ws[0] || null;
+}
+
+$("signin").addEventListener("click", async () => {
+  const btn = $("signin");
+  btn.disabled = true; say("Opening your wallet…");
+  try {
+    const wallet = pickWallet();
+    if (!wallet) throw new Error("No Solana wallet found on this device");
+    const c = await api("/api/caves/auth/challenge");
+    const [out] = await wallet.features["solana:signIn"].signIn({
+      domain: c.domain, statement: c.statement, uri: c.uri, version: c.version, chainId: c.chainId,
+      nonce: c.nonce, issuedAt: c.issuedAt, expirationTime: c.expirationTime,
+    });
+    say("Checking…");
+    const p = await api("/api/caves/auth/login", { address: out.account.address, signedMessage: b64(out.signedMessage), signature: b64(out.signature) });
+    store(p); show(p); say("");
+  } catch (e) {
+    say(/reject|declin|cancel/i.test(String(e?.message)) ? "Sign-in cancelled" : String(e?.message || e), true);
+  } finally { btn.disabled = false; }
+});
+
+$("signout").addEventListener("click", () => { store(null); show(null); say(""); });
+$("play").addEventListener("click", () => { location.href = "/viewer/caves?app=caves"; });
+
+// Coming back: refresh the token (re-checks holder status), no wallet prompt.
+const saved = load();
+if (saved?.token) {
+  show(saved);
+  api("/api/caves/auth/refresh", {}, saved.token).then((p) => { store(p); show(p); }).catch((e) => {
+    if (/sign in again/.test(e.message)) { store(null); show(null); say("Please sign in again"); }
+  });
+} else show(null);
+</script>
+</body></html>
