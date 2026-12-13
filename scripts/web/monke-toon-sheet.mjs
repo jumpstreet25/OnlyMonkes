@@ -18,7 +18,7 @@ const THREE_DIR = path.join(ROOT, "node_modules/.cache/games-three/0.185.1/packa
 if (!fs.existsSync(path.join(THREE_DIR, "three.module.js"))) { console.error("three.js not cached: run node scripts/web/build-games.mjs /tmp/games-build first"); process.exit(2); }
 
 const FURS = { Mocha: 13, Dark: 16, Zombie: 19, Mahogany_: 29, "Cherry Blossom": 62, Solana: 104, "Gold Idol": 571, AutonoMonke: 8992 };
-const VIEWS = [["front", 0], ["3/4", 35], ["side", 90], ["back", 180]];
+const VIEWS = [["face", 18, 24, 17.2], ["front", 0], ["3/4", 35], ["side", 90], ["back", 180]];
 
 const PAGE = `<!doctype html><meta charset=utf-8>
 <style>body{margin:0;background:#1b1430;color:#eee;font:600 15px system-ui}h1{font-size:18px;margin:10px 14px}
@@ -52,9 +52,9 @@ for (const [fur, n] of Object.entries(FURS)) {
   const tr = document.createElement("tr");
   tr.innerHTML = "<th>#" + n + "<br>" + fur.replace(/_$/, "") + "</th>";
   const art = document.createElement("td"); const a = document.createElement("img"); a.className = "art"; a.src = img.src; art.append(a); tr.append(art);
-  for (const [, orbit] of VIEWS) {
-    const r = 46;
-    cam.position.set(Math.sin(orbit * DEG) * r, 15, Math.cos(orbit * DEG) * r); cam.lookAt(0, 12, 0);
+  for (const [, orbit, rr, ly] of VIEWS) {
+    const r = rr || 46, at = ly || 12;
+    cam.position.set(Math.sin(orbit * DEG) * r, at + 2.5, Math.cos(orbit * DEG) * r); cam.lookAt(0, at, 0);
     renderer.render(scene, cam);
     const td = document.createElement("td"), im = document.createElement("img");
     im.width = S / 2; im.height = S / 2; im.src = renderer.domElement.toDataURL(); td.append(im); tr.append(td);
@@ -77,7 +77,7 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const { chromium } = require("playwright-core");
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: 1060, height: 600 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: 1240, height: 600 }, deviceScaleFactor: 1 });
 page.setDefaultTimeout(240000);
 page.on("pageerror", (e) => console.log("page error:", e.message));
 await page.goto(`http://127.0.0.1:${server.address().port}/__sheet.html`);

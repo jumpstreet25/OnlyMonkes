@@ -25,7 +25,7 @@ function gradient() {
   return GRAD;
 }
 const INK = new THREE.MeshBasicMaterial({ color: 0x17101f, side: THREE.BackSide });
-const OUTLINE = 0.16;
+const OUTLINE = 0.26; // thick ink, like the app logo
 
 /** Furs that aren't plain colours. Solana is a gradient; Gold / AutonoMonke are metal. */
 const SPECIAL = {
@@ -77,34 +77,58 @@ export function buildToonMonke(look) {
   const sphere = (r, sx = 1, sy = 1, sz = 1, seg = 28) => { const g = new THREE.SphereGeometry(r, seg, Math.round(seg * 0.75)); g.scale(sx, sy, sz); return g; };
   const capsule = (r, len, seg = 16) => new THREE.CapsuleGeometry(r, len, 6, seg);
 
-  // ── Head (centre at y = 17.5): cranium, the Saga face, eyes, nose, mouth, ears, a tuft ──
+  // ── Head (centre at y = 17.5), drawn after the OnlyMonkes app logo monke: wide cranium, the
+  //    heart-shaped brow patches meeting in a V, a big jaw-heavy muzzle with nostrils and a toothy
+  //    grin, big low ears with a warm inside, a spiky tuft and spiky cheek fur ──
   const head = new THREE.Group(); head.position.y = 17.5; root.add(head);
-  head.add(part(sphere(5.2, 1.06, 0.98, 0.96), furM()));
-  // The Saga face: two rounded brow lobes over the eyes with a fur notch between them, and a
-  // wide muzzle under them (the skin shape every Saga Monke has).
+  head.add(part(sphere(5.3, 1.14, 0.97, 0.98), furM()));
   for (const sx of [-1, 1]) {
-    const lobe = part(sphere(2.55, 1, 1.0, 0.6), skinM); lobe.position.set(sx * 1.95, 0.75, 3.9); lobe.rotation.y = sx * 0.3; head.add(lobe);
+    const lobe = part(sphere(2.7, 1.02, 0.92, 0.6), skinM); lobe.position.set(sx * 2.05, 0.95, 3.95); lobe.rotation.set(0, sx * 0.32, -sx * 0.12); head.add(lobe);
   }
-  const muzzle = part(sphere(3.4, 1.28, 0.86, 0.72), skinM); muzzle.position.set(0, -1.55, 3.75); head.add(muzzle);
-  // eyes: glossy black ovals with a highlight
+  // muzzle: its grin and nostrils are painted on (a canvas wrapped round the sphere, front = u 0.25)
+  const mc = document.createElement("canvas"); mc.width = 1024; mc.height = 512;
+  const g = mc.getContext("2d"), hexc = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
+  g.fillStyle = hexc(skin); g.fillRect(0, 0, 1024, 512);
+  const cxm = 256, ink = "#17101f";
+  // nostrils
+  g.fillStyle = ink;
+  for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(cxm + sx * 22, 205, 13, 9, sx * -0.35, 0, Math.PI * 2); g.fill(); }
+  // grin: a wide crescent, white teeth, thick ink edge, a line between the teeth rows
+  g.beginPath();
+  g.moveTo(cxm - 150, 268);
+  g.quadraticCurveTo(cxm, 300, cxm + 150, 262);
+  g.bezierCurveTo(cxm + 110, 370, cxm - 100, 380, cxm - 150, 268);
+  g.closePath();
+  g.fillStyle = "#ffffff"; g.fill();
+  g.lineWidth = 13; g.strokeStyle = ink; g.lineJoin = "round"; g.stroke();
+  g.beginPath(); g.moveTo(cxm - 95, 312); g.quadraticCurveTo(cxm, 338, cxm + 95, 306); g.lineWidth = 4; g.strokeStyle = "#2a2440"; g.stroke();
+  // smile creases at the corners
+  g.lineWidth = 7; g.strokeStyle = ink;
+  for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(cxm + sx * 150, 266); g.quadraticCurveTo(cxm + sx * 172, 250, cxm + sx * 168, 232); g.stroke(); }
+  const mtex = new THREE.CanvasTexture(mc); mtex.colorSpace = THREE.SRGBColorSpace; mtex.anisotropy = 4;
+  const muzzleM = new THREE.MeshToonMaterial({ color: 0xffffff, map: mtex, gradientMap: gradient() });
+  const muzzle = part(sphere(3.5, 1.32, 0.92, 0.8, 40), muzzleM); muzzle.position.set(0, -1.9, 3.95); head.add(muzzle);
+  // eyes: glossy soft squares with a highlight (the NFT's square eyes)
   for (const sx of [-1, 1]) {
-    const eg = new THREE.CapsuleGeometry(0.62, 0.5, 4, 12); eg.scale(1.15, 1, 0.55); // a soft square, like the NFT's
-    const eye = part(eg, black, { outline: false }); eye.position.set(sx * 2.05, 0.55, 5.18); eye.rotation.y = sx * 0.3; head.add(eye);
-    const glint = part(sphere(0.24, 1, 1, 0.6, 12), white, { outline: false }); glint.position.set(sx * 2.05 + 0.3, 1.0, 5.55); head.add(glint);
+    const eg = new THREE.CapsuleGeometry(0.62, 0.5, 4, 12); eg.scale(1.15, 1, 0.55);
+    const eye = part(eg, black, { outline: false }); eye.position.set(sx * 2.1, 0.8, 5.35); eye.rotation.y = sx * 0.32; head.add(eye);
+    const glint = part(sphere(0.24, 1, 1, 0.6, 12), white, { outline: false }); glint.position.set(sx * 2.1 + 0.3, 1.25, 5.7); head.add(glint);
   }
-  // nose: two nostrils; mouth: a small smile
-  for (const sx of [-1, 1]) { const n = part(sphere(0.24, 1.2, 0.8, 0.6, 12), toon(mix(skin, [40, 20, 20], 0.55), { metal: false }), { outline: false }); n.position.set(sx * 0.5, -1.05, 6.25); head.add(n); }
-  const smile = new THREE.Mesh(new THREE.TorusGeometry(1.05, 0.13, 8, 20, Math.PI * 0.8), toon(mix(skin, [40, 20, 20], 0.6), { metal: false }));
-  smile.rotation.z = Math.PI + Math.PI * 0.1; smile.position.set(0, -1.7, 6.15); smile.rotation.x = -0.25; head.add(smile);
-  // ears: fur cup with a skin inside
+  // ears: big and low, fur rim, skin inside with a warm centre
+  const earIn = toon(mix(skin, [196, 112, 70], 0.45), { metal: false });
   for (const sx of [-1, 1]) {
-    const ear = new THREE.Group(); ear.position.set(sx * 5.35, 0.4, 0.2); ear.rotation.y = sx * 0.35; head.add(ear);
-    const cup = part(sphere(1.75, 0.55, 1, 1, 20), furDM()); ear.add(cup);
-    const inner = part(sphere(1.15, 0.4, 0.85, 0.85, 16), skinM, { outline: false }); inner.position.x = sx * 0.35; ear.add(inner);
+    const ear = new THREE.Group(); ear.position.set(sx * 5.75, -0.5, 0.5); ear.rotation.y = sx * 0.45; head.add(ear);
+    ear.add(part(sphere(2.35, 0.5, 1.02, 0.95, 24), skinM));
+    const inner = part(sphere(1.45, 0.32, 0.82, 0.72, 18), earIn, { outline: false }); inner.position.set(sx * 0.55, -0.1, 0.15); ear.add(inner);
   }
-  // a little tuft on top, in the darker fur (the Saga art's darker top-left rows)
-  for (const [x, y, z, r] of [[-0.6, 5.05, 0.6, 1.1], [0.5, 5.25, 0.1, 0.95], [1.3, 4.85, -0.4, 0.8]]) {
-    const t = part(sphere(r, 1, 1.25, 1, 16), furDM()); t.position.set(x, y, z); t.rotation.z = -0.3; head.add(t);
+  // spiky tuft swept back and to the side, and spiky cheek fur at the jaw
+  for (const [x, y, z, h, rz, rx] of [[-0.9, 5.0, 0.9, 3.4, 0.55, -0.5], [0.6, 5.2, 0.3, 3.0, -0.15, -0.7], [1.9, 4.7, -0.2, 2.4, -0.7, -0.6]]) {
+    const c = new THREE.ConeGeometry(1.0, h, 10); c.translate(0, h / 2, 0);
+    const t = part(c, furM()); t.position.set(x, y - 0.6, z); t.rotation.set(rx, 0, rz); head.add(t);
+  }
+  for (const sx of [-1, 1]) for (const [y, z, h, a] of [[-2.2, 2.2, 2.2, 0.55], [-3.2, 1.4, 1.8, 0.85]]) {
+    const c = new THREE.ConeGeometry(0.85, h, 8); c.translate(0, h / 2, 0);
+    const t = part(c, furM()); t.position.set(sx * 4.9, y, z); t.rotation.z = -sx * (Math.PI / 2 + a); head.add(t);
   }
 
   // ── Body: neck, torso, belly, arms + hands, legs + feet, tail ──
