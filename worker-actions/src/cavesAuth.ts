@@ -31,7 +31,17 @@ export type CavesTier = "monke" | "free";
 /** Supplied by the router: does this wallet hold a Saga Monke right now? */
 export type MonkeCheck = (wallet: string) => Promise<boolean | "uncertain">;
 
-export const isCavesAuthPath = (path: string) => path === "/api/caves/auth/challenge" || path === "/api/caves/auth/login" || path === "/api/caves/auth/refresh";
+/** Supplied by the router: the Saga Monkes this wallet holds right now, or "uncertain" if the index can't say. */
+export type MonkeList = (wallet: string) => Promise<{ n: number; image: string }[] | "uncertain">;
+
+export const isCavesAuthPath = (path: string) => path === "/api/caves/auth/challenge" || path === "/api/caves/auth/login" || path === "/api/caves/auth/refresh" || path === "/api/caves/auth/monkes";
+
+/** "MONKE #1760" → 1760 (1–10014, the collection's range), else null. */
+export function monkeNumberFromName(name: unknown): number | null {
+  const m = typeof name === "string" ? /#\s*(\d{1,5})\b/.exec(name) : null;
+  const n = m ? Number(m[1]) : NaN;
+  return Number.isInteger(n) && n >= 1 && n <= 10014 ? n : null;
+}
 
 function reply(body: unknown, status: number, origin: string | null): Response {
   const headers: Record<string, string> = { "Content-Type": "application/json", "Cache-Control": "no-store", Vary: "Origin" };
@@ -102,7 +112,7 @@ async function issue(env: WebAuthEnv, wallet: string, holds: boolean) {
   return { ...t, wallet };
 }
 
-export async function handleCavesAuth(path: string, request: Request, env: WebAuthEnv, monke: MonkeCheck): Promise<Response> {
+export async function handleCavesAuth(path: string, request: Request, env: WebAuthEnv, monke: MonkeCheck, list?: MonkeList): Promise<Response> {
   const origin = allowedOrigin(request.headers.get("Origin"), env);
   if (!origin) return reply({ error: "origin not allowed" }, 403, null);
   if (request.method !== "POST") return reply({ error: "POST only" }, 405, origin);
@@ -144,6 +154,17 @@ export async function handleCavesAuth(path: string, request: Request, env: WebAu
     // Can't check right now: keep what the token says rather than locking a holder out.
     if (holds === "uncertain") return reply(await issue(env, c.sub, c.tier === "monke"), 200, origin);
     return reply(await issue(env, c.sub, holds), 200, origin);
+  }
+
+  // The monkes the signed-in wallet holds, for the start screen's picker (the game plays as the one picked).
+  if (path === "/api/caves/auth/monkes") {
+    const auth = request.headers.get("Authorization") ?? "";
+    const p = await cavesPlayerFromToken(env, auth.startsWith("Bearer ") ? auth.slice(7).trim() : "");
+    if (!p) return reply({ error: "sign in again" }, 401, origin);
+    if (!list) return reply({ monkes: [] }, 200, origin);
+    const monkes = await list(p.wallet);
+    if (monkes === "uncertain") return reply({ error: "could not read your monkes, try again shortly" }, 503, origin);
+    return reply({ monkes: [...monkes].sort((a, b) => a.n - b.n) }, 200, origin);
   }
 
   return reply({ error: "not found" }, 404, origin);
