@@ -54,11 +54,22 @@ const HOLDERS_ONLY = "Jungle Royale is for Saga Monke holders, inside the OnlyMo
 const TEX = 32;
 const view = document.getElementById("view");
 const ctx = view.getContext("2d");
-// Landscape draws 320×200; portrait a narrower, taller picture so the view
+// Landscape draws 320×200 (wider on wide screens, see camView); portrait a narrower, taller picture so the view
 // fills the phone instead of a thin strip (fit()). SC multiplies both (2026-12-03): 2 draws
 // four times the pixels for smoother edges, and drops to 1.5 then 1 on its own when a phone
 // can't keep up (hdWatch). Every fixed pixel size in the drawing code is × SC.
 let W = 0, H = 0, SC = 1, frame, buf, zbuf, INV = new Float64Array(2); // INV[i] = 1 / i (rows from the horizon)
+// Wide screens (2026-12-13, owner: "make the fullscreen (Landscape) a little wider"): landscape draws at
+// the screen's own shape up to WIDE_MAX:1 instead of a fixed 16:10, showing more to the sides (same
+// height, wider horizontal view, ~67° → up to ~84°). Drawing only: the rules' camera plane stays 0.66
+// (it's game state, replays depend on it), so drawing reads a widened copy. Never narrower than 16:10.
+const WIDE_MAX = 2.2;
+function camView() {
+  const k = Math.max(1, W / H / 1.6);
+  if (k === 1) return player;
+  const v = Object.create(player); v.px = player.px * k; v.py = player.py * k;
+  return v;
+}
 function setRes(w, h) {
   if (w === W && h === H) return;
   W = w; H = h; view.width = w; view.height = h;
@@ -1385,7 +1396,7 @@ function addSplat(x, y, z, c, r, goo) {
 }
 const hash = (a, b) => { let h = (a * 374761393 + b * 668265263) | 0; h = (h ^ (h >>> 13)) * 1274126177; return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
 function drawSplats(now, half, eye, inv) {
-  const p = player;
+  const p = camView();
   for (let i = splats.length - 1; i >= 0; i--) {
     const s = splats[i], age = now - s.t;
     if (age > SPLAT_LIFE) { splats.splice(i, 1); continue; }
@@ -1507,7 +1518,7 @@ function shadeColumn(tex, tx, r, g, b, out) {
 function render() {
   // Whole pixels: on an odd-height canvas H / 2 lands between rows, and the floor rows
   // were then written half a row (= half the screen) to the side.
-  const p = player, now = performance.now(), flowY = Math.floor(now / 90) & (TEX - 1);
+  const p = camView(), now = performance.now(), flowY = Math.floor(now / 90) & (TEX - 1);
   feelTick(Math.min(0.1, (now - (feel.last || now)) / 1000), now); feel.last = now;
   const mo = settings.motion && state === "play";
   // The horizon moves for the recoil kick and a hit's shake (a look up/down by shearing).
@@ -1845,7 +1856,10 @@ function fit() {
   // 3× only pays off on a big picture; a window under ~1000 px wide draws at 2×.
   const k = SC > 2 && Math.min(innerWidth, (innerHeight - hudH) * 1.6) < 1000 ? 2 : SC;
   if (portrait) setRes(Math.round(240 * k), Math.round(Math.max(200, Math.min(400, Math.round(240 * (innerHeight - hudH - controls) / innerWidth))) * k));
-  else setRes(Math.round(320 * k), Math.round(200 * k));
+  else {
+    const aspect = Math.max(1.6, Math.min(WIDE_MAX, innerWidth / Math.max(1, innerHeight - hudH - controls)));
+    setRes(2 * Math.round(100 * aspect * k), Math.round(200 * k));
+  }
   const s = Math.min(innerWidth / W, (innerHeight - hudH - controls) / H);
   document.getElementById("wrap").style.justifyContent = controls ? "flex-start" : "center";
   view.style.width = `${Math.floor(W * s)}px`; view.style.height = `${Math.floor(H * s)}px`;
