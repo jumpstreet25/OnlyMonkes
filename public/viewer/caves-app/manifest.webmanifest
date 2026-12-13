@@ -1,0 +1,16 @@
+{
+  "name": "MonkeCaves",
+  "short_name": "MonkeCaves",
+  "description": "Retro cave shooter from OnlyMonkes. Caves 1–5 free; Saga Monke holders play everything.",
+  "id": "/viewer/caves-app/",
+  "start_url": "/viewer/caves-app/",
+  "scope": "/",
+  "display": "fullscreen",
+  "orientation": "any",
+  "background_color": "#14231a",
+  "theme_color": "#14231a",
+  "icons": [
+    { "src": "/viewer/caves-app/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/viewer/caves-app/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
