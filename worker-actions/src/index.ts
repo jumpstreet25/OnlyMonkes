@@ -122,6 +122,7 @@ import { handleShareCard, isShareCardPath } from "./shareCard";
 import { handleReferral, isReferralPath } from "./referrals";
 import { handleLive, isLivePath } from "./liveEvent";
 import { handleCaves, isCavesPath } from "./caves";
+import { handleCavesAuth, isCavesAuthPath } from "./cavesAuth";
 import { handleRacer, isRacerPath } from "./racer";
 import { handleTesters, isTestersPath } from "./testers";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
@@ -3736,6 +3737,15 @@ export default {
         if (monke) return "monke";
         if ((await verifyGenesisTokenOwnership(wallet, env)).verified) return "genesis";
         return uncertain ? "uncertain" : null;
+      });
+    }
+
+    // MonkeCaves dApp sign-in (cavesAuth.ts): any wallet; tier = holds a Saga Monke right now.
+    if (isCavesAuthPath(path)) {
+      return handleCavesAuth(path, request, env, async (wallet) => {
+        try { new PublicKey(wallet); } catch { return false; }
+        const { monke, uncertain } = await fetchOwnedMonke(wallet, env);
+        return monke ? true : uncertain ? "uncertain" : false;
       });
     }
 

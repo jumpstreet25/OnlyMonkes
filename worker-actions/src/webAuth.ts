@@ -49,7 +49,7 @@ const NONCE_TTL_S = 300;
 const NONCE_PREFIX = "siws:";
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-function allowedOrigin(origin: string | null, env: WebAuthEnv): string | null {
+export function allowedOrigin(origin: string | null, env: WebAuthEnv): string | null {
   if (!origin) return null;
   if (LOCAL_ORIGIN.test(origin)) return origin;
   const list = (env.WEB_APP_ORIGINS ?? "").split(",").map((o) => o.trim()).filter(Boolean);
@@ -108,9 +108,9 @@ function signingKey(env: WebAuthEnv): Promise<CryptoKey> {
   return _signingKey;
 }
 
-async function issueToken(env: WebAuthEnv, wallet: string, tier: HolderTier, aud = AUDIENCE, scope = SCOPE) {
+export async function issueToken(env: WebAuthEnv, wallet: string, tier: string, aud = AUDIENCE, scope = SCOPE, ttlS = TOKEN_TTL_S) {
   const now = Math.floor(Date.now() / 1000);
-  const exp = now + TOKEN_TTL_S;
+  const exp = now + ttlS;
   const header = { alg: "EdDSA", typ: "JWT", kid: env.XMTP_JWT_KID || "om-1" };
   const claims = { iss: JWT_ISSUER, aud, sub: wallet, scope, tier, iat: now, nbf: now - 30, exp, jti: hex(crypto.getRandomValues(new Uint8Array(12))) };
   const input = `${b64urlJson(header)}.${b64urlJson(claims)}`;
@@ -119,7 +119,7 @@ async function issueToken(env: WebAuthEnv, wallet: string, tier: HolderTier, aud
 }
 
 /** Our own token's claims, if its signature is ours. Expiry is the caller's call. */
-async function readOwnToken(env: WebAuthEnv, token: string, aud = AUDIENCE): Promise<{ sub: string; exp: number; tier?: string } | null> {
+export async function readOwnToken(env: WebAuthEnv, token: string, aud = AUDIENCE): Promise<{ sub: string; exp: number; tier?: string } | null> {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
   const sig = fromB64(parts[2]);
