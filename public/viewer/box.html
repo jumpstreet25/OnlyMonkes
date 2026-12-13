@@ -95,6 +95,8 @@
 </style>
 </head>
 <body>
+<!-- three.js for the 3D view (?view=3d) only: box3d.js loads on demand, the 2D game never fetches it. -->
+<script type="importmap">{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js" } }</script>
 <canvas id="view" width="180" height="320"></canvas>
 <div id="deck"></div>
 <div id="zones"></div>

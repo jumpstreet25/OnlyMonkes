@@ -219,6 +219,18 @@ const boxActs = (page) => page.evaluate(() => window.__box.input.map((a) => a.a 
   if (errors.length) fail("box errors: " + errors.slice(0, 3).join(" | ")); else ok("box: no page errors");
   await page.close();
 }
+// Monke KO 3D view (?view=3d, trial 2026-12-13): three.js loads on demand and draws the same fight.
+{
+  const { page, errors } = await open("/viewer/box.html?view=3d&debug=1&auto&n=1234");
+  if (!(await until(page, () => window.__box?.state === "fight", 15000))) fail("box 3d: never reached the fight");
+  if (await until(page, () => window.__box.monkeLoaded, 15000)) {
+    (await until(page, () => window.__box.view3d, 15000) ? ok : fail)("box 3d: 3D ring loaded (on-demand bundle)");
+    const rate = await fps(page, 3000);
+    (rate >= 20 ? ok : fail)(`box 3d: ${rate.toFixed(1)} fps (floor 20)`);
+  } else console.log("skip box 3d: monke art didn't load from arweave");
+  if (errors.length) fail("box 3d errors: " + errors.slice(0, 3).join(" | ")); else ok("box 3d: no page errors");
+  await page.close();
+}
 // Real touches (Chrome DevTools touch events) in both orientations: taps punch on touch-down, swipes are
 // recognised before the finger lifts, a slow swipe still dodges, two fingers block.
 for (const [label, vp] of [["portrait", { width: 412, height: 915 }], ["landscape", { width: 915, height: 412 }]]) {

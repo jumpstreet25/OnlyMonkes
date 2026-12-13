@@ -31,6 +31,10 @@ const OPTIONS = { hookSwipe: false, roundSeconds: 60, hapticsBridge: false };
 if (params.has("hookSwipe")) OPTIONS.hookSwipe = params.get("hookSwipe") === "1";
 if (params.has("roundSeconds")) OPTIONS.roundSeconds = Math.max(30, Math.min(90, parseInt(params.get("roundSeconds"), 10) || 60));
 if (params.has("hapticsBridge")) OPTIONS.hapticsBridge = params.get("hapticsBridge") === "1";
+// 3D view (trial, 2026-12-13): ?view=3d draws the same fight in three.js (box3d.js). Rules, input,
+// sound and HUD are shared; the 2D canvas stays on top for sparks, the token and hit flashes.
+const VIEW3D = params.get("view") === "3d";
+let ring3d = null, ring3dFor = null;
 const OPT_KEY = "om:box:opts";
 const reducedDefault = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const opts = { swipe: 24, vibe: true, sound: true, motion: !reducedDefault, hints: true };
@@ -87,7 +91,7 @@ function rowsCanvas(rows, fill = null) {
 const me = { looks: null, head: null, headW: null, loaded: false };
 const foe = { looks: null, head: null, headW: null, loaded: false };
 // head = the art, headW = white silhouette; foe.rows / me.looks.back feed the sprite grid
-function setMe(g, loaded) { me.headBox = null; const tr = loaded ? traitsOf(n) : null; me.looks = looksFromGrid(g.px, g.solid, FUR_TONES[tr?.fur] || null); me.look = fighterLook(n, g.px, g.solid, me.looks, tr); me.head = rowsCanvas(me.looks.back); me.headW = rowsCanvas(me.looks.back, "#fff"); me.loaded = loaded; }
+function setMe(g, loaded) { me.grid = g; me.headBox = null; const tr = loaded ? traitsOf(n) : null; me.looks = looksFromGrid(g.px, g.solid, FUR_TONES[tr?.fur] || null); me.look = fighterLook(n, g.px, g.solid, me.looks, tr); me.head = rowsCanvas(me.looks.back); me.headW = rowsCanvas(me.looks.back, "#fff"); me.loaded = loaded; }
 // Opponents are original characters (box-cast.js), not Saga Monkes.
 function setFoe(c) { foe.c = c; foe.rows = headRows(c); foe.head = rowsCanvas(foe.rows); foe.headW = rowsCanvas(foe.rows, "#fff"); foe.loaded = true; foe.pic = rowsCanvas(portraitRows(c)).toDataURL(); }
 setMe(standInGrid([110, 92, 98], [70, 70, 90]), false);
@@ -97,6 +101,8 @@ gridFor(n).then((g) => setMe(g, true)).catch(() => {});
 
 // ── Canvas + layout ──
 const view = $("view");
+const view3d = VIEW3D ? Object.assign(document.createElement("canvas"), { id: "view3d" }) : null;
+if (view3d) { view3d.style.cssText = "position:fixed;image-rendering:pixelated;display:block"; view.before(view3d); }
 let ctx = view.getContext("2d");
 let W = 180, H = 320, land = false, S = null;
 const SCENES = {
@@ -124,6 +130,7 @@ function layout() {
   const cw = (W * scale) / dpr, ch = (H * scale) / dpr;
   view.style.width = cw + "px"; view.style.height = ch + "px";
   view.style.left = Math.round((w - cw) / 2) + "px"; view.style.top = (land ? Math.round((h - ch) / 2) : top) + "px";
+  if (view3d) for (const k of ["left", "top", "width", "height"]) view3d.style[k] = view.style[k];
   ctx.imageSmoothingEnabled = false;
   const deckTop = land ? h : Math.round(top + ch);
   const deck = $("deck");
@@ -670,9 +677,7 @@ function draw() {
   fx.frame++;
   ctx.save();
   if (fx.shake > 0) { fx.shake--; const m = fx.shakeMag; ctx.translate((fx.frame % 2 ? m : -m) * (fx.shake / 8), (fx.frame % 3 - 1) * m * 0.5); }
-  drawRing();
-  drawFoe();
-  drawMe();
+  if (!draw3d()) { drawRing(); drawFoe(); drawMe(); }
   for (const s of fx.sparks) {
     if (s.x == null) {
       if (s.who === "foe" && fx.meGlove) { s.x = fx.meGlove.x; s.y = fx.meGlove.y - 4; }
@@ -699,6 +704,38 @@ function draw() {
   ctx.restore();
   if (fx.red > 0) { ctx.fillStyle = `rgba(255,40,60,${0.05 * fx.red})`; ctx.fillRect(0, 0, W, H); fx.red--; }
   if (fx.flashMe > 0) fx.flashMe--; if (fx.flashFoe > 0) fx.flashFoe--; if (fx.shell > 0) fx.shell--; if (fx.recover > 0) fx.recover--;
+}
+
+// 3D view: load three.js + box3d.js once your monke's art is in, then draw the fight there each frame.
+function draw3d() {
+  if (!VIEW3D) return false;
+  const key = `${n}:${foeDef.id}:${me.loaded}`;
+  if (ring3dFor !== key && me.grid && foe.c) {
+    ring3dFor = key;
+    const want = key;
+    // The site build swaps in box3d's hashed bundle (build-games.mjs LAZY); unbuilt, the plain module.
+    const url = typeof __BOX3D_URL__ !== "undefined" ? __BOX3D_URL__ : "/viewer/box3d.js";
+    import(new URL(url, location.href).href).then(({ createRing3D }) => {
+      if (ring3dFor !== want) return;
+      ring3d = createRing3D(view3d, { meGrid: me.grid, cast: foe.c, C });
+    }).catch((e) => { console.warn("3D view unavailable", e); });
+  }
+  if (!ring3d) return false;
+  const F = f?.foe, M = f?.me, t = fx.frame;
+  const foeDown = !!F && (f.phase === "foedown" || (f.phase === "done" && f.result?.win));
+  const act = F ? F.act : "guard";
+  const meP = mePose(M, t);
+  let punch = null;
+  if (M?.act === "punch") {
+    const P = PUNCH[M.k], k = M.t < P.s ? -0.25 * (M.t / P.s) : M.t < P.s + P.a ? 1 : 1 - (M.t - P.s - P.a) / P.r;
+    punch = { side: M.side, k: Math.max(0, k) };
+  }
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.restore();
+  ring3d.render({
+    W, H, land, foeP: foeDown ? null : foePose(F || { act: "guard" }, act, t), foeDown,
+    meP, meDown: f?.phase === "mydown", punch, flashFoe: fx.flashFoe > 0, shake: fx.shake > 0 ? fx.shakeMag : 0, frame: fx.frame,
+  });
+  return true;
 }
 
 // ── HUD ──
@@ -869,6 +906,7 @@ const api = {
   /** Start a clean latency sample (drops queued input too). */
   clearLatency() { latency.length = 0; dropStaleInput(); },
   replayHash(log) { return fightHash(replay({ seed: 1, foe: foeDef.id, log, roundSeconds: OPTIONS.roundSeconds })); },
+  get view3d() { return !!ring3d; },
   token() { return f ? { left: f.token, used: f.tokenUsed, streak: f.me.streak, got: f.me.tokens } : null; },
   OPTIONS,
   step(k = 1) { for (let i = 0; i < k; i++) tick(); draw(); hud(); },
