@@ -1364,5 +1364,11 @@
       "note": "Elige T1 / T2 como % desde tu entrada media. El bot vende 15% en T1 y 33% en T2, y sigue el resto. Revisa los niveles y responde en el DM del bot.",
       "show": "Ver objetivos actuales"
     }
+  },
+  "monkeGames": {
+    "ko": "Monke KO",
+    "cavesSub": "Arrasa las cuevas con tu monke. Cueva diaria + reto semanal.",
+    "kartSub": "Corre la pista de hoy y la copa semanal en tu propio kart.",
+    "koSub": "Sube por el circuito cripto a puñetazos. Toca para golpear, desliza para esquivar."
   }
 }

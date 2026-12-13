@@ -50,6 +50,7 @@ import * as Clipboard from "expo-clipboard";
 import { toast } from "sonner-native";
 import { THEME, FONTS, SKR_MINT, JUP_API_KEY, DEV_WALLET, getWorldBarTint, getWorldAccent, surfaceToBarTint, resolveBarTint } from "@/lib/constants";
 import { MenuIcon, type MenuIconName } from "@/components/MenuIcon";
+import { MonkeGamesView } from "@/components/MonkeGamesView";
 import { WorldLayer } from "@/components/worlds/WorldLayer";
 import { useThemeColor } from "@/lib/shopTheme";
 import { useChatStore } from "@/store/chatStore";
@@ -87,7 +88,7 @@ const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const URL_REGEX = /https?:\/\/[^\s"'<>)]+/g;
 const BOT_USERNAME = "AI Agent #9385";
 
-type ActiveView = "list" | "alerts" | "events" | "images" | "links" | "settings" | "tools" | "leaderboard";
+type ActiveView = "list" | "alerts" | "events" | "images" | "links" | "settings" | "tools" | "games" | "leaderboard";
 
 
 const TOOLS = [
@@ -135,6 +136,7 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
     links:       t("menuDrawer.sharedLinks"),
     settings:    t("menuDrawer.appSettings"),
     tools:       t("menuDrawer.monkeTools"),
+    games:       "MonkeGames",
     /** Empty — LeaderboardView owns the "TOP TRADERS" title so it sits flush under Back. */
     leaderboard: "",
   };
@@ -719,20 +721,11 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                     onPress={() => { onClose(); openFromMenu('/monke3d' as any); }}
                   />
                 )}
-                {showMonkeCaves && (
-                  <GridButton
-                    iconName="target"
-                    label={t("menuDrawer.monkeCaves")}
-                    onPress={() => { onClose(); openFromMenu('/monkecaves' as any); }}
-                  />
-                )}
-                {showRacer && (
-                  <GridButton
-                    iconName="bolt"
-                    label={t("menuDrawer.monkeRC")}
-                    onPress={() => { onClose(); openFromMenu('/racer' as any); }}
-                  />
-                )}
+                <GridButton
+                  iconName="target"
+                  label="MonkeGames"
+                  onPress={() => setActiveView("games")}
+                />
                 <GridButton
                   iconName="gift"
                   label={t("menuDrawer.invite")}
@@ -1318,6 +1311,11 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
           {/* ── Leaderboard ─────────────────────────────────────────────────── */}
           {activeView === "leaderboard" && (
             <LeaderboardView />
+          )}
+
+          {/* ── MonkeGames ───────────────────────────────────────────────────── */}
+          {activeView === "games" && (
+            <MonkeGamesView showCaves={showMonkeCaves} showRacer={showRacer} open={(route) => { onClose(); openFromMenu(route); }} />
           )}
 
           {/* ── Monke Tools ──────────────────────────────────────────────────── */}
