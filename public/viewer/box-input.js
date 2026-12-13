@@ -65,7 +65,7 @@ export function createRecognizer(options = {}) {
     const cancel = f.punch != null && t - f.t0 <= opt.cancelMs ? f.punch : null;
     if (dir === "L" || dir === "R") return emit({ a: "dodge", side: dir, cancel, t });
     if (dir === "D") return emit({ a: "duck", cancel, t });
-    return emit({ a: "up", cancel, t });
+    return emit({ a: "up", side: sideOf(f.x0), cancel, t });
   }
 
   function endBlock(t) {
