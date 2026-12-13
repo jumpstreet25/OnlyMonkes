@@ -34,6 +34,7 @@ if (params.has("hapticsBridge")) OPTIONS.hapticsBridge = params.get("hapticsBrid
 // 3D view (trial, 2026-12-13): ?view=3d draws the same fight in three.js (box3d.js). Rules, input,
 // sound and HUD are shared; the 2D canvas stays on top for sparks, the token and hit flashes.
 const VIEW3D = params.get("view") === "3d";
+const STYLE3D = params.get("style") === "smooth" ? "smooth" : "blocks";
 let ring3d = null, ring3dFor = null;
 const OPT_KEY = "om:box:opts";
 const reducedDefault = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -102,7 +103,7 @@ gridFor(n).then((g) => setMe(g, true)).catch(() => {});
 // ── Canvas + layout ──
 const view = $("view");
 const view3d = VIEW3D ? Object.assign(document.createElement("canvas"), { id: "view3d" }) : null;
-if (view3d) { view3d.style.cssText = "position:fixed;image-rendering:pixelated;display:block"; view.before(view3d); }
+if (view3d) { view3d.style.cssText = `position:fixed;display:block;image-rendering:${STYLE3D === "smooth" ? "auto" : "pixelated"}`; view.before(view3d); }
 let ctx = view.getContext("2d");
 let W = 180, H = 320, land = false, S = null;
 const SCENES = {
@@ -717,7 +718,7 @@ function draw3d() {
     const url = typeof __BOX3D_URL__ !== "undefined" ? __BOX3D_URL__ : "/viewer/box3d.js";
     import(new URL(url, location.href).href).then(({ createRing3D }) => {
       if (ring3dFor !== want) return;
-      ring3d = createRing3D(view3d, { meGrid: me.grid, cast: foe.c, C });
+      ring3d = createRing3D(view3d, { meLook: me.look, meBack: me.looks.back, cast: foe.c, C, style: STYLE3D });
     }).catch((e) => { console.warn("3D view unavailable", e); });
   }
   if (!ring3d) return false;
