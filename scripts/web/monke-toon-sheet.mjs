@@ -18,7 +18,7 @@ const THREE_DIR = path.join(ROOT, "node_modules/.cache/games-three/0.185.1/packa
 if (!fs.existsSync(path.join(THREE_DIR, "three.module.js"))) { console.error("three.js not cached: run node scripts/web/build-games.mjs /tmp/games-build first"); process.exit(2); }
 
 const FURS = { Mocha: 13, Dark: 16, Zombie: 19, Mahogany_: 29, "Cherry Blossom": 62, Solana: 104, "Gold Idol": 571, AutonoMonke: 8992 };
-const VIEWS = [["face", 18, 24, 17.2], ["front", 0], ["3/4", 35], ["side", 90], ["back", 180]];
+const VIEWS = [["face", 18, 36, 17.4], ["front", 0], ["3/4", 35], ["side", 90], ["back", 180]];
 
 const PAGE = `<!doctype html><meta charset=utf-8>
 <style>body{margin:0;background:#1b1430;color:#eee;font:600 15px system-ui}h1{font-size:18px;margin:10px 14px}

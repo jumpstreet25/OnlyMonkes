@@ -51,7 +51,9 @@ export function buildToonMonke(look) {
     }
     return mats.get(k);
   };
-  const furC = look.furTone, furD = look.furDark, skin = look.skin;
+  let furC = look.furTone, furD = look.furDark, skin = look.skin;
+  // Gold Idol's pure yellows wash out under light: deepen them toward the NFT's orange-gold.
+  if (look.fur === "Gold Idol") { furC = [236, 160, 18]; furD = [205, 120, 10]; skin = [255, 206, 92]; }
   const furM = () => toon(sp.gradient ? [255, 255, 255] : furC, { vc: !!sp.gradient });
   const furDM = () => toon(sp.gradient ? [255, 255, 255] : furD, { vc: !!sp.gradient });
   const skinM = toon(skin);
