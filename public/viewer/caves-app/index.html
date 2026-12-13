@@ -56,7 +56,8 @@ const b64 = (u8) => { let s = ""; for (const b of u8) s += String.fromCharCode(b
 const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
 
 registerMwa({
-  appIdentity: { name: "MonkeCaves", uri: location.origin, icon: "/viewer/caves-app/icon-192.png" },
+  // Same wallet connection as the OnlyMonkes app (src/lib/mwaIdentity.ts): same site, icon relative to it.
+  appIdentity: { name: "MonkeCaves", uri: "https://onlymonkes.app", icon: "viewer/caves-app/icon-192.png" },
   authorizationCache: createDefaultAuthorizationCache(),
   chains: ["solana:mainnet"],
   chainSelector: createDefaultChainSelector(),
