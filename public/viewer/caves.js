@@ -658,8 +658,12 @@ addEventListener("mouseup", () => { if (!isTouch) touch.fire = false; });
 // Move: a floating stick. Put the left thumb down anywhere on the left half and the
 // stick centres under it (no hunting for a fixed circle); a small dead zone stops a
 // resting thumb creeping, and it springs home when the thumb lifts.
+// 2026-12-13 (owner, Seeker: "not responding very well unless your thumb stays in the joystick
+// circle"): past the rim the base now follows the thumb (the mobile-shooter "floating" stick), so
+// the stick stays at full tilt toward the thumb and reversing never has to travel back across a
+// stretched gap. Dead zone 14% → 8%. Still input-side only: replays and rules are untouched.
 const pad = document.getElementById("pad"), knob = document.getElementById("knob"), moveZone = document.getElementById("movezone");
-const STICK_DEAD = 0.14;
+const STICK_DEAD = 0.08;
 let padId = null, padCx = 0, padCy = 0;
 function startPad(e, float) {
   padId = e.pointerId; e.currentTarget.setPointerCapture(e.pointerId); unlockAudio();
@@ -682,7 +686,13 @@ function endPad() { padId = null; touch.mx = touch.my = 0; knob.style.transform 
 function movePad(e) {
   const R = pad.offsetWidth / 2;
   let x = e.clientX - padCx, y = e.clientY - padCy;
-  const m = Math.hypot(x, y); if (m > R) { x *= R / m; y *= R / m; }
+  const m = Math.hypot(x, y);
+  if (m > R) {
+    x *= R / m; y *= R / m;
+    // Drag the base along behind the thumb (kept on screen), so the thumb sits on the rim.
+    padCx = Math.max(R, Math.min(innerWidth - R, e.clientX - x)); padCy = Math.max(R, Math.min(innerHeight - R, e.clientY - y));
+    pad.style.left = `${padCx - R}px`; pad.style.top = `${padCy - R}px`; pad.style.bottom = "auto"; pad.classList.add("live");
+  }
   knob.style.transform = `translate(${x}px, ${y}px)`;
   const n = Math.min(1, m / R), k = n < STICK_DEAD ? 0 : (n - STICK_DEAD) / (1 - STICK_DEAD) / (n || 1);
   touch.mx = (x / R) * k; touch.my = (y / R) * k;
