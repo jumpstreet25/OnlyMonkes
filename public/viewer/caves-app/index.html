@@ -27,6 +27,13 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 button:disabled{opacity:.6}
 #signin,#play{background:var(--gold);color:#241800;box-shadow:0 4px 0 #8a6300}
 #signout{background:transparent;color:var(--dim);min-height:44px;font-weight:600;font-size:15px}
+.pick{width:100%;display:none}
+.pick h2{font-size:15px;margin:0 0 8px;color:var(--dim);font-weight:700;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;max-height:40vh;overflow-y:auto;padding:2px}
+.grid button{min-height:0;padding:0;border-radius:12px;background:#0b150e;border:3px solid transparent;overflow:hidden;box-shadow:none;position:relative;aspect-ratio:1}
+.grid button[aria-pressed=true]{border-color:var(--gold)}
+.grid img{width:100%;height:100%;display:block;image-rendering:pixelated}
+.grid span{position:absolute;left:0;right:0;bottom:0;background:#000a;color:var(--ink);font:700 11px system-ui,sans-serif;padding:2px 0}
 #msg{min-height:1.5em;font-size:15px}
 #msg.err{color:#ff9b7a}
 footer{font-size:13px;color:var(--dim);text-align:center}
@@ -38,6 +45,7 @@ footer a{color:var(--dim)}
   <h1>MonkeCaves</h1>
   <p>Fight your way out of the caves. Caves 1–5 are free. Saga Monke holders play every cave and Jungle Royale.</p>
   <div class="card" id="who"></div>
+  <div class="pick" id="pick"><h2>Play as</h2><div class="grid" id="grid"></div></div>
   <button id="signin" type="button">Sign in with wallet</button>
   <button id="play" type="button" hidden>Play</button>
   <button id="signout" type="button" hidden>Sign out</button>
@@ -84,6 +92,36 @@ function show(p) {
   $("signin").hidden = true; $("play").hidden = false; $("signout").hidden = false;
 }
 
+// Which of your monkes you play as (per wallet, this phone only). The list comes from the worker:
+// only monkes the signed-in wallet holds right now.
+const MONKE_KEY = "om:caves:monke";
+let chosen = null;
+const savedMonke = (w) => { try { return JSON.parse(localStorage.getItem(MONKE_KEY) || "{}")[w] ?? null; } catch { return null; } };
+function saveMonke(w, n) { try { const m = JSON.parse(localStorage.getItem(MONKE_KEY) || "{}"); m[w] = n; localStorage.setItem(MONKE_KEY, JSON.stringify(m)); } catch {} }
+async function loadMonkes(p) {
+  const box = $("pick"), grid = $("grid");
+  chosen = null; box.style.display = "none"; grid.textContent = "";
+  if (!p || p.tier !== "monke") return;
+  let list = [];
+  try { list = (await api("/api/caves/auth/monkes", {}, p.token)).monkes || []; } catch (e) { say(e.message, true); return; }
+  if (!list.length) return;
+  const keep = savedMonke(p.wallet);
+  chosen = list.some((m) => m.n === keep) ? keep : list[0].n;
+  for (const m of list) {
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("aria-pressed", String(m.n === chosen)); b.setAttribute("aria-label", `Monke #${m.n}`);
+    const img = document.createElement("img"); img.src = m.image; img.alt = ""; img.loading = "lazy";
+    const tag = document.createElement("span"); tag.textContent = `#${m.n}`;
+    b.append(img, tag);
+    b.addEventListener("click", () => {
+      chosen = m.n; saveMonke(p.wallet, m.n);
+      for (const x of grid.children) x.setAttribute("aria-pressed", String(x === b));
+    });
+    grid.append(b);
+  }
+  box.style.display = "block";
+}
+
 function pickWallet() {
   const ws = getWallets().get().filter((w) => w.features["solana:signIn"] && w.chains.some((c) => c.startsWith("solana:")));
   return ws.find((w) => /mobile wallet adapter/i.test(w.name)) || ws[0] || null;
@@ -102,21 +140,22 @@ $("signin").addEventListener("click", async () => {
     });
     say("Checking…");
     const p = await api("/api/caves/auth/login", { address: out.account.address, signedMessage: b64(out.signedMessage), signature: b64(out.signature) });
-    store(p); show(p); say("");
+    store(p); show(p); say(""); loadMonkes(p);
   } catch (e) {
     say(/reject|declin|cancel/i.test(String(e?.message)) ? "Sign-in cancelled" : String(e?.message || e), true);
   } finally { btn.disabled = false; }
 });
 
-$("signout").addEventListener("click", () => { store(null); show(null); say(""); });
-$("play").addEventListener("click", () => { location.href = "/viewer/caves?app=caves"; });
+$("signout").addEventListener("click", () => { store(null); show(null); say(""); loadMonkes(null); });
+$("play").addEventListener("click", () => { location.href = `/viewer/caves?app=caves${chosen ? `&n=${chosen}` : ""}`; });
 
 // Coming back: refresh the token (re-checks holder status), no wallet prompt.
 const saved = load();
 if (saved?.token) {
   show(saved);
-  api("/api/caves/auth/refresh", {}, saved.token).then((p) => { store(p); show(p); }).catch((e) => {
+  api("/api/caves/auth/refresh", {}, saved.token).then((p) => { store(p); show(p); loadMonkes(p); }).catch((e) => {
     if (/sign in again/.test(e.message)) { store(null); show(null); say("Please sign in again"); }
+    else loadMonkes(saved);
   });
 } else show(null);
 </script>
