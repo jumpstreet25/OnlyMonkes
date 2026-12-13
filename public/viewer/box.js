@@ -13,7 +13,7 @@ import { createSprite, reach } from "/viewer/box-sprite.js";
 import { fighterLook, drawOutfitBack, FUR_TONES } from "/viewer/box-outfits.js";
 import { traitsOf } from "/viewer/box-traits.js";
 import { CAST, headRows, portraitRows } from "/viewer/box-cast.js";
-import { createFight, input, step, autopilot, replay, fightHash, TICK_MS, PUNCH, EVADE, ROUND_TICKS, POWER_MAX, STAM_MAX } from "/viewer/box-sim.js";
+import { createFight, input, step, autopilot, replay, fightHash, TICK_MS, PUNCH, EVADE, ROUND_TICKS, POWER_MAX, STAM_MAX, TOKEN_TICKS } from "/viewer/box-sim.js";
 
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
@@ -22,6 +22,15 @@ const DEBUG = params.has("debug");
 const inApp = !!(window.ReactNativeWebView && window.__ONLYMONKES_APP === 1);
 
 // ── Options (‖ menu) ──
+// Owner switches (2026-12-13, Grok's Snapper brief): the open design questions, built and set to
+// today's game. hookSwipe: a swipe up on a side also throws a hook (taps in the upper zone always
+// do). roundSeconds: 60 now, 45 for a quicker round. hapticsBridge: in the app, also send each
+// buzz to the app for its stronger haptics (the app ignores it until it handles the message).
+// Override for testing with ?hookSwipe=1&roundSeconds=45&hapticsBridge=1.
+const OPTIONS = { hookSwipe: false, roundSeconds: 60, hapticsBridge: false };
+if (params.has("hookSwipe")) OPTIONS.hookSwipe = params.get("hookSwipe") === "1";
+if (params.has("roundSeconds")) OPTIONS.roundSeconds = Math.max(30, Math.min(90, parseInt(params.get("roundSeconds"), 10) || 60));
+if (params.has("hapticsBridge")) OPTIONS.hapticsBridge = params.get("hapticsBridge") === "1";
 const OPT_KEY = "om:box:opts";
 const reducedDefault = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const opts = { swipe: 24, vibe: true, sound: true, motion: !reducedDefault, hints: true };
@@ -132,16 +141,33 @@ function layout() {
 const rec = createRecognizer({ swipePx: opts.swipe });
 const isUi = (e) => !!e.target?.closest?.("button, #menu, #msg, .landpick");
 let lastInputAt = 0;
-addEventListener("pointerdown", (e) => { if (isUi(e)) return; audio(); lastInputAt = e.timeStamp; rec.down(e.pointerId, e.clientX, e.clientY, e.timeStamp); }, { passive: true });
-addEventListener("pointermove", (e) => { if (isUi(e)) return; rec.move(e.pointerId, e.clientX, e.clientY, e.timeStamp); }, { passive: true });
-addEventListener("pointerup", (e) => rec.up(e.pointerId, e.clientX, e.clientY, e.timeStamp), { passive: true });
-addEventListener("pointercancel", (e) => rec.cancel(e.pointerId, e.timeStamp), { passive: true });
+addEventListener("pointerdown", (e) => {
+  if (isUi(e)) return;
+  audio(); lastInputAt = e.timeStamp;
+  if (tokenHit(e.clientX, e.clientY)) { keyQueue.push({ a: "token", t: e.timeStamp }); tokenFingers.add(e.pointerId); return; }
+  rec.down(e.pointerId, e.clientX, e.clientY, e.timeStamp);
+}, { passive: true });
+// The golden token: a tap on it (generous target) catches it instead of throwing a jab.
+const tokenFingers = new Set();
+function tokenAt() {
+  if (!f || !(f.token > 0)) return null;
+  const k = 1 - f.token / TOKEN_TICKS; // 0 → 1 as it falls
+  return { x: W / 2 + Math.sin(k * 9) * W * 0.12, y: 8 + k * H * 0.5, k };
+}
+function tokenHit(cx, cy) {
+  const t = tokenAt(); if (!t) return false;
+  const r = view.getBoundingClientRect(), sx = r.width / W;
+  return (cx - (r.left + t.x * sx)) ** 2 + (cy - (r.top + t.y * sx)) ** 2 <= Math.max(44, 14 * sx) ** 2;
+}
+addEventListener("pointermove", (e) => { if (isUi(e) || tokenFingers.has(e.pointerId)) return; rec.move(e.pointerId, e.clientX, e.clientY, e.timeStamp); }, { passive: true });
+addEventListener("pointerup", (e) => tokenFingers.delete(e.pointerId) || rec.up(e.pointerId, e.clientX, e.clientY, e.timeStamp), { passive: true });
+addEventListener("pointercancel", (e) => tokenFingers.delete(e.pointerId) || rec.cancel(e.pointerId, e.timeStamp), { passive: true });
 addEventListener("contextmenu", (e) => e.preventDefault());
 const keyQueue = [];
 const KEYS = {
   KeyA: { a: "dodge", side: "L" }, ArrowLeft: { a: "dodge", side: "L" }, KeyD: { a: "dodge", side: "R" }, ArrowRight: { a: "dodge", side: "R" },
   KeyS: { a: "duck" }, ArrowDown: { a: "duck" }, KeyJ: { a: "punch", k: "jab", side: "L" }, KeyK: { a: "punch", k: "jab", side: "R" },
-  KeyU: { a: "punch", k: "hook", side: "L" }, KeyI: { a: "punch", k: "hook", side: "R" }, KeyE: { a: "power" }, ArrowUp: { a: "up" },
+  KeyU: { a: "punch", k: "hook", side: "L" }, KeyI: { a: "punch", k: "hook", side: "R" }, KeyE: { a: "power" }, ArrowUp: { a: "up" }, KeyT: { a: "token" },
 };
 let keyId = 1e6;
 addEventListener("keydown", (e) => {
@@ -184,7 +210,15 @@ function whoosh(vol = 0.06) {
 const bell = () => { tone(880, 0.9, "sine", 0.09); tone(1320, 0.6, "sine", 0.05); };
 const TELL_SOUND = { jab: () => tone(660, 0.06), hook: () => { tone(520, 0.06); }, upper: () => { tone(400, 0.06); setTimeout(() => tone(400, 0.06), 90); }, rug: () => { tone(260, 0.08, "sawtooth", 0.05); setTimeout(() => tone(220, 0.1, "sawtooth", 0.05), 100); } };
 let feeT = 0;
-const buzz = (p) => { if (!opts.vibe || navigator.userActivation?.hasBeenActive === false) return; try { navigator.vibrate?.(p); } catch { /* not allowed */ } };
+const buzz = (p) => {
+  if (!opts.vibe || navigator.userActivation?.hasBeenActive === false) return;
+  if (OPTIONS.hapticsBridge && inApp) {
+    const kind = Array.isArray(p) || p >= 40 ? "heavy" : p >= 20 ? "medium" : "light";
+    try { window.ReactNativeWebView.postMessage(JSON.stringify({ type: "box", event: "haptic", kind })); } catch { /* ok */ }
+    return;
+  }
+  try { navigator.vibrate?.(p); } catch { /* not allowed */ }
+};
 
 // ── Fight state ──
 let f = null;
@@ -197,7 +231,7 @@ let sayT = 0;
 function callout(text, cls = "", ms = 900) { say.textContent = text; say.className = "on " + cls; clearTimeout(sayT); sayT = setTimeout(() => { say.className = ""; }, ms); }
 
 function startFight() {
-  f = createFight({ seed: 1, foe: foeDef.id });
+  f = createFight({ seed: 1, foe: foeDef.id, roundSeconds: OPTIONS.roundSeconds });
   pageState = "fight";
   dropStaleInput();
   $("msg").hidden = true;
@@ -253,7 +287,10 @@ function handleEvents(events) {
         if (e.round) pop(`ROUND ${e.round}`, "FIGHT!");
         else { pop("END OF ROUND"); showZones(false); }
         break;
-      case "end": setTimeout(showEnd, 1200); break;
+      case "token": callout("🪙 GOLDEN TOKEN! Tap it!", "good", 1600); tone(1568, 0.1, "triangle", 0.08); setTimeout(() => tone(2093, 0.16, "triangle", 0.08), 90); buzz([15, 30, 15]); break;
+      case "token-got": callout(`🍌🍌🍌 FULL BANANA POWER`, "good", 1200); tone(1047, 0.08, "triangle", 0.08); setTimeout(() => tone(1319, 0.08, "triangle", 0.08), 70); setTimeout(() => tone(1568, 0.14, "triangle", 0.08), 140); buzz([20, 20, 30]); break;
+      case "token-gone": callout("The token got away", "", 800); break;
+      case "end": if (e.win) pop("DEPLOYED", e.how === "DEC" ? "on points" : e.how); setTimeout(showEnd, e.win ? 1700 : 1200); break;
     }
   }
 }
@@ -272,7 +309,10 @@ let pendingLat = [];
 function tick() {
   if (!f) return;
   const acts = rec.drain().concat(keyQueue.splice(0));
-  for (const a of acts) { input(f, a); if (a.t) pendingLat.push(a.t); }
+  for (let a of acts) {
+    if (OPTIONS.hookSwipe && a.a === "up" && f.phase === "fight") a = { a: "punch", k: "hook", side: a.side || "R", id: ++keyId, cancel: a.cancel, t: a.t };
+    input(f, a); if (a.t) pendingLat.push(a.t);
+  }
   if (AUTO) for (const a of autopilot(f)) input(f, a);
   step(f);
   handleEvents(f.events);
@@ -644,6 +684,18 @@ function draw() {
     s.t--;
   }
   fx.sparks = fx.sparks.filter((s) => s.t > 0);
+  const tk = tokenAt();
+  if (tk) {
+    // A spinning golden coin: its width follows the spin; a pulsing ring says "tap me".
+    const cx = Math.round(tk.x), cy = Math.round(tk.y), wob = Math.abs(Math.cos(fx.frame / 5));
+    const rw = Math.max(1, Math.round(7 * wob)), rh = 7;
+    ctx.fillStyle = "#2a1a00"; ctx.beginPath(); ctx.ellipse(cx, cy, rw + 1, rh + 1, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#FFC21A"; ctx.beginPath(); ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2); ctx.fill();
+    if (rw > 3) { ctx.fillStyle = "#FFE88A"; ctx.fillRect(cx - 1, cy - 4, 2, 8); }
+    const ring = 10 + ((fx.frame >> 1) % 8);
+    ctx.strokeStyle = `rgba(255,214,70,${0.9 - (ring - 10) / 9})`; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.arc(cx + 0.5, cy + 0.5, ring, 0, Math.PI * 2); ctx.stroke();
+  }
   ctx.restore();
   if (fx.red > 0) { ctx.fillStyle = `rgba(255,40,60,${0.05 * fx.red})`; ctx.fillRect(0, 0, W, H); fx.red--; }
   if (fx.flashMe > 0) fx.flashMe--; if (fx.flashFoe > 0) fx.flashFoe--; if (fx.shell > 0) fx.shell--; if (fx.recover > 0) fx.recover--;
@@ -701,7 +753,7 @@ function titleCard() {
   $("msg").innerHTML = `<div class="card"><h1>MONKE KO</h1>
     ${rosterStrip()}
     <div class="vs"><img src="${pic(n)}" alt=""><span>VS</span><img src="${foe.pic}" alt=""></div>
-    <div class="who"><span>Monke #${n}${OWN ? "" : " (stand-in)"}</span><span>${foeDef.name}</span></div>
+    <div class="who"><span>${OWN ? `Monke #${n}` : `<b class="demo">DEMO</b> stand-in Monke #${n}`}</span><span>${foeDef.name}</span></div>
     <div class="blurb">${foeDef.blurb || ""}</div>
     <ul><li><b>Tap</b> left / right to jab · higher up to hook</li><li><b>Swipe</b> ← → to dodge · ↓ to duck</li><li><b>Two thumbs</b> at once to block</li><li>Counter openings to fill 🍌, then <b>tap the banana</b> to uppercut</li></ul>
     <button class="go">FIGHT</button>
@@ -717,7 +769,7 @@ function showEnd() {
   if (!f?.result) return;
   pageState = "done";
   const r = f.result;
-  const head = r.how === "DRAW" ? "DRAW" : r.win ? (r.how === "DEC" ? "YOU WIN" : `${r.how}!`) : r.how === "DEC" ? "DECISION LOSS" : `${r.how}'D`;
+  const head = r.how === "DRAW" ? "DRAW" : r.win ? "DEPLOYED" : r.how === "DEC" ? "DECISION LOSS" : `${r.how}'D`;
   const secs = Math.round(r.ticks / 60);
   const idx = ROSTER.indexOf(foeDef.id), firstWin = r.win && idx === beaten;
   if (firstWin) { beaten = idx + 1; try { localStorage.setItem(CAREER_KEY, String(beaten)); } catch { /* private mode */ } }
@@ -726,8 +778,8 @@ function showEnd() {
   $("msg").hidden = false;
   $("msg").innerHTML = `<div class="card"><h1>${head}</h1>
     <div class="vs"><img src="${pic(n)}" alt=""><span>${r.win ? "🏆" : "VS"}</span><img src="${foe.pic}" alt=""></div>
-    <div class="stats">${r.win ? `You beat ${foeDef.name}` : `${foeDef.name} wins`} · round ${r.round} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}<br>
-    Perfect dodges ${r.perfects} · counters ${r.counters} · damage ${r.dealt} dealt / ${r.taken} taken</div>
+    <div class="stats">${r.win ? `${r.how === "DEC" ? "Won on points" : r.how} · you beat ${foeDef.name}` : `${foeDef.name} wins`} · round ${r.round} · ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}<br>
+    Perfect dodges ${r.perfects} · counters ${r.counters}${r.tokens ? " · 🪙 golden token" : ""} · damage ${r.dealt} dealt / ${r.taken} taken</div>
     ${unlockLine}
     ${next ? `<button class="go next">NEXT: ${FOES[next].name.toUpperCase()}</button>` : ""}
     <div class="acts2"><button class="again">FIGHT AGAIN</button><button class="circuit">CIRCUIT</button></div></div>`;
@@ -816,7 +868,9 @@ const api = {
   hash() { return f ? fightHash(f) : null; },
   /** Start a clean latency sample (drops queued input too). */
   clearLatency() { latency.length = 0; dropStaleInput(); },
-  replayHash(log) { return fightHash(replay({ seed: 1, foe: foeDef.id, log })); },
+  replayHash(log) { return fightHash(replay({ seed: 1, foe: foeDef.id, log, roundSeconds: OPTIONS.roundSeconds })); },
+  token() { return f ? { left: f.token, used: f.tokenUsed, streak: f.me.streak, got: f.me.tokens } : null; },
+  OPTIONS,
   step(k = 1) { for (let i = 0; i < k; i++) tick(); draw(); hud(); },
   TICK: TICK_MS, ROUND_TICKS,
 };
@@ -824,7 +878,7 @@ window.__box = api;
 
 // ── Go ──
 $("mepic").src = pic(n); $("foepic").src = foe.pic;
-$("mename").textContent = `Monke #${n}`; $("foename").textContent = foeDef.name;
+$("mename").textContent = OWN ? `Monke #${n}` : `DEMO · #${n}`; $("foename").textContent = foeDef.name;
 addEventListener("resize", layout);
 layout();
 landscapeButton($("landbtn"), "box");

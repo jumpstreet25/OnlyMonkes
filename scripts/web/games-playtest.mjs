@@ -212,7 +212,8 @@ const boxActs = (page) => page.evaluate(() => window.__box.input.map((a) => a.a 
   });
   (r.res?.win ? ok : fail)(`box: autopilot beats Rookie Rugrat (${r.res?.how ?? "no result"}, ${Math.round((r.res?.ticks ?? 0) / 60)} s)`);
   (r.hash === r.again ? ok : fail)(`box: fight replays tick for tick from its ${r.inputs} inputs`);
-  await page.waitForTimeout(1600);
+  // A win shows the DEPLOYED banner first (1.7 s), then the card.
+  await until(page, () => !document.getElementById("msg").hidden && /FIGHT AGAIN/.test(document.getElementById("msg").textContent), 5000);
   const end = await page.evaluate(() => ({ st: window.__box.state, card: !document.getElementById("msg").hidden && /FIGHT AGAIN/.test(document.getElementById("msg").textContent) }));
   (end.st === "done" && end.card ? ok : fail)(`box: end card shown (${end.st})`);
   if (errors.length) fail("box errors: " + errors.slice(0, 3).join(" | ")); else ok("box: no page errors");

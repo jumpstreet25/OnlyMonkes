@@ -10,11 +10,15 @@
  * dodge: slow motion and a longer opening.
  * Knockdowns: you mash taps to get up before 10; 3 knockdowns in a round is a TKO. The opponent
  * stays down on its 3rd. After the last round it goes to points.
+ * Golden token (v2, 2026-12-13): three counters in a row, each into an opening you made with a perfect
+ * dodge, drop a golden token once per fight. Tap it (an input, so replays keep it) before it lands
+ * for full Banana Power. Getting hit, blocking or a plain dodge breaks the streak.
+ * Round length is a fight setting (roundSeconds, 30–90, default 60) recorded with the replay.
  * All numbers are first guesses, to tune by feel on a Seeker.
  */
 import { FOES } from "./box-foes.js";
 
-export const BOX_VERSION = 1;
+export const BOX_VERSION = 2;
 export const TICK_MS = 1000 / 60;
 export const ROUND_TICKS = 60 * 60;
 export const ROUNDS = 3;
@@ -25,6 +29,8 @@ export const STAM_MAX = 12;
 export const POWER_MAX = 3;
 export const BUFFER_TICKS = 6;
 export const PERFECT_TICKS = 8;
+export const TOKEN_TICKS = 150; // 2.5 s to catch the golden token
+export const TOKEN_STREAK = 3;
 
 /** Your punches: s = wind-up ticks (cancellable into a dodge), a = active, r = recovery. */
 export const PUNCH = {
@@ -46,15 +52,16 @@ const UNBLOCKABLE = { upper: true, rug: true };
 const HURT_TICKS = 14, ME_HURT_TICKS = 18, COMBO_MAX = 3, SHELL_TICKS = 40, PERFECT_BONUS = 20, SLOW_TICKS = 24, PANIC_TICKS = 28;
 const PUMP_SPEEDUP = 6, MIN_TELL = 28, FOOLED_TICKS = 10; // 28 ticks ≈ 470 ms: never faster than the late-boss floor
 
-export function createFight({ seed = 1, foe = "rookie" } = {}) {
+export function createFight({ seed = 1, foe = "rookie", roundSeconds = 60 } = {}) {
   const def = FOES[foe];
   if (!def) throw new Error(`unknown foe ${foe}`);
+  const roundTicks = Math.round(Math.max(30, Math.min(90, Number(roundSeconds) || 60)) * 60);
   return {
-    v: BOX_VERSION, seed: seed >>> 0, foeId: foe, tick: 0,
-    phase: "intro", phaseT: 0, round: 1, clock: ROUND_TICKS, count: 0,
+    v: BOX_VERSION, seed: seed >>> 0, foeId: foe, tick: 0, roundTicks, token: 0, tokenUsed: false,
+    phase: "intro", phaseT: 0, round: 1, clock: roundTicks, count: 0,
     stop: 0, slow: 0, events: [], queue: [], log: [], result: null,
-    me: { hp: 100, st: STAM_MAX, tired: false, avoids: 0, power: 0, act: "idle", t: 0, k: null, side: null, id: 0, hit: false, buf: null, blockHeld: false, downs: 0, roundDowns: 0, mash: 0, need: 0, dmg: 0, landed: 0, counters: 0, perfects: 0 },
-    foe: { def, hp: def.hp, act: "guard", t: 0, wait: 40, step: 0, atk: null, combo: 0, downs: 0, roundDowns: 0, dmg: 0, phase2: false, pumps: 0, quick: 0 },
+    me: { hp: 100, st: STAM_MAX, tired: false, avoids: 0, power: 0, act: "idle", t: 0, k: null, side: null, id: 0, hit: false, buf: null, blockHeld: false, downs: 0, roundDowns: 0, mash: 0, need: 0, dmg: 0, landed: 0, counters: 0, perfects: 0, streak: 0, tokens: 0 },
+    foe: { def, hp: def.hp, act: "guard", t: 0, wait: 40, step: 0, atk: null, combo: 0, downs: 0, roundDowns: 0, dmg: 0, phase2: false, pumps: 0, quick: 0, perfectOpen: false },
     autoSeq: 0,
   };
 }
@@ -80,6 +87,10 @@ function handle(f, act, fromBuffer = false) {
   const me = f.me;
   if (f.phase === "mydown") { if (act.a === "punch" || act.a === "up") { me.mash++; ev(f, { e: "mash" }); } return; }
   if (f.phase !== "fight") return;
+  if (act.a === "token") {
+    if (f.token > 0) { f.token = 0; me.power = POWER_MAX; me.tokens++; ev(f, { e: "token-got" }); }
+    return;
+  }
   if (act.a === "block") {
     me.blockHeld = !!act.on;
     if (act.on) {
@@ -109,7 +120,7 @@ function nextStep(f) {
   const pat = foe.phase2 ? foe.def.phase2 : foe.def.pattern;
   const s = pat[foe.step % pat.length];
   foe.step++;
-  foe.t = 0; foe.combo = 0;
+  foe.t = 0; foe.combo = 0; foe.perfectOpen = false;
   if (s.wait != null) { foe.act = "guard"; foe.wait = s.wait; }
   else if (s.taunt != null) { foe.act = "taunt"; foe.wait = s.taunt; ev(f, { e: "taunt" }); }
   // A feint starts like the real wind-up but pulls back at 70% (Paper Hands). Punch him while he bluffs.
@@ -142,9 +153,12 @@ function foeImpact(f) {
     if (me.tired && ++me.avoids >= 2) { me.tired = false; me.avoids = 0; ev(f, { e: "second-wind" }); }
     foe.act = "open"; foe.t = 0; foe.wait = A.openRec + (perfect ? PERFECT_BONUS : 0);
     if (perfect) { f.slow = SLOW_TICKS; me.perfects++; }
+    foe.perfectOpen = perfect;
+    if (!perfect) me.streak = 0;
     ev(f, { e: "avoid", k: atk.k, perfect });
     return;
   }
+  me.streak = 0;
   if (me.act === "block" && !UNBLOCKABLE[atk.k]) {
     me.hp -= 1; me.st = Math.max(0, me.st - 1);
     if (me.st === 0 && !me.tired) { me.tired = true; me.avoids = 0; ev(f, { e: "gassed" }); }
@@ -187,6 +201,10 @@ function myImpact(f) {
   const dmg = me.k === "upper" ? P.dmg : counter ? P.dmg * 2 : P.dmg;
   foe.hp -= dmg; me.dmg += dmg; me.landed++;
   if (counter && me.k !== "upper") { me.counters++; if (me.power < POWER_MAX) { me.power++; ev(f, { e: "power", n: me.power }); } }
+  if (counter && foe.perfectOpen && me.k !== "upper") {
+    foe.perfectOpen = false;
+    if (++me.streak >= TOKEN_STREAK && !f.tokenUsed) { me.streak = 0; f.tokenUsed = true; f.token = TOKEN_TICKS; ev(f, { e: "token" }); }
+  }
   f.stop = P.stop;
   ev(f, { e: "hit", who: "foe", k: me.k, counter });
   if (foe.hp <= 0) { knockdown(f, "foe"); return; }
@@ -215,7 +233,7 @@ function knockdown(f, who) {
 
 function finish(f, win, how) {
   f.phase = "done"; f.phaseT = 0;
-  f.result = { win, how, ticks: f.tick, round: f.round, hp: Math.max(0, f.me.hp), dealt: f.me.dmg, taken: f.foe.dmg, perfects: f.me.perfects, counters: f.me.counters };
+  f.result = { win, how, ticks: f.tick, round: f.round, hp: Math.max(0, f.me.hp), dealt: f.me.dmg, taken: f.foe.dmg, perfects: f.me.perfects, counters: f.me.counters, tokens: f.me.tokens };
   ev(f, { e: "end", win, how });
 }
 
@@ -237,7 +255,7 @@ function startRound(f) {
     foe.hp = Math.min(foe.def.hp, foe.hp + Math.round(foe.def.hp * 0.1));
     me.roundDowns = 0; foe.roundDowns = 0;
   }
-  f.phase = "fight"; f.phaseT = 0; f.clock = ROUND_TICKS;
+  f.phase = "fight"; f.phaseT = 0; f.clock = f.roundTicks;
   me.act = me.blockHeld ? "block" : "idle"; me.t = 0; me.buf = null;
   foe.act = "guard"; foe.t = 0; foe.wait = 40;
   ev(f, { e: "bell", round: f.round });
@@ -255,6 +273,7 @@ export function step(f) {
 
   for (const act of f.queue) { f.log.push([f.tick, strip(act)]); handle(f, act); }
   f.queue.length = 0;
+  if (f.phase === "fight" && f.token > 0 && --f.token === 0) ev(f, { e: "token-gone" });
 
   if (f.phase === "intro") { if (f.phaseT >= INTRO_TICKS) startRound(f); return; }
   if (f.phase === "break") { if (f.phaseT >= BREAK_TICKS) startRound(f); return; }
@@ -333,6 +352,7 @@ export function autopilot(f) {
   const me = f.me, foe = f.foe, out = [];
   if (f.phase === "mydown") { if (f.phaseT % 3 === 0) out.push({ a: "punch", k: "jab", side: "L", id: ++f.autoSeq }); return out; }
   if (f.phase !== "fight" || f.stop > 0) return out;
+  if (f.token > 0 && f.token < TOKEN_TICKS - 30) out.push({ a: "token" });
   if (foe.act === "tell" && foe.atk.tell - foe.t === 6) {
     const { k, side } = foe.atk;
     if (k === "hook") out.push({ a: "duck" });
@@ -351,15 +371,15 @@ export function autopilot(f) {
 /** A short fingerprint of the fight state, for replay checks. */
 export function fightHash(f) {
   const s = [f.tick, f.phase, f.round, f.clock, f.me.hp, f.me.st, f.me.power, f.me.act, f.me.t, f.me.downs, f.me.dmg,
-    f.foe.hp, f.foe.act, f.foe.t, f.foe.step, f.foe.downs, f.foe.dmg, f.result ? `${f.result.win}${f.result.how}${f.result.ticks}` : ""].join("|");
+    f.foe.hp, f.foe.act, f.foe.t, f.foe.step, f.foe.downs, f.foe.dmg, f.token, f.me.streak, f.me.tokens, f.result ? `${f.result.win}${f.result.how}${f.result.ticks}` : ""].join("|");
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return (h >>> 0).toString(16);
 }
 
 /** Replay a recorded log ([tick, action] pairs) from a fresh fight; returns the finished fight. */
-export function replay({ seed, foe, log, maxTicks = 60 * 60 * 6 }) {
-  const f = createFight({ seed, foe });
+export function replay({ seed, foe, log, roundSeconds, maxTicks = 60 * 60 * 6 }) {
+  const f = createFight({ seed, foe, roundSeconds });
   let i = 0;
   while (f.phase !== "done" && f.tick < maxTicks) {
     while (i < log.length && log[i][0] === f.tick + 1) input(f, log[i++][1]);

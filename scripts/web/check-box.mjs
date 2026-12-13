@@ -269,5 +269,31 @@ const toFight = (f) => { while (f.phase !== "fight") sim.step(f); };
     check(g.foe.atk?.tell === 40, `one pump: 46-tick jab comes in 40 ticks (${g.foe.atk?.tell})`); }
 }
 
+// Golden token (v2): three counters into perfect-dodge openings drop it once; a tap gives full power.
+{
+  const play = (f, feed) => { while (f.phase !== "done" && f.tick < 60 * 60 * 6) { for (const a of feed(f)) sim.input(f, a); sim.step(f); for (const e of f.events) f.seen = [...(f.seen || []), e.e]; } return f; };
+  const grab = play(sim.createFight({ seed: 3, foe: "rookie" }), sim.autopilot);
+  check(grab.seen.filter((e) => e === "token").length === 1 && grab.seen.includes("token-got") && grab.result.tokens === 1, "golden token drops once after 3 perfect counters, a tap catches it");
+  const noGrab = play(sim.createFight({ seed: 3, foe: "rookie" }), (f) => sim.autopilot(f).filter((a) => a.a !== "token"));
+  check(noGrab.seen.includes("token") && noGrab.seen.includes("token-gone") && !noGrab.seen.includes("token-got"), "an uncaught token gets away");
+  const r = sim.replay({ seed: 3, foe: "rookie", log: grab.log });
+  check(sim.fightHash(r) === sim.fightHash(grab) && r.me.tokens === 1, "a fight with the token replays tick for tick");
+  // Plain (late) dodges never build the streak.
+  const late = sim.createFight({ seed: 3, foe: "rookie" }); toFight(late);
+  late.foe.act = "tell"; late.foe.atk = { k: "jab", side: "L", tell: 40 }; late.foe.t = 39; late.me.act = "dodge"; late.me.side = "L"; late.me.t = 12; late.me.streak = 2;
+  sim.step(late);
+  check(late.me.streak === 0 && late.foe.perfectOpen === false, "a plain dodge breaks the token streak");
+  const tap = sim.createFight({ seed: 3, foe: "rookie" }); toFight(tap); sim.input(tap, { a: "token" }); sim.step(tap);
+  check(tap.me.power === 0, "tapping with no token out does nothing");
+}
+// Round length is a fight setting, recorded with the replay.
+{
+  const f = sim.createFight({ seed: 1, foe: "rookie", roundSeconds: 45 }); toFight(f);
+  const g = sim.createFight({ seed: 1, foe: "rookie", roundSeconds: 500 }); toFight(g);
+  check(f.clock === 45 * 60 && g.clock === 90 * 60 && sim.createFight({}).roundTicks === 60 * 60, "roundSeconds: 45 s round, clamped to 90, default 60");
+}
+// Swipe up reports its side (for the hookSwipe switch).
+{ const r = rec(); finger(r, 1, 300, 800, 0, [[0, -16, 16], [0, -18, 16]]); check(same(acts(r).filter((a) => a.startsWith("up")), ["up:R*"]), "swipe up carries the side it started on"); }
+
 console.log(bad ? `\n${bad} Monke KO check(s) failed` : "\nall Monke KO checks passed");
 process.exit(bad ? 1 : 0);
