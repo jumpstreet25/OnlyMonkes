@@ -630,11 +630,10 @@ const MOUTH = {
 export const TRAIT_PARTS = { Head: Object.keys(HEAD), Eyes: Object.keys(EYES), Mouth: ["Beaming", "OwO", "Doobie"], Clothing: Object.keys(CLOTHING) };
 
 /**
- * A Wave 2 1/1's eyes and blocks (spec from monkeToonWave2.js). The art is a 3/4 view with the
- * monke's right side (−x) showing, so blocks go on that side, found by casting onto the head or
- * body at the pixel's height and angle.
+ * A Wave 2 1/1's eyes and head shape (spec from monkeToonWave2.js); its fur colours and painted
+ * pixels are done in monkeToon.js.
  */
-export function applyWave2(k, spec, { headRowY, bodyRowY }) {
+export function applyWave2(k, spec) {
   if (spec.noTuft) for (const t of k.tuft || []) t.visible = false;
   if (spec.eyes) {
     const m = k.toon(spec.eyes.color, { metal: false });
@@ -643,51 +642,6 @@ export function applyWave2(k, spec, { headRowY, bodyRowY }) {
       const bar = k.part(new THREE.BoxGeometry(1.9, 0.9, 0.5), m);
       bar.position.copy(e.eye.position).add(V(0, 0, 0.05)); bar.rotation.y = e.eye.rotation.y; k.head.add(bar);
     }
-  }
-  if (!spec.candles?.length) return;
-  k.root.updateMatrixWorld(true);
-  const ray = new THREE.Raycaster(), skip = new Set();
-  for (const a of Object.values(k.arms)) a.traverse((o) => skip.add(o));
-  const solid = (list) => list.filter((o) => o.isMesh && o.visible && o.material.side !== THREE.BackSide && !skip.has(o));
-  const headMeshes = [], bodyMeshes = [];
-  k.head.traverse((o) => headMeshes.push(o));
-  for (const c of k.root.children) if (c !== k.head) c.traverse((o) => bodyMeshes.push(o));
-  const H = solid(headMeshes), B = solid(bodyMeshes), wick = (len) => new THREE.CylinderGeometry(0.09, 0.09, len, 6);
-  // first pass: where each block meets the surface; head blocks then share the outermost depth
-  // so a cluster reads as one flat group of pixels instead of steps over the brow
-  const hits = spec.candles.map((cd) => {
-    const w = cd.w || 1, cc = cd.col + w / 2, onHead = cd.on === "head";
-    // angle round the body toward −x: head from the face centre (col 9.5, 0.27 a column);
-    // body by the Tech Noir body mapping
-    const ang = onHead ? (9.5 - cc) * 0.267 : ((8.6 - cc) * 2.4) / 5.2;
-    // the face's top rows sit on the brow, lower than the stripe rows above the eyes
-    const y = onHead ? (cd.row >= 6 ? 0.8 + (9 - cd.row) * 0.85 : headRowY(cd.row)) : bodyRowY(cd.row);
-    const centre = onHead ? k.head.localToWorld(V(0, y, 0)) : V(0, y, 0), dir = V(-Math.sin(ang), 0, Math.cos(ang));
-    if (onHead) dir.transformDirection(k.head.matrixWorld);
-    ray.set(centre.clone().addScaledVector(dir, 25), dir.clone().negate());
-    const hit = ray.intersectObjects(onHead ? H : B, false)[0];
-    return hit ? { cd, w, onHead, hit, centre, dir } : null;
-  });
-  const headR = Math.max(0, ...hits.filter((h) => h?.onHead).map((h) => h.hit.distance && 25 - h.hit.distance));
-  for (const h of hits) {
-    if (!h) continue;
-    const { cd, w, onHead, hit } = h;
-    if (onHead) hit.point.copy(h.centre).addScaledVector(h.dir, headR);
-    // head blocks face straight out (the brow dip would tilt them); body blocks follow the surface
-    let n;
-    if (onHead) n = h.dir.clone(); // facing straight out, like the eyes
-    else n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld);
-    const px = onHead ? 1.07 : 1.25, mat = k.toon(cd.c, { metal: false }), g = new THREE.Group();
-    // a solid candle body with a short wick above and below
-    g.add(k.part(new THREE.BoxGeometry(px * 0.92 * w - 0.08, px * 0.9, 0.42), mat));
-    // wicks only where no block touches above or below (stacked pixels are solid blocks)
-    const touch = (dr) => spec.candles.some((o) => o !== cd && o.on === cd.on && o.row === cd.row + dr && o.col < cd.col + w && o.col + (o.w || 1) > cd.col);
-    for (const sy of [-1, 1]) if (!touch(-sy)) { const wk = new THREE.Mesh(wick(px * 0.32), mat); wk.position.y = sy * px * 0.6; g.add(wk); }
-    const p = hit.point.clone().addScaledVector(n, onHead ? 0.3 : 0.22);
-    g.position.copy(p);
-    // keep the candle upright: turn it about its own axis so local y points up the body
-    const up = V(0, 1, 0), m = new THREE.Matrix4().lookAt(p.clone().add(n), p, up); g.quaternion.setFromRotationMatrix(m);
-    (onHead ? k.head : k.root).attach(g);
   }
 }
 

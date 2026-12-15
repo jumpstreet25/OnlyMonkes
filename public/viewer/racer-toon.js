@@ -35,7 +35,7 @@ export async function toonDriver(n) {
 }
 
 const matKey = (x) => [x.userData.key ?? "", x.type, x.color?.getHex(), x.vertexColors, x.map?.uuid, x.side, x.transparent, x.opacity, x.emissive?.getHex(), x.blending, x.depthWrite, x.gradientMap?.uuid ?? ""].join("|");
-const ATTRS = ["position", "normal", "uv", "color", "prow"];
+const ATTRS = ["position", "normal", "uv", "color", "ppos", "ppart"];
 function bake(root, skip) {
   root.updateMatrixWorld(true);
   const inv = root.matrixWorld.clone().invert(), groups = new Map(), parts = [];

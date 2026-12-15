@@ -71,7 +71,7 @@ const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 300);
 const t = document.getElementById("t");
 if (CAT === "Wave2") {
   document.querySelector("h1").textContent = "Wave 2 1/1s: the NFT beside its model";
-  const V2 = [["as the NFT", -35, 34, 17], ["close", -30, 20, 16.5], ["front", 0, 46, 12], ["side", -90, 46, 12], ["back", 180, 46, 12], ["other side", 90, 46, 12]];
+  const V2 = [["as the NFT", -35, 34, 17], ["close", -30, 20, 16.5], ["forehead", -10, 18, 19], ["front", 0, 46, 12], ["side", -90, 46, 12], ["back", 180, 46, 12], ["other side", 90, 46, 12]];
   t.innerHTML = "<tr><th></th><th>NFT</th>" + V2.map(([h]) => "<th>" + h + "</th>").join("") + "</tr>";
   for (const num of (ONLY.length ? ONLY : Object.keys(WAVE2))) {
     const n = +num, spec = WAVE2[n]; if (!spec) continue;

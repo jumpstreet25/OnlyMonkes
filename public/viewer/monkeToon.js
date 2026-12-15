@@ -13,7 +13,6 @@
  */
 import * as THREE from "three";
 import { paintMouth, addTraits, applyWave2 } from "/viewer/monkeToonTraits.js";
-import { headRowY, bodyRowY, headYRow, bodyYRow } from "/viewer/monkeToonWave2.js";
 
 const col = (c) => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -69,15 +68,45 @@ export function buildToonMonke(look, traits = {}) {
   if (w2?.fur) { furC = w2.fur; furD = w2.furDark || w2.fur; }
   let stripeM = null;
   if (w2?.stripes) {
+    // The fur is the art wrapped round the monke: each point of fur works out its pixel row (by
+    // height: head rows from the eyes, row 9, at 1.07 a row; body rows from the shoulders, row 13
+    // at y 12, 1.25 a row) and, on the head and body, its column (by angle round it; the art is a 3/4 view of
+    // the monke's right side, −x). Rows alternate the two stripe colours; a painted pixel
+    // (spec.candles) replaces the fur there. Arms, legs and tail take the stripes only.
     stripeM = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: gradient() });
-    const uDark = { value: col(w2.stripes.dark) }, uLight = { value: col(w2.stripes.light) };
+    const data = new Uint8Array(16 * 16 * 4);
+    for (const c of w2.candles || []) for (let q = c.col; q < c.col + (c.w || 1); q++) data.set([...c.c, 255], (c.row * 16 + q) * 4);
+    const pix = new THREE.DataTexture(data, 16, 16); pix.magFilter = pix.minFilter = THREE.NearestFilter; pix.colorSpace = THREE.SRGBColorSpace; pix.needsUpdate = true;
+    const U = { uDark: { value: col(w2.stripes.dark) }, uLight: { value: col(w2.stripes.light) }, uPix: { value: pix } };
     stripeM.onBeforeCompile = (sh) => {
-      sh.uniforms.uDark = uDark; sh.uniforms.uLight = uLight;
-      sh.vertexShader = "attribute float prow;\nvarying float vRow;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRow = prow;");
-      sh.fragmentShader = "uniform vec3 uDark;\nuniform vec3 uLight;\nvarying float vRow;\n" + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mod(floor(vRow), 2.0) < 0.5 ? uLight : uDark;");
+      Object.assign(sh.uniforms, U);
+      sh.vertexShader = "attribute vec3 ppos;\nattribute float ppart;\nvarying vec3 vP;\nvarying float vPart;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvP = ppos; vPart = ppart;");
+      sh.fragmentShader = `uniform vec3 uDark; uniform vec3 uLight; uniform sampler2D uPix; varying vec3 vP; varying float vPart;
+vec3 furAt() {
+  float row, col = -1.0, ang = atan(-vP.x, vP.z);  // 0 at the front, + toward the monke's right (−x)
+  if (vPart < 0.5) {                                // head (head space)
+    // row 8 ends at the top of the brow patches (y 3.3) so rows 5–7 lie on the fur above them,
+    // where the art shows them; the eye row (9) is at the eyes (y 0.8)
+    row = vP.y >= 3.3 ? 8.0 - (vP.y - 3.3) / 0.8 : vP.y >= 0.8 ? 9.5 - (vP.y - 0.8) / 1.667 : 9.5 + (0.8 - vP.y) / 1.07;
+    // the face's columns run straight across (1.2 units each, the brow V between cols 8 and 9),
+    // on the front of the head and its own rows (5–11) only
+    if (vP.z > 0.0 && row < 12.0) col = max(4.0, 9.0 + vP.x / 1.2);
+  } else {                                          // body (root space); 2 = limbs: stripes only
+    row = 13.0 + (12.0 - vP.y) / 1.25;                // row 12 is the neck, under the head
+    if (vPart < 1.5 && ang > 0.0) {
+      float r = floor(row), L = r <= 12.0 ? 5.0 : r == 13.0 ? 4.0 : 3.0, R = r <= 12.0 ? 7.0 : r == 13.0 ? 8.0 : 9.0;
+      col = L + (2.6 - ang) / 2.4 * (R + 1.0 - L);
+      if (col < L || col >= R + 1.0) col = -1.0;    // behind the back edge or past the front: no pixel
+    }
+  }
+  vec3 fur = mod(floor(row), 2.0) < 0.5 ? uLight : uDark;
+  if (col >= 0.0 && row >= 0.0 && row < 16.0) { vec4 p = texture2D(uPix, (vec2(floor(col), floor(row)) + 0.5) / 16.0); fur = mix(fur, p.rgb, p.a); }
+  return fur;
+}
+` + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= furAt();");
     };
-    stripeM.customProgramCacheKey = () => "om-stripes";
-    stripeM.userData.key = "stripes:" + w2.stripes.dark + ":" + w2.stripes.light;
+    stripeM.customProgramCacheKey = () => "om-chartfur";
+    stripeM.userData.key = "chartfur:" + JSON.stringify(w2.stripes) + JSON.stringify(w2.candles || []);
   }
   const vcFur = !!sp.gradient || !!patchPx;
   const furM = () => stripeM || toon(vcFur ? [255, 255, 255] : furC, { vc: vcFur });
@@ -193,18 +222,25 @@ export function buildToonMonke(look, traits = {}) {
   // ── Traits (Head / Eyes / Mouth / Clothing), from monkeToonTraits.js ──
   addTraits({ gradient: gradient(), part, toon, sphere, capsule, root, head, arms, elbows, hands, legs, feet, eyes, tuft, belly, skin, furC, furD, metalFur: !!sp.metal }, traits);
 
-  if (w2) applyWave2({ part, toon, root, head, arms, eyes, tuft }, w2, { headRowY, bodyRowY });
+  if (w2) applyWave2({ part, toon, root, head, arms, eyes, tuft }, w2);
   if (stripeM) {
+    // where each fur vertex is: head space on the head, root space elsewhere, and which part
     root.updateMatrixWorld(true);
+    const limbs = new Set();
+    for (const g of [...Object.values(arms), ...legs, ...feet, tail, tip]) g.traverse((o) => limbs.add(o));
     const v = new THREE.Vector3();
     root.traverse((m) => {
       if (!m.isMesh || m.material !== stripeM) return;
-      const pos = m.geometry.getAttribute("position"), rows = new Float32Array(pos.count);
+      let onHead = false;
+      for (let o = m; o; o = o.parent) if (o === head) onHead = true;
+      const pos = m.geometry.getAttribute("position"), pp = new Float32Array(pos.count * 3), part = new Float32Array(pos.count).fill(onHead ? 0 : limbs.has(m) ? 2 : 1);
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
-        if (v.y > 13.0) { head.worldToLocal(v); rows[i] = headYRow(v.y); } else rows[i] = bodyYRow(v.y);
+        if (onHead) head.worldToLocal(v);
+        pp.set([v.x, v.y, v.z], i * 3);
       }
-      m.geometry.setAttribute("prow", new THREE.BufferAttribute(rows, 1));
+      m.geometry.setAttribute("ppos", new THREE.BufferAttribute(pp, 3));
+      m.geometry.setAttribute("ppart", new THREE.BufferAttribute(part, 1));
     });
   }
   if (patchPx) {
