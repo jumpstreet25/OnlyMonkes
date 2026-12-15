@@ -12,7 +12,8 @@
  *   m.head, m.arms.L / m.arms.R (shoulder groups), m.hands.L / R — for posing.
  */
 import * as THREE from "three";
-import { paintMouth, addTraits } from "/viewer/monkeToonTraits.js";
+import { paintMouth, addTraits, applyWave2 } from "/viewer/monkeToonTraits.js";
+import { headRowY, bodyRowY, headYRow, bodyYRow } from "/viewer/monkeToonWave2.js";
 
 const col = (c) => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -60,9 +61,27 @@ export function buildToonMonke(look, traits = {}) {
   const patchPx = look.fur === "AutonoMonke" && Array.isArray(look.px) ? look.px : null;
   if (look.fur === "AutonoMonke") { skin = [239, 211, 172]; furC = [150, 149, 136]; furD = [118, 117, 106]; }
   if (look.fur === "Gold Idol") { furC = [236, 160, 18]; furD = [205, 120, 10]; skin = [255, 206, 92]; }
+  // Wave 2 1/1 (look.wave2, a spec from monkeToonWave2.js): its own face colour, and fur that can
+  // be striped row by row like the art (each fur vertex gets its pixel row; the shader picks the
+  // colour, so the stripes stay crisp)
+  const w2 = look.wave2 || null;
+  if (w2?.skin) skin = w2.skin;
+  if (w2?.fur) { furC = w2.fur; furD = w2.furDark || w2.fur; }
+  let stripeM = null;
+  if (w2?.stripes) {
+    stripeM = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: gradient() });
+    const uDark = { value: col(w2.stripes.dark) }, uLight = { value: col(w2.stripes.light) };
+    stripeM.onBeforeCompile = (sh) => {
+      sh.uniforms.uDark = uDark; sh.uniforms.uLight = uLight;
+      sh.vertexShader = "attribute float prow;\nvarying float vRow;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvRow = prow;");
+      sh.fragmentShader = "uniform vec3 uDark;\nuniform vec3 uLight;\nvarying float vRow;\n" + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= mod(floor(vRow), 2.0) < 0.5 ? uLight : uDark;");
+    };
+    stripeM.customProgramCacheKey = () => "om-stripes";
+    stripeM.userData.key = "stripes:" + w2.stripes.dark + ":" + w2.stripes.light;
+  }
   const vcFur = !!sp.gradient || !!patchPx;
-  const furM = () => toon(vcFur ? [255, 255, 255] : furC, { vc: vcFur });
-  const furDM = () => toon(vcFur ? [255, 255, 255] : furD, { vc: vcFur });
+  const furM = () => stripeM || toon(vcFur ? [255, 255, 255] : furC, { vc: vcFur });
+  const furDM = () => stripeM || toon(vcFur ? [255, 255, 255] : furD, { vc: vcFur });
   const skinM = toon(skin);
   const black = toon([20, 16, 28], { metal: false }), white = toon([255, 255, 255], { metal: false });
 
@@ -111,7 +130,7 @@ export function buildToonMonke(look, traits = {}) {
     eyes.push({ sx, eye, glint });
   }
   // ears: big and low, fur rim, skin inside with a warm centre
-  const earIn = toon(mix(skin, [196, 112, 70], 0.45), { metal: false });
+  const earIn = w2?.plainEar ? skinM : toon(mix(skin, [196, 112, 70], 0.45), { metal: false });
   for (const sx of [-1, 1]) {
     const ear = new THREE.Group(); ear.position.set(sx * 5.75, -0.5, 0.5); ear.rotation.y = sx * 0.45; head.add(ear);
     ear.add(part(sphere(2.35, 0.5, 1.02, 0.95, 24), skinM));
@@ -174,6 +193,20 @@ export function buildToonMonke(look, traits = {}) {
   // ── Traits (Head / Eyes / Mouth / Clothing), from monkeToonTraits.js ──
   addTraits({ gradient: gradient(), part, toon, sphere, capsule, root, head, arms, elbows, hands, legs, feet, eyes, tuft, belly, skin, furC, furD, metalFur: !!sp.metal }, traits);
 
+  if (w2) applyWave2({ part, toon, root, head, arms, eyes, tuft }, w2, { headRowY, bodyRowY });
+  if (stripeM) {
+    root.updateMatrixWorld(true);
+    const v = new THREE.Vector3();
+    root.traverse((m) => {
+      if (!m.isMesh || m.material !== stripeM) return;
+      const pos = m.geometry.getAttribute("position"), rows = new Float32Array(pos.count);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        if (v.y > 13.0) { head.worldToLocal(v); rows[i] = headYRow(v.y); } else rows[i] = bodyYRow(v.y);
+      }
+      m.geometry.setAttribute("prow", new THREE.BufferAttribute(rows, 1));
+    });
+  }
   if (patchPx) {
     // Map each fur vertex onto the NFT art: head points onto the head pixels, body points onto
     // the 3 visible body rows. Skin and background pixels fall back to the plating colour.
