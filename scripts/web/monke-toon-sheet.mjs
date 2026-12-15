@@ -97,7 +97,8 @@ if (CAT === "TechNoir") {
     const lk = looksFromGrid(g.px, g.solid, FUR_TONES[fur] || null);
     furLooks.push({ fur, furTone: lk.fur, furDark: lk.furDark, skin: lk.skin });
   }
-  const TURNS = [["front", 0, 46, 12], ["3/4", 35, 46, 12], ["side", 90, 46, 12], ["back", 180, 46, 12], ["chest", 22, 24, 11.5]];
+  const TURNS = CAT === "Clothing" ? [["front", 0, 46, 12], ["3/4", 35, 46, 12], ["side", 90, 46, 12], ["back", 180, 46, 12], ["chest", 22, 24, 11.5]]
+    : [["front", 0, 30, 18], ["3/4", 35, 30, 18], ["side", 90, 30, 18], ["back", 180, 30, 18], ["close", -25, 20, 17.5]];
   t.innerHTML = "<tr><th></th><th>NFT</th>" + (TURN ? TURNS.map(([n]) => n) : Object.keys(GF).map((f) => f.replace(/_$/, ""))).map((h) => "<th>" + h + "</th>").join("") + "</tr>";
   const [orbit, r, at] = TV[CAT];
   cam.position.set(Math.sin(orbit * DEG) * r, at + (CAT === "Clothing" ? 2.5 : 1), Math.cos(orbit * DEG) * r); cam.lookAt(0, at, 0);

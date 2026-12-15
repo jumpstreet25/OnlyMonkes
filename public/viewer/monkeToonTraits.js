@@ -391,11 +391,13 @@ const CLOTHING = {
 };
 
 // ── Head ──
-function mohawk(k, cols, { from = 0.95, to = 2.35, n = 5, h = 3.2, grow = 0.6, sweep = 0.35, flat = 0.5, r = 1.15 } = {}) {
+function mohawk(k, cols, { from = 0.95, to = 2.35, n = 5, h = 3.2, grow = 0.6, sweep = 0.35, flat = 0.78, r = 1.3 } = {}) {
   for (let i = 0; i < n; i++) {
     const f = i / (n - 1), s = from + (to - from) * f, { p, n: nr } = midline(s, -0.3);
-    const dir = nr.clone().add(V(0, 0, -sweep)).normalize();
-    k.head.add(spike(k, p, dir, r, h * (1 + grow * Math.sin(f * Math.PI)), cols[i % cols.length], { flat }));
+    const dir = nr.clone().add(V(0, 0, -sweep)).normalize(), hh = h * (1 + grow * Math.sin(f * Math.PI)), c = cols[i % cols.length];
+    k.head.add(spike(k, p, dir, r, hh, c, { flat }));
+    // a shorter spike leaning out to each side, so the crest has width from the front
+    for (const sx of [-1, 1]) k.head.add(spike(k, p.clone().add(V(sx * 0.55, -0.15, 0)), dir.clone().add(V(sx * 0.42, 0, 0)).normalize(), r * 0.78, hh * 0.62, c, { flat }));
   }
 }
 function headphones(k, shellC, padC, { tube = 0.48, cup = 2.5 } = {}) {
@@ -462,13 +464,21 @@ const HEAD = {
     glow.position.copy(h.position); glow.rotation.copy(h.rotation); k.head.add(glow);
   },
   Horns(k) {
+    // one smooth devil horn each side, curving up and out (a tapered sweep, not stacked cones)
     const r = k.toon([232, 14, 14], { metal: false });
     for (const sx of [-1, 1]) {
-      const { p, n } = headPt(0.95, sx * 0.55, -0.2);
-      const base = spike(k, p, n.clone().add(V(sx * 0.15, 0.4, 0.2)), 1.05, 2.0, r);
-      k.head.add(base);
-      const tipP = p.clone().addScaledVector(n.clone().add(V(sx * 0.15, 0.4, 0.2)).normalize(), 1.5);
-      k.head.add(spike(k, tipP, V(sx * 0.55, 1, -0.15), 0.62, 1.9, r));
+      const { p, n } = headPt(0.95, sx * 0.55, -0.35);
+      const up = n.clone().add(V(sx * 0.15, 0.45, 0.2)).normalize();
+      const curve = new THREE.QuadraticBezierCurve3(p, p.clone().addScaledVector(up, 2.0), p.clone().addScaledVector(up, 2.6).add(V(sx * 1.3, 0.9, -0.3)));
+      const g = new THREE.TubeGeometry(curve, 20, 1, 12, false), pos = g.getAttribute("position");
+      // taper: pull each ring toward the curve by its distance along it
+      const v = new THREE.Vector3(), segs = 21, ring = 13;
+      for (let i = 0; i < pos.count; i++) {
+        const t = Math.floor(i / ring) / (segs - 1), c = curve.getPoint(Math.min(1, t)), rad = 1.0 * (1 - t) + 0.06 * t;
+        v.fromBufferAttribute(pos, i).sub(c).multiplyScalar(rad).add(c); pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      g.computeVertexNormals();
+      k.head.add(k.part(g, r));
     }
   },
   Crown(k) {
@@ -511,6 +521,10 @@ function visor(k, mat, { h = 2.0, arc = 2.5, y = 0.9 } = {}) {
   for (const dy of [h / 2, -h / 2]) {
     const t = new THREE.TorusGeometry(6.05, 0.14, 6, 40, arc); t.rotateX(Math.PI / 2); t.rotateY(arc / 2 - Math.PI / 2); t.scale(1.1, 1, 1);
     const e = new THREE.Mesh(t, inkM); e.position.y = y + dy; k.head.add(e);
+  }
+  for (const sx of [-1, 1]) {
+    const e = new THREE.Mesh(new THREE.BoxGeometry(0.22, h + 0.22, 0.22), inkM);
+    e.position.set(sx * 6.05 * 1.1 * Math.sin(arc / 2), y, 6.05 * Math.cos(arc / 2)); e.rotation.y = sx * arc / 2; k.head.add(e);
   }
   k.eyes.forEach((e) => (e.eye.visible = e.glint.visible = false));
   return m;
@@ -591,8 +605,8 @@ const EYES = {
   "Saylor Lasers"(k) {
     glowEyes(k, [255, 120, 0]);
     for (const e of k.eyes) {
-      const dir = V(e.sx * 0.05, 0, 1).normalize(), len = 16;
-      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.55, len, 14, 1, true), unlit([255, 130, 20], { opacity: 0.7, add: true }));
+      const dir = V(e.sx * 0.05, 0, 1).normalize(), len = 8;
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.45, len, 14, 1, true), unlit([255, 130, 20], { opacity: 0.7, add: true }));
       beam.position.copy(e.eye.position).addScaledVector(dir, len / 2 + 0.3); beam.quaternion.setFromUnitVectors(UP, dir); k.head.add(beam);
       const core = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.2, len, 8, 1, true), unlit([255, 230, 170], { opacity: 0.9, add: true }));
       core.position.copy(beam.position); core.quaternion.copy(beam.quaternion); k.head.add(core);
