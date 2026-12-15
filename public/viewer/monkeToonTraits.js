@@ -103,30 +103,42 @@ function canvasTex(w, h, draw) {
   return t;
 }
 
-// ── Clothing frame: a shell over the torso (sphere slice, open at neck and hips) ──
-const SH = { cy: 8.4, r: [4.45, 4.75, 3.85], t0: 0.17 * Math.PI, t1: 0.8 * Math.PI };
-/** Shell point by angles: phi around (front = π/2), t from the top. */
-function shellAt(phi, t, grow = 0) {
-  return V(-(SH.r[0] + grow) * Math.cos(phi) * Math.sin(t), SH.cy + (SH.r[1] + grow) * Math.cos(t), (SH.r[2] + grow) * Math.sin(phi) * Math.sin(t));
+// ── Clothing frame: a tailored garment (a lathe through a collar → shoulder → straight body → hem
+//    profile, flattened front-to-back), so tops hang from the shoulders instead of curving in like
+//    a ball. t runs 0 (collar) → 1 (hem); phi goes round the body, front = π/2. ──
+const PROFILE = new THREE.SplineCurve([[2.3, 12.75], [3.0, 12.55], [3.8, 12.05], [4.38, 11.2], [4.58, 10.0], [4.62, 8.6], [4.6, 7.1], [4.56, 5.8], [4.5, 4.95]].map(([r, y]) => new THREE.Vector2(r, y)));
+const ZS = 0.84, HEM_Y = 4.95;
+const SH = { t0: 0, t1: 1 };
+const prof = (t) => PROFILE.getPoint(Math.min(1, Math.max(0, t)));
+const PROF_TABLE = Array.from({ length: 121 }, (_, i) => prof(i / 120));
+/** The profile radius and slope dR/dy at height y. */
+function profAtY(y) {
+  let i = PROF_TABLE.findIndex((p) => p.y <= y); if (i < 0) i = PROF_TABLE.length - 1; if (i === 0) i = 1;
+  const a = PROF_TABLE[i - 1], b = PROF_TABLE[i], f = (a.y - y) / ((a.y - b.y) || 1);
+  return { R: a.x + (b.x - a.x) * Math.min(1, Math.max(0, f)), dR: (b.x - a.x) / ((b.y - a.y) || -1) };
 }
-/** Shell point in front at (x, y), lifted along the normal. */
+function shellAt(phi, t, grow = 0) {
+  const p = prof(t), R = p.x + grow;
+  return V(-R * Math.cos(phi), p.y, R * ZS * Math.sin(phi));
+}
+/** Garment point in front at (x, y), lifted along the normal. */
 function shellFront(x, y, lift = 0) {
-  const nx = x / SH.r[0], ny = (y - SH.cy) / SH.r[1];
-  const p = V(x, y, SH.r[2] * Math.sqrt(Math.max(0.02, 1 - nx * nx - ny * ny)));
-  const n = V(p.x / SH.r[0] ** 2, (p.y - SH.cy) / SH.r[1] ** 2, p.z / SH.r[2] ** 2).normalize();
+  const { R, dR } = profAtY(y);
+  const p = V(x, y, ZS * Math.sqrt(Math.max(0.05, R * R - x * x)));
+  const n = V(x / (R * R), -dR / R, p.z / (ZS * ZS * R * R)).normalize();
   return { p: p.addScaledVector(n, lift), n };
 }
 function shell(k, mat) {
-  const g = new THREE.SphereGeometry(1, 36, 24, 0, Math.PI * 2, SH.t0, SH.t1 - SH.t0);
-  g.scale(...SH.r);
-  const m = k.part(g, mat); m.position.y = SH.cy; k.root.add(m);
+  const pts = PROF_TABLE.filter((_, i) => i % 4 === 0).reverse();
+  const g = new THREE.LatheGeometry(pts, 44); g.scale(1, 1, ZS);
+  const m = k.part(g, mat); k.root.add(m);
   return m;
 }
-/** A band round the shell at angle t (collar or hem). */
+/** A band round the garment at t (collar 0, hem 1). */
 function band(k, t, tube, mat) {
-  const rx = SH.r[0] * Math.sin(t), rz = SH.r[2] * Math.sin(t);
-  const g = new THREE.TorusGeometry(rx, tube, 8, 40); g.rotateX(Math.PI / 2); g.scale(1, 1, rz / rx);
-  const m = k.part(g, mat); m.position.y = SH.cy + SH.r[1] * Math.cos(t); k.root.add(m);
+  const p = prof(t);
+  const g = new THREE.TorusGeometry(p.x, tube, 8, 44); g.rotateX(Math.PI / 2); g.scale(1, 1, ZS);
+  const m = k.part(g, mat); m.position.y = p.y; k.root.add(m);
   return m;
 }
 /** An open front: inner panel(s) with a V that narrows downward, and lapel edges. */
@@ -146,7 +158,11 @@ function sleeves(k, mat, { long = true, cuff = null, r = 1.42 } = {}) {
   for (const s of ["L", "R"]) {
     const sh = k.arms[s];
     const cap = k.part(k.sphere(1.62, 1, 1, 1, 18), mat); sh.add(cap);
-    if (!long) { const sl = k.part(k.capsule(r + 0.05, 1.2), mat); sl.position.y = -1.3; sh.add(sl); continue; }
+    if (!long) {
+      const sl = k.part(k.capsule(r + 0.05, 1.2), mat); sl.position.y = -1.3; sh.add(sl);
+      if (cuff) { const c = k.part(new THREE.TorusGeometry(r + 0.02, 0.24, 8, 20).rotateX(Math.PI / 2), cuff); c.position.y = -2.25; sh.add(c); }
+      continue;
+    }
     const up = k.part(k.capsule(r, 2.6), mat); up.position.y = -2.1; sh.add(up);
     const fo = k.part(k.capsule(r - 0.1, 2.1), mat); fo.position.y = -1.7; k.elbows[s].add(fo);
     if (cuff) { const c = k.part(new THREE.TorusGeometry(r - 0.12, 0.3, 8, 20).rotateX(Math.PI / 2), cuff); c.position.y = -3.0; k.elbows[s].add(c); }
@@ -155,7 +171,7 @@ function sleeves(k, mat, { long = true, cuff = null, r = 1.42 } = {}) {
 /** A flat decal on the shell front: a slightly bent plane with a canvas texture. */
 function decal(k, x, y, w, h, draw, lift = 0.1) {
   const g = new THREE.PlaneGeometry(w, h, 8, 8), pos = g.getAttribute("position");
-  for (let i = 0; i < pos.count; i++) { const px = pos.getX(i); pos.setZ(i, -(px * px) / (2 * SH.r[0] * 0.9)); }
+  for (let i = 0; i < pos.count; i++) { const px = pos.getX(i); pos.setZ(i, -(px * px) / (2 * 4.6 * ZS)); }
   g.computeVertexNormals();
   const tex = canvasTex(256, Math.round(256 * h / w), draw);
   const m = new THREE.Mesh(g, new THREE.MeshToonMaterial({ map: tex, transparent: true, alphaTest: 0.4, gradientMap: k.gradient }));
@@ -194,9 +210,9 @@ function drawPixelMonke(g, W, H) {
 }
 /** Rings round the torso / arms for a puffer jacket, with a gap at the front when unzipped. */
 function baffle(k, t, tube, mat, gap) {
-  const rx = SH.r[0] * Math.sin(t) + 0.15, rz = SH.r[2] * Math.sin(t) + 0.15, L = Math.PI * 2 - 2 * gap;
-  const g = new THREE.TorusGeometry(rx, tube, 10, 44, L); g.rotateX(Math.PI / 2); g.rotateY(-(Math.PI / 2 + gap)); g.scale(1, 1, rz / rx);
-  const m = k.part(g, mat); m.position.y = SH.cy + SH.r[1] * Math.cos(t); k.root.add(m);
+  const p = prof(t), L = Math.PI * 2 - 2 * gap;
+  const g = new THREE.TorusGeometry(p.x + 0.15, tube, 10, 44, L); g.rotateX(Math.PI / 2); g.rotateY(-(Math.PI / 2 + gap)); g.scale(1, 1, ZS);
+  const m = k.part(g, mat); m.position.y = p.y; k.root.add(m);
 }
 
 const CLOTHING = {
@@ -207,7 +223,8 @@ const CLOTHING = {
   "Beige Cardigan"(k) {
     const c = k.toon([222, 198, 156], { metal: false }), d = k.toon([190, 166, 124], { metal: false });
     shell(k, c); band(k, SH.t1, 0.34, d); sleeves(k, c, { cuff: d });
-    openFront(k, [[k.toon([234, 238, 230], { metal: false, side: true }), 0, 1]], d, { top: 0.55, bottom: 0.14 });
+    openFront(k, [[k.toon([232, 226, 212], { metal: false, side: true }), 0, 1]], d, { top: 0.55, bottom: 0.14 });
+    for (const sx of [-1, 1]) decal(k, sx * 2.7, 6.4, 1.5, 1.3, (g, W, H) => { rr(g, 8, 8, W - 16, H - 16, 12); g.fillStyle = "#bea67c"; g.fill(); outlinePath(g, 8); g.fillStyle = "rgba(0,0,0,0.12)"; for (let x = 20; x < W - 16; x += 18) g.fillRect(x, 10, 5, H - 20); });
     const b = k.toon([120, 82, 50], { metal: false });
     for (let i = 0; i < 3; i++) { const f = 0.45 + i * 0.17, t = SH.t0 + (SH.t1 - SH.t0) * f; const p = shellAt(Math.PI / 2 - (0.55 + (0.14 - 0.55) * f) - 0.12, t, 0.2); const m = k.part(k.sphere(0.24, 1, 1, 0.6, 10), b, { outline: false }); m.position.copy(p); k.root.add(m); }
   },
@@ -230,18 +247,24 @@ const CLOTHING = {
   },
   "IP Deal"(k) {
     const w = k.toon([250, 252, 250], { metal: false }), d = k.toon([222, 228, 224], { metal: false });
-    shell(k, w); band(k, SH.t1, 0.3, d); band(k, SH.t0, 0.34, d); sleeves(k, w, { long: false });
+    shell(k, w); band(k, SH.t1, 0.3, d); band(k, SH.t0, 0.34, d); sleeves(k, w, { long: false, cuff: d });
     decal(k, LOGO.x, LOGO.y, 1.85, 1.85, (g, W, H) => { rr(g, 10, 10, W - 20, H - 20, 40); g.fillStyle = "#12b450"; g.fill(); outlinePath(g, 12); g.fillStyle = "#fff"; g.font = "bold 110px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("IP", W / 2, H / 2 + 6); });
   },
   "Denim Jacket"(k) {
     const j = k.toon([48, 156, 255], { metal: false }), d = k.toon([26, 110, 214], { metal: false });
-    shell(k, j); band(k, SH.t1, 0.36, d); sleeves(k, j, { cuff: d });
+    shell(k, j); band(k, SH.t1, 0.36, d); band(k, 0, 0.5, j); sleeves(k, j, { cuff: d });
     openFront(k, [[k.toon([242, 240, 228], { metal: false, side: true }), 0, 1]], d, { top: 0.5, bottom: 0.3, lapel: 0.34 });
+    for (const sx of [-1, 1]) {
+      const tip = shellAt(Math.PI / 2 - sx * 0.62, 0.17, 0.35), root2 = shellAt(Math.PI / 2 - sx * 0.95, 0.0, 0.45);
+      k.root.add(rod(k, root2, tip, 0.42, j));
+    }
+    const yoke = []; for (let i = 0; i <= 16; i++) yoke.push(shellAt(Math.PI + 0.25 + (Math.PI - 0.5) * (i / 16), 0.24, 0.03));
+    k.root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(yoke), 24, 0.07, 5, false), d));
     for (const sx of [-1, 1]) decal(k, sx * 2.55, 10.3, 1.4, 1.0, (g, W, H) => { rr(g, 8, 8, W - 16, H - 16, 18); g.fillStyle = "#1a6ed6"; g.fill(); outlinePath(g, 8); g.beginPath(); g.arc(W / 2, H * 0.62, 14, 0, 7); g.fillStyle = "#d8d2b0"; g.fill(); });
   },
   "Graphic Tee"(k) {
     const b = k.toon([26, 26, 28], { metal: false }), d = k.toon([48, 48, 52], { metal: false });
-    shell(k, b); band(k, SH.t1, 0.3, d); band(k, SH.t0, 0.34, d); sleeves(k, b, { long: false });
+    shell(k, b); band(k, SH.t1, 0.3, d); band(k, SH.t0, 0.34, d); sleeves(k, b, { long: false, cuff: d });
     decal(k, LOGO.x, LOGO.y, 2.2, 2.0, (g, W, H) => {
       g.beginPath(); g.moveTo(W / 2, H - 16); g.bezierCurveTo(-30, H * 0.5, W * 0.18, -20, W / 2, H * 0.28); g.bezierCurveTo(W * 0.82, -20, W + 30, H * 0.5, W / 2, H - 16);
       g.fillStyle = "#ff7a96"; g.fill(); outlinePath(g, 12);
@@ -250,8 +273,12 @@ const CLOTHING = {
   "Bomber Jacket"(k) {
     const o = k.toon([112, 122, 82], { metal: false }), d = k.toon([72, 80, 52], { metal: false });
     shell(k, o); band(k, SH.t1, 0.42, d); band(k, SH.t0, 0.46, d); sleeves(k, o, { cuff: d });
-    openFront(k, [[k.toon([238, 236, 224], { metal: false, side: true }), 0, 0.2], [k.toon([226, 26, 26], { metal: false, side: true }), 0.2, 1]], o, { top: 0.42, bottom: 0.34, lapel: 0.32 });
+    openFront(k, [[k.toon([238, 236, 224], { metal: false, side: true }), 0, 0.3], [k.toon([226, 26, 26], { metal: false, side: true }), 0.3, 1]], o, { top: 0.42, bottom: 0.34, lapel: 0.32 });
     for (const sx of [-1, 1]) k.root.add(rod(k, V(sx * 2.7, 7.6, 3.2), V(sx * 2.4, 6.0, 3.45), 0.14, d));
+    const zip = k.toon([186, 188, 192], { metal: false });
+    for (const sx of [-1, 1]) { const pts = []; for (let i = 0; i <= 12; i++) { const t = i / 12; pts.push(shellAt(Math.PI / 2 - sx * (0.42 + (0.34 - 0.42) * t - 0.06), t, 0.2)); } k.root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 24, 0.07, 5, false), zip)); }
+    const sp = k.part(new THREE.BoxGeometry(0.5, 1.5, 1.3), o); sp.position.set(1.15, -2.0, 0.35); k.arms.L.add(sp);
+    const spz = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.1, 0.06), zip); spz.position.set(1.42, -2.0, 0.35); k.arms.L.add(spz);
   },
   "Event Fleece"(k) {
     // a purple pullover hoodie: lavender hood + collar, a black chest print with a white tag
@@ -300,8 +327,8 @@ const CLOTHING = {
     shell(k, a);
     openFront(k, [[k.toon([92, 92, 124], { metal: false, side: true }), 0, 1]], t, { top: gap + 0.05, bottom: gap - 0.04, lapel: 0.24 });
     const N = 5;
-    for (let i = 0; i < N; i++) baffle(k, SH.t0 + 0.12 + (SH.t1 - SH.t0 - 0.2) * (i / (N - 1)), 0.62, i % 2 ? a : b, gap);
-    baffle(k, SH.t0 + 0.02, 0.85, t, gap - 0.08);
+    for (let i = 0; i < N; i++) baffle(k, 0.1 + 0.88 * (i / (N - 1)), 0.62, i % 2 ? a : b, gap);
+    baffle(k, 0.0, 0.85, t, gap - 0.08);
     sleeves(k, a, { cuff: t, r: 1.55 });
     for (const s of ["L", "R"]) {
       for (const y of [-1.1, -2.5, -3.7]) { const r2 = k.part(new THREE.TorusGeometry(1.5, 0.5, 8, 20).rotateX(Math.PI / 2), b); r2.position.y = y; k.arms[s].add(r2); }
@@ -322,8 +349,8 @@ const CLOTHING = {
       const pts = []; for (let i = 0; i <= 10; i++) { const t = ta + (tb - ta) * (i / 10); pts.push(shellAt(Math.PI / 2 - sx * (vw(t) + 0.2), t, 0.14)); }
       const lap = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.5, 6, false); lap.scale(1, 1, 0.5);
       k.root.add(k.part(lap, sat));
-      const notch = k.part(new THREE.ConeGeometry(0.42, 1.0, 3), sat); notch.position.copy(shellAt(Math.PI / 2 - sx * (wTop + 0.38), ta + 0.18, 0.16)); notch.rotation.set(0.2, 0, sx * 1.9); k.root.add(notch);
-      const collar = k.part(new THREE.ConeGeometry(0.42, 1.2, 3), w); collar.position.copy(shellAt(Math.PI / 2 - sx * 0.22, ta + 0.1, 0.2)); collar.rotation.set(0.35, 0, -sx * 0.5 + Math.PI); k.root.add(collar);
+      const notch = k.part(new THREE.ConeGeometry(0.42, 1.0, 3), sat); notch.position.copy(shellAt(Math.PI / 2 - sx * (wTop + 0.38), ta + 0.09, 0.16)); notch.rotation.set(0.2, 0, sx * 1.9); k.root.add(notch);
+      const collar = k.part(new THREE.ConeGeometry(0.42, 1.2, 3), w); collar.position.copy(shellAt(Math.PI / 2 - sx * 0.22, ta + 0.05, 0.2)); collar.rotation.set(0.35, 0, -sx * 0.5 + Math.PI); k.root.add(collar);
     }
     decal(k, 0, 10.15, 0.9, 3.3, (g, W, H) => {
       g.beginPath(); g.moveTo(W * 0.3, 6); g.lineTo(W * 0.7, 6); g.lineTo(W * 0.6, H * 0.15); g.lineTo(W * 0.86, H * 0.82); g.lineTo(W / 2, H - 6); g.lineTo(W * 0.14, H * 0.82); g.lineTo(W * 0.4, H * 0.15); g.closePath();
@@ -344,9 +371,9 @@ const CLOTHING = {
       const y = 12.0 - 1.6 * Math.max(0, Math.cos(phi)) ** 1.5, ny = (y - T.cy) / T.r[1], s = Math.sqrt(Math.max(0.05, 1 - ny * ny));
       return V(T.r[0] * s * Math.sin(phi) * 1.12, y, T.r[2] * s * Math.cos(phi) * 1.2);
     };
-    const N = 22;
+    const N = 30;
     for (let i = 0; i < N; i++) {
-      const phi = -Math.PI * 0.66 + (i / (N - 1)) * Math.PI * 1.32, p = at(phi), q = at(phi + 0.01);
+      const phi = (i / N) * Math.PI * 2, p = at(phi), q = at(phi + 0.01);
       const link = k.part(new THREE.TorusGeometry(0.62, 0.3, 10, 16), i % 2 ? a : b, { outline: i % 2 === 0 });
       link.position.copy(p);
       link.quaternion.setFromUnitVectors(V(1, 0, 0), q.sub(p).normalize());

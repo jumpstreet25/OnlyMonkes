@@ -19,6 +19,8 @@ const OUT = path.resolve(process.argv[2] || "/tmp/monke-toon/furs.png");
 const CAT = process.argv[3] || "";
 // optional: only these traits (comma list), drawn at double size
 const ONLY = (process.argv[4] || "").split(",").filter(Boolean);
+// optional 5th arg "turn": the traits on Mocha only, from the front, 3/4, side, back and a chest close-up
+const TURN = process.argv[5] === "turn";
 const THREE_DIR = path.join(ROOT, "node_modules/.cache/games-three/0.185.1/package/build");
 if (!fs.existsSync(path.join(THREE_DIR, "three.module.js"))) { console.error("three.js not cached: run node scripts/web/build-games.mjs /tmp/games-build first"); process.exit(2); }
 
@@ -47,7 +49,7 @@ import { imageFor, loadImage, readGrid } from "/viewer/monkeModel.js";
 import { looksFromGrid } from "/viewer/box-looks.js";
 import { FUR_TONES } from "/viewer/box-outfits.js";
 const FURS = ${JSON.stringify(FURS)}, VIEWS = ${JSON.stringify(VIEWS)}, DEG = Math.PI / 180, S = 320;
-const CAT = ${JSON.stringify(CAT)}, ONLY = ${JSON.stringify(ONLY)}, CELL = ONLY.length ? S : S / 2, SAMPLES = ${JSON.stringify(SAMPLES)}, TV = ${JSON.stringify(TRAIT_VIEW)};
+const CAT = ${JSON.stringify(CAT)}, TURN = ${TURN}, ONLY = ${JSON.stringify(ONLY)}, CELL = ONLY.length ? S : S / 2, SAMPLES = ${JSON.stringify(SAMPLES)}, TV = ${JSON.stringify(TRAIT_VIEW)};
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.setSize(S, S, false);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2045);
@@ -65,7 +67,8 @@ if (CAT) {
     const lk = looksFromGrid(g.px, g.solid, FUR_TONES[fur] || null);
     furLooks.push({ fur, furTone: lk.fur, furDark: lk.furDark, skin: lk.skin });
   }
-  t.innerHTML = "<tr><th></th><th>NFT</th>" + Object.keys(FURS).map((f) => "<th>" + f.replace(/_$/, "") + "</th>").join("") + "</tr>";
+  const TURNS = [["front", 0, 46, 12], ["3/4", 35, 46, 12], ["side", 90, 46, 12], ["back", 180, 46, 12], ["chest", 22, 24, 11.5]];
+  t.innerHTML = "<tr><th></th><th>NFT</th>" + (TURN ? TURNS.map(([n]) => n) : Object.keys(FURS).map((f) => f.replace(/_$/, ""))).map((h) => "<th>" + h + "</th>").join("") + "</tr>";
   const [orbit, r, at] = TV[CAT];
   cam.position.set(Math.sin(orbit * DEG) * r, at + (CAT === "Clothing" ? 2.5 : 1), Math.cos(orbit * DEG) * r); cam.lookAt(0, at, 0);
   for (const [trait, n] of Object.entries(SAMPLES[CAT])) {
@@ -73,7 +76,8 @@ if (CAT) {
     const tr = document.createElement("tr");
     tr.innerHTML = "<th>" + trait + "<br><small>#" + n + "</small></th>";
     const art = document.createElement("td"), a = document.createElement("img"); a.className = "art"; a.src = imageFor(n); art.append(a); tr.append(art);
-    for (const lk of furLooks) {
+    for (const [i, lk] of (TURN ? TURNS.map(() => furLooks[0]) : furLooks).entries()) {
+      if (TURN) { const [, o, rd, ly] = TURNS[i]; cam.position.set(Math.sin(o * DEG) * rd, ly + 2, Math.cos(o * DEG) * rd); cam.lookAt(0, ly, 0); }
       const m = buildToonMonke(lk, { [CAT]: trait });
       scene.add(m.root); renderer.render(scene, cam); scene.remove(m.root);
       const td = document.createElement("td"), im = document.createElement("img");
