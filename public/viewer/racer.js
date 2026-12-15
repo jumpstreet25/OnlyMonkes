@@ -13,6 +13,7 @@ import { funnelMeter } from "/viewer/funnel.js";
 import { themeFor } from "/viewer/racer-themes.js";
 import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/viewer/racer-rivals.js";
 import { landscapeButton } from "/viewer/landscape.js";
+import { toonDriver } from "/viewer/racer-toon.js";
 import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
 import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, weekDays, openDays, isSunday, addDays, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
@@ -29,6 +30,9 @@ const BOARD_Q = TESTER ? "&board=testers" : "";
 const GET_APP = `<a href="https://onlymonkes.app/get" target="_blank" rel="noopener">Get OnlyMonkes</a>`;
 const isTouch = matchMedia("(pointer: coarse)").matches;
 const AUTO = params.has("auto");
+// ?toon=1 (onlymonkes.app/kart-test, 2026-12-15): the modelled cartoon monkes drive instead of the
+// block monkes. Looks only — the sim, track and times are the same.
+const TOON = params.get("toon") === "1";
 
 // ── Pilot ──
 let n = TESTER?.n ?? parseInt(params.get("n") || "", 10);
@@ -1109,10 +1113,14 @@ const flameHalo = halo(new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex,
 flameHalo.position.set(-6.4, 1.6, -1.5); flameHalo.visible = false; car.chassis.add(flameHalo);
 // driver: the holder's 3D block monke
 let driver = null;
-loadImage(imageFor(n)).then(readGrid).then((grid) => {
-  driver = buildMonke(grid);
+// The cartoon monke (?toon=1) or the block monke; either way the same seat, scale rule and head pivot.
+const pilotFor = (num) => (TOON ? toonDriver(num).catch(() => null) : Promise.resolve(null))
+  .then((t) => t || loadImage(imageFor(num)).then(readGrid).then(buildMonke));
+const PILOT_SIZE = TOON ? 4.6 : 3.9;
+pilotFor(n).then((m) => {
+  driver = m;
   const box = new THREE.Box3().setFromObject(driver.root), size = box.getSize(new THREE.Vector3());
-  const s = 3.9 / Math.max(size.x, size.y, size.z);
+  const s = PILOT_SIZE / Math.max(size.x, size.y, size.z);
   driver.root.scale.setScalar(s);
   const seat = new THREE.Group(); seat.add(driver.root);
   const c = box.getCenter(new THREE.Vector3());
@@ -1160,9 +1168,9 @@ function buildRivalCars() {
     c.label = rivalLabel(`#${rn}`, glow); c.root.add(c.label);
     c.spin = 0; c.pitch = 0; c.root.visible = false;
     scene.add(c.root); rivalCars.push(c);
-    loadImage(imageFor(rn)).then(readGrid).then((grid) => {
-      const m = buildMonke(grid), box = new THREE.Box3().setFromObject(m.root), size = box.getSize(new THREE.Vector3());
-      const s = 3.9 / Math.max(size.x, size.y, size.z), seat = new THREE.Group(), ctr = box.getCenter(new THREE.Vector3());
+    pilotFor(rn).then((m) => {
+      const box = new THREE.Box3().setFromObject(m.root), size = box.getSize(new THREE.Vector3());
+      const s = PILOT_SIZE / Math.max(size.x, size.y, size.z), seat = new THREE.Group(), ctr = box.getCenter(new THREE.Vector3());
       m.root.scale.setScalar(s); m.root.position.set(-ctr.x * s, -box.min.y * s, -ctr.z * s); seat.add(m.root);
       seat.rotation.y = Math.PI / 2; seat.position.set(-0.9, 1.2, 0); c.chassis.add(seat);
     }).catch(() => {});
