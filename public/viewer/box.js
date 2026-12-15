@@ -13,6 +13,7 @@ import { createSprite, reach } from "/viewer/box-sprite.js";
 import { fighterLook, drawOutfitBack, FUR_TONES } from "/viewer/box-outfits.js";
 import { traitsOf } from "/viewer/box-traits.js";
 import { CAST, headRows, portraitRows } from "/viewer/box-cast.js";
+import { portrait32 } from "/viewer/box-portraits.js";
 import { createFight, input, step, autopilot, replay, fightHash, TICK_MS, PUNCH, EVADE, ROUND_TICKS, POWER_MAX, STAM_MAX, TOKEN_TICKS } from "/viewer/box-sim.js";
 
 const $ = (id) => document.getElementById(id);
@@ -79,17 +80,18 @@ async function gridFor(num) {
 // ── Sprites ──
 function rowsCanvas(rows, fill = null) {
   const c = document.createElement("canvas");
-  c.width = 16; c.height = rows.length;
+  c.width = rows[0]?.length || 16; c.height = rows.length;
   const x = c.getContext("2d");
   rows.forEach((r, y) => r.forEach((col, i) => { if (col) { x.fillStyle = fill || hex(col); x.fillRect(i, y, 1, 1); } }));
   return c;
 }
 const me = { looks: null, head: null, headW: null, loaded: false };
 const foe = { looks: null, head: null, headW: null, loaded: false };
+const castPic = {};
 // head = the art, headW = white silhouette; foe.rows / me.looks.back feed the sprite grid
 function setMe(g, loaded) { me.headBox = null; const tr = loaded ? traitsOf(n) : null; me.looks = looksFromGrid(g.px, g.solid, FUR_TONES[tr?.fur] || null); me.look = fighterLook(n, g.px, g.solid, me.looks, tr); me.head = rowsCanvas(me.looks.back); me.headW = rowsCanvas(me.looks.back, "#fff"); me.loaded = loaded; }
 // Opponents are original characters (box-cast.js), not Saga Monkes.
-function setFoe(c) { foe.c = c; foe.rows = headRows(c); foe.head = rowsCanvas(foe.rows); foe.headW = rowsCanvas(foe.rows, "#fff"); foe.loaded = true; foe.pic = rowsCanvas(portraitRows(c)).toDataURL(); }
+function setFoe(c) { foe.c = c; foe.rows = headRows(c); foe.head = rowsCanvas(foe.rows); foe.headW = rowsCanvas(foe.rows, "#fff"); foe.loaded = true; foe.pic = foePic(foeDef.id); }
 setMe(standInGrid([110, 92, 98], [70, 70, 90]), false);
 setFoe(CAST[foeDef.cast]);
 function pickFoe(id) { foeDef = FOES[id]; setFoe(CAST[foeDef.cast]); foeSf = null; $("foename").textContent = foeDef.name; $("foepic").src = foe.pic; }
@@ -739,8 +741,8 @@ function showZones(on) { const z = $("zones"); clearTimeout(zonesT); z.classList
 
 // ── Cards: title, end, pause ──
 const pic = (num) => imageFor(num) || "";
-const castPic = {};
-const foePic = (id) => castPic[id] || (castPic[id] = rowsCanvas(portraitRows(CAST[FOES[id].cast])).toDataURL());
+// 32×32 portrait (box-portraits.js), the 16×16 one from box-cast.js for a cast without one.
+function foePic(id) { const k = FOES[id].cast; return castPic[k] || (castPic[k] = rowsCanvas(portrait32(k) || portraitRows(CAST[k])).toDataURL()); }
 function rosterStrip() {
   return `<div class="roster">${ROSTER.map((id, i) => {
     const open = unlocked(id), won = i < beaten;
