@@ -18,6 +18,7 @@ export const WAVE2 = {
     plainEar: true,
     noTuft: true, // the art's head is flat on top
     eyes: { color: G },
+    glass: { eyeTubes: true }, // glass back: the candles (and eyes) are tubes straight through, seen from behind
     candles: [
       { on: "head", row: 6, col: 9, w: 2, c: G },
       { on: "head", row: 7, col: 8, c: G },

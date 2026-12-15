@@ -71,12 +71,14 @@ const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 300);
 const t = document.getElementById("t");
 if (CAT === "Wave2") {
   document.querySelector("h1").textContent = "Wave 2 1/1s: the NFT beside its model";
-  const V2 = [["as the NFT", -35, 34, 17], ["close", -30, 20, 16.5], ["forehead", -10, 18, 19], ["front", 0, 46, 12], ["side", -90, 46, 12], ["back", 180, 46, 12], ["other side", 90, 46, 12]];
+  const V2 = [["as the NFT", -35, 34, 17], ["close", -30, 20, 16.5], ["forehead", -10, 18, 19], ["front", 0, 46, 12], ["side", -90, 46, 12], ["back", 180, 46, 12], ["back close", 180, 24, 15], ["kart view", 172, 30, 21], ["other side", 90, 46, 12]];
   t.innerHTML = "<tr><th></th><th>NFT</th>" + V2.map(([h]) => "<th>" + h + "</th>").join("") + "</tr>";
   for (const num of (ONLY.length ? ONLY : Object.keys(WAVE2))) {
-    const n = +num, spec = WAVE2[n]; if (!spec) continue;
+    // "8982e": the same monke with eye tubes (spec.glass.eyeTubes)
+    const n = parseInt(num), eye = /e$/.test(num), base = WAVE2[n]; if (!base) continue;
+    const spec = eye ? { ...base, glass: { ...base.glass, eyeTubes: true } } : base;
     const tr = document.createElement("tr");
-    tr.innerHTML = "<th>#" + n + "</th>";
+    tr.innerHTML = "<th>#" + n + (eye ? "<br>eye tubes" : "") + "</th>";
     const art = document.createElement("td"), a = document.createElement("img"); a.className = "art"; a.src = imageFor(n); art.append(a); tr.append(art);
     for (const [, o, rd, ly] of V2) {
       cam.position.set(Math.sin(o * DEG) * rd, ly + 2, Math.cos(o * DEG) * rd); cam.lookAt(0, ly, 0);

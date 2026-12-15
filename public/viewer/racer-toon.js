@@ -61,7 +61,7 @@ function bake(root, skip) {
       merged.setAttribute(name, new THREE.BufferAttribute(arr, size));
     }
     geos.forEach((g) => g.dispose());
-    root.add(new THREE.Mesh(merged, mat));
+    const mm = new THREE.Mesh(merged, mat); mm.renderOrder = mat.userData.renderOrder || 0; root.add(mm);
   }
   // anything that isn't a merged mesh (sprites, lines) moves onto the root before its holder goes
   for (const o of parts) for (const c of [...o.children]) if (!keep.has(c) && c !== skip) root.attach(c);

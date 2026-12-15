@@ -77,11 +77,12 @@ export function buildToonMonke(look, traits = {}) {
     const data = new Uint8Array(16 * 16 * 4);
     for (const c of w2.candles || []) for (let q = c.col; q < c.col + (c.w || 1); q++) data.set([...c.c, 255], (c.row * 16 + q) * 4);
     const pix = new THREE.DataTexture(data, 16, 16); pix.magFilter = pix.minFilter = THREE.NearestFilter; pix.colorSpace = THREE.SRGBColorSpace; pix.needsUpdate = true;
-    const U = { uDark: { value: col(w2.stripes.dark) }, uLight: { value: col(w2.stripes.light) }, uPix: { value: pix } };
+    const U = { uDark: { value: col(w2.stripes.dark) }, uLight: { value: col(w2.stripes.light) }, uPix: { value: pix }, uGlass: { value: w2.glass ? 0.4 : 1 } };
+    if (w2.glass) stripeM.transparent = true;
     stripeM.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = "attribute vec3 ppos;\nattribute float ppart;\nvarying vec3 vP;\nvarying float vPart;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvP = ppos; vPart = ppart;");
-      sh.fragmentShader = `uniform vec3 uDark; uniform vec3 uLight; uniform sampler2D uPix; varying vec3 vP; varying float vPart;
+      sh.fragmentShader = `uniform vec3 uDark; uniform vec3 uLight; uniform sampler2D uPix; uniform float uGlass; varying vec3 vP; varying float vPart;
 vec3 furAt() {
   float row, col = -1.0, ang = atan(-vP.x, vP.z);  // 0 at the front, + toward the monke's right (−x)
   if (vPart < 0.5) {                                // head (head space)
@@ -103,9 +104,9 @@ vec3 furAt() {
   if (col >= 0.0 && row >= 0.0 && row < 16.0) { vec4 p = texture2D(uPix, (vec2(floor(col), floor(row)) + 0.5) / 16.0); fur = mix(fur, p.rgb, p.a); }
   return fur;
 }
-` + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= furAt();");
+` + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= furAt();\n// glass back: the back half of the head and body (not the limbs) lets the candles show through\nif (vPart < 1.5) diffuseColor.a *= mix(1.0, uGlass, smoothstep(0.8, -1.2, vP.z));");
     };
-    stripeM.customProgramCacheKey = () => "om-chartfur";
+    stripeM.customProgramCacheKey = () => "om-chartfur2";
     stripeM.userData.key = "chartfur:" + JSON.stringify(w2.stripes) + JSON.stringify(w2.candles || []);
   }
   const vcFur = !!sp.gradient || !!patchPx;
@@ -138,7 +139,7 @@ vec3 furAt() {
   //    heart-shaped brow patches meeting in a V, a big jaw-heavy muzzle with nostrils and a toothy
   //    grin, big low ears with a warm inside, a spiky tuft and spiky cheek fur ──
   const head = new THREE.Group(); head.position.y = 17.5; root.add(head);
-  head.add(part(sphere(5.3, 1.14, 0.97, 0.98), furM()));
+  const skull = part(sphere(5.3, 1.14, 0.97, 0.98), furM()); head.add(skull);
   for (const sx of [-1, 1]) {
     const lobe = part(sphere(2.7, 1.02, 0.92, 0.6), skinM); lobe.position.set(sx * 2.05, 0.95, 3.95); lobe.rotation.set(0, sx * 0.32, -sx * 0.12); head.add(lobe);
   }
@@ -242,6 +243,95 @@ vec3 furAt() {
       m.geometry.setAttribute("ppos", new THREE.BufferAttribute(pp, 3));
       m.geometry.setAttribute("ppart", new THREE.BufferAttribute(part, 1));
     });
+  }
+  if (stripeM && w2.glass) {
+    // Glass back (spec.glass): each painted candle is a solid tube straight through the monke,
+    // front to back, so the front stays the NFT and the back shows the same chart, mirrored,
+    // through the glass. The inside is lined dark so the tubes stand out. spec.glass.eyeTubes:
+    // the eyes go through too and glow out of the back of the head.
+    root.updateMatrixWorld(true);
+    const lining = new THREE.MeshToonMaterial({ color: col([16, 16, 26]), gradientMap: gradient(), side: THREE.BackSide });
+    lining.userData.key = "lining";
+    for (const m of [skull, neck, torso]) { const l = new THREE.Mesh(m.geometry, lining); l.scale.setScalar(0.985); m.add(l); }
+    // a dark wall across the middle of the head and body, so the face, muzzle and belly (which
+    // sit partly inside) don't show through the glass; the tubes cross it
+    const wallM = new THREE.MeshToonMaterial({ color: col([16, 16, 26]), gradientMap: gradient(), side: THREE.DoubleSide });
+    wallM.userData.key = "lining-wall";
+    for (const [space, rx, ry, pos] of [[head, 5.8, 4.95, [0, 0, 1]], [root, 4.0, 4.5, [0, 8.6, 0.6]], [root, 1.45, 2.3, [0, 12.2, 0.4]]]) {
+      const w = new THREE.Mesh(new THREE.CircleGeometry(1, 40), wallM); w.scale.set(rx, ry, 1); w.position.set(...pos); space.add(w);
+    }
+    const ray = new THREE.Raycaster(), tubeM = new Map();
+    const matFor = (c, glow, opacity = 1) => {
+      const k = c.join() + glow + "/" + opacity;
+      if (!tubeM.has(k)) {
+        const mm = new THREE.MeshToonMaterial({ color: col(c), emissive: col(c), emissiveIntensity: glow, gradientMap: gradient(), transparent: opacity < 1, opacity });
+        mm.userData.key = "tube:" + k; tubeM.set(k, mm);
+        if (opacity < 1) mm.userData.renderOrder = -1; // see-through tubes draw before the glass
+      }
+      return tubeM.get(k);
+    };
+    // depth of a shell at (x, y) in the given space, front and back surface
+    const through = (meshes, space, x, y) => {
+      const zs = [];
+      for (const dz of [-1, 1]) {
+        const o = new THREE.Vector3(x, y, dz * 40), d = new THREE.Vector3(0, 0, -dz);
+        space.localToWorld(o); d.transformDirection(space.matrixWorld);
+        ray.set(o, d); const h = ray.intersectObjects(meshes, false)[0];
+        if (h) zs.push(space.worldToLocal(h.point.clone()).z);
+      }
+      return zs.length === 2 ? zs : null;
+    };
+    // a tube fits inside the shell at all four corners (shrunk until it does), so it never pokes out
+    const tube = (space, meshes, x, y, w, h, c, glow, opacity = 1, maxZ = 1e9) => {
+      for (let k = 0; k < 6; k++, w *= 0.85, h *= 0.9) {
+        let lo = -1e9, hi = 1e9, ok = true;
+        for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) {
+          const z = through(meshes, space, x + dx * w / 2, y + dy * h / 2); if (!z) { ok = false; break; }
+          lo = Math.max(lo, z[0]); hi = Math.min(hi, z[1], maxZ);
+        }
+        if (!ok || hi - lo < 0.5) continue;
+        const len = (hi - lo) - 0.25, t = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), matFor(c, glow, opacity));
+        t.position.set(x, y, (lo + hi) / 2); t.renderOrder = t.material.userData.renderOrder || 0; space.add(t); return { t, lo, hi, w, h, len };
+      }
+    };
+    for (const c of w2.candles || []) {
+      const w = c.w || 1;
+      if (c.on === "head") {
+        const y = c.row >= 8 ? 0.8 + (9 - c.row) * 1.07 : 3.3 + (7.5 - c.row) * 0.8;
+        tube(head, [skull], (c.col + w / 2 - 9) * 1.2, y, w * 1.2 * 0.92, (c.row >= 8 ? 1.07 : 0.8) * 0.9, c.c, 0.25);
+      } else {
+        // the pixel's spot on the body (same mapping as the fur shader), then straight through
+        const L = c.row <= 12 ? 5 : c.row === 13 ? 4 : 3, R = c.row <= 12 ? 7 : c.row === 13 ? 8 : 9;
+        const ang = 2.6 - (c.col + w / 2 - L) / (R + 1 - L) * 2.4, y = 12 - (c.row + 0.5 - 13) * 1.25;
+        const d = new THREE.Vector3(-Math.sin(ang), 0, Math.cos(ang)), o = new THREE.Vector3(0, y, 0).addScaledVector(d, 30);
+        root.localToWorld(o); ray.set(o, d.clone().negate().transformDirection(root.matrixWorld));
+        const hit = ray.intersectObjects([neck, torso], false)[0]; if (!hit) continue;
+        const p = root.worldToLocal(hit.point.clone());
+        tube(root, [neck, torso], p.x * 0.9, y, 1.15 * w, 1.25 * 0.9, c.c, 0.25);
+      }
+    }
+    if (w2.glass.eyeTubes) {
+      // eye tubes: a see-through green tube round a bright core, and a soft glow where each
+      // comes out on the back of the head
+      const ec = w2.eyes?.color || [73, 191, 0], core = ec.map((v) => Math.min(255, v + 110));
+      const coreM = new THREE.MeshBasicMaterial({ color: col(core) }); coreM.userData.key = "eyecore";
+      const N = 32, halo = new Uint8Array(N * N * 4);
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const dx = (i + 0.5) / N * 2 - 1, dy = (j + 0.5) / N * 2 - 1, a = Math.max(0, 1 - Math.hypot(dx, dy));
+        halo.set([...core, Math.round(255 * a * a * a)], (j * N + i) * 4);
+      }
+      const haloT = new THREE.DataTexture(halo, N, N); haloT.colorSpace = THREE.SRGBColorSpace; haloT.magFilter = haloT.minFilter = THREE.LinearFilter; haloT.needsUpdate = true;
+      const haloM = new THREE.MeshBasicMaterial({ map: haloT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9 });
+      haloM.userData.key = "eyehalo"; haloM.userData.renderOrder = 1;
+      for (const e of eyes) {
+        const r = tube(head, [skull], e.eye.position.x, e.eye.position.y, 1.9, 0.9, ec, 0.9, 0.8, -1.2); // a short glowing bar behind the glass (a long one smears in perspective)
+        if (!r) continue;
+        const c = new THREE.Mesh(new THREE.BoxGeometry(r.w * 0.7, r.h * 0.55, r.len + 0.1), coreM); c.position.copy(r.t.position); head.add(c);
+        const z = through([skull], head, r.t.position.x, r.t.position.y);
+        const g = new THREE.Mesh(new THREE.PlaneGeometry(r.w * 1.6, r.h * 2.4), haloM);
+        g.position.set(r.t.position.x, r.t.position.y, (z ? z[0] : r.lo) - 0.08); g.rotation.y = Math.PI; g.renderOrder = 1; head.add(g);
+      }
+    }
   }
   if (patchPx) {
     // Map each fur vertex onto the NFT art: head points onto the head pixels, body points onto
