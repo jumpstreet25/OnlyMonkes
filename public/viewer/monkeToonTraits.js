@@ -629,6 +629,22 @@ const MOUTH = {
 
 export const TRAIT_PARTS = { Head: Object.keys(HEAD), Eyes: Object.keys(EYES), Mouth: ["Beaming", "OwO", "Doobie"], Clothing: Object.keys(CLOTHING) };
 
+/**
+ * A Wave 2 1/1's eyes and head shape (spec from monkeToonWave2.js); its fur colours and painted
+ * pixels are done in monkeToon.js.
+ */
+export function applyWave2(k, spec) {
+  if (spec.noTuft) for (const t of k.tuft || []) t.visible = false;
+  if (spec.eyes) {
+    const m = k.toon(spec.eyes.color, { metal: false });
+    for (const e of k.eyes) {
+      e.eye.visible = e.glint.visible = false;
+      const bar = k.part(new THREE.BoxGeometry(1.9, 0.9, 0.5), m);
+      bar.position.copy(e.eye.position).add(V(0, 0, 0.05)); bar.rotation.y = e.eye.rotation.y; k.head.add(bar);
+    }
+  }
+}
+
 export function addTraits(k, t) {
   const c = CLOTHING[t.Clothing];
   if (c) { if (t.Clothing !== "Gold Chain") k.belly.visible = false; c(k); }
