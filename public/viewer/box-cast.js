@@ -1,4 +1,4 @@
-// Monke KO opponents: original characters (not Saga Monkes), hand-drawn in the same pixel style as
+// Monke KO opponents: original characters (not Saga Monkes), written as code in the same pixel style as
 // your fighter — one cell = one pixel of a 16-wide head, flat colours, one shadow step.
 // Heads are rows of palette letters ("." = empty). Pure (no DOM).
 

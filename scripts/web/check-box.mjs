@@ -212,6 +212,18 @@ const toFight = (f) => { while (f.phase !== "fight") sim.step(f); };
   check(rows.every((r) => r.length === 16) && rows.flat().every((v) => v === null || Array.isArray(v)) && portraitRows(c).length === 16, "Rookie Rugrat: 16-wide head art with every letter in its palette, 16×16 portrait");
 }
 
+// ── 5b. 32×32 opponent portraits (box-portraits.js): one per cast, full size, every letter in its palette ──
+{
+  const { CAST } = await load("box-cast.js");
+  const { portraitLetters, portrait32, portraitPalette } = await load("box-portraits.js");
+  for (const id of Object.keys(CAST)) {
+    const L = portraitLetters(id), pal = portraitPalette(id), px = portrait32(id);
+    const ok = L && L.length === 32 && L.every((r) => r.length === 32) && L.every((r) => [...r].every((ch) => ch === "." || pal[ch]));
+    const filled = px ? px.flat().filter(Boolean).length : 0;
+    check(ok && filled > 32 * 32 * 0.6, `${id}: 32×32 portrait, every letter in its palette (${filled} of 1024 cells filled)`);
+  }
+}
+
 // ── 6. The circuit (M3): every opponent's pattern is valid, its mechanic works, the autopilot beats it ──
 {
   const { FOES, ROSTER } = await load("box-foes.js");
