@@ -135,9 +135,10 @@ export function buildToonMonke(look, traits = {}) {
     const hand = part(sphere(1.35, 1, 1, 0.9, 20), skinM); hand.position.y = -4; elbow.add(hand);
     arms[k] = sh; hands[k] = hand; elbows[k] = elbow;
   }
+  const legs = [], feet = [];
   for (const sx of [-1, 1]) {
-    const leg = part(capsule(1.35, 2.2), furM()); leg.position.set(sx * 1.85, 3.2, 0); root.add(leg);
-    const foot = part(sphere(1.55, 1, 0.62, 1.5, 20), skinM); foot.position.set(sx * 2, 0.95, 0.8); root.add(foot);
+    const leg = part(capsule(1.35, 2.2), furM()); leg.position.set(sx * 1.85, 3.2, 0); root.add(leg); legs.push(leg);
+    const foot = part(sphere(1.55, 1, 0.62, 1.5, 20), skinM); foot.position.set(sx * 2, 0.95, 0.8); root.add(foot); feet.push(foot);
   }
   const curve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(0, 6.2, -3.1), new THREE.Vector3(0.6, 5.2, -5.6), new THREE.Vector3(2.2, 6.4, -7.4),
@@ -165,7 +166,7 @@ export function buildToonMonke(look, traits = {}) {
     }
   }
   // ── Traits (Head / Eyes / Mouth / Clothing), from monkeToonTraits.js ──
-  addTraits({ gradient: gradient(), part, toon, sphere, capsule, root, head, arms, elbows, hands, eyes, tuft, belly, skin, furC, furD, metalFur: !!sp.metal }, traits);
+  addTraits({ gradient: gradient(), part, toon, sphere, capsule, root, head, arms, elbows, hands, legs, feet, eyes, tuft, belly, skin, furC, furD, metalFur: !!sp.metal }, traits);
 
   if (sp.gradient) {
     // Solana: mint at the feet to purple at the top of the head, by height

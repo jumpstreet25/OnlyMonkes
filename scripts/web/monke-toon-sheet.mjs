@@ -17,6 +17,8 @@ const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const OUT = path.resolve(process.argv[2] || "/tmp/monke-toon/furs.png");
 const CAT = process.argv[3] || "";
+// optional: only these traits (comma list), drawn at double size
+const ONLY = (process.argv[4] || "").split(",").filter(Boolean);
 const THREE_DIR = path.join(ROOT, "node_modules/.cache/games-three/0.185.1/package/build");
 if (!fs.existsSync(path.join(THREE_DIR, "three.module.js"))) { console.error("three.js not cached: run node scripts/web/build-games.mjs /tmp/games-build first"); process.exit(2); }
 
@@ -45,7 +47,7 @@ import { imageFor, loadImage, readGrid } from "/viewer/monkeModel.js";
 import { looksFromGrid } from "/viewer/box-looks.js";
 import { FUR_TONES } from "/viewer/box-outfits.js";
 const FURS = ${JSON.stringify(FURS)}, VIEWS = ${JSON.stringify(VIEWS)}, DEG = Math.PI / 180, S = 320;
-const CAT = ${JSON.stringify(CAT)}, SAMPLES = ${JSON.stringify(SAMPLES)}, TV = ${JSON.stringify(TRAIT_VIEW)};
+const CAT = ${JSON.stringify(CAT)}, ONLY = ${JSON.stringify(ONLY)}, CELL = ONLY.length ? S : S / 2, SAMPLES = ${JSON.stringify(SAMPLES)}, TV = ${JSON.stringify(TRAIT_VIEW)};
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.setSize(S, S, false);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2045);
@@ -67,6 +69,7 @@ if (CAT) {
   const [orbit, r, at] = TV[CAT];
   cam.position.set(Math.sin(orbit * DEG) * r, at + (CAT === "Clothing" ? 2.5 : 1), Math.cos(orbit * DEG) * r); cam.lookAt(0, at, 0);
   for (const [trait, n] of Object.entries(SAMPLES[CAT])) {
+    if (ONLY.length && !ONLY.includes(trait)) continue;
     const tr = document.createElement("tr");
     tr.innerHTML = "<th>" + trait + "<br><small>#" + n + "</small></th>";
     const art = document.createElement("td"), a = document.createElement("img"); a.className = "art"; a.src = imageFor(n); art.append(a); tr.append(art);
@@ -74,7 +77,7 @@ if (CAT) {
       const m = buildToonMonke(lk, { [CAT]: trait });
       scene.add(m.root); renderer.render(scene, cam); scene.remove(m.root);
       const td = document.createElement("td"), im = document.createElement("img");
-      im.width = S / 2; im.height = S / 2; im.src = renderer.domElement.toDataURL(); td.append(im); tr.append(td);
+      im.width = CELL; im.height = CELL; im.src = renderer.domElement.toDataURL(); td.append(im); tr.append(td);
     }
     t.append(tr);
   }
@@ -116,7 +119,7 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const { chromium } = require("playwright-core");
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: CAT ? 1640 : 1240, height: 600 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: ONLY.length ? 2900 : CAT ? 1640 : 1240, height: 600 }, deviceScaleFactor: 1 });
 page.setDefaultTimeout(240000);
 page.on("pageerror", (e) => console.log("page error:", e.message));
 await page.goto(`http://127.0.0.1:${server.address().port}/__sheet.html`);

@@ -164,9 +164,10 @@ function decal(k, x, y, w, h, draw, lift = 0.1) {
   k.root.add(m);
   return m;
 }
-function hood(k, mat) {
-  const g = new THREE.TorusGeometry(2.5, 1.1, 10, 28); g.scale(1.2, 1, 1);
-  const m = k.part(g, mat); m.position.set(0, 12.7, -1.7); m.rotation.x = Math.PI / 2 - 0.55; k.root.add(m);
+/** A hood lying down behind the neck; its rim shows either side of the neck from the front. */
+function hood(k, mat, { r = 2.75, tube = 1.15, y = 12.9, z = -1.0, tilt = 0.32 } = {}) {
+  const g = new THREE.TorusGeometry(r, tube, 10, 28); g.scale(1.22, 1, 1);
+  const m = k.part(g, mat); m.position.set(0, y, z); m.rotation.x = Math.PI / 2 - tilt; k.root.add(m);
 }
 function drawstrings(k, mat) {
   for (const sx of [-1, 1]) {
@@ -174,55 +175,76 @@ function drawstrings(k, mat) {
     const knot = k.part(k.sphere(0.26, 1, 1, 1, 10), mat); knot.position.set(sx * 1.05, 9.9, 4.0); k.root.add(knot);
   }
 }
+function pocket(k, col) {
+  decal(k, 0, 6.3, 4.4, 2.0, (g, W, H) => { rr(g, 6, 6, W - 12, H - 12, 30); g.fillStyle = col; g.fill(); g.lineWidth = 9; g.strokeStyle = INK; g.stroke(); });
+}
 const rr = (g, x, y, w, h, r) => { g.beginPath(); g.roundRect(x, y, w, h, r); };
+// Where the NFT puts a shirt logo: 1–2 pixels at the bottom front of the 3 visible shirt rows, i.e.
+// small, on the upper chest just above the belly, toward the front side.
+const LOGO = { x: 2.0, y: 10.2 };
+const outlinePath = (g, w = 9) => { g.lineWidth = w; g.strokeStyle = INK; g.lineJoin = "round"; g.stroke(); };
+/** A Saga-style pixel monke head (white on the shirt), for Air Monke. */
+const PIXEL_MONKE = ["..WWWW..", ".WWWWWW.", "WWPPPPWW", "PWPKPKWP", "WWPPPPWW", ".WPPPPW.", "..WWWW.."];
+function drawPixelMonke(g, W, H) {
+  const c = W / 10, ox = c, oy = (H - c * PIXEL_MONKE.length) / 2;
+  g.fillStyle = INK;
+  PIXEL_MONKE.forEach((row, y) => [...row].forEach((ch, x) => { if (ch !== ".") g.fillRect(ox + x * c - 5, oy + y * c - 5, c + 10, c + 10); }));
+  const COL = { W: "#ffffff", P: "#ffd9de", K: "#1a1420" };
+  PIXEL_MONKE.forEach((row, y) => [...row].forEach((ch, x) => { if (COL[ch]) { g.fillStyle = COL[ch]; g.fillRect(ox + x * c, oy + y * c, c + 1, c + 1); } }));
+}
+/** Rings round the torso / arms for a puffer jacket, with a gap at the front when unzipped. */
+function baffle(k, t, tube, mat, gap) {
+  const rx = SH.r[0] * Math.sin(t) + 0.15, rz = SH.r[2] * Math.sin(t) + 0.15, L = Math.PI * 2 - 2 * gap;
+  const g = new THREE.TorusGeometry(rx, tube, 10, 44, L); g.rotateX(Math.PI / 2); g.rotateY(-(Math.PI / 2 + gap)); g.scale(1, 1, rz / rx);
+  const m = k.part(g, mat); m.position.y = SH.cy + SH.r[1] * Math.cos(t); k.root.add(m);
+}
 
 const CLOTHING = {
   Hoodiegate(k) {
     const o = k.toon([255, 102, 0], { metal: false }), d = k.toon([214, 78, 0], { metal: false }), w = k.toon([250, 236, 222], { metal: false });
-    shell(k, o); band(k, SH.t1, 0.36, d); band(k, SH.t0, 0.42, d); sleeves(k, o, { cuff: d }); hood(k, o); drawstrings(k, w);
-    decal(k, 0, 6.3, 4.4, 2.0, (g, W, H) => { rr(g, 6, 6, W - 12, H - 12, 30); g.fillStyle = "#d64e00"; g.fill(); g.lineWidth = 9; g.strokeStyle = INK; g.stroke(); });
+    shell(k, o); band(k, SH.t1, 0.36, d); band(k, SH.t0, 0.42, d); sleeves(k, o, { cuff: d }); hood(k, o); drawstrings(k, w); pocket(k, "#d64e00");
   },
   "Beige Cardigan"(k) {
     const c = k.toon([222, 198, 156], { metal: false }), d = k.toon([190, 166, 124], { metal: false });
     shell(k, c); band(k, SH.t1, 0.34, d); sleeves(k, c, { cuff: d });
     openFront(k, [[k.toon([234, 238, 230], { metal: false, side: true }), 0, 1]], d, { top: 0.55, bottom: 0.14 });
     const b = k.toon([120, 82, 50], { metal: false });
-    for (let i = 0; i < 3; i++) { const t = SH.t0 + (SH.t1 - SH.t0) * (0.45 + i * 0.17); const p = shellAt(Math.PI / 2 - (0.55 + (0.14 - 0.55) * (0.45 + i * 0.17)) - 0.12, t, 0.2); const m = k.part(k.sphere(0.24, 1, 1, 0.6, 10), b, { outline: false }); m.position.copy(p); k.root.add(m); }
+    for (let i = 0; i < 3; i++) { const f = 0.45 + i * 0.17, t = SH.t0 + (SH.t1 - SH.t0) * f; const p = shellAt(Math.PI / 2 - (0.55 + (0.14 - 0.55) * f) - 0.12, t, 0.2); const m = k.part(k.sphere(0.24, 1, 1, 0.6, 10), b, { outline: false }); m.position.copy(p); k.root.add(m); }
   },
   "Solana Pullover"(k) {
     const p = k.toon([136, 0, 255], { metal: false }), d = k.toon([100, 0, 200], { metal: false });
     shell(k, p); band(k, SH.t1, 0.36, d); band(k, SH.t0, 0.4, d); sleeves(k, p, { cuff: d });
-    decal(k, 1.5, 6.4, 3.0, 2.2, (g, W, H) => {
-      const gr = g.createLinearGradient(0, 0, W, 0); gr.addColorStop(0, "#9945ff"); gr.addColorStop(0.5, "#4fa8f0"); gr.addColorStop(1, "#14f195");
-      g.fillStyle = gr; g.strokeStyle = INK; g.lineWidth = 6;
-      for (let i = 0; i < 3; i++) { const y = 18 + i * (H - 36) / 3; g.beginPath(); g.moveTo(40, y + 40); g.lineTo(W - 10, y + 40); g.lineTo(W - 40, y); g.lineTo(10, y); g.closePath(); g.fill(); g.stroke(); }
+    decal(k, LOGO.x - 0.2, LOGO.y, 2.8, 1.5, (g, W, H) => {
+      // the NFT's three-pixel stripe: lavender, blue, mint
+      ["#a98cff", "#5f8cf0", "#14f195"].forEach((c, i) => { g.fillStyle = c; g.fillRect(8 + i * (W - 16) / 3, 8, (W - 16) / 3 + 1, H - 16); });
+      g.beginPath(); g.rect(8, 8, W - 16, H - 16); outlinePath(g, 8);
     });
   },
   "Band Hoodie"(k) {
     const b = k.toon([30, 30, 32], { metal: false }), d = k.toon([52, 52, 56], { metal: false });
-    shell(k, b); band(k, SH.t1, 0.36, d); band(k, SH.t0, 0.42, d); sleeves(k, b, { cuff: d }); hood(k, b); drawstrings(k, k.toon([200, 200, 200], { metal: false }));
-    decal(k, 1.4, 7.4, 2.6, 2.6, (g, W, H) => {
+    shell(k, b); band(k, SH.t1, 0.36, d); band(k, SH.t0, 0.42, d); sleeves(k, b, { cuff: d }); hood(k, b); drawstrings(k, k.toon([200, 200, 200], { metal: false })); pocket(k, "#26262a");
+    decal(k, LOGO.x, LOGO.y, 2.1, 2.1, (g, W, H) => {
       g.beginPath(); g.moveTo(W * 0.62, 10); g.lineTo(W * 0.2, H * 0.55); g.lineTo(W * 0.48, H * 0.55); g.lineTo(W * 0.36, H - 10); g.lineTo(W * 0.82, H * 0.4); g.lineTo(W * 0.54, H * 0.4); g.closePath();
-      g.fillStyle = "#e8f000"; g.fill(); g.lineWidth = 9; g.strokeStyle = INK; g.lineJoin = "round"; g.stroke();
+      g.fillStyle = "#e8f000"; g.fill(); outlinePath(g, 10);
     });
   },
   "IP Deal"(k) {
     const w = k.toon([250, 252, 250], { metal: false }), d = k.toon([222, 228, 224], { metal: false });
     shell(k, w); band(k, SH.t1, 0.3, d); band(k, SH.t0, 0.34, d); sleeves(k, w, { long: false });
-    decal(k, 1.9, 6.6, 1.7, 1.7, (g, W, H) => { rr(g, 10, 10, W - 20, H - 20, 40); g.fillStyle = "#12b450"; g.fill(); g.lineWidth = 10; g.strokeStyle = INK; g.stroke(); g.fillStyle = "#fff"; g.font = "bold 110px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("IP", W / 2, H / 2 + 6); });
+    decal(k, LOGO.x, LOGO.y, 1.85, 1.85, (g, W, H) => { rr(g, 10, 10, W - 20, H - 20, 40); g.fillStyle = "#12b450"; g.fill(); outlinePath(g, 12); g.fillStyle = "#fff"; g.font = "bold 110px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText("IP", W / 2, H / 2 + 6); });
   },
   "Denim Jacket"(k) {
     const j = k.toon([48, 156, 255], { metal: false }), d = k.toon([26, 110, 214], { metal: false });
     shell(k, j); band(k, SH.t1, 0.36, d); sleeves(k, j, { cuff: d });
     openFront(k, [[k.toon([242, 240, 228], { metal: false, side: true }), 0, 1]], d, { top: 0.5, bottom: 0.3, lapel: 0.34 });
-    for (const sx of [-1, 1]) decal(k, sx * 2.55, 9.4, 1.5, 1.1, (g, W, H) => { rr(g, 8, 8, W - 16, H - 16, 18); g.fillStyle = "#1a6ed6"; g.fill(); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); g.beginPath(); g.arc(W / 2, H * 0.62, 14, 0, 7); g.fillStyle = "#d8d2b0"; g.fill(); });
+    for (const sx of [-1, 1]) decal(k, sx * 2.55, 10.3, 1.4, 1.0, (g, W, H) => { rr(g, 8, 8, W - 16, H - 16, 18); g.fillStyle = "#1a6ed6"; g.fill(); outlinePath(g, 8); g.beginPath(); g.arc(W / 2, H * 0.62, 14, 0, 7); g.fillStyle = "#d8d2b0"; g.fill(); });
   },
   "Graphic Tee"(k) {
     const b = k.toon([26, 26, 28], { metal: false }), d = k.toon([48, 48, 52], { metal: false });
     shell(k, b); band(k, SH.t1, 0.3, d); band(k, SH.t0, 0.34, d); sleeves(k, b, { long: false });
-    decal(k, 1.3, 7.2, 2.8, 2.5, (g, W, H) => {
+    decal(k, LOGO.x, LOGO.y, 2.2, 2.0, (g, W, H) => {
       g.beginPath(); g.moveTo(W / 2, H - 16); g.bezierCurveTo(-30, H * 0.5, W * 0.18, -20, W / 2, H * 0.28); g.bezierCurveTo(W * 0.82, -20, W + 30, H * 0.5, W / 2, H - 16);
-      g.fillStyle = "#ff7a96"; g.fill(); g.lineWidth = 10; g.strokeStyle = INK; g.stroke();
+      g.fillStyle = "#ff7a96"; g.fill(); outlinePath(g, 12);
     });
   },
   "Bomber Jacket"(k) {
@@ -232,56 +254,100 @@ const CLOTHING = {
     for (const sx of [-1, 1]) k.root.add(rod(k, V(sx * 2.7, 7.6, 3.2), V(sx * 2.4, 6.0, 3.45), 0.14, d));
   },
   "Event Fleece"(k) {
-    const p = k.toon([150, 84, 246], { metal: false }), d = k.toon([112, 98, 236], { metal: false });
-    shell(k, p); band(k, SH.t1, 0.4, d); band(k, SH.t0, 0.5, d); sleeves(k, p, { cuff: d });
-    openFront(k, [[k.toon([24, 24, 26], { metal: false, side: true }), 0, 0.55]], d, { top: 0.36, bottom: 0.04, lapel: 0.22 });
-    decal(k, 2.3, 6.4, 1.6, 1.1, (g, W, H) => { rr(g, 8, 8, W - 16, H - 16, 16); g.fillStyle = "#ffffff"; g.fill(); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); });
+    // a purple pullover hoodie: lavender hood + collar, a black chest print with a white tag
+    const p = k.toon([150, 84, 246], { metal: false }), l = k.toon([116, 108, 240], { metal: false }), d = k.toon([118, 60, 214], { metal: false });
+    shell(k, p); band(k, SH.t1, 0.4, d); band(k, SH.t0, 0.48, l); sleeves(k, p, { cuff: d }); hood(k, l); drawstrings(k, k.toon([245, 245, 250], { metal: false })); pocket(k, "#7a3cd6");
+    decal(k, LOGO.x - 0.1, LOGO.y, 2.4, 1.5, (g, W, H) => { rr(g, 8, 8, W - 16, H - 16, 14); g.fillStyle = "#1a1a1c"; g.fill(); outlinePath(g, 8); rr(g, W - 78, H - 62, 54, 36, 8); g.fillStyle = "#fff"; g.fill(); });
   },
   "Air Monke"(k) {
-    const r = k.toon([200, 34, 40], { metal: false }), w = k.toon([250, 236, 236], { metal: false });
-    shell(k, r); band(k, SH.t1, 0.3, w); band(k, SH.t0, 0.36, w);
-    for (const s of ["L", "R"]) { const t = k.part(new THREE.TorusGeometry(1.5, 0.26, 8, 20).rotateY(Math.PI / 2), w); t.position.y = -0.1; k.arms[s].add(t); }
-    decal(k, 0, 8.2, 3.2, 2.6, (g, W, H) => { g.fillStyle = "#fff"; g.strokeStyle = INK; g.lineWidth = 10; g.font = "900 190px sans-serif"; g.textAlign = "center"; g.textBaseline = "middle"; g.strokeText("23", W / 2, H / 2 + 8); g.fillText("23", W / 2, H / 2 + 8); });
+    // a red hoodie with a pixel Saga monke on the chest
+    const r = k.toon([200, 34, 40], { metal: false }), d = k.toon([160, 24, 32], { metal: false }), w = k.toon([250, 236, 236], { metal: false });
+    shell(k, r); band(k, SH.t1, 0.36, d); band(k, SH.t0, 0.42, d); sleeves(k, r, { cuff: d }); hood(k, r); drawstrings(k, w); pocket(k, "#a01820");
+    decal(k, LOGO.x, LOGO.y, 2.5, 2.2, drawPixelMonke);
   },
   HazMonke(k) {
-    const n = k.toon([150, 240, 0], { metal: false }), d = k.toon([104, 196, 0], { metal: false }), l = k.toon([206, 255, 90], { metal: false });
-    shell(k, n); band(k, SH.t1, 0.4, d); band(k, SH.t0, 0.56, d); sleeves(k, n, { cuff: d, r: 1.5 });
-    const zp = []; for (let i = 0; i <= 8; i++) zp.push(shellAt(Math.PI / 2, SH.t0 + (SH.t1 - SH.t0) * (i / 8), 0.08));
-    k.root.add(k.part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(zp), 16, 0.22, 6, false), l));
-    decal(k, 2.1, 9.0, 1.8, 1.8, (g, W, H) => {
-      g.beginPath(); g.arc(W / 2, H / 2, W / 2 - 8, 0, 7); g.fillStyle = "#ff6a00"; g.fill(); g.lineWidth = 9; g.strokeStyle = INK; g.stroke();
-      g.beginPath(); g.moveTo(W / 2, 46); g.lineTo(W - 52, H - 62); g.lineTo(52, H - 62); g.closePath(); g.fillStyle = "#ffe600"; g.fill(); g.lineWidth = 7; g.stroke();
-      g.fillStyle = INK; g.fillRect(W / 2 - 7, 92, 14, 52); g.beginPath(); g.arc(W / 2, 166, 9, 0, 7); g.fill();
+    // a baggy hazmat coverall: hood down and bunched behind the neck, a snap storm flap over the zip,
+    // a radiation badge on the chest, taped cuffs and rubber gloves
+    const n = k.toon([150, 240, 0], { metal: false }), d = k.toon([104, 196, 0], { metal: false }), l = k.toon([196, 255, 80], { metal: false });
+    const tape = k.toon([200, 200, 206], { metal: false }), glove = k.toon([34, 104, 52], { metal: false });
+    shell(k, n); band(k, SH.t1, 0.46, d); sleeves(k, n, { cuff: tape, r: 1.6 });
+    hood(k, n, { r: 3.1, tube: 1.45, y: 13.4, z: -1.6, tilt: 0.75 });
+    const fp = []; for (let i = 0; i <= 8; i++) fp.push(shellAt(Math.PI / 2 - 0.08, SH.t0 + (SH.t1 - SH.t0) * (i / 8), 0.14));
+    k.root.add(k.part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(fp), 16, 0.34, 8, false), l));
+    const snap = k.toon([40, 60, 30], { metal: false });
+    for (let i = 1; i < 8; i += 2) { const m = k.part(k.sphere(0.14, 1, 1, 0.6, 8), snap, { outline: false }); m.position.copy(shellAt(Math.PI / 2 - 0.08, SH.t0 + (SH.t1 - SH.t0) * (i / 8), 0.48)); k.root.add(m); }
+    for (const sx of [-1, 1]) {
+      const fold = []; for (let i = 0; i <= 6; i++) fold.push(shellAt(Math.PI / 2 + sx * (0.9 + 0.12 * Math.sin(i)), SH.t0 + (SH.t1 - SH.t0) * (0.45 + i * 0.07), 0.04));
+      k.root.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(fold), 16, 0.07, 5, false), d));
+    }
+    decal(k, LOGO.x, LOGO.y + 0.3, 2.1, 2.1, (g, W, H) => {
+      const cx = W / 2, cy = H / 2;
+      g.beginPath(); g.arc(cx, cy, W / 2 - 8, 0, 7); g.fillStyle = "#ff6a00"; g.fill(); outlinePath(g, 9);
+      g.beginPath(); g.arc(cx, cy, W / 2 - 26, 0, 7); g.fillStyle = "#ffe600"; g.fill();
+      g.fillStyle = INK;
+      for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + i * (Math.PI * 2 / 3); g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, W / 2 - 40, a - 0.52, a + 0.52); g.closePath(); g.fill(); }
+      g.beginPath(); g.arc(cx, cy, 24, 0, 7); g.fillStyle = "#ffe600"; g.fill(); g.beginPath(); g.arc(cx, cy, 15, 0, 7); g.fillStyle = INK; g.fill();
     });
+    for (const s of ["L", "R"]) {
+      const h = k.hands[s], gl = k.part(k.sphere(1.5, 1, 1, 0.95, 20), glove); gl.position.copy(h.position); h.parent.add(gl); h.visible = false;
+      const cuff = k.part(new THREE.CylinderGeometry(1.25, 1.55, 1.1, 18), glove); cuff.position.copy(h.position).add(V(0, 1.15, 0)); h.parent.add(cuff);
+    }
   },
   Cypherpunk(k) {
-    const j = k.toon([94, 88, 62], { metal: false }), t = k.toon([156, 146, 104], { metal: false }), d = k.toon([62, 58, 42], { metal: false });
-    shell(k, j); band(k, SH.t1, 0.4, d); band(k, SH.t0, 0.62, t); sleeves(k, j, { cuff: t });
-    openFront(k, [[k.toon([92, 92, 124], { metal: false, side: true }), 0, 1]], t, { top: 0.32, bottom: 0.22, lapel: 0.26 });
-    for (const sx of [-1, 1]) decal(k, sx * 2.6, 6.6, 1.6, 1.4, (g, W, H) => { rr(g, 8, 8, W - 16, H - 16, 14); g.fillStyle = "#9c9268"; g.fill(); g.lineWidth = 8; g.strokeStyle = INK; g.stroke(); g.fillStyle = "#5e583e"; g.fillRect(14, 14, W - 28, 30); });
+    // an unzipped puffy down jacket: quilted baffles, a fat collar, puffy sleeves, the shirt showing
+    const a = k.toon([100, 94, 66], { metal: false }), b = k.toon([118, 110, 78], { metal: false }), t = k.toon([156, 146, 104], { metal: false });
+    const gap = 0.36;
+    shell(k, a);
+    openFront(k, [[k.toon([92, 92, 124], { metal: false, side: true }), 0, 1]], t, { top: gap + 0.05, bottom: gap - 0.04, lapel: 0.24 });
+    const N = 5;
+    for (let i = 0; i < N; i++) baffle(k, SH.t0 + 0.12 + (SH.t1 - SH.t0 - 0.2) * (i / (N - 1)), 0.62, i % 2 ? a : b, gap);
+    baffle(k, SH.t0 + 0.02, 0.85, t, gap - 0.08);
+    sleeves(k, a, { cuff: t, r: 1.55 });
+    for (const s of ["L", "R"]) {
+      for (const y of [-1.1, -2.5, -3.7]) { const r2 = k.part(new THREE.TorusGeometry(1.5, 0.5, 8, 20).rotateX(Math.PI / 2), b); r2.position.y = y; k.arms[s].add(r2); }
+      for (const y of [-0.7, -2.0]) { const r2 = k.part(new THREE.TorusGeometry(1.4, 0.46, 8, 20).rotateX(Math.PI / 2), b); r2.position.y = y; k.elbows[s].add(r2); }
+    }
   },
   "AI Agent"(k) {
-    const b = k.toon([28, 28, 34], { metal: false }), w = k.toon([248, 248, 250], { metal: false });
+    // a two-button suit: jacket, notched lapels, white shirt and collar, tie, pocket square,
+    // trousers and black shoes
+    const b = k.toon([26, 26, 34], { metal: false }), sat = k.toon([46, 46, 58], { metal: false }), w = k.toon([248, 248, 250], { metal: false });
     shell(k, b); band(k, SH.t1, 0.3, b); sleeves(k, b, { cuff: w });
-    openFront(k, [[k.toon([248, 248, 250], { metal: false, side: true }), 0, 1]], k.toon([44, 44, 52], { metal: false }), { top: 0.5, bottom: 0.12, lapel: 0.36 });
-    decal(k, 0, 9.6, 1.1, 4.0, (g, W, H) => {
-      g.beginPath(); g.moveTo(W * 0.3, 6); g.lineTo(W * 0.7, 6); g.lineTo(W * 0.62, H * 0.16); g.lineTo(W * 0.86, H * 0.8); g.lineTo(W / 2, H - 6); g.lineTo(W * 0.14, H * 0.8); g.lineTo(W * 0.38, H * 0.16); g.closePath();
-      g.fillStyle = "#7a3240"; g.fill(); g.lineWidth = 14; g.strokeStyle = INK; g.lineJoin = "round"; g.stroke();
-    }, 0.18);
-    decal(k, -2.7, 9.6, 0.9, 0.5, (g, W, H) => { g.fillStyle = "#fff"; g.beginPath(); g.moveTo(10, H - 6); g.lineTo(W * 0.3, 8); g.lineTo(W * 0.55, H * 0.5); g.lineTo(W * 0.8, 8); g.lineTo(W - 10, H - 6); g.closePath(); g.fill(); g.lineWidth = 10; g.strokeStyle = INK; g.stroke(); });
+    const vEnd = 0.58, wTop = 0.5;
+    const ta = SH.t0, tb = SH.t0 + (SH.t1 - SH.t0) * vEnd;
+    const vw = (t) => wTop * (1 - (t - ta) / (tb - ta)) + 0.02;
+    k.root.add(k.part(patch((u, v) => { const t = ta + (tb - ta) * v; return shellAt(Math.PI / 2 + (u * 2 - 1) * vw(t), t, 0.06); }), k.toon([248, 248, 250], { metal: false, side: true }), { outline: false }));
+    for (const sx of [-1, 1]) {
+      // lapel: a wide flat band along the V edge, with a notch near the top
+      const pts = []; for (let i = 0; i <= 10; i++) { const t = ta + (tb - ta) * (i / 10); pts.push(shellAt(Math.PI / 2 - sx * (vw(t) + 0.2), t, 0.14)); }
+      const lap = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.5, 6, false); lap.scale(1, 1, 0.5);
+      k.root.add(k.part(lap, sat));
+      const notch = k.part(new THREE.ConeGeometry(0.42, 1.0, 3), sat); notch.position.copy(shellAt(Math.PI / 2 - sx * (wTop + 0.38), ta + 0.18, 0.16)); notch.rotation.set(0.2, 0, sx * 1.9); k.root.add(notch);
+      const collar = k.part(new THREE.ConeGeometry(0.42, 1.2, 3), w); collar.position.copy(shellAt(Math.PI / 2 - sx * 0.22, ta + 0.1, 0.2)); collar.rotation.set(0.35, 0, -sx * 0.5 + Math.PI); k.root.add(collar);
+    }
+    decal(k, 0, 10.15, 0.9, 3.3, (g, W, H) => {
+      g.beginPath(); g.moveTo(W * 0.3, 6); g.lineTo(W * 0.7, 6); g.lineTo(W * 0.6, H * 0.15); g.lineTo(W * 0.86, H * 0.82); g.lineTo(W / 2, H - 6); g.lineTo(W * 0.14, H * 0.82); g.lineTo(W * 0.4, H * 0.15); g.closePath();
+      g.fillStyle = "#7a3240"; g.fill(); outlinePath(g, 14);
+      g.beginPath(); g.moveTo(W * 0.4, H * 0.15); g.lineTo(W * 0.6, H * 0.15); g.lineWidth = 8; g.stroke();
+    }, 0.22);
+    for (const y of [7.4, 6.0]) { const m = k.part(k.sphere(0.24, 1, 1, 0.6, 10), sat, { outline: false }); m.position.copy(shellFront(0, y, 0.12).p); k.root.add(m); }
+    decal(k, -2.5, 10.4, 1.0, 0.55, (g, W, H) => { g.beginPath(); g.moveTo(10, H - 6); g.lineTo(W * 0.3, 8); g.lineTo(W * 0.55, H * 0.5); g.lineTo(W * 0.8, 8); g.lineTo(W - 10, H - 6); g.closePath(); g.fillStyle = "#fff"; g.fill(); outlinePath(g, 10); });
+    for (const leg of k.legs) { const tr = k.part(k.capsule(1.55, 2.6), b); tr.position.copy(leg.position).add(V(0, 0.4, 0)); k.root.add(tr); }
+    const shoe = k.toon([18, 18, 22], { metal: false });
+    for (const f of k.feet) { const s2 = k.part(k.sphere(1.62, 1.04, 0.66, 1.54, 20), shoe); s2.position.copy(f.position); k.root.add(s2); f.visible = false; }
   },
   "Gold Chain"(k) {
-    // no shirt: a thick gold curb chain draped over the chest
+    // no shirt: a thick gold curb chain lying round the base of the neck
     const a = k.toon([255, 190, 24], { metal: false }), b = k.toon([232, 140, 0], { metal: false });
     const T = { cy: 8.6, r: [4.1, 4.59, 3.44] };
     const at = (phi) => {
-      const y = 12.3 - 2.4 * Math.max(0, Math.cos(phi)) ** 1.5, ny = (y - T.cy) / T.r[1], s = Math.sqrt(Math.max(0.05, 1 - ny * ny));
-      return V(T.r[0] * s * Math.sin(phi) * 1.08, y, T.r[2] * s * Math.cos(phi) * 1.12);
+      const y = 12.0 - 1.6 * Math.max(0, Math.cos(phi)) ** 1.5, ny = (y - T.cy) / T.r[1], s = Math.sqrt(Math.max(0.05, 1 - ny * ny));
+      return V(T.r[0] * s * Math.sin(phi) * 1.12, y, T.r[2] * s * Math.cos(phi) * 1.2);
     };
-    const N = 30;
+    const N = 22;
     for (let i = 0; i < N; i++) {
-      const phi = -Math.PI * 0.62 + (i / (N - 1)) * Math.PI * 1.24, p = at(phi), q = at(phi + 0.01);
-      const link = k.part(new THREE.TorusGeometry(0.42, 0.17, 8, 14), i % 2 ? a : b, { outline: false });
+      const phi = -Math.PI * 0.66 + (i / (N - 1)) * Math.PI * 1.32, p = at(phi), q = at(phi + 0.01);
+      const link = k.part(new THREE.TorusGeometry(0.62, 0.3, 10, 16), i % 2 ? a : b, { outline: i % 2 === 0 });
       link.position.copy(p);
       link.quaternion.setFromUnitVectors(V(1, 0, 0), q.sub(p).normalize());
       link.rotateX(i % 2 ? 0 : Math.PI / 2);
