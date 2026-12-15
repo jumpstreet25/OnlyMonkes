@@ -3,6 +3,8 @@
 // next to front / 3-4 / side / back renders. Colours come from each sample monke's own art.
 //
 //   node scripts/web/monke-toon-sheet.mjs [out.png=/tmp/monke-toon/furs.png]
+//   node scripts/web/monke-toon-sheet.mjs out.png Head|Eyes|Mouth|Clothing
+//     — step 2: one row per trait (a sample NFT wearing only it), that trait on all 8 furs.
 //
 // three.js comes from the games build cache (node scripts/web/build-games.mjs fetches it once);
 // the art comes from Arweave, so a run needs the network. Needs playwright-core (NODE_PATH).
@@ -14,11 +16,21 @@ import path from "node:path";
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const OUT = path.resolve(process.argv[2] || "/tmp/monke-toon/furs.png");
+const CAT = process.argv[3] || "";
 const THREE_DIR = path.join(ROOT, "node_modules/.cache/games-three/0.185.1/package/build");
 if (!fs.existsSync(path.join(THREE_DIR, "three.module.js"))) { console.error("three.js not cached: run node scripts/web/build-games.mjs /tmp/games-build first"); process.exit(2); }
 
 const FURS = { Mocha: 13, Dark: 16, Zombie: 19, Mahogany_: 29, "Cherry Blossom": 62, Solana: 104, "Gold Idol": 571, AutonoMonke: 8992 };
 const VIEWS = [["face", 18, 36, 17.4], ["front", 0], ["3/4", 35], ["side", 90], ["back", 180]];
+// A monke wearing only that trait (Mocha where one exists), from the MonkeLedger trait table.
+const SAMPLES = {
+  Head: { None: 1893, Rufio: 346, "Trainer Cap": 130, Headphones: 184, SquatchBeats: 332, "Mullet Gang": 150, Halo: 1893, Horns: 484, "Solana Punk": 1555, Augmint: 9051, Crown: 58, ToxiHawk: 9185 },
+  Eyes: { Open: 125, Wayfarers: 458, "Drywall Missiles": 392, Glare: 850, SolShades: 1478, Demon: 1070, "Saylor Lasers": 868, Overclocked: 9031, Terminal: 9003, "Daemon Trader": 9038 },
+  Mouth: { None: 1893, Beaming: 125, OwO: 681, Doobie: 424 },
+  Clothing: { None: 1893, Hoodiegate: 612, "Beige Cardigan": 418, "Solana Pullover": 236, "Band Hoodie": 21, "IP Deal": 66, "Denim Jacket": 984, "Graphic Tee": 336, "Bomber Jacket": 362, "Event Fleece": 1078, "Air Monke": 654, HazMonke: 13, Cypherpunk: 8992, "AI Agent": 8994, "Gold Chain": 213 },
+};
+// camera per sheet: [orbit°, distance, look-at y]
+const TRAIT_VIEW = { Head: [38, 40, 17.6], Eyes: [28, 30, 17.4], Mouth: [30, 30, 16.6], Clothing: [32, 46, 12] };
 
 const PAGE = `<!doctype html><meta charset=utf-8>
 <style>body{margin:0;background:#1b1430;color:#eee;font:600 15px system-ui}h1{font-size:18px;margin:10px 14px}
@@ -33,6 +45,7 @@ import { imageFor, loadImage, readGrid } from "/viewer/monkeModel.js";
 import { looksFromGrid } from "/viewer/box-looks.js";
 import { FUR_TONES } from "/viewer/box-outfits.js";
 const FURS = ${JSON.stringify(FURS)}, VIEWS = ${JSON.stringify(VIEWS)}, DEG = Math.PI / 180, S = 320;
+const CAT = ${JSON.stringify(CAT)}, SAMPLES = ${JSON.stringify(SAMPLES)}, TV = ${JSON.stringify(TRAIT_VIEW)};
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.outputColorSpace = THREE.SRGBColorSpace; renderer.setSize(S, S, false);
 const scene = new THREE.Scene(); scene.background = new THREE.Color(0x2a2045);
@@ -42,6 +55,31 @@ const rim = new THREE.DirectionalLight(0xbfa8ff, 1.2); rim.position.set(-12, 8, 
 const back = new THREE.DirectionalLight(0xffffff, 1.6); back.position.set(6, 12, -18); scene.add(back);
 const cam = new THREE.PerspectiveCamera(30, 1, 0.1, 300);
 const t = document.getElementById("t");
+if (CAT) {
+  document.querySelector("h1").textContent = "Modelled monke, step 2: " + CAT + " traits on every Fur (sample NFT on the left)";
+  const furLooks = [];
+  for (const [fur, n] of Object.entries(FURS)) {
+    const g = readGrid(await loadImage(imageFor(n)));
+    const lk = looksFromGrid(g.px, g.solid, FUR_TONES[fur] || null);
+    furLooks.push({ fur, furTone: lk.fur, furDark: lk.furDark, skin: lk.skin });
+  }
+  t.innerHTML = "<tr><th></th><th>NFT</th>" + Object.keys(FURS).map((f) => "<th>" + f.replace(/_$/, "") + "</th>").join("") + "</tr>";
+  const [orbit, r, at] = TV[CAT];
+  cam.position.set(Math.sin(orbit * DEG) * r, at + (CAT === "Clothing" ? 2.5 : 1), Math.cos(orbit * DEG) * r); cam.lookAt(0, at, 0);
+  for (const [trait, n] of Object.entries(SAMPLES[CAT])) {
+    const tr = document.createElement("tr");
+    tr.innerHTML = "<th>" + trait + "<br><small>#" + n + "</small></th>";
+    const art = document.createElement("td"), a = document.createElement("img"); a.className = "art"; a.src = imageFor(n); art.append(a); tr.append(art);
+    for (const lk of furLooks) {
+      const m = buildToonMonke(lk, { [CAT]: trait });
+      scene.add(m.root); renderer.render(scene, cam); scene.remove(m.root);
+      const td = document.createElement("td"), im = document.createElement("img");
+      im.width = S / 2; im.height = S / 2; im.src = renderer.domElement.toDataURL(); td.append(im); tr.append(td);
+    }
+    t.append(tr);
+  }
+  window.__done = true;
+} else {
 t.innerHTML = "<tr><th></th><th>NFT</th>" + VIEWS.map(([n]) => "<th>" + n + "</th>").join("") + "</tr>";
 for (const [fur, n] of Object.entries(FURS)) {
   const img = await loadImage(imageFor(n));
@@ -63,6 +101,7 @@ for (const [fur, n] of Object.entries(FURS)) {
   scene.remove(m.root);
 }
 window.__done = true;
+}
 </script>`;
 
 const TYPES = { ".js": "text/javascript", ".png": "image/png", ".html": "text/html", ".json": "application/json" };
@@ -77,7 +116,7 @@ const server = http.createServer((req, res) => {
 await new Promise((r) => server.listen(0, "127.0.0.1", r));
 const { chromium } = require("playwright-core");
 const browser = await chromium.launch({ executablePath: process.env.CHROME || undefined, args: ["--no-sandbox", "--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
-const page = await browser.newPage({ viewport: { width: 1240, height: 600 }, deviceScaleFactor: 1 });
+const page = await browser.newPage({ viewport: { width: CAT ? 1640 : 1240, height: 600 }, deviceScaleFactor: 1 });
 page.setDefaultTimeout(240000);
 page.on("pageerror", (e) => console.log("page error:", e.message));
 await page.goto(`http://127.0.0.1:${server.address().port}/__sheet.html`);

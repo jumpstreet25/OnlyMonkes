@@ -4,14 +4,15 @@
  * round head with the Saga face (two brow lobes over the eyes, a muzzle), real eyes, ears, body,
  * arms, hands, legs, feet and a curled tail, toon-shaded with an ink outline.
  *
- * Step 1 (this file): the base monke in every Fur. Outfits, hats, eyes and mouths come next as
- * separate trait parts, so any monke can be put together from its trait list.
+ * Step 1: the base monke in every Fur. Step 2 (monkeToonTraits.js): every Head, Eyes, Mouth and
+ * Clothing trait as its own part, so any monke is put together from its trait list.
  *
- *   const m = buildToonMonke({ fur: "Mocha", furTone, furDark, skin });
+ *   const m = buildToonMonke({ fur: "Mocha", furTone, furDark, skin }, { Head, Eyes, Mouth, Clothing });
  *   scene.add(m.root);  // feet on y = 0, facing +z, about 26 units tall
  *   m.head, m.arms.L / m.arms.R (shoulder groups), m.hands.L / R — for posing.
  */
 import * as THREE from "three";
+import { paintMouth, addTraits } from "/viewer/monkeToonTraits.js";
 
 const col = (c) => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -39,13 +40,13 @@ const SPECIAL = {
  * look: { fur: trait name, furTone: [r,g,b], furDark: [r,g,b], skin: [r,g,b] }
  * (furTone / furDark from box-outfits FUR_TONES, skin measured from the PFP by box-looks.)
  */
-export function buildToonMonke(look) {
+export function buildToonMonke(look, traits = {}) {
   const sp = SPECIAL[look.fur] || {};
   const mats = new Map();
   const toon = (c, opts = {}) => {
     const k = c.join() + JSON.stringify(opts);
     if (!mats.has(k)) {
-      const m = new THREE.MeshToonMaterial({ color: col(c), gradientMap: gradient(), vertexColors: !!opts.vc });
+      const m = new THREE.MeshToonMaterial({ color: col(c), gradientMap: gradient(), vertexColors: !!opts.vc, side: opts.side ? THREE.DoubleSide : THREE.FrontSide });
       if (sp.metal && opts.metal !== false) m.emissive = col(c).multiplyScalar(0.04);
       mats.set(k, m);
     }
@@ -91,30 +92,17 @@ export function buildToonMonke(look) {
   const mc = document.createElement("canvas"); mc.width = 1024; mc.height = 512;
   const g = mc.getContext("2d"), hexc = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
   g.fillStyle = hexc(skin); g.fillRect(0, 0, 1024, 512);
-  const cxm = 256, ink = "#17101f";
-  // nostrils
-  g.fillStyle = ink;
-  for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(cxm + sx * 22, 205, 13, 9, sx * -0.35, 0, Math.PI * 2); g.fill(); }
-  // grin: a wide crescent, white teeth, thick ink edge, a line between the teeth rows
-  g.beginPath();
-  g.moveTo(cxm - 150, 268);
-  g.quadraticCurveTo(cxm, 300, cxm + 150, 262);
-  g.bezierCurveTo(cxm + 110, 370, cxm - 100, 380, cxm - 150, 268);
-  g.closePath();
-  g.fillStyle = "#ffffff"; g.fill();
-  g.lineWidth = 13; g.strokeStyle = ink; g.lineJoin = "round"; g.stroke();
-  g.beginPath(); g.moveTo(cxm - 95, 312); g.quadraticCurveTo(cxm, 338, cxm + 95, 306); g.lineWidth = 4; g.strokeStyle = "#2a2440"; g.stroke();
-  // smile creases at the corners
-  g.lineWidth = 7; g.strokeStyle = ink;
-  for (const sx of [-1, 1]) { g.beginPath(); g.moveTo(cxm + sx * 150, 266); g.quadraticCurveTo(cxm + sx * 172, 250, cxm + sx * 168, 232); g.stroke(); }
+  paintMouth(g, traits.Mouth);
   const mtex = new THREE.CanvasTexture(mc); mtex.colorSpace = THREE.SRGBColorSpace; mtex.anisotropy = 4;
   const muzzleM = new THREE.MeshToonMaterial({ color: 0xffffff, map: mtex, gradientMap: gradient() });
   const muzzle = part(sphere(3.5, 1.32, 0.92, 0.8, 40), muzzleM); muzzle.position.set(0, -1.9, 3.95); head.add(muzzle);
   // eyes: glossy soft squares with a highlight (the NFT's square eyes)
+  const eyes = [];
   for (const sx of [-1, 1]) {
     const eg = new THREE.CapsuleGeometry(0.62, 0.5, 4, 12); eg.scale(1.15, 1, 0.55);
     const eye = part(eg, black, { outline: false }); eye.position.set(sx * 2.1, 0.8, 5.35); eye.rotation.y = sx * 0.32; head.add(eye);
     const glint = part(sphere(0.24, 1, 1, 0.6, 12), white, { outline: false }); glint.position.set(sx * 2.1 + 0.3, 1.25, 5.7); head.add(glint);
+    eyes.push({ sx, eye, glint });
   }
   // ears: big and low, fur rim, skin inside with a warm centre
   const earIn = toon(mix(skin, [196, 112, 70], 0.45), { metal: false });
@@ -124,9 +112,10 @@ export function buildToonMonke(look) {
     const inner = part(sphere(1.45, 0.32, 0.82, 0.72, 18), earIn, { outline: false }); inner.position.set(sx * 0.55, -0.1, 0.15); ear.add(inner);
   }
   // spiky tuft swept back and to the side, and spiky cheek fur at the jaw
+  const tuft = [];
   for (const [x, y, z, h, rz, rx] of [[-0.9, 5.0, 0.9, 3.4, 0.55, -0.5], [0.6, 5.2, 0.3, 3.0, -0.15, -0.7], [1.9, 4.7, -0.2, 2.4, -0.7, -0.6]]) {
     const c = new THREE.ConeGeometry(1.0, h, 10); c.translate(0, h / 2, 0);
-    const t = part(c, furM()); t.position.set(x, y - 0.6, z); t.rotation.set(rx, 0, rz); head.add(t);
+    const t = part(c, furM()); t.position.set(x, y - 0.6, z); t.rotation.set(rx, 0, rz); head.add(t); tuft.push(t);
   }
   for (const sx of [-1, 1]) for (const [y, z, h, a] of [[-2.2, 2.2, 2.2, 0.55], [-3.2, 1.4, 1.8, 0.85]]) {
     const c = new THREE.ConeGeometry(0.85, h, 8); c.translate(0, h / 2, 0);
@@ -137,14 +126,14 @@ export function buildToonMonke(look) {
   const neck = part(capsule(1.6, 1.2), furM()); neck.position.y = 12.2; root.add(neck);
   const torso = part(sphere(4.1, 1, 1.12, 0.84), furM()); torso.position.y = 8.6; root.add(torso);
   const belly = part(sphere(2.7, 1, 1.15, 0.5), skinM, { outline: false }); belly.position.set(0, 8.2, 2.75); root.add(belly);
-  const arms = {}, hands = {};
+  const arms = {}, hands = {}, elbows = {};
   for (const [k, sx] of [["L", -1], ["R", 1]]) {
     const sh = new THREE.Group(); sh.position.set(sx * 3.7, 11, 0); sh.rotation.z = sx * 0.32; root.add(sh);
     const upper = part(capsule(1.15, 2.6), furM()); upper.position.y = -2.1; sh.add(upper);
     const elbow = new THREE.Group(); elbow.position.y = -4.1; elbow.rotation.x = -0.35; sh.add(elbow);
     const fore = part(capsule(1.05, 2.3), furM()); fore.position.y = -1.8; elbow.add(fore);
     const hand = part(sphere(1.35, 1, 1, 0.9, 20), skinM); hand.position.y = -4; elbow.add(hand);
-    arms[k] = sh; hands[k] = hand;
+    arms[k] = sh; hands[k] = hand; elbows[k] = elbow;
   }
   for (const sx of [-1, 1]) {
     const leg = part(capsule(1.35, 2.2), furM()); leg.position.set(sx * 1.85, 3.2, 0); root.add(leg);
@@ -175,6 +164,9 @@ export function buildToonMonke(look) {
       s2.position.set(Math.cos(a) * 3.6 - 0.3, Math.sin(a) * 3.6 + 1.9, 3.2 - i * 0.55); s2.lookAt(0, 0, 0); head.add(s2);
     }
   }
+  // ── Traits (Head / Eyes / Mouth / Clothing), from monkeToonTraits.js ──
+  addTraits({ gradient: gradient(), part, toon, sphere, capsule, root, head, arms, elbows, hands, eyes, tuft, belly, skin, furC, furD, metalFur: !!sp.metal }, traits);
+
   if (sp.gradient) {
     // Solana: mint at the feet to purple at the top of the head, by height
     root.updateMatrixWorld(true);
