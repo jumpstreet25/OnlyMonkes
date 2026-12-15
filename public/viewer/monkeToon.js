@@ -216,5 +216,5 @@ export function buildToonMonke(look, traits = {}) {
       m.geometry.setAttribute("color", new THREE.BufferAttribute(cl, 3));
     }
   }
-  return { root, head, arms, hands, tail };
+  return { root, head, arms, hands, elbows, legs, feet, tail };
 }

@@ -200,6 +200,11 @@ export default {
     if (path === "/play" || path === "/play/") return withHsts(playRedirect(url.origin, env.PLAY_KEY));
     // Monke KO (2026-12-12): short link to the game page (?n= and other flags pass through).
     if (/^\/ko\/?$/i.test(path)) return withHsts(Response.redirect(`${url.origin}/viewer/box${url.search}`, 302));
+    // MonkeKart with the modelled cartoon monkes (free demo track, no board): ?n=<monke> picks the driver.
+    if (/^\/kart-test\/?$/i.test(path)) {
+      const q = new URLSearchParams(url.search); q.set("mode", "demo"); q.set("toon", "1");
+      return withHsts(Response.redirect(`${url.origin}/viewer/racer?${q}`, 302));
+    }
     if (path === "/svc/csp-report") return cspReport(request);
     if (path === "/xmtp/worker/xmtp_sdk.wasm") return xmtpClientWasm(request, env);
     if (path.startsWith("/svc/")) {
