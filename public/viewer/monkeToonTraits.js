@@ -336,51 +336,58 @@ const CLOTHING = {
     }
   },
   "AI Agent"(k) {
-    // a two-button suit: jacket, notched lapels, white shirt and collar, tie, pocket square,
-    // trousers and black shoes
-    const b = k.toon([26, 26, 34], { metal: false }), sat = k.toon([46, 46, 58], { metal: false }), w = k.toon([248, 248, 250], { metal: false });
-    shell(k, b); band(k, SH.t1, 0.3, b); sleeves(k, b, { cuff: w });
-    const vEnd = 0.58, wTop = 0.5;
-    const ta = SH.t0, tb = SH.t0 + (SH.t1 - SH.t0) * vEnd;
-    const vw = (t) => wTop * (1 - (t - ta) / (tb - ta)) + 0.02;
-    k.root.add(k.part(patch((u, v) => { const t = ta + (tb - ta) * v; return shellAt(Math.PI / 2 + (u * 2 - 1) * vw(t), t, 0.06); }), k.toon([248, 248, 250], { metal: false, side: true }), { outline: false }));
+    // a suit worn open: lapels roll down to the chest, then the jacket fronts hang apart over the
+    // white shirt; a wide maroon tie, pocket square, trousers and black shoes
+    const b = k.toon([26, 26, 34], { metal: false }), sat = k.toon([70, 70, 88], { metal: false }), w = k.toon([248, 248, 250], { metal: false });
+    shell(k, b); band(k, 1, 0.3, b); sleeves(k, b, { cuff: w });
+    const ROLL = 0.42, wv = (t) => (t < ROLL ? 0.56 - 0.16 * (t / ROLL) : 0.4 + 0.08 * ((t - ROLL) / (1 - ROLL)));
+    k.root.add(k.part(patch((u, v) => shellAt(Math.PI / 2 + (u * 2 - 1) * wv(v), v, 0.06), 14, 24), k.toon([246, 246, 248], { metal: false, side: true }), { outline: false }));
     for (const sx of [-1, 1]) {
-      // lapel: a wide flat band along the V edge, with a notch near the top
-      const pts = []; for (let i = 0; i <= 10; i++) { const t = ta + (tb - ta) * (i / 10); pts.push(shellAt(Math.PI / 2 - sx * (vw(t) + 0.2), t, 0.14)); }
-      const lap = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 20, 0.5, 6, false); lap.scale(1, 1, 0.5);
-      k.root.add(k.part(lap, sat));
-      const notch = k.part(new THREE.ConeGeometry(0.42, 1.0, 3), sat); notch.position.copy(shellAt(Math.PI / 2 - sx * (wTop + 0.38), ta + 0.09, 0.16)); notch.rotation.set(0.2, 0, sx * 1.9); k.root.add(notch);
-      const collar = k.part(new THREE.ConeGeometry(0.42, 1.2, 3), w); collar.position.copy(shellAt(Math.PI / 2 - sx * 0.22, ta + 0.05, 0.2)); collar.rotation.set(0.35, 0, -sx * 0.5 + Math.PI); k.root.add(collar);
+      const lap = []; for (let i = 0; i <= 10; i++) { const t = ROLL * (i / 10); lap.push(shellAt(Math.PI / 2 - sx * (wv(t) + 0.2), t, 0.16)); }
+      const lg = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lap), 20, 0.7, 6, false); lg.scale(1, 1, 0.45); k.root.add(k.part(lg, sat));
+      const edge = []; for (let i = 0; i <= 10; i++) { const t = ROLL + (1 - ROLL) * (i / 10); edge.push(shellAt(Math.PI / 2 - sx * (wv(t) + 0.03), t, 0.12)); }
+      k.root.add(k.part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(edge), 20, 0.2, 6, false), b));
+      const notch = k.part(new THREE.ConeGeometry(0.45, 1.0, 3), sat); notch.position.copy(shellAt(Math.PI / 2 - sx * (wv(0) + 0.42), 0.09, 0.18)); notch.rotation.set(0.2, 0, sx * 1.9); k.root.add(notch);
+      const collar = k.part(new THREE.ConeGeometry(0.45, 1.25, 3), w); collar.position.copy(shellAt(Math.PI / 2 - sx * 0.24, 0.05, 0.22)); collar.rotation.set(0.35, 0, -sx * 0.5 + Math.PI); k.root.add(collar);
     }
-    decal(k, 0, 10.15, 0.9, 3.3, (g, W, H) => {
-      g.beginPath(); g.moveTo(W * 0.3, 6); g.lineTo(W * 0.7, 6); g.lineTo(W * 0.6, H * 0.15); g.lineTo(W * 0.86, H * 0.82); g.lineTo(W / 2, H - 6); g.lineTo(W * 0.14, H * 0.82); g.lineTo(W * 0.4, H * 0.15); g.closePath();
-      g.fillStyle = "#7a3240"; g.fill(); outlinePath(g, 14);
-      g.beginPath(); g.moveTo(W * 0.4, H * 0.15); g.lineTo(W * 0.6, H * 0.15); g.lineWidth = 8; g.stroke();
-    }, 0.22);
-    for (const y of [7.4, 6.0]) { const m = k.part(k.sphere(0.24, 1, 1, 0.6, 10), sat, { outline: false }); m.position.copy(shellFront(0, y, 0.12).p); k.root.add(m); }
-    decal(k, -2.5, 10.4, 1.0, 0.55, (g, W, H) => { g.beginPath(); g.moveTo(10, H - 6); g.lineTo(W * 0.3, 8); g.lineTo(W * 0.55, H * 0.5); g.lineTo(W * 0.8, 8); g.lineTo(W - 10, H - 6); g.closePath(); g.fillStyle = "#fff"; g.fill(); outlinePath(g, 10); });
+    // unfastened buttons on the jacket's left front, buttonholes on the right
+    for (const t of [0.62, 0.8]) {
+      const m = k.part(k.sphere(0.26, 1, 1, 0.6, 10), sat, { outline: false }); m.position.copy(shellAt(Math.PI / 2 - (wv(t) + 0.16), t, 0.16)); k.root.add(m);
+    }
+    // the tie: a raised knot, then a wide blade down to the belt line
+    const tieM = k.toon([122, 46, 62], { metal: false });
+    const knot = k.part(new THREE.CylinderGeometry(0.7, 0.45, 1.0, 6).scale(1, 1, 0.55), tieM); knot.position.copy(shellFront(0, 12.05, 0.35).p); knot.rotation.x = 0.35; k.root.add(knot);
+    decal(k, 0, 9.1, 2.1, 5.2, (g, W, H) => {
+      g.beginPath(); g.moveTo(W * 0.36, 4); g.lineTo(W * 0.64, 4); g.lineTo(W * 0.9, H * 0.86); g.lineTo(W / 2, H - 6); g.lineTo(W * 0.1, H * 0.86); g.closePath();
+      g.fillStyle = "#7a2e3e"; g.fill(); outlinePath(g, 12);
+      g.strokeStyle = "rgba(255,255,255,0.18)"; g.lineWidth = 10; for (let y = 60; y < H - 40; y += 70) { g.beginPath(); g.moveTo(W * 0.2, y + 30); g.lineTo(W * 0.8, y); g.stroke(); }
+    }, 0.24);
+    decal(k, -2.55, 10.5, 1.0, 0.55, (g, W, H) => { g.beginPath(); g.moveTo(10, H - 6); g.lineTo(W * 0.3, 8); g.lineTo(W * 0.55, H * 0.5); g.lineTo(W * 0.8, 8); g.lineTo(W - 10, H - 6); g.closePath(); g.fillStyle = "#fff"; g.fill(); outlinePath(g, 10); });
     for (const leg of k.legs) { const tr = k.part(k.capsule(1.55, 2.6), b); tr.position.copy(leg.position).add(V(0, 0.4, 0)); k.root.add(tr); }
     const shoe = k.toon([18, 18, 22], { metal: false });
     for (const f of k.feet) { const s2 = k.part(k.sphere(1.62, 1.04, 0.66, 1.54, 20), shoe); s2.position.copy(f.position); k.root.add(s2); f.visible = false; }
   },
   "Gold Chain"(k) {
-    // no shirt: a thick gold curb chain lying round the base of the neck
-    const a = k.toon([255, 190, 24], { metal: false }), b = k.toon([232, 140, 0], { metal: false });
+    // no shirt: a heavy solid-gold curb chain round the base of the neck, polished so it catches
+    // the light (Phong highlights instead of the flat toon steps)
+    const gold = new THREE.MeshPhongMaterial({ color: new THREE.Color().setRGB(1, 0.72, 0.1, THREE.SRGBColorSpace), specular: 0xfff2c8, shininess: 70, emissive: new THREE.Color(0x3a2400) });
     const T = { cy: 8.6, r: [4.1, 4.59, 3.44] };
     const at = (phi) => {
       const y = 12.0 - 1.6 * Math.max(0, Math.cos(phi)) ** 1.5, ny = (y - T.cy) / T.r[1], s = Math.sqrt(Math.max(0.05, 1 - ny * ny));
       return V(T.r[0] * s * Math.sin(phi) * 1.12, y, T.r[2] * s * Math.cos(phi) * 1.2);
     };
-    const N = 30;
+    const N = 34;
     for (let i = 0; i < N; i++) {
       const phi = (i / N) * Math.PI * 2, p = at(phi), q = at(phi + 0.01);
-      const link = k.part(new THREE.TorusGeometry(0.62, 0.3, 10, 16), i % 2 ? a : b, { outline: i % 2 === 0 });
+      const lg = new THREE.TorusGeometry(0.62, 0.3, 12, 18); lg.scale(1.15, 1, 1);
+      const link = k.part(lg, gold);
       link.position.copy(p);
       link.quaternion.setFromUnitVectors(V(1, 0, 0), q.sub(p).normalize());
-      link.rotateX(i % 2 ? 0 : Math.PI / 2);
+      link.rotateX(i % 2 ? 0.25 : Math.PI / 2 + 0.25);
       k.root.add(link);
     }
   },
+
 };
 
 // ── Head ──
@@ -480,9 +487,9 @@ const HEAD = {
   Augmint(k) {
     // silver cyber plating over the back half of the head, two fins on top, a status light
     k.tuft.forEach((t) => (t.visible = false));
-    const s = k.toon([184, 186, 174], { metal: false }), d = k.toon([128, 130, 120], { metal: false });
+    const s = k.toon([152, 152, 140], { metal: false }), d = k.toon([108, 108, 100], { metal: false });
     const g = new THREE.SphereGeometry(1, 40, 24, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, 0.62 * Math.PI); g.scale(HR[0] * 1.05, HR[1] * 1.06, HR[2] * 1.05);
-    k.head.add(k.part(g, k.toon([184, 186, 174], { metal: false, side: true })));
+    k.head.add(k.part(g, k.toon([152, 152, 140], { metal: false, side: true })));
     for (const a of [0.2, 0.7]) {
       const L = Math.PI * 2 - 1.9, ring = new THREE.TorusGeometry(Math.cos(a), 0.02, 6, 48, L);
       ring.rotateX(Math.PI / 2); ring.rotateY(L / 2 - 1.5 * Math.PI); ring.scale(HR[0] * 1.065, 1, HR[2] * 1.065);

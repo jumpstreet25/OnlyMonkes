@@ -32,7 +32,7 @@ const OUTLINE = 0.26; // thick ink, like the app logo
 const SPECIAL = {
   Solana: { gradient: [[20, 241, 149], [153, 69, 255]] },
   "Gold Idol": { metal: true },
-  AutonoMonke: { metal: true, seams: true },
+  AutonoMonke: { metal: true, seams: true }, // seams only when the NFT pixels are not given
   Zombie: { stitches: true },
 };
 
@@ -54,9 +54,15 @@ export function buildToonMonke(look, traits = {}) {
   };
   let furC = look.furTone, furD = look.furDark, skin = look.skin;
   // Gold Idol's pure yellows wash out under light: deepen them toward the NFT's orange-gold.
+  // Tech Noir (wave 3, AutonoMonke fur): each NFT is its own patchwork of silver plating and fur
+  // patches, so with the NFT's pixels (look.px, 16×16 [r,g,b,a]) the fur is coloured from them.
+  // Every Tech Noir face is the same tan (measuring it can catch an eye trait's glow).
+  const patchPx = look.fur === "AutonoMonke" && Array.isArray(look.px) ? look.px : null;
+  if (look.fur === "AutonoMonke") { skin = [239, 211, 172]; furC = [150, 149, 136]; furD = [118, 117, 106]; }
   if (look.fur === "Gold Idol") { furC = [236, 160, 18]; furD = [205, 120, 10]; skin = [255, 206, 92]; }
-  const furM = () => toon(sp.gradient ? [255, 255, 255] : furC, { vc: !!sp.gradient });
-  const furDM = () => toon(sp.gradient ? [255, 255, 255] : furD, { vc: !!sp.gradient });
+  const vcFur = !!sp.gradient || !!patchPx;
+  const furM = () => toon(vcFur ? [255, 255, 255] : furC, { vc: vcFur });
+  const furDM = () => toon(vcFur ? [255, 255, 255] : furD, { vc: vcFur });
   const skinM = toon(skin);
   const black = toon([20, 16, 28], { metal: false }), white = toon([255, 255, 255], { metal: false });
 
@@ -148,7 +154,7 @@ export function buildToonMonke(look, traits = {}) {
   const tip = part(sphere(0.62, 1, 1, 1, 12), furDM()); tip.position.copy(curve.getPoint(1)); root.add(tip);
 
   // ── Fur specials ──
-  if (sp.seams) {
+  if (sp.seams && !patchPx) {
     // AutonoMonke: dark panel seams round the head and down the torso, a status light on the ear
     const seamM = toon(mix(furD, [0, 0, 0], 0.45), { metal: false });
     const ring = new THREE.Mesh(new THREE.TorusGeometry(5.42, 0.1, 6, 48), seamM); ring.rotation.x = Math.PI / 2; ring.position.y = 1.9; head.add(ring);
@@ -168,6 +174,34 @@ export function buildToonMonke(look, traits = {}) {
   // ── Traits (Head / Eyes / Mouth / Clothing), from monkeToonTraits.js ──
   addTraits({ gradient: gradient(), part, toon, sphere, capsule, root, head, arms, elbows, hands, legs, feet, eyes, tuft, belly, skin, furC, furD, metalFur: !!sp.metal }, traits);
 
+  if (patchPx) {
+    // Map each fur vertex onto the NFT art: head points onto the head pixels, body points onto
+    // the 3 visible body rows. Skin and background pixels fall back to the plating colour.
+    root.updateMatrixWorld(true);
+    const bg = patchPx[0][0], near = (a, b, d) => Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]) < d;
+    const pick = (row, c) => {
+      const r = Math.min(15, Math.max(0, Math.floor(row))), q = Math.min(15, Math.max(0, Math.floor(c))), px = patchPx[r][q];
+      if (px[3] < 128 || near(px, bg, 40) || near(px, skin, 60) || near(px, [0, 0, 0], 60)) return furC;
+      // bright, grey plating reads white under the lights: bring it down to brushed metal
+      const hi = Math.max(px[0], px[1], px[2]), lo = Math.min(px[0], px[1], px[2]);
+      return hi > 140 && hi - lo < 40 ? px.slice(0, 3).map((x) => Math.round(x * 0.8)) : px;
+    };
+    const v = new THREE.Vector3(), hl = new THREE.Vector3();
+    for (const m of gradientParts) {
+      const pos = m.geometry.getAttribute("position"), cl = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+        let c;
+        // the art is a 3/4 view, face toward the right: its columns run from the face (front)
+        // round the side to the back of the head, so a point takes the column for its angle
+        // round the body (both sides take the visible side's colours)
+        if (v.y > 13.0) { hl.copy(v); head.worldToLocal(hl); const ang = Math.abs(Math.atan2(hl.x, hl.z)); c = pick(8.5 - hl.y * 0.72, 10.4 - (Math.min(ang, 2.2) / 2.2) * 5.8); }
+        else { const ang = Math.abs(Math.atan2(v.x, v.z)); c = pick(12.3 + (12.6 - v.y) * 0.9, 8.6 - (Math.min(ang, 2.4) / 2.4) * 5.2); }
+        const cc = col(c); cl.set([cc.r, cc.g, cc.b], i * 3);
+      }
+      m.geometry.setAttribute("color", new THREE.BufferAttribute(cl, 3));
+    }
+  }
   if (sp.gradient) {
     // Solana: mint at the feet to purple at the top of the head, by height
     root.updateMatrixWorld(true);
