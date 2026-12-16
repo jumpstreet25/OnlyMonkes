@@ -1,6 +1,6 @@
 // StuntMonke (2026-12-16, designed by Ashman): the 3D side view, the Banana Bike, the cartoon
 // monke rider, the endless city street and its ramps, the HUD, training, Level 1, the crash card
-// (points + money, Shop or Restart), the shop (upgrades + paint) and the bests board under ‖.
+// (points + Banana Cash, Shop or Restart), the shop (upgrades + paint) and the bests board under ‖.
 // The riding rules are in stunt-sim.js; Monke's crash lines in stunt-voice.js; the training
 // lessons in stunt-train.js.
 import * as THREE from "three";
@@ -458,7 +458,7 @@ function titleCard() {
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Get me on that bike and don't flip me! (Unless it's on purpose.)</p></div>
     <button class="go" id="goTrain">🎓 TRAINING ${trained ? "✓" : ""}</button>
     <button class="go alt" id="goL1">🏁 LEVEL 1 · BANANA BOULEVARD</button>
-    <div class="acts"><button id="goShop">🛒 Shop · $${store.get("money", 0).toLocaleString()}</button></div>
+    <div class="acts"><button id="goShop">🛒 Shop · ${fmt$(store.get("money", 0))}</button></div>
     <div class="note">${b1 ? `Best run: ${b1.toLocaleString()} BananaPoints · ` : ""}The street never ends: ride until you crash. Training is optional.</div>
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
@@ -472,10 +472,10 @@ function titleCard() {
   drawBoard();
 }
 
-// ── Money, shop, bests board ──
+// ── Banana Cash (pretend game money, kept in this browser only — never real money), shop, bests board ──
 let paid = false, world = null;
 const money = () => store.get("money", 0);
-const fmt$ = (v) => "$" + Math.round(v).toLocaleString();
+const fmt$ = (v) => "💵 " + Math.round(v).toLocaleString();
 function payRun() {
   if (paid) return null;
   paid = true;
@@ -511,9 +511,9 @@ function drawBoard() {
   const wp = world?.pts, wm = world?.money;
   el.innerHTML = `<b>🏆 BESTS</b>
     <div><span>Your best run</span><i>🍌 ${bestOf("level1").toLocaleString()}</i></div>
-    <div><span>Your money</span><i>💰 ${fmt$(money())}</i></div>
+    <div><span>Your Banana Cash</span><i>${fmt$(money())}</i></div>
     <div><span>World best run</span><i>🍌 ${wp ? wp.v.toLocaleString() : "—"}</i></div>${wp ? `<small>${esc(wp.name)}</small>` : ""}
-    <div><span>World best money</span><i>💰 ${wm ? fmt$(wm.v) : "—"}</i></div>${wm ? `<small>${esc(wm.name)}</small>` : ""}`;
+    <div><span>World best Cash</span><i>${wm ? fmt$(wm.v) : "—"}</i></div>${wm ? `<small>${esc(wm.name)}</small>` : ""}`;
 }
 $("board").onclick = () => $("board").classList.toggle("min");
 function shopCard() {
@@ -528,7 +528,7 @@ function shopCard() {
     const have = owned.includes(id), sw = `<i style="background:#${p.frame.toString(16).padStart(6, "0")};border-color:#${p.accent.toString(16).padStart(6, "0")}"></i>`;
     return `<div class="shop"><div><b>${sw}${p.name}</b></div>${id === cur ? `<button disabled>ON</button>` : have ? `<button data-paint="${id}">USE</button>` : `<button data-buy="${id}" ${money() < p.price ? "disabled" : ""}>${fmt$(p.price)}</button>`}</div>`;
   }).join("");
-  showCard(`<h1>Bike <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b></div>
+  showCard(`<h1>Bike <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b> Banana Cash</div>
     <div class="shopHead">UPGRADES</div>${rows}<div class="shopHead">PAINT</div><div class="paints">${paints}</div>
     <button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`);
   $("msg").querySelectorAll("[data-up]").forEach((b) => (b.onclick = () => {
@@ -612,40 +612,64 @@ function bankLabel(e) {
 }
 
 // ── Crashes ──
+// A fast crash (Ashman): the monke curls into a ball, gets flung and bounces and rolls down the
+// street. The ball group's origin is the tucked body's middle, so it rolls on the road instead of
+// spinning round the hips (which sank the head into the ground).
+const ball = new THREE.Group(); scene.add(ball);
+const BALL_R = 8.5, BALL_C = 5.5;    // ball radius; ball middle above the hips
+const TUCK = { aLx: -1.1, aLz: -0.7, aRx: -1.1, aRz: 0.7, eL: -1.7, eR: -1.7, lLx: 2.3, lRx: 2.3, lLz: 0, lRz: 0, dx: 0, dy: 0, rot: 0 };
 function startFall(e) {
   fall = { t: 0, deadly: e.deadly, kind: e.kind, info: e, x: run.x };
   rider.updateMatrixWorld(true);
-  scene.attach(rider);
   const fwd = e.speed * S;
   if (e.deadly) {
-    const over = e.kind === "endo" || e.kind === "noseland" || e.kind === "smash";
-    fall.vel = over ? V(fwd * 0.9 + 40, 90, 0) : V(fwd * 0.5, 70 + fwd * 0.3, 0);
-    fall.spin = over ? -9 : 7;
+    const mid = rider.localToWorld(V(0, BALL_C, 0)), q = new THREE.Quaternion();
+    rider.getWorldQuaternion(q);
+    ball.position.copy(mid); ball.rotation.set(0, 0, new THREE.Euler().setFromQuaternion(q).z);
+    ball.add(rider); rider.position.set(0, -BALL_C, 0); rider.rotation.set(0, 0, 0);
+    const over = e.kind === "endo" || e.kind === "noseland" || e.kind === "smash" || e.kind === "whip";
+    // faster crashes fling further and higher; going over the bars throws you forward
+    fall.vel = over ? V(fwd * 1.05 + 45, 70 + fwd * 0.45, 0) : V(fwd * 0.75 + 15, 85 + fwd * 0.4, 0);
+    fall.spin = -(fall.vel.x / BALL_R) * (over ? 1.4 : 0.8);
+    fall.bounces = 0;
   } else {
+    scene.attach(rider);
     fall.vel = V(-25, 55, 0); fall.spin = 0;
     standPose(monke);
     say(pickLine("bail", e).text);
   }
 }
+function stepBall(f, dt) {
+  for (const k in cur) cur[k] = lerp(cur[k], TUCK[k], Math.min(1, dt * 14));
+  applyPose(monke, cur);
+  f.vel.y -= 520 * dt;
+  ball.position.addScaledVector(f.vel, dt);
+  const g = heightAt(track, ball.position.x / S) * S;
+  if (ball.position.y - BALL_R < g) {
+    ball.position.y = g + BALL_R;
+    if (f.vel.y < 0) { const up = -f.vel.y * 0.5; f.vel.y = up > 30 ? up : 0; if (up > 30) f.bounces++; }
+    f.vel.x = Math.sign(f.vel.x) * Math.max(0, Math.abs(f.vel.x) - (f.vel.y ? 40 : 55) * dt - Math.abs(f.vel.x) * 0.25 * dt);
+    f.spin = lerp(f.spin, -f.vel.x / BALL_R, Math.min(1, dt * 12));   // on the road: it rolls
+  }
+  ball.rotation.z += f.spin * dt;
+  tilt.rotation.x = Math.max(-Math.PI / 2, tilt.rotation.x - dt * 5);
+  const rolling = Math.abs(f.vel.x) > 12 || f.vel.y !== 0;
+  if (f.t > 1.6 && (!rolling || f.t > 4.5) && state === "play") deadCard();
+}
 function stepFall(dt) {
   const f = fall; f.t += dt;
+  if (f.deadly) return stepBall(f, dt);
+  // a bail: hop off, then back on and ride on from here, points kept
   f.vel.y -= 520 * dt;
   rider.position.addScaledVector(f.vel, dt);
-  rider.rotation.z += f.spin * dt;
-  const floor = heightAt(track, rider.position.x / S) * S + (f.deadly ? 4 : HIP_Y);
-  if (rider.position.y < floor) {
-    rider.position.y = floor;
-    if (f.deadly) { f.vel.y = Math.abs(f.vel.y) * 0.38; f.vel.x *= 0.62; f.spin *= 0.6; }
-    else { f.vel.set(0, 0, 0); rider.rotation.z = 0; }
-  }
-  if (f.deadly) tilt.rotation.x = Math.max(-Math.PI / 2, tilt.rotation.x - dt * 5);
-  if (!f.deadly && f.t > 1.4) {
-    // a bail: back on and ride on from here, points kept
+  const floor = heightAt(track, rider.position.x / S) * S + HIP_Y;
+  if (rider.position.y < floor) { rider.position.y = floor; f.vel.set(0, 0, 0); rider.rotation.z = 0; }
+  if (f.t > 1.4) {
     const keep = { x: run.x, pts: run.pts, best: run.best, stats: run.stats, t: run.t, dist: run.dist, rideT: run.rideT };
     run = createRun(track, upgrades()); Object.assign(run, keep);
     fall = null; tilt.rotation.set(0, 0, 0); tilt.add(rider); rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
     Object.assign(cur, SIT); applyPose(monke, SIT);
-  } else if (f.deadly && f.t > 1.6 && state === "play") deadCard();
+  }
 }
 function deadCard() {
   state = "dead";
@@ -655,7 +679,7 @@ function deadCard() {
     <div class="mood">Monke is feeling ${line.mood}</div>
     <div class="stats big">
       <div><b>🍌 ${run.pts.toLocaleString()}</b><span>BananaPoints${pay.bestPts ? " · NEW BEST!" : ""}</span></div>
-      <div><b class="cash">+${fmt$(pay.earned)}</b><span>Money${pay.bestMoney ? " · NEW BEST!" : ""} · you have ${fmt$(money())}</span></div>
+      <div><b class="cash">+${Math.round(pay.earned).toLocaleString()} 💵</b><span>Banana Cash${pay.bestMoney ? " · NEW BEST!" : ""} · you have ${fmt$(money())}</span></div>
       <div><b>${Math.round(run.dist).toLocaleString()} m</b><span>${mode === "level" ? "Ridden" : "Lesson " + (lesson + 1)}</span></div>
       <div><b>${run.stats.flips}</b><span>Flips landed</span></div>
     </div>
@@ -763,7 +787,7 @@ function frame(now) {
   shadow.rotation.y = 0;
 
   // camera: a little ahead of the bike, pulls back with speed, rises with jumps
-  const follow = fall?.deadly && rider.parent === scene ? rider.position.x : rig.position.x + 30 + run.v * 3;
+  const follow = fall?.deadly && rider.parent === ball ? ball.position.x + 20 : rig.position.x + 30 + run.v * 3;
   camX += (follow - camX) * Math.min(1, dt * 4);
   const lift = (run.air ? run.air.cy * S : rig.position.y) * 0.8;
   camY += (40 + lift - camY) * Math.min(1, dt * 3);
