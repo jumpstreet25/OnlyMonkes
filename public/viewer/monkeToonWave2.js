@@ -19,7 +19,8 @@ export const WAVE2 = {
     noTuft: true, // the art's head is flat on top
     eyes: { color: G },
     crest: true, // the OnlyMonkes spiky tuft as candle bars (in place of the tuft)
-    spine: true, // one big green candle down the back
+    spine: true, // one big green candle up the back to the base of the skull, bendy
+    window: true, // a glass strip at eye height across the back of the head: the eyes show through
     candles: [
       { on: "head", row: 6, col: 9, w: 2, c: G },
       { on: "head", row: 7, col: 8, c: G },

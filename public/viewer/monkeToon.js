@@ -77,11 +77,12 @@ export function buildToonMonke(look, traits = {}) {
     const data = new Uint8Array(16 * 16 * 4);
     for (const c of w2.candles || []) for (let q = c.col; q < c.col + (c.w || 1); q++) data.set([...c.c, 255], (c.row * 16 + q) * 4);
     const pix = new THREE.DataTexture(data, 16, 16); pix.magFilter = pix.minFilter = THREE.NearestFilter; pix.colorSpace = THREE.SRGBColorSpace; pix.needsUpdate = true;
-    const U = { uDark: { value: col(w2.stripes.dark) }, uLight: { value: col(w2.stripes.light) }, uPix: { value: pix } };
+    const U = { uDark: { value: col(w2.stripes.dark) }, uLight: { value: col(w2.stripes.light) }, uPix: { value: pix }, uWin: { value: w2.window ? 1 : 0 } };
+    if (w2.window) stripeM.transparent = true;
     stripeM.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = "attribute vec3 ppos;\nattribute float ppart;\nvarying vec3 vP;\nvarying float vPart;\n" + sh.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nvP = ppos; vPart = ppart;");
-      sh.fragmentShader = `uniform vec3 uDark; uniform vec3 uLight; uniform sampler2D uPix; varying vec3 vP; varying float vPart;
+      sh.fragmentShader = `uniform vec3 uDark; uniform vec3 uLight; uniform sampler2D uPix; uniform float uWin; varying vec3 vP; varying float vPart;
 vec3 furAt() {
   float row, col = -1.0, ang = atan(-vP.x, vP.z);  // 0 at the front, + toward the monke's right (−x)
   if (vPart < 0.5) {                                // head (head space)
@@ -103,9 +104,9 @@ vec3 furAt() {
   if (col >= 0.0 && row >= 0.0 && row < 16.0) { vec4 p = texture2D(uPix, (vec2(floor(col), floor(row)) + 0.5) / 16.0); fur = mix(fur, p.rgb, p.a); }
   return fur;
 }
-` + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= furAt();");
+` + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= furAt();\n// glass window (spec.window): a band at eye height across the back of the head, with a dark rim\nif (uWin > 0.5 && vPart < 0.5) { float band = smoothstep(-0.4, 0.1, vP.y) * (1.0 - smoothstep(1.6, 2.1, vP.y)) * smoothstep(-0.8, -1.8, vP.z) * (1.0 - smoothstep(3.6, 4.4, abs(vP.x))); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.07, 0.06, 0.1), clamp(band * (1.0 - band) * 4.0, 0.0, 1.0)); diffuseColor.a *= mix(1.0, 0.22, smoothstep(0.55, 0.9, band)); }");
     };
-    stripeM.customProgramCacheKey = () => "om-chartfur";
+    stripeM.customProgramCacheKey = () => "om-chartfur-w";
     stripeM.userData.key = "chartfur:" + JSON.stringify(w2.stripes) + JSON.stringify(w2.candles || []);
   }
   const vcFur = !!sp.gradient || !!patchPx;
@@ -262,22 +263,34 @@ vec3 furAt() {
     });
   }
   if (w2?.spine) {
-    // One big green candle down the back, in sections that follow the curve of the back, neck and
-    // skull; each sways on its own (the head ones turn with the head).
+    // One big green candle up the back, stopping at the base of the skull where a spine would.
+    // It's a stack of thin slices on the curve of the back and neck, so it can bend: it leans
+    // into turns, squashes on bumps and landings, and whips a little on boost.
     const ray = new THREE.Raycaster();
-    const backAt = (space, meshes, y) => {
+    const N = 16, y0 = 5.6, y1 = 14.6, mat = candleM(G);
+    for (let i = 0; i < N; i++) {
+      const y = y0 + (y1 - y0) * (i + 0.5) / N;
       const o = new THREE.Vector3(0, y, -30), d = new THREE.Vector3(0, 0, 1);
-      space.localToWorld(o); d.transformDirection(space.matrixWorld); ray.set(o, d);
-      const h = ray.intersectObjects(meshes, false)[0]; return h ? space.worldToLocal(h.point.clone()) : null;
-    };
-    const mat = candleM(G);
-    for (const [space, meshes, y0, y1, f] of [[root, [torso], 5.6, 9.0, 0.25], [root, [torso, neck], 9.0, 12.2, 0.5], [root, [neck, torso], 12.2, 14.4, 0.75], [head, [skull], -3.9, -0.8, 0.9], [head, [skull], -0.8, 2.6, 1]]) {
-      const a = backAt(space, meshes, y0), b = backAt(space, meshes, y1); if (!a || !b) continue;
-      const len = a.distanceTo(b) + 0.35, dir = b.clone().sub(a).normalize(), out = new THREE.Vector3(0, 0, -1);
-      const seg = part(new THREE.BoxGeometry(1.5, len, 0.9), mat);
-      seg.position.copy(a).add(b).multiplyScalar(0.5).addScaledVector(out, 0.2);
-      seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir); space.add(seg);
-      seg.userData.f = f; live.spine.push(seg);
+      root.localToWorld(o); d.transformDirection(root.matrixWorld); ray.set(o, d);
+      const h = ray.intersectObjects([torso, neck], false)[0]; if (!h) continue;
+      const p = root.worldToLocal(h.point.clone()).add(new THREE.Vector3(0, 0, -0.25));
+      const sl = new THREE.Mesh(new THREE.BoxGeometry(1.5, (y1 - y0) / N + 0.08, 0.9), mat);
+      sl.position.copy(p); sl.userData.t = (i + 0.5) / N; root.add(sl); live.spine.push(sl);
+    }
+    // tilt each slice along the curve
+    live.spine.forEach((sl, i) => { const a = live.spine[Math.max(0, i - 1)].position, b = live.spine[Math.min(live.spine.length - 1, i + 1)].position; sl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize()); });
+  }
+  if (w2?.window) {
+    // behind the window: a dark inside and the cube eyes, seen from the back (they move and blink
+    // with the front ones)
+    const dark = new THREE.MeshToonMaterial({ color: col([22, 22, 32]), gradientMap: gradient(), side: THREE.BackSide }); dark.userData.key = "window-inside";
+    const lin = new THREE.Mesh(skull.geometry, dark); lin.scale.setScalar(0.985); skull.add(lin);
+    const wall = new THREE.Mesh(new THREE.CircleGeometry(1, 40), dark.clone()); wall.material.side = THREE.DoubleSide; wall.material.userData.key = "window-wall";
+    wall.scale.set(5.8, 4.95, 1); wall.position.set(0, 0, 0.9); head.add(wall);
+    const em = candleM(G); em.emissiveIntensity = 0.5;
+    for (const e of eyes) {
+      const c = new THREE.Mesh(new THREE.BoxGeometry(1.7, 0.85, 0.85), em);
+      c.position.set(e.eye.position.x, e.eye.position.y, -3.6); head.add(c); eyeBars.push(c);
     }
   }
 
@@ -332,14 +345,24 @@ vec3 furAt() {
     for (const o of [...live.eyes, ...live.crest, ...live.spine]) { o.userData.keep = true; o.userData.bp = o.position.clone(); o.userData.br = o.rotation.clone(); o.userData.sy = o.scale.y; }
     let look = 0, sway = 0, swayV = 0, nextBlink = 2 + Math.random() * 3, blinkT = -1, pulse = 0, flash = 0, flashC = null, lastPlace = 0;
     const tmp = new THREE.Color();
-    update = (dt, { steer = 0, drift = false, boost = false, place = 0 } = {}) => {
+    let bob = 0, bobV = 0, wasAir = false, whip = 0;
+    update = (dt, { steer = 0, drift = false, boost = false, place = 0, heave = 0, air = false } = {}) => {
       dt = Math.min(dt, 0.05);
       look += (-steer * (drift ? 0.7 : 0.5) - look) * Math.min(1, dt * 8);
       swayV += ((steer * 0.5 - sway) * 55 - swayV * 6) * dt; sway += swayV * dt;     // springy: lags and overshoots
       nextBlink -= dt; if (nextBlink <= 0) { blinkT = 0; nextBlink = 2.5 + Math.random() * 3.5; }
       let lid = 1; if (blinkT >= 0) { blinkT += dt; lid = blinkT < 0.07 ? 1 - blinkT / 0.07 : blinkT < 0.16 ? (blinkT - 0.07) / 0.09 : 1; lid = Math.max(0.08, lid); if (blinkT >= 0.16) blinkT = -1; }
       for (const o of live.eyes) { o.position.x = o.userData.bp.x + look * 0.45; o.scale.y = o.userData.sy * lid; }
-      for (const o of live.spine) { const f = o.userData.f; o.position.x = o.userData.bp.x + sway * f * 0.9; o.rotation.z = o.userData.br.z + sway * f * 0.12; }
+      // spine: bends like a rod fixed at the bottom (offset grows with t²), squashes on bumps/landings
+      bobV += ((Math.max(-0.5, Math.min(0.5, heave * 0.25)) - bob) * 90 - bobV * 7) * dt; if (wasAir && !air) bobV -= 4; wasAir = air; bob += bobV * dt;
+      whip += ((boost ? 1 : 0) - whip) * Math.min(1, dt * 5);
+      const bend = sway * 1.6 + Math.sin(performance.now() / 70) * whip * 0.12;
+      live.spine.forEach((o) => {
+        const t = o.userData.t;
+        o.position.x = o.userData.bp.x + bend * t * t;
+        o.position.y = o.userData.bp.y * (1 + Math.min(0, bob) * 0.02) + bob * t * 0.6;
+        o.rotation.set(o.userData.br.x, o.userData.br.y, o.userData.br.z - Math.atan(2 * bend * t / 9));
+      });
       if (place && lastPlace && place !== lastPlace) { flash = 1; flashC = place < lastPlace ? G : RED; }
       if (place) lastPlace = place;
       pulse += ((boost ? 1 : 0) - pulse) * Math.min(1, dt * 6); flash = Math.max(0, flash - dt * 1.6);
