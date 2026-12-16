@@ -151,8 +151,9 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   const { page, errors } = await open("/viewer/racer.html?debug=1&auto&n=1234&q=low");
   if (!(await until(page, () => window.__rc?.state === "race", 25000))) fail(`kart: never reached the race (${await page.evaluate(() => window.__rc?.state)})`);
   const rate = await fps(page, 3000);
-  // Software GL runs three.js at ~3–4 fps on a PC; this floor only catches a hang.
-  (rate >= 2 ? ok : fail)(`kart: ${rate.toFixed(1)} fps (floor 2, software GL)`);
+  // Software GL runs three.js at ~2–4 fps on a PC (cartoon monkes, the default since 2026-12-16,
+  // ~2); this floor only catches a hang.
+  (rate >= 1 ? ok : fail)(`kart: ${rate.toFixed(1)} fps (floor 1, software GL)`);
   // Sampled every half second: forward steps add up; crossing the line wraps the index back to 0.
   let moved = 0, prev = await page.evaluate(() => window.__rc.run.idx);
   for (let i = 0; i < 24; i++) {
