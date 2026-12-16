@@ -9,12 +9,12 @@ import { describeSelection, type TraitSelection } from "./traitCatalog";
 export const SCENE_MAX_CHARS = 140;
 export const CAPTION_MAX_CHARS = 60;
 
-/** House style: the holder's own Monke3D figure (public/viewer/snap.html
- *  renders it as image 1), kept as a 3D toy. Colour-neutral on purpose —
- *  the colours come from image 1, never from words (a green scene used to
- *  turn the fur green). */
+/** House style: the holder's own cartoon 3D monke (public/viewer/snap.html
+ *  renders it as image 1 — the MonkeKart / Monke 3D look since 2026-12-16),
+ *  kept as a 3D cartoon. Colour-neutral on purpose — the colours come from
+ *  image 1, never from words (a green scene used to turn the fur green). */
 export const MONKEMEME_STYLE =
-  "a glossy 3D voxel toy figure, rendered like a still from a 3D animated film with soft lighting and depth";
+  "a 3D cartoon character with bold dark outlines and flat toon shading, rendered like a still from a 3D animated film";
 
 export interface PromptInput {
   traits: TraitSelection;
@@ -27,8 +27,8 @@ export function buildMemePrompt({ traits, scene, description }: PromptInput): st
   const sceneLine = scene.trim() ? ` Scene: ${scene.trim()}.` : "";
   const look = description ? ` It is ${description}.` : describeSelection(traits) ? ` Its look: ${describeSelection(traits)}.` : "";
   return (
-    "Image 1 shows a 3D monkey figure built from cubes, like a voxel toy. Keep this exact character from image 1 as the main subject: " +
-    "the same blocky cube-built head and body, the same eyes, face mask shape and ears, its outfit and accessories, " +
+    "Image 1 shows a 3D cartoon monkey character. Keep this exact character from image 1 as the main subject: " +
+    "the same round head, big face patch and muzzle, the same eyes, ears and hair, its outfit and accessories, " +
     `and exactly the same colors as image 1, whatever the lighting.${look} It stays ${MONKEMEME_STYLE}, and it can move and act in the scene.` +
     `${sceneLine} No text, letters or words anywhere in the image.`
   );
