@@ -25,7 +25,7 @@ export async function toonDriver(n) {
   m.legs.forEach((l) => { l.rotation.x = Math.PI / 2; l.position.y = 4.4; l.position.z = 2.0; });
   m.feet.forEach((f) => { f.position.y = 4.0; f.position.z = 5.2; });
   for (const k of ["L", "R"]) { m.arms[k].rotation.x = -1.05; if (m.elbows[k]) m.elbows[k].rotation.x = -0.35; }
-  m.tail.visible = false;
+  m.tail.visible = false; m.tip.visible = false; // the tail would poke through the seat
   m.headGroup = m.head;
   // ~140 parts (each with its ink shell) would be ~140 draw calls a monke. Merge the parts that share
   // a look: the head on its own (the driver's head turns), the rest of the body together.
@@ -38,14 +38,14 @@ const matKey = (x) => [x.userData.key ?? "", x.type, x.color?.getHex(), x.vertex
 const ATTRS = ["position", "normal", "uv", "color", "ppos", "ppart"];
 function bake(root, skip) {
   root.updateMatrixWorld(true);
-  const inv = root.matrixWorld.clone().invert(), groups = new Map(), parts = [];
+  const inv = root.matrixWorld.clone().invert(), groups = new Map(), parts = [], hidden = new Set();
   (function walk(o) {
     for (const c of [...o.children]) {
       if (c === skip) continue;
       if (c.isMesh && !c.isSkinnedMesh && !Array.isArray(c.material)) {
         parts.push(c);
         if (c.visible) { const k = matKey(c.material); if (!groups.has(k)) groups.set(k, { mat: c.material, list: [] }); groups.get(k).list.push(c); }
-        else continue; // hidden (e.g. eyes under a visor): drop it and everything on it
+        else { hidden.add(c); continue; } // hidden (the tail, eyes under a visor): drop it and everything on it
       }
       walk(c);
     }
@@ -64,6 +64,7 @@ function bake(root, skip) {
     root.add(new THREE.Mesh(merged, mat));
   }
   // anything that isn't a merged mesh (sprites, lines) moves onto the root before its holder goes
-  for (const o of parts) for (const c of [...o.children]) if (!keep.has(c) && c !== skip) root.attach(c);
+  // (not from a hidden part: its ink outline used to be kept, so every kart had a tail outline on the seat)
+  for (const o of parts) if (!hidden.has(o)) for (const c of [...o.children]) if (!keep.has(c) && c !== skip) root.attach(c);
   for (const o of parts) o.parent?.remove(o);
 }
