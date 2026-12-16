@@ -44,6 +44,7 @@
 <script type="module">
 import * as THREE from "three";
 import { imageFor, loadImage, readGrid, buildMonke } from "/viewer/monkeModel.js";
+import { buildToonFor } from "/viewer/toonFor.js";
 
 const DEG = Math.PI / 180;
 const params = new URLSearchParams(location.search);
@@ -59,7 +60,9 @@ function send(msg) {
 async function snap() {
   const url = imageFor(n);
   if (!url) throw new Error(`#${params.get("n")} isn't a live Saga Monke`);
-  const monke = buildMonke(readGrid(await loadImage(url)));
+  // 2026-12-16 (owner): the cartoon monke (MonkeKart / Monke 3D look); ?style=block or a monke the
+  // cartoon can't build gives the block monke
+  const monke = (params.get("style") !== "block" && await buildToonFor(n).catch(() => null)) || buildMonke(readGrid(await loadImage(url)));
 
   const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
   renderer.setPixelRatio(1);

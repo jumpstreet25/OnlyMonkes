@@ -77,6 +77,9 @@ import * as THREE from "three";
 import { newSession, phoneUrl, importKey, open, connect, startFaceTracking, cameraError } from "/viewer/phonecam.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { imageFor, loadImage, readGrid, buildMonke, disposeMonke, driveMonke } from "/viewer/monkeModel.js";
+import { hasToon, buildToonFor, driveToon } from "/viewer/toonFor.js";
+// 2026-12-16 (owner): the cartoon monke is the Monke 3D look; ?style=block keeps the block monke
+const TOON = new URLSearchParams(location.search).get("style") !== "block";
 
 const statusEl = document.getElementById("status");
 const camBtn = document.getElementById("cam");
@@ -132,10 +135,25 @@ addEventListener("resize", () => {
 
 let monke = null;
 
-function showBuilt(grid) {
+function showBuilt(m) {
   if (monke) disposeMonke(monke);
-  monke = buildMonke(grid);
+  monke = m;
   scene.add(monke.root);
+  // the cartoon is modelled all the way round: orbit freely; the block monke is made for the front
+  const all = !!monke.toon;
+  controls.minAzimuthAngle = all ? -Infinity : -45 * DEG;
+  controls.maxAzimuthAngle = all ? Infinity : 45 * DEG;
+  controls.minPolarAngle = (all ? 45 : 70) * DEG;
+}
+
+// The cartoon monke stands with its feet at 0 and is ~25 tall: scale and centre it to fill the same
+// frame as the block monke.
+function framedToon(m) {
+  const box = new THREE.Box3().setFromObject(m.root), size = box.getSize(new THREE.Vector3()), c = box.getCenter(new THREE.Vector3());
+  const s = 19 / size.y, holder = new THREE.Group();
+  m.root.scale.setScalar(s); m.root.position.set(-c.x * s, -c.y * s - 0.5, -c.z * s);
+  holder.add(m.root);
+  return { ...m, root: holder, toon: true };
 }
 
 let current = null;
@@ -146,9 +164,11 @@ async function showMonke(n) {
   const seq = ++loadSeq;
   setStatus(`Loading #${n}…`);
   try {
-    const img = await loadImage(url);
+    let built = null;
+    if (TOON && hasToon(n)) { const t = await buildToonFor(n).catch(() => null); if (t) built = framedToon(t); }
+    if (!built) built = buildMonke(readGrid(await loadImage(url)));
     if (seq !== loadSeq) return;
-    showBuilt(readGrid(img));
+    showBuilt(built);
     current = n;
     numInput.value = String(n);
     camBtn.disabled = false;
@@ -173,7 +193,8 @@ const clamp01 = (x) => Math.max(0, Math.min(1, Number(x) || 0));
 function applyFace(dt) {
   if (!monke) return;
   const live = face && performance.now() - faceAt < 1500;
-  driveMonke(monke, live ? face : null, dt, true);
+  if (monke.toon) driveToon(monke, live ? face : null, dt, true);
+  else driveMonke(monke, live ? face : null, dt, true);
 }
 
 function takeFace(values, headRotation) {
