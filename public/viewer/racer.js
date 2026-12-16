@@ -32,7 +32,8 @@ const isTouch = matchMedia("(pointer: coarse)").matches;
 const AUTO = params.has("auto");
 // ?toon=1 (onlymonkes.app/kart-test, 2026-12-15): the modelled cartoon monkes drive instead of the
 // block monkes. Looks only — the sim, track and times are the same.
-const TOON = params.get("toon") === "1";
+// 2026-12-16 (owner): the cartoon monkes are the game look; ?toon=0 keeps the block monkes
+const TOON = params.get("toon") !== "0";
 
 // ── Pilot ──
 let n = TESTER?.n ?? parseInt(params.get("n") || "", 10);

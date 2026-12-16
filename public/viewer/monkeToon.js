@@ -131,8 +131,10 @@ vec3 furAt() {
     if (mat.vertexColors && solana) gradientParts.push(m);
     return m;
   }
-  const sphere = (r, sx = 1, sy = 1, sz = 1, seg = 28) => { const g = new THREE.SphereGeometry(r, seg, Math.round(seg * 0.75)); g.scale(sx, sy, sz); return g; };
-  const capsule = (r, len, seg = 16) => new THREE.CapsuleGeometry(r, len, 6, seg);
+  // look.lod (0–1): fewer segments for small on-screen monkes (the kart uses 0.5)
+  const L = Math.max(0.3, Math.min(1, look.lod ?? 1)), lod = (n, min = 6) => Math.max(min, Math.round(n * L));
+  const sphere = (r, sx = 1, sy = 1, sz = 1, seg = 28) => { const g = new THREE.SphereGeometry(r, lod(seg, 8), lod(Math.round(seg * 0.75))); g.scale(sx, sy, sz); return g; };
+  const capsule = (r, len, seg = 16) => new THREE.CapsuleGeometry(r, len, lod(6, 3), lod(seg, 8));
 
   // ── Head (centre at y = 17.5), drawn after the OnlyMonkes app logo monke: wide cranium, the
   //    heart-shaped brow patches meeting in a V, a big jaw-heavy muzzle with nostrils and a toothy
