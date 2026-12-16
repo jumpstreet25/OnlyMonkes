@@ -8,13 +8,13 @@
 // multiply the wheelie/stoppie rate by difficulty; flips and whips pay a fixed amount. A "line" opens
 // when a wheelie, stoppie, burnout or jump starts and is banked when you put the bike down clean;
 // a crash loses the open line. Levels are endless: a run ends only in a fast crash (game over),
-// and pays money for the shop (moneyFor). A slow tip-over is a bail: hop back on.
+// and pays half its points as money for the shop (moneyFor). A slow tip-over is a bail: hop back on.
 
 export const DT = 1 / 120;
 /** Scoring/money version, checked by the worker (worker-actions/src/stunt.ts STUNT_VERSION). */
 export const STUNT_VERSION = 1;
-/** Money for a run: 5 per BananaPoint and 1 per 25 m ridden (the worker checks the same sum). */
-export const moneyFor = (pts, dist) => pts * 5 + Math.floor(dist / 25);
+/** Money for a run: half the BananaPoints (Ashman: 2,000 points = $1,000). The worker checks the same. */
+export const moneyFor = (pts) => Math.floor(pts / 2);
 export const RATE = { wheelie: 3, stoppie: 5, air: 3, burnout: 2, ride5s: 1, rideMinute: 10 };
 const DEG = Math.PI / 180, TAU = Math.PI * 2, G = 9.8;
 export const WB = 1.25, R = 0.375;          // wheelbase, wheel radius (m)
@@ -86,10 +86,10 @@ export function groundAngle(track, x) {
 // Shop upgrades (levels 0–3): motor = acceleration, battery = top speed, suspension = harder
 // landings, gyro = a steadier wheelie.
 export const UPGRADES = {
-  motor: { name: "Motor", what: "Faster acceleration", prices: [1500, 4000, 9000] },
-  battery: { name: "Battery", what: "Higher top speed", prices: [1500, 4000, 9000] },
-  susp: { name: "Suspension", what: "Survive harder landings", prices: [2000, 5000, 11000] },
-  gyro: { name: "Gyro", what: "Steadier wheelies and stoppies", prices: [2500, 6000, 13000] },
+  motor: { name: "Motor", what: "Faster acceleration", prices: [150, 400, 900] },
+  battery: { name: "Battery", what: "Higher top speed", prices: [150, 400, 900] },
+  susp: { name: "Suspension", what: "Survive harder landings", prices: [200, 500, 1100] },
+  gyro: { name: "Gyro", what: "Steadier wheelies and stoppies", prices: [250, 600, 1300] },
 };
 function bikeFor(u = {}) {
   const lv = (k) => Math.max(0, Math.min(3, u[k] | 0));
