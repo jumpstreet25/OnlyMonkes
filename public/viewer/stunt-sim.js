@@ -3,11 +3,19 @@
 // tips up on its back wheel (wheelie, a > 0) or onto its front wheel (stoppie, a < 0), and flies
 // off ramps (air: flips, tailwhips, air tricks).
 //
-// BananaPoints: a "line" opens when a wheelie, stoppie, burnout or jump starts and is banked when
-// you put the bike down clean. Harder tricks pay more; different tricks in one line make a combo.
-// A crash loses the open line; a fast crash is game over (Ashman's rule).
+// BananaPoints (Ashman, 2026-12-16: "a little harder to get points"): 3 a second in a wheelie, 5 a
+// second in a stoppie, 1 for every 5 seconds riding and 10 more for every minute riding. Tricks
+// multiply the wheelie/stoppie rate by difficulty; flips and whips pay a fixed amount. A "line" opens
+// when a wheelie, stoppie, burnout or jump starts and is banked when you put the bike down clean;
+// a crash loses the open line. Levels are endless: a run ends only in a fast crash (game over),
+// and pays money for the shop (moneyFor). A slow tip-over is a bail: hop back on.
 
 export const DT = 1 / 120;
+/** Scoring/money version, checked by the worker (worker-actions/src/stunt.ts STUNT_VERSION). */
+export const STUNT_VERSION = 1;
+/** Money for a run: 5 per BananaPoint and 1 per 25 m ridden (the worker checks the same sum). */
+export const moneyFor = (pts, dist) => pts * 5 + Math.floor(dist / 25);
+export const RATE = { wheelie: 3, stoppie: 5, air: 3, burnout: 2, ride5s: 1, rideMinute: 10 };
 const DEG = Math.PI / 180, TAU = Math.PI * 2, G = 9.8;
 export const WB = 1.25, R = 0.375;          // wheelbase, wheel radius (m)
 export const COM = { x: 0.5, y: 0.95 };     // bike + rider centre, from the back wheel's contact point
@@ -35,23 +43,23 @@ export const zoneOf = (a) => { let z = null; for (const q of ZONES) if (a >= q.f
 // noGas: both hands off the bars (the throttle is on the bars); handsOffLand: landing with it
 // still held is a crash.
 export const TRICKS = {
-  wave:     { key: "KeyJ", label: "J", name: "One-Hand Wave",   air: "One-Hander", tier: 1, mult: 1.5, airPts: 300, ctrl: 0.9, wobble: 0.25 },
-  knee:     { key: "KeyK", label: "K", name: "Knee Tap",        air: "Can-Can",    tier: 1, mult: 1.8, airPts: 400, ctrl: 0.8, wobble: 0.45 },
-  sitback:  { key: "KeyU", label: "U", name: "Banana Sit-Back", air: "Seat Grab",  tier: 2, mult: 2.0, airPts: 500, ctrl: 0.9, wobble: 0.3, tipBack: 2.2 },
-  stand:    { key: "KeyI", label: "I", name: "Seat Stand",      air: "Superman",   tier: 2, mult: 2.5, airPts: 900, ctrl: 0.65, wobble: 0.9, handsOffLand: true },
-  nohands:  { key: "KeyL", label: "L", name: "No Hands",        air: "No-Hander",  tier: 3, mult: 3.0, airPts: 800, ctrl: 0.35, wobble: 1.2, noGas: true },
-  tailgrab: { key: "KeyO", label: "O", name: "Tail Grab",       air: "Tail Grab",  tier: 3, mult: 3.2, airPts: 1000, ctrl: 0.45, wobble: 1.0, noGas: true },
+  wave:     { key: "KeyJ", label: "J", name: "One-Hand Wave",   air: "One-Hander", tier: 1, mult: 1.5, airPts: 6, ctrl: 0.9, wobble: 0.25 },
+  knee:     { key: "KeyK", label: "K", name: "Knee Tap",        air: "Can-Can",    tier: 1, mult: 1.8, airPts: 8, ctrl: 0.8, wobble: 0.45 },
+  sitback:  { key: "KeyU", label: "U", name: "Banana Sit-Back", air: "Seat Grab",  tier: 2, mult: 2.0, airPts: 10, ctrl: 0.9, wobble: 0.3, tipBack: 2.2 },
+  stand:    { key: "KeyI", label: "I", name: "Seat Stand",      air: "Superman",   tier: 2, mult: 2.5, airPts: 18, ctrl: 0.65, wobble: 0.9, handsOffLand: true },
+  nohands:  { key: "KeyL", label: "L", name: "No Hands",        air: "No-Hander",  tier: 3, mult: 3.0, airPts: 16, ctrl: 0.35, wobble: 1.2, noGas: true },
+  tailgrab: { key: "KeyO", label: "O", name: "Tail Grab",       air: "Tail Grab",  tier: 3, mult: 3.2, airPts: 20, ctrl: 0.45, wobble: 1.0, noGas: true },
 };
 export const TRICK_KEYS = Object.fromEntries(Object.entries(TRICKS).map(([id, t]) => [t.key, id]));
 // The big moves: fixed points
 export const MOVES = {
-  endo: { name: "Endo", tier: 2, pts: 400 },
+  endo: { name: "Endo", tier: 2, pts: 10 },
   burnout: { name: "Burnout", tier: 1, pts: 0 },
-  hop: { name: "Bunny Hop", tier: 1, pts: 150 },
-  backflip: { name: "Backflip", tier: 3, pts: 2500 },
-  frontflip: { name: "Frontflip", tier: 3, pts: 3000 },
-  tailwhip: { name: "Tailwhip", tier: 3, pts: 1500 },
-  bftw: { name: "BACKFLIP-TAILWHIP", tier: 4, pts: 10000 },
+  hop: { name: "Bunny Hop", tier: 1, pts: 2 },
+  backflip: { name: "Backflip", tier: 3, pts: 60 },
+  frontflip: { name: "Frontflip", tier: 3, pts: 75 },
+  tailwhip: { name: "Tailwhip", tier: 3, pts: 40 },
+  bftw: { name: "BACKFLIP-TAILWHIP", tier: 4, pts: 250 },
 };
 const HOLD_TO_COUNT = 0.35;  // a trick counts in the combo once held this long
 
@@ -75,10 +83,24 @@ export function groundAngle(track, x) {
   return Math.atan2(heightAt(track, x + WB) - heightAt(track, x), WB);
 }
 
-export function createRun(track) {
+// Shop upgrades (levels 0–3): motor = acceleration, battery = top speed, suspension = harder
+// landings, gyro = a steadier wheelie.
+export const UPGRADES = {
+  motor: { name: "Motor", what: "Faster acceleration", prices: [1500, 4000, 9000] },
+  battery: { name: "Battery", what: "Higher top speed", prices: [1500, 4000, 9000] },
+  susp: { name: "Suspension", what: "Survive harder landings", prices: [2000, 5000, 11000] },
+  gyro: { name: "Gyro", what: "Steadier wheelies and stoppies", prices: [2500, 6000, 13000] },
+};
+function bikeFor(u = {}) {
+  const lv = (k) => Math.max(0, Math.min(3, u[k] | 0));
+  return { ...BIKE, accel: BIKE.accel * (1 + 0.12 * lv("motor")), vMax: BIKE.vMax + 1.5 * lv("battery"), impact: 11 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
+}
+
+export function createRun(track, upgrades) {
+  if (track.gen) extendTrack(track, 0);
   return {
-    track, t: 0, x: 0, v: 0, a: 0, w: 0,
-    mode: "ride",                 // ride | wheelie | stoppie | air | crashed | finished
+    track, bike: bikeFor(upgrades), t: 0, x: 0, v: 0, a: 0, w: 0, rideT: 0, dist: 0,
+    mode: "ride",                 // ride | wheelie | stoppie | air | crashed
     air: null,                    // { cx, cy, vx, vy, p, w, spin, whip, whips, t, hop }
     pts: 0, line: null,           // line: the open points line
     held: {},                     // trick id → seconds held (this line)
@@ -138,8 +160,15 @@ export function step(r, k) {
     r.v = Math.max(0, r.v - 6 * DT); r.x += r.v * DT;
     return r;
   }
-  if (r.mode === "finished") { r.v = Math.max(0, r.v - 4 * DT); r.x += r.v * DT; r.a *= 0.95; r.tricks = {}; return r; }
-  const B = BIKE, gas0 = +k.gas || 0, brake = +k.brake || 0, back = +k.back || 0, fwd = +k.fwd || 0;
+  // riding time: 1 point every 5 seconds and 10 more every minute (not while stopped)
+  const moving = (r.air ? Math.hypot(r.air.vx, r.air.vy) : r.v) > 0.3;
+  if (moving) {
+    const before = r.rideT; r.rideT += DT;
+    if (Math.floor(r.rideT / 5) > Math.floor(before / 5)) { r.pts += RATE.ride5s; r.events.push({ type: "ride", pts: RATE.ride5s }); }
+    if (Math.floor(r.rideT / 60) > Math.floor(before / 60)) { r.pts += RATE.rideMinute; r.events.push({ type: "minute", pts: RATE.rideMinute, minutes: Math.floor(r.rideT / 60) }); }
+  }
+  if (T.gen) extendTrack(T, r.air ? r.air.cx : r.x);
+  const B = r.bike, gas0 = +k.gas || 0, brake = +k.brake || 0, back = +k.back || 0, fwd = +k.fwd || 0;
 
   // tricks held
   let ctrl = 1, wobble = 0, noGas = false, tipBack = 0, multSum = 0;
@@ -174,12 +203,12 @@ export function step(r, k) {
   if (burning) acc = -r.v * 8;
   r.v = Math.max(0, r.v + acc * DT);
   const xBefore = r.x;
-  r.x += r.v * Math.cos(th) * DT;
+  r.x += r.v * Math.cos(th) * DT; r.dist += r.v * DT;
 
   // burnout: gas + brake when stopped spins the back wheel on the spot
   if (burning) {
     if (!r.line) openLine(r, "burnout");
-    if (r.line.kind === "burnout") { r.line.time += DT; r.line.pts += 70 * DT; }
+    if (r.line.kind === "burnout") { r.line.time += DT; r.line.pts += RATE.burnout * DT; }
   } else if (r.line?.kind === "burnout") {
     if (r.line.time >= 1) { r.line.moves.push("burnout"); r.stats.burnouts++; bank(r); } else r.line = null;
   }
@@ -195,7 +224,7 @@ export function step(r, k) {
     al += (back - fwd) * 5.5 * ctrl + tipBack;
     if (r.mode === "wheelie") {
       if (brake) al -= 24 * brake;                         // tap the back brake to bring it down
-      al += wobble * 3.2 * wob(r.t);
+      al += wobble * 3.2 * B.steady * wob(r.t);
     }
     if (k.pop && r.popReady && r.a < 3 * DEG && r.v > 0.5 && r.mode === "ride") {
       r.popReady = false;
@@ -211,11 +240,11 @@ export function step(r, k) {
     if (brake && r.v > 0.05) al -= 15 * brake * Math.min(1, r.v / 6);
     al += (back - fwd) * 9 * ctrl - tipBack;
     if (gas) al += 14 * gas;
-    al += wobble * 2.4 * wob(r.t);
+    al += wobble * 2.4 * B.steady * wob(r.t);
   }
   if (!k.pop) r.popReady = true;
   r.w += al * DT;
-  r.w *= Math.exp(-(r.a < 0 ? 4 : 2) * DT);   // damping: the rider soaks some up (more on the nose)
+  r.w *= Math.exp(-(r.a < 0 ? 2 + B.damp : B.damp) * DT);   // damping: the rider soaks some up (more on the nose)
   r.a += r.w * DT;
 
   // touching down / starting a wheelie or stoppie
@@ -243,18 +272,9 @@ export function step(r, k) {
   if (r.line && (r.mode === "wheelie" || r.mode === "stoppie")) {
     const o = r.line, d = r.v * DT;
     o.dist += d; o.time += DT; o.minV = Math.min(o.minV, r.v);
-    const z = zoneOf(Math.abs(r.a));
-    const rate = o.kind === "stoppie" ? 14 : 10;
-    if (z) o.pts += (d * rate + DT * 6) * z.mult * (1 + multSum);
+    o.pts += DT * (o.kind === "stoppie" ? RATE.stoppie : RATE.wheelie) * (1 + multSum);
   }
-  if (r.x >= T.finish) finish(r);
   return r;
-}
-
-function finish(r) {
-  bank(r);
-  r.mode = "finished";
-  r.events.push({ type: "finish", pts: r.pts });
 }
 
 function hop(r, th) {
@@ -302,7 +322,8 @@ function stepAir(r, k, back, fwd) {
     }
   }
   r.line.time = A.t;
-  r.line.pts += DT * 120;  // air time
+  r.line.pts += DT * RATE.air;  // air time
+  r.dist += A.vx * DT;
 
   // flips, counted as they come round
   const nb = Math.floor((A.spin + 0.6) / TAU), nf = Math.floor((-A.spin + 0.6) / TAU);
@@ -328,15 +349,14 @@ function stepAir(r, k, back, fwd) {
   const handsOff = Object.keys(r.tricks).some((id) => TRICKS[id].noGas || TRICKS[id].handsOffLand);
   r.x = rx; r.v = Math.max(0, along);
   if (A.whip >= 0) return crash(r, "whip", r.v > 3), r;
-  if (Math.abs(rel) > 50 * DEG) return crash(r, rel > 0 ? "loopland" : "noseland", r.v > 3 || impact > 6), r;
-  if (impact > 11) return crash(r, "smash", true), r;
+  if (Math.abs(rel) > r.bike.landTol) return crash(r, rel > 0 ? "loopland" : "noseland", r.v > 3 || impact > 6), r;
+  if (impact > r.bike.impact) return crash(r, "smash", true), r;
   if (handsOff && !A.hop) return crash(r, "handsoff", r.v > 3), r;
   r.air = null;
   r.events.push({ type: "land", hard: impact > 7, air: true, time: A.t });
   if (rel > 4 * DEG) { r.a = rel; r.w = A.w * 0.3; bank(r); r.mode = "wheelie"; openLine(r, "wheelie"); }
   else if (rel < -4 * DEG) { r.a = rel; r.w = 0; bank(r); r.mode = "stoppie"; openLine(r, "stoppie"); }
   else { r.a = 0; r.w = 0; r.mode = "ride"; bank(r); }
-  if (r.x >= T.finish) finish(r);
   return r;
 }
 
@@ -347,18 +367,35 @@ export function meter(r) {
   return { angle: r.a, frac: up / bp, zone: z?.name || null, mult: z?.mult || 0 };
 }
 
-// ── Levels ──
-export const LEVEL1 = {
-  id: "level1", name: "Level 1 · Banana Boulevard", finish: 660,
-  ramps: [
-    { x: 70, len: 2.6, h: 0.6, kind: "kick" },
-    { x: 140, len: 3, h: 0.8, kind: "kick" },
-    { x: 215, len: 3, h: 0.9, kind: "kick" },
-    { x: 290, len: 3.2, h: 1.0, kind: "kick" }, { x: 296, len: 14, h: 1.0, kind: "hill" },
-    { x: 370, len: 3.5, h: 1.2, kind: "kick" },
-    { x: 450, len: 3, h: 1.0, kind: "kick" },
-    { x: 545, len: 5.5, h: 3.0, kind: "kick" }, { x: 553, len: 30, h: 3.0, kind: "hill" },
-  ],
-  medals: [["bronze", 4000], ["silver", 10000], ["gold", 20000], ["banana", 35000]],
-};
-export function trainingTrack() { return { id: "training", name: "Training", finish: Infinity, ramps: [] }; }
+// ── Levels: endless ──
+// Level 1 (Banana Boulevard): a ramp every 60–120 m forever — mostly small kickers, sometimes a
+// mid kicker with a landing hill, and a big ramp for flips at least every ~500 m. The first
+// stretch is gentle. A seeded random street, so every run is different.
+export function level1(seed = (Date.now() % 1e9) | 0) {
+  return { id: "level1", name: "Level 1 · Banana Boulevard", finish: Infinity, gen: "level1", seed, genX: 60, ramps: [], dirty: true };
+}
+function rng(track) { track.seed = (track.seed * 1664525 + 1013904223) >>> 0; return track.seed / 4294967296; }
+/** Adds ramps up to 300 m ahead of x and drops ones well behind. */
+export function extendTrack(track, x) {
+  let changed = false;
+  while (track.genX < x + 300) {
+    const at = track.genX, roll = rng(track), early = at < 300;
+    if (!early && (roll < 0.15 || at - (track.lastBig ?? 0) > 450)) {
+      track.lastBig = at;
+      track.ramps.push({ x: at, len: 5.5, h: 3, kind: "kick" }, { x: at + 8, len: 30, h: 3, kind: "hill" });
+      track.genX = at + 40 + 60 + rng(track) * 60;
+    } else if (!early && roll < 0.35) {
+      const h = 1.1 + rng(track) * 0.4;
+      track.ramps.push({ x: at, len: 3.4, h, kind: "kick" }, { x: at + 6, len: 15, h, kind: "hill" });
+      track.genX = at + 22 + 60 + rng(track) * 50;
+    } else {
+      track.ramps.push({ x: at, len: 2.6 + rng(track) * 1, h: 0.6 + rng(track) * 0.6, kind: "kick" });
+      track.genX = at + 60 + rng(track) * 60;
+    }
+    changed = true;
+  }
+  const keep = track.ramps.filter((r) => r.x + r.len > x - 120);
+  if (keep.length !== track.ramps.length) { track.ramps = keep; changed = true; }
+  if (changed) track.dirty = true;
+}
+export function trainingTrack() { return { id: "training", name: "Training", finish: Infinity, ramps: [], dirty: true }; }

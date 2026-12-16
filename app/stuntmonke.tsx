@@ -2,9 +2,11 @@
  * StuntMonke (2026-12-16, designed by Ashman) — the wheelie and stunt game page
  * (public/viewer/stunt.html) inside the web app, with the holder's own monke on the Banana Bike.
  * Website only for now (the Games tab lists it on the web only). Progress lives in the page
- * (localStorage). onlymonkes.app/stunt opens the game page directly.
+ * (localStorage). onlymonkes.app/stunt opens the game page directly. A finished run
+ * ({ type: "stunt", event: "run" }) goes to the world bests (src/lib/stunt/run.ts); the reply comes
+ * back to the page as { type: "stuntRun", ... }.
  */
-import React, { useMemo, useRef } from "react";
+import React, { useCallback, useMemo, useRef } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -13,6 +15,7 @@ import { WebView } from "react-native-webview";
 import { FONTS, THEME } from "@/lib/constants";
 import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
+import { submitStuntRun } from "@/lib/stunt/run";
 
 const GAME_URL = Platform.OS === "web" ? "/viewer/stunt" : "https://onlymonkes.app/viewer/stunt";
 
@@ -24,6 +27,12 @@ export default function StuntMonkeRoute() {
   const monkeN = useMemo(() => parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null) ?? null, [verifiedNft, allNfts]);
   const uri = monkeN ? `${GAME_URL}?n=${monkeN}` : GAME_URL;
   const web = useRef<WebView>(null);
+  const onMessage = useCallback((e: { nativeEvent: { data: string } }) => {
+    let d: any;
+    try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
+    if (d?.type !== "stunt" || d.event !== "run") return;
+    void submitStuntRun(d).then((r) => { if (r) web.current?.postMessage(JSON.stringify({ type: "stuntRun", ...r })); });
+  }, []);
   return (
     <View style={[styles.page, { paddingTop: insets.top }]}>
       <View style={styles.header}>
@@ -36,6 +45,7 @@ export default function StuntMonkeRoute() {
         key={uri}
         ref={web}
         source={{ uri }}
+        onMessage={onMessage}
         style={styles.viewer}
         bounces={false}
         overScrollMode="never"

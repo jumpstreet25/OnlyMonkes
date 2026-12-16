@@ -1,9 +1,10 @@
 // StuntMonke (2026-12-16, designed by Ashman): the 3D side view, the Banana Bike, the cartoon
-// monke rider, the city street and its ramps, the HUD, training, Level 1 and the crash screens.
+// monke rider, the endless city street and its ramps, the HUD, training, Level 1, the crash card
+// (points + money, Shop or Restart), the shop (upgrades + paint) and the bests board under ‖.
 // The riding rules are in stunt-sim.js; Monke's crash lines in stunt-voice.js; the training
 // lessons in stunt-train.js.
 import * as THREE from "three";
-import { DT, BIKE, ZONES, TRICKS, TRICK_KEYS, COM, LEVEL1, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult } from "/viewer/stunt-sim.js";
+import { DT, BIKE, ZONES, TRICKS, TRICK_KEYS, COM, level1, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES } from "/viewer/stunt-sim.js";
 import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
@@ -66,64 +67,82 @@ function box(w, h, d, mat) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, d
 function rand(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
 const lerp = (a, b, t) => a + (b - a) * t;
 
-// ── The Banana Bike ──
-// An e-bike with an early-90s banana seat: long yellow seat, tall sissy bar, ape-hanger bars,
-// chrome fenders, a hub motor in the back wheel and a battery on the down tube.
-const MAT = {
-  frame: std(0xe91671, 0.3, 0.35), chrome: std(0xdfe6ee, 1, 0.18), tire: lam(0x1b1b22), wall: lam(0xf4f1e8),
-  seat: std(0xffd23f, 0, 0.45), seatDark: std(0xb8860b, 0, 0.5), grip: lam(0x26222e), battery: std(0x2b2f3a, 0.4, 0.4), bolt: lam(0xffd23f, { emissive: 0x806000 }),
-  light: new THREE.MeshBasicMaterial({ color: 0xfff6c8 }),
+// ── The Banana Bike (2026-12-16 v2, Ashman: "look like a Tuttio e-bike") ──
+// An e-moto shape: a fat battery down tube, a long flat moto seat, an inverted moto fork, 20×4 fat
+// tyres on cast wheels, a swingarm with a rear shock, a metal grab plate at the back, wide MX bars
+// and pedals. No brand marks. Colours come from the shop paint (PAINTS).
+const PAINTS = {
+  banana: { name: "Banana", frame: 0x1c1e24, accent: 0xffd23f, price: 0 },
+  red: { name: "Lava Red", frame: 0xf2f2f2, accent: 0xe63946, price: 3000 },
+  blue: { name: "Ocean Blue", frame: 0x1c1e24, accent: 0x2f8cff, price: 3000 },
+  pink: { name: "Bubblegum", frame: 0xe91671, accent: 0xffd23f, price: 3000 },
+  green: { name: "Jungle", frame: 0x24301f, accent: 0x7dff4a, price: 5000 },
+  gold: { name: "Golden Monke", frame: 0xb8901f, accent: 0x1c1e24, price: 20000 },
 };
-function wheel() {
+const MAT = {
+  frame: std(0x1c1e24, 0.35, 0.4), accent: std(0xffd23f, 0.2, 0.35), metal: std(0xc9ced6, 0.9, 0.25), dark: std(0x2a2d34, 0.5, 0.45),
+  tire: lam(0x17171c), tread: lam(0x2b2b33), rim: std(0x24262c, 0.6, 0.35), seat: std(0x15161a, 0, 0.8), gold: std(0xd9a425, 0.8, 0.3),
+  grip: lam(0x26222e), light: new THREE.MeshBasicMaterial({ color: 0xfff6c8 }), tail: new THREE.MeshBasicMaterial({ color: 0xff3344 }),
+};
+function setPaint(id) { const p = PAINTS[id] || PAINTS.banana; MAT.frame.color.setHex(p.frame); MAT.accent.color.setHex(p.accent); }
+function wheel(motor) {
   const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.TorusGeometry(R - 0.75, 0.8, 12, 40), MAT.tire));
-  for (const z of [-0.62, 0.62]) { const w = new THREE.Mesh(new THREE.TorusGeometry(R - 1.35, 0.18, 6, 40), MAT.wall); w.position.z = z; g.add(w); }
-  g.add(new THREE.Mesh(new THREE.TorusGeometry(R - 1.65, 0.22, 6, 40), MAT.chrome));
-  for (let i = 0; i < 9; i++) { const s = box(0.18, (R - 1.7) * 2, 0.18, MAT.chrome); s.rotation.z = (i / 9) * Math.PI; g.add(s); }
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.8, 14), MAT.chrome); hub.rotation.x = Math.PI / 2; g.add(hub);
+  g.add(new THREE.Mesh(new THREE.TorusGeometry(R - 1.25, 1.25, 12, 40), MAT.tire));      // fat tyre
+  for (let i = 0; i < 22; i++) { const k = box(0.7, 0.5, 2.7, MAT.tread); const t = (i / 22) * Math.PI * 2; k.position.set(Math.cos(t) * (R - 0.05), Math.sin(t) * (R - 0.05), 0); k.rotation.z = t; g.add(k); }
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(R - 2.6, 0.35, 8, 36), MAT.rim); rim.scale.z = 3.5; g.add(rim);
+  for (let i = 0; i < 6; i++) { const s = box(0.5, R - 2.6, 0.6, MAT.rim); const t = (i / 6) * Math.PI * 2; s.position.set(Math.cos(t) * (R - 2.6) / 2, Math.sin(t) * (R - 2.6) / 2, 0); s.rotation.z = t + Math.PI / 2; g.add(s); }
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 0.15, 24), MAT.metal); disc.rotation.x = Math.PI / 2; disc.position.z = 1.7; g.add(disc);
+  const hub = new THREE.Mesh(new THREE.CylinderGeometry(motor ? 1.9 : 0.8, motor ? 1.9 : 0.8, 2.6, 18), motor ? MAT.dark : MAT.metal); hub.rotation.x = Math.PI / 2; g.add(hub);
+  if (motor) { const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.2, 6, 24), MAT.accent); ring.position.z = 1.35; g.add(ring); }
   return g;
+}
+function slab(pts, depth, mat, z = 0) {           // a flat side-view shape, extruded across the bike
+  const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
+  const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelSize: 0.3, bevelThickness: 0.3, bevelSegments: 2 }), mat);
+  m.position.z = z - depth / 2; return m;
 }
 function buildBike() {
   const g = new THREE.Group();
-  const rear = wheel(); rear.position.set(0, R, 0); g.add(rear);
-  const front = wheel(); front.position.set(WB, R, 0); g.add(front);
-  const motor = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, 2.2, 24), MAT.battery); motor.rotation.x = Math.PI / 2; rear.add(motor);
-  const ring = new THREE.Mesh(new THREE.TorusGeometry(2.1, 0.22, 6, 24), MAT.bolt); ring.position.z = 1.12; rear.add(ring);
-  const RA = V(0, R), BB = V(9, 6.8), ST = V(6.5, 12), HB = V(16.6, 12), HT = V(17.4, 15.4), FA = V(WB, R);
-  for (const z of [-1.1, 1.1]) {
-    g.add(tube(V(RA.x, RA.y, z), V(BB.x, BB.y, z * 0.4), 0.45, MAT.frame));
-    g.add(tube(V(RA.x, RA.y, z), V(ST.x, ST.y, z * 0.4), 0.42, MAT.frame));
-    g.add(tube(V(HB.x, HB.y, z * 0.3), V(FA.x, FA.y, z), 0.45, MAT.chrome)); // fork
+  const rear = wheel(true); rear.position.set(0, R, 0); g.add(rear);
+  const front = wheel(false); front.position.set(WB, R, 0); g.add(front);
+  // battery down tube: the big slab from the pedals up to the head tube
+  g.add(slab([[8, 5.6], [11.6, 5.2], [17.6, 13.4], [17.2, 16.4], [14.6, 16.6]], 3.4, MAT.frame));
+  g.add(slab([[10.2, 7.2], [11.4, 7], [16.2, 13.6], [15.2, 14.4]], 3.6, MAT.accent));           // stripe
+  g.add(slab([[3.4, 12.2], [15.2, 15.2], [15.6, 16.6], [3, 13.8]], 2.4, MAT.frame));             // top rail
+  g.add(slab([[-0.8, 12.6], [3.6, 12.2], [8.6, 6.4], [7, 5.8]], 1.6, MAT.frame));                // seat stay
+  for (const z of [-1.7, 1.7]) g.add(tube(V(9.6, 6.6, z), V(0, R, z), 0.7, MAT.dark));           // swingarm
+  g.add(tube(V(3.4, 12.4, 0), V(5.4, 7, 0), 0.75, MAT.accent));                                  // rear shock
+  g.add(curveTube([V(3.4, 12.4), V(4.1, 10.6), V(4.7, 8.8)], 0.95, MAT.metal, 12));
+  // long flat moto seat with a coloured band
+  g.add(slab([[-2.6, 13.3], [11, 13.3], [12.2, 14.1], [11.6, 14.6], [-2.2, 14.6], [-3, 14]], 3.6, MAT.seat));
+  g.add(slab([[-2.3, 13.15], [11.2, 13.15], [11.4, 13.5], [-2.5, 13.5]], 3.8, MAT.accent));
+  // rear fender, metal grab plate, tail light
+  g.add(slab([[-5.4, 13.6], [-2.4, 13], [1, 13], [1, 13.4], [-2.2, 13.8], [-5.2, 14.2]], 2.8, MAT.frame));
+  g.add(slab([[-3.4, 14.2], [-1.6, 14.2], [-2.6, 17.4], [-4.4, 17.2]], 0.5, MAT.metal, 1.9));
+  g.add(slab([[-3.4, 14.2], [-1.6, 14.2], [-2.6, 17.4], [-4.4, 17.2]], 0.5, MAT.metal, -1.9));
+  const tl = box(0.5, 0.8, 2, MAT.tail); tl.position.set(-5.5, 13.8, 0); g.add(tl);
+  // inverted fork: fat upper legs, thin chrome lowers
+  const HT = V(17, 17), FA = V(WB, R);
+  for (const z of [-2, 2]) {
+    const top = V(HT.x, HT.y, z), mid = V(lerp(HT.x, FA.x, 0.62), lerp(HT.y, FA.y, 0.62), z);
+    g.add(tube(top, mid, 0.85, MAT.gold)); g.add(tube(mid, V(FA.x, FA.y, z), 0.5, MAT.metal));
   }
-  g.add(tube(BB, ST, 0.55, MAT.frame));
-  g.add(tube(BB, HB, 0.7, MAT.frame));
-  g.add(tube(V(ST.x, ST.y - 0.4), V(HT.x - 0.3, HT.y - 1.2), 0.5, MAT.frame));
-  g.add(tube(HB, HT, 0.75, MAT.frame));
-  const mid = BB.clone().lerp(HB, 0.5), ang = Math.atan2(HB.y - BB.y, HB.x - BB.x);
-  const bat = box(6.4, 2.4, 2.4, MAT.battery); bat.position.set(mid.x, mid.y + 1.5, 0); bat.rotation.z = ang; g.add(bat);
-  const bolt = box(2.6, 0.5, 2.5, MAT.bolt); bolt.position.copy(bat.position); bolt.rotation.z = ang + 0.5; g.add(bolt);
-  g.add(tube(V(11.8, 8.2, -3), V(11.8, 8.2, 3), 0.35, MAT.chrome)); // foot pegs (an e-bike: no pedals)
-  g.add(tube(BB, V(11.8, 8.2), 0.4, MAT.frame));
-  const seatPts = [V(-2.6, 16.2), V(-1.2, 14.4), V(1.5, 13.5), V(5, 13.3), V(8.6, 13.7), V(10, 14.3)];
-  const seat = curveTube(seatPts, 1.25, MAT.seat, 48); seat.scale.z = 1.7; g.add(seat);
-  const seam = curveTube(seatPts.map((p) => p.clone().add(V(0, 0.05))), 0.28, MAT.seatDark, 48); seam.position.y = 0.95; seam.scale.z = 0.6; g.add(seam);
-  g.add(tube(V(ST.x, ST.y), V(5.2, 13.1), 0.5, MAT.chrome)); // seat post
-  for (const z of [-1.4, 1.4]) g.add(curveTube([V(1, 9.5, z), V(-1.2, 13.6, z), V(-2.6, 18.5, z * 0.9), V(-2.1, 21.4, z * 0.5)], 0.28, MAT.chrome));
-  g.add(curveTube([V(-2.1, 21.4, -0.7), V(-1.8, 22.2, 0), V(-2.1, 21.4, 0.7)], 0.28, MAT.chrome, 12));
-  const stemTop = V(17.6, 17.2);
-  g.add(tube(HT, stemTop, 0.42, MAT.chrome));
+  g.add(box(2, 1.1, 5.2, MAT.dark).translateX(HT.x).translateY(HT.y));                          // triple clamp
+  g.add(slab([[16.6, 12.4], [20.4, 9.8], [26.4, 10.8], [26, 11.8], [20.6, 11.2], [17.2, 13.6]], 2.8, MAT.accent)); // front fender
+  // number plate + round headlight
+  g.add(slab([[17.2, 14.2], [19.6, 14.6], [20.4, 19.4], [18.4, 19.6]], 1.6, MAT.accent));
+  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.4, 18), MAT.light); lamp.rotation.z = Math.PI / 2 - 0.2; lamp.position.set(20.25, 16.6, 0); g.add(lamp);
+  // risers + wide MX bars, grips where the monke's hands are
   for (const s of [-1, 1]) {
-    g.add(curveTube([V(17.6, 17.2, s * 0.6), V(17.4, 18.6, s * 3.2), V(16.6, 22, s * 4.6), V(15.8, 22.6, s * 4.8)], 0.34, MAT.chrome, 24));
-    g.add(tube(V(15.8, 22.6, s * 4.8), V(13.6, 22.6, s * 4.8), 0.62, MAT.grip));
+    g.add(tube(V(17, 17.4, s * 1.2), V(16.4, 20.6, s * 1.4), 0.4, MAT.dark));
+    g.add(curveTube([V(16.4, 20.6, s * 0.2), V(16.2, 21, s * 2.8), V(15.6, 21.6, s * 4.8)], 0.36, MAT.dark, 16));
+    g.add(tube(V(15.6, 21.6, s * 4.8), V(14, 21.8, s * 4.8), 0.62, MAT.grip));
   }
-  g.add(tube(V(17.6, 17.2, -1.4), V(17.6, 17.2, 1.4), 0.38, MAT.chrome));
-  for (const [wx, from, to] of [[0, 0.35, 0.95], [WB, 0.05, 0.6]]) {
-    const f = new THREE.Mesh(new THREE.TorusGeometry(R + 0.5, 0.35, 6, 24, Math.PI * (to - from)), MAT.chrome);
-    f.position.set(wx, R, 0); f.rotation.z = Math.PI * from; f.scale.z = 4; g.add(f);
-  }
-  const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.1, 14, 10), MAT.chrome); lamp.position.set(18.6, 15.6, 0); g.add(lamp);
-  const glass = new THREE.Mesh(new THREE.CircleGeometry(0.8, 14), MAT.light); glass.position.set(19.65, 15.6, 0); glass.rotation.y = Math.PI / 2; g.add(glass);
-  return { g, rear, front };
+  g.add(tube(V(16.3, 21.3, -2.2), V(16.3, 21.3, 2.2), 0.3, MAT.dark));                            // crossbar
+  // pedals (it's still an e-bike)
+  const crank = new THREE.Group(); crank.position.set(10.6, 6.8, 0); g.add(crank);
+  for (const s of [-1, 1]) { const arm = box(0.5, 3, 0.4, MAT.metal); arm.position.set(0, s * 1.4, s * 2.3); crank.add(arm); const ped = box(1.8, 0.4, 1.4, MAT.dark); ped.position.set(0, s * 2.8, s * 2.9); crank.add(ped); }
+  return { g, rear, front, crank };
 }
 
 // ── Rig: rig (ground point / air centre) → tilt (wheelie / stoppie pivot) → whip (tailwhip) → bike ──
@@ -343,24 +362,11 @@ function rampMesh(r) {
   g.position.set(r.x * S, 0.02, -DEPTH / 2);
   return g;
 }
-let finishArch = null;
 function syncRamps(track) {
+  track.dirty = false;
+  rampGroup.traverse((o) => o.geometry?.dispose());
   rampGroup.clear();
   for (const r of track.ramps) rampGroup.add(rampMesh(r));
-  if (finishArch) { scene.remove(finishArch); finishArch = null; }
-  if (Number.isFinite(track.finish)) {
-    const g = new THREE.Group(), pole = lam(0xffffff);
-    g.add(tube(V(0, 0, -34), V(0, 70, -34), 1.4, pole), tube(V(0, 0, 30), V(0, 70, 30), 1.4, pole));
-    const c = document.createElement("canvas"); c.width = 512; c.height = 96;
-    const x2 = c.getContext("2d");
-    for (let i = 0; i < 16; i++) for (let j = 0; j < 3; j++) { x2.fillStyle = (i + j) % 2 ? "#111" : "#fff"; x2.fillRect(i * 32, j * 32, 32, 32); }
-    x2.fillStyle = "#FFD23F"; x2.fillRect(150, 14, 212, 68); x2.fillStyle = "#1a1200"; x2.font = "900 54px system-ui, sans-serif"; x2.textAlign = "center"; x2.textBaseline = "middle"; x2.fillText("FINISH", 256, 50);
-    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-    const banner = new THREE.Mesh(new THREE.PlaneGeometry(66, 12), new THREE.MeshBasicMaterial({ map: t, side: THREE.DoubleSide }));
-    banner.position.set(0, 64, -2); banner.rotation.y = Math.PI / 2; g.add(banner);
-    const check = new THREE.Mesh(new THREE.PlaneGeometry(8, 64), new THREE.MeshBasicMaterial({ map: t })); check.rotation.x = -Math.PI / 2; check.rotation.z = Math.PI / 2; check.position.set(0, 0.15, -2); g.add(check);
-    g.position.x = track.finish * S; scene.add(g); finishArch = g;
-  }
 }
 
 // ── Burnout smoke ──
@@ -380,7 +386,7 @@ addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "KeyP" || e.code === "Escape") togglePause();
   if (e.code === "KeyN" && state === "play" && mode === "training") nextLesson(true);
-  if ((e.code === "Enter" || e.code === "KeyR") && (state === "dead" || state === "done")) restart();
+  if ((e.code === "Enter" || e.code === "KeyR") && state === "dead") restart();
 });
 addEventListener("keyup", (e) => {
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 0; e.preventDefault(); }
@@ -404,19 +410,20 @@ for (const [id, k] of [["tGas", "gas"], ["tBrake", "brake"], ["tBack", "back"], 
 
 // ── Game state ──
 let mode = "level";          // level | training
-let track = LEVEL1;
-let run = createRun(track), state = "title", acc = 0, last = performance.now();
+let track = level1();
+const upgrades = () => store.get("upg", {});
+setPaint(store.get("paint", "banana"));
+let run = createRun(track, upgrades()), state = "title", acc = 0, last = performance.now();
 let lesson = store.get("lesson", 0), lessonRamps = null;
 let fall = null;             // the crash animation
 let wheelSpin = 0, camX = 0, camY = 40, lean = 0;
 
 function bestOf(id) { return store.get("best:" + id, 0); }
 function newTrack() {
-  if (mode === "level") return { ...LEVEL1, ramps: LEVEL1.ramps.map((r) => ({ ...r })) };
-  return trainingTrack();
+  return mode === "level" ? level1() : trainingTrack();
 }
 function restart() {
-  track = newTrack(); run = createRun(track); fall = null;
+  track = newTrack(); run = createRun(track, upgrades()); fall = null; paid = false;
   syncRamps(track); lessonRamps = null;
   tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, 0); whip.rotation.set(0, 0, 0);
   if (rider.parent !== tilt) tilt.add(rider);
@@ -424,18 +431,22 @@ function restart() {
   Object.assign(cur, SIT); applyPose(monke, SIT);
   $("msg").hidden = true; state = "play"; camX = 0; camY = 40;
   if (mode === "training") showLesson(); else $("lesson").hidden = true;
-  $("progress").hidden = mode !== "level";
-  updateHud();
+  $("progress").hidden = true;
+  updateHud(); drawBoard();
 }
 function start(m) { mode = m; store.set("n", n); restart(); }
 function togglePause() {
   if (state === "play") {
     state = "paused";
-    showCard(`<h1>Paused</h1><div class="sub">Take a banana break.</div><button class="go" id="resume">RESUME</button><div class="acts"><button id="home">Home</button></div>`);
-    $("resume").onclick = togglePause; $("home").onclick = titleCard;
+    showCard(`<h1>Paused</h1><div class="sub">Take a banana break. The street never ends — a run only stops when you crash.</div><button class="go" id="resume">RESUME</button><div class="acts"><button id="bailOut">💥 Crash out (end run)</button></div>`);
+    $("resume").onclick = togglePause; $("bailOut").onclick = crashOut;
   } else if (state === "paused") { $("msg").hidden = true; state = "play"; last = performance.now(); }
 }
 $("pause").onclick = () => togglePause();
+function crashOut() {
+  $("msg").hidden = true; state = "play"; last = performance.now();
+  if (run.mode !== "crashed") { run.line = null; run.air = null; run.mode = "crashed"; run.events.push({ type: "crash", kind: "bail", speed: Math.max(6, run.v), deadly: true, x: run.x, lost: 0 }); run.crash = run.events.at(-1); onEvents(); }
+}
 document.addEventListener("visibilitychange", () => { if (document.hidden && state === "play") togglePause(); });
 
 function showCard(html) { const m = $("msg"); m.innerHTML = `<div class="card">${html}</div>`; m.hidden = false; }
@@ -447,7 +458,8 @@ function titleCard() {
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Get me on that bike and don't flip me! (Unless it's on purpose.)</p></div>
     <button class="go" id="goTrain">🎓 TRAINING ${trained ? "✓" : ""}</button>
     <button class="go alt" id="goL1">🏁 LEVEL 1 · BANANA BOULEVARD</button>
-    <div class="note">${b1 ? `Level 1 best: ${b1.toLocaleString()} BananaPoints · ` : ""}Training is optional — every trick works from the start.</div>
+    <div class="acts"><button id="goShop">🛒 Shop · $${store.get("money", 0).toLocaleString()}</button></div>
+    <div class="note">${b1 ? `Best run: ${b1.toLocaleString()} BananaPoints · ` : ""}The street never ends: ride until you crash. Training is optional.</div>
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
       <li><kbd>Space</kbd> Pop a wheelie &nbsp; <kbd>↓</kbd>+<kbd>Space</kbd> Bunny hop</li>
@@ -456,6 +468,81 @@ function titleCard() {
     </ul></details>`);
   $("goTrain").onclick = () => start("training");
   $("goL1").onclick = () => start("level");
+  $("goShop").onclick = shopCard;
+  drawBoard();
+}
+
+// ── Money, shop, bests board ──
+let paid = false, world = null;
+const money = () => store.get("money", 0);
+const fmt$ = (v) => "$" + Math.round(v).toLocaleString();
+function payRun() {
+  if (paid) return null;
+  paid = true;
+  const earned = moneyFor(run.pts, run.dist);
+  store.set("money", money() + earned);
+  const out = { earned, bestPts: false, bestMoney: false };
+  if (mode === "level") {
+    if (run.pts > bestOf("level1")) { store.set("best:level1", run.pts); out.bestPts = true; }
+    if (earned > store.get("bestMoney", 0)) { store.set("bestMoney", earned); out.bestMoney = true; }
+    if (run.pts > 0) post({ event: "run", v: STUNT_VERSION, pts: run.pts, money: earned, secs: Math.round(run.t * 10) / 10, dist: Math.round(run.dist * 10) / 10, n });
+  }
+  drawBoard();
+  return out;
+}
+function post(m) {
+  const s = JSON.stringify({ type: "stunt", ...m });
+  if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
+  else if (parent !== window) parent.postMessage(s, location.origin);
+}
+function onReply(raw) {
+  let d; try { d = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
+  const rec = (r) => (r && Number.isFinite(r.v) && typeof r.name === "string" ? { v: r.v, name: r.name.slice(0, 40) } : null);
+  if (d?.type === "stuntRun" && d.world) { world = { pts: rec(d.world.pts), money: rec(d.world.money) }; drawBoard(); }
+}
+const onHost = (e) => { if (window.ReactNativeWebView || e.origin === location.origin) onReply(e.data); };
+addEventListener("message", onHost);
+document.addEventListener("message", onHost); // Android WebView
+async function loadWorld() {
+  try { const r = await fetch("/api/stunt/board"); if (r.ok) onReply({ type: "stuntRun", world: (await r.json()).world }); } catch {}
+}
+function drawBoard() {
+  const el = $("board"); if (!el) return;
+  const wp = world?.pts, wm = world?.money;
+  el.innerHTML = `<b>🏆 BESTS</b>
+    <div><span>Your best run</span><i>🍌 ${bestOf("level1").toLocaleString()}</i></div>
+    <div><span>Your money</span><i>💰 ${fmt$(money())}</i></div>
+    <div><span>World best run</span><i>🍌 ${wp ? wp.v.toLocaleString() : "—"}</i></div>${wp ? `<small>${esc(wp.name)}</small>` : ""}
+    <div><span>World best money</span><i>💰 ${wm ? fmt$(wm.v) : "—"}</i></div>${wm ? `<small>${esc(wm.name)}</small>` : ""}`;
+}
+$("board").onclick = () => $("board").classList.toggle("min");
+function shopCard() {
+  state = "shop";
+  const upg = upgrades(), owned = store.get("paints", ["banana"]), cur = store.get("paint", "banana");
+  const rows = Object.entries(UPGRADES).map(([id, u]) => {
+    const lv = upg[id] | 0, price = u.prices[lv];
+    return `<div class="shop"><div><b>${u.name} ${"●".repeat(lv)}${"○".repeat(3 - lv)}</b><span>${u.what}</span></div>
+      ${price == null ? `<button disabled>MAX</button>` : `<button data-up="${id}" ${money() < price ? "disabled" : ""}>${fmt$(price)}</button>`}</div>`;
+  }).join("");
+  const paints = Object.entries(PAINTS).map(([id, p]) => {
+    const have = owned.includes(id), sw = `<i style="background:#${p.frame.toString(16).padStart(6, "0")};border-color:#${p.accent.toString(16).padStart(6, "0")}"></i>`;
+    return `<div class="shop"><div><b>${sw}${p.name}</b></div>${id === cur ? `<button disabled>ON</button>` : have ? `<button data-paint="${id}">USE</button>` : `<button data-buy="${id}" ${money() < p.price ? "disabled" : ""}>${fmt$(p.price)}</button>`}</div>`;
+  }).join("");
+  showCard(`<h1>Bike <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b></div>
+    <div class="shopHead">UPGRADES</div>${rows}<div class="shopHead">PAINT</div><div class="paints">${paints}</div>
+    <button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`);
+  $("msg").querySelectorAll("[data-up]").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.up, lv = upg[id] | 0, price = UPGRADES[id].prices[lv];
+    if (price == null || money() < price) return;
+    store.set("money", money() - price); store.set("upg", { ...upg, [id]: lv + 1 }); shopCard(); drawBoard();
+  }));
+  $("msg").querySelectorAll("[data-buy]").forEach((b) => (b.onclick = () => {
+    const id = b.dataset.buy, price = PAINTS[id].price;
+    if (money() < price) return;
+    store.set("money", money() - price); store.set("paints", [...owned, id]); store.set("paint", id); setPaint(id); shopCard(); drawBoard();
+  }));
+  $("msg").querySelectorAll("[data-paint]").forEach((b) => (b.onclick = () => { store.set("paint", b.dataset.paint); setPaint(b.dataset.paint); shopCard(); }));
+  $("ride").onclick = () => start(mode); $("home").onclick = titleCard;
 }
 
 // ── Training ──
@@ -515,7 +602,7 @@ function onEvents() {
     if (e.type === "move") feed(e.name, e.tier, e.pts);
     if (e.type === "bank") popText(`+${e.pts.toLocaleString()}`, bankLabel(e));
     if (e.type === "crash") startFall(e);
-    if (e.type === "finish") setTimeout(finishCard, 900);
+    if (e.type === "minute") feed(`${e.minutes} MINUTE${e.minutes > 1 ? "S" : ""} RIDING`, 1, e.pts);
   }
   if (mode === "training") checkLesson();
 }
@@ -554,52 +641,28 @@ function stepFall(dt) {
   if (f.deadly) tilt.rotation.x = Math.max(-Math.PI / 2, tilt.rotation.x - dt * 5);
   if (!f.deadly && f.t > 1.4) {
     // a bail: back on and ride on from here, points kept
-    const keep = { x: run.x, pts: run.pts, best: run.best, stats: run.stats };
-    const ramps = track.ramps;
-    run = createRun(track); Object.assign(run, keep); track.ramps = ramps;
+    const keep = { x: run.x, pts: run.pts, best: run.best, stats: run.stats, t: run.t, dist: run.dist, rideT: run.rideT };
+    run = createRun(track, upgrades()); Object.assign(run, keep);
     fall = null; tilt.rotation.set(0, 0, 0); tilt.add(rider); rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
     Object.assign(cur, SIT); applyPose(monke, SIT);
   } else if (f.deadly && f.t > 1.6 && state === "play") deadCard();
 }
 function deadCard() {
   state = "dead";
-  const e = fall.info, line = pickLine(e.kind, e);
-  const id = mode === "level" ? "level1" : null;
-  let isBest = false;
-  if (id && run.pts > bestOf(id)) { isBest = true; store.set("best:" + id, run.pts); }
+  const e = fall.info, line = pickLine(e.kind, e), pay = payRun() || { earned: 0 };
   showCard(`<h1>${CRASH_TITLE[e.kind] || "WIPEOUT!"}</h1>
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>${esc(line.text)}</p></div>
     <div class="mood">Monke is feeling ${line.mood}</div>
-    <div class="stats">
-      <div><b>${run.pts.toLocaleString()}</b><span>BananaPoints${isBest ? " · NEW BEST!" : ""}</span></div>
-      <div><b>${mode === "level" ? Math.min(100, Math.round((run.x / track.finish) * 100)) + "%" : "Lesson " + (lesson + 1)}</b><span>${mode === "level" ? "of the level" : "Training"}</span></div>
-      <div><b>${run.best.wheelie.toFixed(1)} m</b><span>Longest wheelie</span></div>
+    <div class="stats big">
+      <div><b>🍌 ${run.pts.toLocaleString()}</b><span>BananaPoints${pay.bestPts ? " · NEW BEST!" : ""}</span></div>
+      <div><b class="cash">+${fmt$(pay.earned)}</b><span>Money${pay.bestMoney ? " · NEW BEST!" : ""} · you have ${fmt$(money())}</span></div>
+      <div><b>${Math.round(run.dist).toLocaleString()} m</b><span>${mode === "level" ? "Ridden" : "Lesson " + (lesson + 1)}</span></div>
       <div><b>${run.stats.flips}</b><span>Flips landed</span></div>
     </div>
-    <button class="go" id="again">${mode === "level" ? "START OVER" : "TRY AGAIN"}</button>
-    <div class="acts"><button id="home">Home</button></div>
-    <div class="note">Press Enter to ride again</div>`);
-  $("again").onclick = restart; $("home").onclick = titleCard;
-}
-function finishCard() {
-  if (state !== "play") return;
-  state = "done";
-  const b = bestOf("level1"), isBest = run.pts > b;
-  if (isBest) store.set("best:level1", run.pts);
-  let medal = null; for (const [m, need] of LEVEL1.medals) if (run.pts >= need) medal = m;
-  const icon = { bronze: "🥉", silver: "🥈", gold: "🥇", banana: "🍌" }[medal] || "🏁";
-  const next = LEVEL1.medals.find(([, need]) => run.pts < need);
-  showCard(`<h1>${icon} FINISHED!</h1>
-    <div class="sub">${medal ? `${medal.toUpperCase()} medal` : "No medal yet"}${next ? ` · ${next[1].toLocaleString()} for ${next[0]}` : " · the top medal!"}</div>
-    <div class="talk"><img src="${imageFor(n)}" alt=""><p>${medal === "banana" ? "BANANA MEDAL! You're the king of Banana Boulevard!" : medal ? "Not bad! Now do it with more flips." : "You made it! Now try some tricks on the way."}</p></div>
-    <div class="stats">
-      <div><b>${run.pts.toLocaleString()}</b><span>BananaPoints${isBest ? " · NEW BEST!" : ""}</span></div>
-      <div><b>${Math.max(b, run.pts).toLocaleString()}</b><span>Best ever</span></div>
-      <div><b>${run.stats.flips}</b><span>Flips</span></div>
-      <div><b>×${run.best.combo}</b><span>Best combo</span></div>
-    </div>
-    <button class="go" id="again">RIDE AGAIN</button><div class="acts"><button id="home">Home</button></div>`);
-  $("again").onclick = restart; $("home").onclick = titleCard;
+    <button class="go" id="again">🔄 RESTART</button>
+    <button class="go alt" id="shop">🛒 SHOP</button>
+    <div class="note">Enter = restart</div>`);
+  $("again").onclick = restart; $("shop").onclick = shopCard;
 }
 
 // ── HUD ──
@@ -629,7 +692,7 @@ function drawGauge() {
 function updateHud() {
   $("pts").textContent = run.pts.toLocaleString();
   const b = mode === "level" ? bestOf("level1") : 0;
-  $("bestline").textContent = b ? `Best ${b.toLocaleString()}` : mode === "training" ? "Training" : "";
+  $("bestline").textContent = `${Math.round(run.dist).toLocaleString()} m · ${fmt$(moneyFor(run.pts, run.dist))}${b ? ` · best 🍌 ${b.toLocaleString()}` : ""}${mode === "training" ? " · Training" : ""}`;
   $("mph").textContent = Math.round((run.air ? Math.hypot(run.air.vx, run.air.vy) : run.v) * 2.237);
   const live = $("live");
   if (run.line && run.line.pts >= 1) {
@@ -641,7 +704,6 @@ function updateHud() {
     $("liveName").textContent = cm > 1 ? `${what} · COMBO ×${cm}` : what;
     $("liveName").style.color = run.line.kind === "air" ? "#9fd8ff" : ZONE_COL[m.zone] || "#fff";
   } else live.classList.remove("on");
-  if (mode === "level") $("progress").firstElementChild.style.width = Math.min(100, (run.x / track.finish) * 100) + "%";
   drawGauge();
 }
 
@@ -656,6 +718,7 @@ function frame(now) {
       acc -= DT;
       step(run, run.mode === "crashed" ? {} : keys);
       onEvents();
+      if (track.dirty) syncRamps(track);
       if (state !== "play") break;
     }
     if (fall) stepFall(dt);
@@ -726,5 +789,6 @@ function frame(now) {
 window.__stunt = { get run() { return run; }, get state() { return state; }, get ready() { return ready; }, get lesson() { return lesson; }, keys, start, restart, n: () => n };
 loadMonke(n);
 syncRamps(track);
+loadWorld();
 titleCard();
 requestAnimationFrame(frame);
