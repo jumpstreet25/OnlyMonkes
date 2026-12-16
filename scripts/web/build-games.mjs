@@ -29,7 +29,7 @@ const { build } = createRequire(import.meta.url)("esbuild");
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const OUT = path.resolve(ROOT, process.argv[2] || "dist-web");
 const THREE = { version: "0.185.1", integrity: "sha512-5aojFCXKwnjBRZvUnt3WFfEcvUJgkN5LlijRFN95hMy8WVkG4I0QNcJE+OuWvuJ0bOdStrbfXn0pkd6/QyiAlg==" };
-const GAMES = { caves: "public/viewer/caves.js", racer: "public/viewer/racer.js", box: "public/viewer/box.js" };
+const GAMES = { caves: "public/viewer/caves.js", racer: "public/viewer/racer.js", box: "public/viewer/box.js", stunt: "public/viewer/stunt.js" };
 
 async function threeModule() {
   const dir = path.join(ROOT, "node_modules/.cache/games-three", THREE.version);

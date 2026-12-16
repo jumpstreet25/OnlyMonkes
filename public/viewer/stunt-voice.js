@@ -48,6 +48,36 @@ const LINES = {
       "Breaking news: local monke discovers flying, forgets landing.",
     ],
   },
+  whip: {
+    chirpy: ["The bike was still spinning when you landed! Start the tailwhip earlier!", "Ooh, so close! Finish the whip before the ground shows up!"],
+    smart: ["A tailwhip takes half a second. Press T right after takeoff so it's done before you land.", "Big ramps give more air time — that's where whips and flips fit."],
+    cocky: ["You whipped the bike, the bike whipped you back.", "Tailwhip? More like tail-WHOOPS."],
+    hilarious: ["The bike went round and round, and so did you. Mostly into the road.", "Monke landed. Bike was facing the wrong way. Bike is now a pretzel."],
+  },
+  loopland: {
+    chirpy: ["Too much flip! Let go of ↑ a little sooner!", "You almost went round twice! Ease off the spin!"],
+    smart: ["Let go of the lean before the bike comes all the way round — it keeps spinning on its own.", "Over-rotated. Release ↑ when the wheels point at the ground."],
+    cocky: ["One and a half flips. Nobody asked for the half.", "You flipped so hard you forgot to stop."],
+    hilarious: ["Monke invented the 540 backflip. Monke did not invent landing it.", "The bike landed on its back wheel. Then its seat. Then its pride."],
+  },
+  noseland: {
+    chirpy: ["Nose first! Lean back a little before you land!", "Front wheel dove in! Keep the bike flat in the air."],
+    smart: ["Land with the wheels matching the slope. Hold ↑ a bit if the nose drops.", "Under-rotated. Hold the flip a little longer."],
+    cocky: ["Front flip? No. Face flip.", "You stuck the landing. With your face."],
+    hilarious: ["The bike tried to dig for treasure. Found the street.", "Monke landed like a lawn dart. A banana lawn dart."],
+  },
+  smash: {
+    chirpy: ["That was a BIG drop! Land on a slope, not flat ground!", "Ouch, flat landing! Aim for the landing ramp!"],
+    smart: ["Too much speed straight down. Ramps going down soften the landing.", "Your suspension called. It quit."],
+    cocky: ["You hit the ground like it owed you bananas.", "Flat landings are for pancakes."],
+    hilarious: ["The street has a monke-shaped dent now.", "Monke went splat. Like a dropped banana. A loud one."],
+  },
+  handsoff: {
+    chirpy: ["Hands back on the bars before you land, silly!", "Let go of the trick key before touchdown!"],
+    smart: ["No-hands, Superman and Tail Grab need your hands back on the bars to land.", "Release the trick before the wheels touch."],
+    cocky: ["Landing with no hands. Bold. Wrong, but bold.", "Who needs handlebars? You, apparently."],
+    hilarious: ["Monke was still waving at the crowd when the ground arrived.", "Hands up! Like you're on a roller coaster! That crashed!"],
+  },
   bail: {
     chirpy: ["Little tip-over! Hop back on!", "Oopsie! Dust off and go again!", "Slow-mo bail! You're fine!"],
     smart: ["Slow crash, no damage. More speed makes the wheelie steadier.", "Low speed, low risk. Good place to practise."],
@@ -73,4 +103,4 @@ export function pickLine(kind, { speed = 0, lost = 0 } = {}) {
   return { mood, text };
 }
 
-export const CRASH_TITLE = { loop: "LOOPED OUT!", endo: "OVER THE BARS!", bail: "BAIL!" };
+export const CRASH_TITLE = { loop: "LOOPED OUT!", endo: "OVER THE BARS!", whip: "TAILWHIP FAIL!", loopland: "OVER-ROTATED!", noseland: "NOSE DIVE!", smash: "SPLAT!", handsoff: "NO HANDS, NO LANDING!", bail: "BAIL!" };

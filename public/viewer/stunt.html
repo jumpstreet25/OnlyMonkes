@@ -8,8 +8,8 @@
 <!--
   StuntMonke (2026-12-16, designed by Ashman): a side-view 3D wheelie and stunt game. Your cartoon
   Saga Monke rides the Banana Bike (an e-bike with a 90s banana seat) down a city street and earns
-  BananaPoints for wheelies, stoppies and tricks. ?n=<monke> picks the rider. Step 1: riding,
-  wheelies, stoppies and crashes. window.__stunt for tests.
+  BananaPoints for wheelies, stoppies, flips, tailwhips and tricks. Training (optional) and Level 1
+  (Banana Boulevard). ?n=<monke> picks the rider. window.__stunt for tests.
 -->
 <style>
   :root { --bg: #14101f; --text: #F7F3E8; --muted: #b5aec4; --banana: #FFD23F; --accent: #E91671; --good: #7dff9a; --bad: #ff6b6b; --panel: rgba(16,12,26,0.94); }
@@ -66,6 +66,31 @@
   .card li { margin: 5px 0; } .card li kbd { display: inline-block; min-width: 18px; padding: 1px 6px; margin-right: 6px; border-radius: 5px; background: rgba(255,255,255,0.14); color: var(--text); font: 700 12px/1.5 ui-monospace, monospace; text-align: center; }
   .card button.go { width: 100%; padding: 14px; border: 0; border-radius: 12px; background: var(--banana); color: #1a1200; font: 900 17px/1 system-ui, sans-serif; letter-spacing: 1px; cursor: pointer; }
   .card .note { margin-top: 10px; font-size: 11px; color: var(--muted); }
+  #lesson { position: fixed; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 72px); width: min(300px, 42vw); background: rgba(10,8,20,0.72); border: 1px solid rgba(255,210,63,0.4); border-radius: 12px; padding: 9px 11px; pointer-events: none; }
+  #lesson[hidden] { display: none; }
+  #lesson b { display: block; color: var(--banana); font-size: 13px; margin-bottom: 3px; }
+  #lesson span { display: block; font-size: 13px; line-height: 1.35; }
+  #lesson small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+  #feed { position: fixed; right: max(12px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 64px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; }
+  #feed div { font: 900 17px/1.1 system-ui, sans-serif; text-shadow: 0 2px 0 #000; transition: opacity .5s, transform .5s; }
+  #feed div.gone { opacity: 0; transform: translateX(20px); }
+  #feed i { font-style: normal; font-size: 13px; } #feed em { font-style: normal; color: var(--banana); }
+  #feed .t2 { color: #9fd8ff; } #feed .t3 { color: #ff9bd2; } #feed .t4 { color: var(--banana); font-size: 24px; }
+  #progress { position: fixed; left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 122px); transform: translateX(-50%); width: 220px; height: 5px; border-radius: 3px; background: rgba(0,0,0,0.4); pointer-events: none; }
+  #progress[hidden] { display: none; }
+  #progress i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--banana); }
+  #live { top: calc(max(8px, env(safe-area-inset-top)) + 134px) !important; }
+  #tricks { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); display: none; gap: 5px; }
+  body.touch #tricks { display: flex; }
+  #tricks button { padding: 8px 7px; border-radius: 9px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.42); color: #fff; font: 800 11px/1.1 system-ui, sans-serif; touch-action: none; max-width: 64px; }
+  #tricks button[data-tier="2"] { border-color: rgba(159,216,255,0.6); } #tricks button[data-tier="3"] { border-color: rgba(255,155,210,0.7); }
+  #tricks button.on { background: rgba(255,210,63,0.45); border-color: var(--banana); }
+  body.touch #pad #tWhip { left: max(16px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 88px); width: 60px; height: 60px; }
+  .card button.go.alt { margin-top: 8px; background: var(--accent); color: #fff; }
+  .card .acts { display: flex; gap: 8px; margin-top: 8px; }
+  .card .acts button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: var(--text); font: 800 13px system-ui, sans-serif; cursor: pointer; }
+  .card details { margin-top: 10px; text-align: left; color: var(--muted); font-size: 12px; }
+  .card summary { cursor: pointer; text-align: center; }
 </style>
 </head>
 <body>
@@ -73,15 +98,19 @@
 <div id="score" class="hud"><span>BANANAPOINTS</span><b id="pts">0</b><small id="bestline"></small></div>
 <div id="speed" class="hud"><b id="mph">0</b><span>MPH</span></div>
 <canvas id="gauge" width="440" height="248"></canvas>
+<div id="progress" hidden><i></i></div>
 <div id="live"><b id="livePts">0</b><span id="liveName">WHEELIE</span></div>
+<div id="lesson" hidden></div>
+<div id="feed"></div>
 <div id="pop"></div>
 <div id="bubble"></div>
-<div id="keys"><kbd>→</kbd> gas &nbsp; <kbd>←</kbd> brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> lean &nbsp; <kbd>Space</kbd> pop the front &nbsp; <kbd>P</kbd> pause</div>
+<div id="keys"><kbd>→</kbd> gas <kbd>←</kbd> brake <kbd>↑</kbd><kbd>↓</kbd> lean/flip <kbd>Space</kbd> pop · tricks <kbd>J</kbd><kbd>K</kbd><kbd>U</kbd><kbd>I</kbd><kbd>L</kbd><kbd>O</kbd> · <kbd>T</kbd> whip</div>
 <button class="topbtn" id="pause" aria-label="Pause">II</button>
 <div id="pad">
   <button id="tBrake">BRAKE</button><button id="tFwd">LEAN<br>FWD</button>
-  <button id="tPop">POP</button><button id="tBack">LEAN<br>BACK</button><button id="tGas">GAS</button>
+  <button id="tWhip">WHIP</button><button id="tPop">POP</button><button id="tBack">LEAN<br>BACK</button><button id="tGas">GAS</button>
 </div>
+<div id="tricks"></div>
 <div id="msg"></div>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js" } }

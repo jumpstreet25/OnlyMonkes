@@ -200,6 +200,8 @@ export default {
     if (path === "/play" || path === "/play/") return withHsts(playRedirect(url.origin, env.PLAY_KEY));
     // Monke KO (2026-12-12): short link to the game page (?n= and other flags pass through).
     if (/^\/ko\/?$/i.test(path)) return withHsts(Response.redirect(`${url.origin}/viewer/box${url.search}`, 302));
+    // StuntMonke (2026-12-16, designed by Ashman): short link to the game page (?n= passes through).
+    if (/^\/stunt\/?$/i.test(path)) return withHsts(Response.redirect(`${url.origin}/viewer/stunt${url.search}`, 302));
     // MonkeKart with the modelled cartoon monkes (free demo track, no board): ?n=<monke> picks the driver.
     if (/^\/kart-test\/?$/i.test(path)) {
       const q = new URLSearchParams(url.search); q.set("mode", "demo"); q.set("toon", "1");
