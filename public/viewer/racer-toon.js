@@ -2,8 +2,7 @@
 // (monkeToon.js) in the driver's seat instead of the block monke, wearing that monke's own traits.
 // Opened by ?toon=1 (onlymonkes.app/kart-test). Wave 2 1/1s are built from monkeToonWave2.js;
 // one not described there yet returns null and the caller keeps the block monke.
-import * as THREE from "three";
-import { buildToonFor } from "/viewer/toonFor.js";
+import { buildToonFor, bake } from "/viewer/toonFor.js";
 
 // karts are small on screen: half the segments (~¼ the triangles on the round parts)
 const LOD = 0.5;
@@ -24,37 +23,3 @@ export async function toonDriver(n) {
   return m;
 }
 
-const matKey = (x) => [x.userData.key ?? "", x.type, x.color?.getHex(), x.vertexColors, x.map?.uuid, x.side, x.transparent, x.opacity, x.emissive?.getHex(), x.blending, x.depthWrite, x.gradientMap?.uuid ?? ""].join("|");
-const ATTRS = ["position", "normal", "uv", "color", "ppos", "ppart"];
-function bake(root, skip) {
-  root.updateMatrixWorld(true);
-  const inv = root.matrixWorld.clone().invert(), groups = new Map(), parts = [], hidden = new Set();
-  (function walk(o) {
-    for (const c of [...o.children]) {
-      if (c === skip) continue;
-      if (c.isMesh && !c.isSkinnedMesh && !Array.isArray(c.material)) {
-        parts.push(c);
-        if (c.visible) { const k = matKey(c.material); if (!groups.has(k)) groups.set(k, { mat: c.material, list: [] }); groups.get(k).list.push(c); }
-        else { hidden.add(c); continue; } // hidden (the tail, eyes under a visor): drop it and everything on it
-      }
-      walk(c);
-    }
-  })(root);
-  const keep = new Set(parts);
-  for (const { mat, list } of groups.values()) {
-    const geos = list.map((o) => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); return g; });
-    const merged = new THREE.BufferGeometry();
-    for (const name of ATTRS) {
-      if (!geos.every((g) => g.attributes[name])) continue;
-      const size = geos[0].attributes[name].itemSize, arr = new Float32Array(geos.reduce((t, g) => t + g.attributes[name].count * size, 0));
-      let off = 0; for (const g of geos) { const a = g.attributes[name]; for (let i = 0; i < a.count; i++) for (let j = 0; j < size; j++) arr[off++] = a.getComponent(i, j); }
-      merged.setAttribute(name, new THREE.BufferAttribute(arr, size));
-    }
-    geos.forEach((g) => g.dispose());
-    root.add(new THREE.Mesh(merged, mat));
-  }
-  // anything that isn't a merged mesh (sprites, lines) moves onto the root before its holder goes
-  // (not from a hidden part: its ink outline used to be kept, so every kart had a tail outline on the seat)
-  for (const o of parts) if (!hidden.has(o)) for (const c of [...o.children]) if (!keep.has(c) && c !== skip) root.attach(c);
-  for (const o of parts) o.parent?.remove(o);
-}

@@ -59,6 +59,10 @@
 <script type="module">
 import * as THREE from "three";
 import { imageFor, loadImage, readGrid, buildMonke, disposeMonke, driveMonke } from "/viewer/monkeModel.js";
+import { hasToon, buildToonBust, clipBust, driveToon } from "/viewer/toonFor.js";
+// 2026-12-16 (owner): everyone is their cartoon monke, head and shoulders; ?style=block keeps the
+// block monkes. A monke with no cartoon yet (an unmodelled 1/1) is still the block monke.
+const TOON = new URLSearchParams(location.search).get("style") !== "block";
 
 const labelsEl = document.getElementById("labels");
 const statusEl = document.getElementById("status");
@@ -82,6 +86,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // phones draw faster; layout() sharpens small rooms
 renderer.setSize(innerWidth, innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.localClippingEnabled = true; // the cartoon busts are cut at the chest
 document.body.prepend(renderer.domElement);
 
 const scene = new THREE.Scene();
@@ -124,6 +129,7 @@ function layout() {
     m.slot = new THREE.Vector3((c - (inRow - 1) / 2) * CELL_W, ((rows - 1) / 2 - r) * CELL_H + 1, 0);
     const obj = m.monke?.root ?? m.placeholder;
     if (obj) obj.position.copy(m.slot);
+    if (m.monke?.clip) clipBust(m.monke);
   });
   // Same view as Monke 3D (monke3d.html): a little above eye level, looking
   // slightly down, so the blocks read as 3D instead of a flat sprite.
@@ -188,13 +194,15 @@ async function attachModel(m) {
   const want = m.n;
   if (want && imageFor(want)) {
     try {
-      const grid = await gridFor(want);
-      if (!members.has(m.id) || m.n !== want) return;
+      const toon = TOON && hasToon(want) ? await buildToonBust(want).catch(() => null) : null;
+      const grid = toon ? null : await gridFor(want);
+      if (!members.has(m.id) || m.n !== want) { if (toon) disposeMonke(toon); return; }
       if (m.monke) disposeMonke(m.monke);
       if (m.placeholder) { disposeObject(m.placeholder); m.placeholder = null; }
-      m.monke = buildMonke(grid);
+      m.monke = toon || buildMonke(grid);
       scene.add(m.monke.root);
       if (m.slot) m.monke.root.position.copy(m.slot);
+      if (m.monke.clip) clipBust(m.monke);
       dirty = true;
       return;
     } catch { grids.delete(want); /* fall through to the plate */ }
@@ -376,11 +384,12 @@ renderer.setAnimationLoop(() => {
         : { x: Math.sin(t * 2.3) * 5, y: Math.sin(t * 1.1) * 10, z: Math.sin(t * 1.7) * 3 }; // talking bob, no camera
       face = { values, headRotation };
     }
-    if (driveMonke(m.monke, face, dt, false, EASE_RATE)) moving = true;
+    if ((m.monke.toon ? driveToon : driveMonke)(m.monke, face, dt, false, EASE_RATE)) moving = true;
     const s = talking ? 1.06 : 1;
     m.scale += (s - m.scale) * (1 - Math.exp(-dt * 10));
     if (Math.abs(s - m.scale) > 0.001) moving = true;
     m.monke.root.scale.setScalar(m.scale);
+    if (m.monke.clip) clipBust(m.monke);
   }
   const draw = moving || dirty;
   if (draw) {
