@@ -77,7 +77,7 @@ export function buildToonMonke(look, traits = {}) {
     const data = new Uint8Array(16 * 16 * 4);
     for (const c of w2.candles || []) for (let q = c.col; q < c.col + (c.w || 1); q++) data.set([...c.c, 255], (c.row * 16 + q) * 4);
     const pix = new THREE.DataTexture(data, 16, 16); pix.magFilter = pix.minFilter = THREE.NearestFilter; pix.colorSpace = THREE.SRGBColorSpace; pix.needsUpdate = true;
-    const U = { uDark: { value: col(w2.stripes.dark) }, uLight: { value: col(w2.stripes.light) }, uPix: { value: pix }, uGlass: { value: w2.glass ? 0.4 : 1 } };
+    const U = { uDark: { value: col(w2.stripes.dark) }, uLight: { value: col(w2.stripes.light) }, uPix: { value: pix }, uGlass: { value: w2.glass ? 0.2 : 1 } };
     if (w2.glass) stripeM.transparent = true;
     stripeM.onBeforeCompile = (sh) => {
       Object.assign(sh.uniforms, U);
@@ -85,7 +85,7 @@ export function buildToonMonke(look, traits = {}) {
       sh.fragmentShader = `uniform vec3 uDark; uniform vec3 uLight; uniform sampler2D uPix; uniform float uGlass; varying vec3 vP; varying float vPart;
 vec3 furAt() {
   float row, col = -1.0, ang = atan(-vP.x, vP.z);  // 0 at the front, + toward the monke's right (−x)
-  if (vPart < 0.5) {                                // head (head space)
+  if (vPart < 0.5 || vPart > 2.5) {                 // head (head space); 3 = all-glass head parts
     // row 8 ends at the top of the brow patches (y 3.3) so rows 5–7 lie on the fur above them,
     // where the art shows them; the eye row (9) is at the eyes (y 0.8)
     row = vP.y >= 3.3 ? 8.0 - (vP.y - 3.3) / 0.8 : vP.y >= 0.8 ? 9.5 - (vP.y - 0.8) / 1.667 : 9.5 + (0.8 - vP.y) / 1.07;
@@ -104,9 +104,9 @@ vec3 furAt() {
   if (col >= 0.0 && row >= 0.0 && row < 16.0) { vec4 p = texture2D(uPix, (vec2(floor(col), floor(row)) + 0.5) / 16.0); fur = mix(fur, p.rgb, p.a); }
   return fur;
 }
-` + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= furAt();\n// glass back: the back half of the head and body (not the limbs) lets the candles show through\nif (vPart < 1.5) diffuseColor.a *= mix(1.0, uGlass, smoothstep(0.8, -1.2, vP.z));");
+` + sh.fragmentShader.replace("#include <color_fragment>", "#include <color_fragment>\ndiffuseColor.rgb *= furAt();\n// glass back: the back half of the head and body (not the limbs) lets the candles show through\nif (vPart > 2.5) diffuseColor.a *= uGlass * 0.6; else if (vPart < 1.5) diffuseColor.a *= mix(1.0, uGlass, smoothstep(0.8, -1.2, vP.z));");
     };
-    stripeM.customProgramCacheKey = () => "om-chartfur2";
+    stripeM.customProgramCacheKey = () => "om-chartfur3";
     stripeM.userData.key = "chartfur:" + JSON.stringify(w2.stripes) + JSON.stringify(w2.candles || []);
   }
   const vcFur = !!sp.gradient || !!patchPx;
@@ -161,10 +161,11 @@ vec3 furAt() {
   }
   // ears: big and low, fur rim, skin inside with a warm centre
   const earIn = w2?.plainEar ? skinM : toon(mix(skin, [196, 112, 70], 0.45), { metal: false });
+  const earShells = [], earInners = [], cheekFur = [];
   for (const sx of [-1, 1]) {
     const ear = new THREE.Group(); ear.position.set(sx * 5.75, -0.5, 0.5); ear.rotation.y = sx * 0.45; head.add(ear);
-    ear.add(part(sphere(2.35, 0.5, 1.02, 0.95, 24), skinM));
-    const inner = part(sphere(1.45, 0.32, 0.82, 0.72, 18), earIn, { outline: false }); inner.position.set(sx * 0.55, -0.1, 0.15); ear.add(inner);
+    const shell = part(sphere(2.35, 0.5, 1.02, 0.95, 24), skinM); ear.add(shell); earShells.push(shell);
+    const inner = part(sphere(1.45, 0.32, 0.82, 0.72, 18), earIn, { outline: false }); inner.position.set(sx * 0.55, -0.1, 0.15); ear.add(inner); earInners.push(inner);
   }
   // spiky tuft swept back and to the side, and spiky cheek fur at the jaw
   const tuft = [];
@@ -174,7 +175,7 @@ vec3 furAt() {
   }
   for (const sx of [-1, 1]) for (const [y, z, h, a] of [[-2.2, 2.2, 2.2, 0.55], [-3.2, 1.4, 1.8, 0.85]]) {
     const c = new THREE.ConeGeometry(0.85, h, 8); c.translate(0, h / 2, 0);
-    const t = part(c, furM()); t.position.set(sx * 4.9, y, z); t.rotation.z = -sx * (Math.PI / 2 + a); head.add(t);
+    const t = part(c, furM()); t.position.set(sx * 4.9, y, z); t.rotation.z = -sx * (Math.PI / 2 + a); head.add(t); cheekFur.push(t);
   }
 
   // ── Body: neck, torso, belly, arms + hands, legs + feet, tail ──
@@ -223,7 +224,9 @@ vec3 furAt() {
   // ── Traits (Head / Eyes / Mouth / Clothing), from monkeToonTraits.js ──
   addTraits({ gradient: gradient(), part, toon, sphere, capsule, root, head, arms, elbows, hands, legs, feet, eyes, tuft, belly, skin, furC, furD, metalFur: !!sp.metal }, traits);
 
-  if (w2) applyWave2({ part, toon, root, head, arms, eyes, tuft }, w2);
+  const eyeBars = [];
+  if (w2) applyWave2({ part, toon, root, head, arms, eyes, tuft, eyeBars }, w2);
+  if (w2?.glass) for (const t of tuft) t.visible = true; // the hairstyle comes back as a glass outline
   if (stripeM) {
     // where each fur vertex is: head space on the head, root space elsewhere, and which part
     root.updateMatrixWorld(true);
@@ -234,7 +237,8 @@ vec3 furAt() {
       if (!m.isMesh || m.material !== stripeM) return;
       let onHead = false;
       for (let o = m; o; o = o.parent) if (o === head) onHead = true;
-      const pos = m.geometry.getAttribute("position"), pp = new Float32Array(pos.count * 3), part = new Float32Array(pos.count).fill(onHead ? 0 : limbs.has(m) ? 2 : 1);
+      const allGlass = w2.glass && (tuft.includes(m) || cheekFur.includes(m));
+      const pos = m.geometry.getAttribute("position"), pp = new Float32Array(pos.count * 3), part = new Float32Array(pos.count).fill(allGlass ? 3 : onHead ? 0 : limbs.has(m) ? 2 : 1);
       for (let i = 0; i < pos.count; i++) {
         v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
         if (onHead) head.worldToLocal(v);
@@ -244,18 +248,33 @@ vec3 furAt() {
       m.geometry.setAttribute("ppart", new THREE.BufferAttribute(part, 1));
     });
   }
+  const anim = { eyes: [], tubes: [] };
   if (stripeM && w2.glass) {
     // Glass back (spec.glass): each painted candle is a solid tube straight through the monke,
     // front to back, so the front stays the NFT and the back shows the same chart, mirrored,
     // through the glass. The inside is lined dark so the tubes stand out. spec.glass.eyeTubes:
     // the eyes go through too and glow out of the back of the head.
     root.updateMatrixWorld(true);
-    const lining = new THREE.MeshToonMaterial({ color: col([16, 16, 26]), gradientMap: gradient(), side: THREE.BackSide });
+    const lining = new THREE.MeshToonMaterial({ color: col([30, 31, 44]), gradientMap: gradient(), side: THREE.BackSide });
     lining.userData.key = "lining";
     for (const m of [skull, neck, torso]) { const l = new THREE.Mesh(m.geometry, lining); l.scale.setScalar(0.985); m.add(l); }
     // a dark wall across the middle of the head and body, so the face, muzzle and belly (which
     // sit partly inside) don't show through the glass; the tubes cross it
-    const wallM = new THREE.MeshToonMaterial({ color: col([16, 16, 26]), gradientMap: gradient(), side: THREE.DoubleSide });
+    const wallM = new THREE.MeshToonMaterial({ color: col([30, 31, 44]), gradientMap: gradient(), side: THREE.DoubleSide });
+    // Glass parts show only their outline: a depth-only copy drawn first hides the far side of the
+    // ink shell, so just the rim is left, then the smoked glass goes over. The ears are clear glass
+    // (outline only) and the hairstyle is back as glass.
+    const depthM = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true }); depthM.userData = { key: "glass-depth", renderOrder: 0.5 };
+    const inkG = new THREE.MeshBasicMaterial({ color: 0x17101f, side: THREE.BackSide, transparent: true }); inkG.userData = { key: "glass-ink", renderOrder: 0.6 };
+    const earG = new THREE.MeshToonMaterial({ color: col(w2.stripes.light), gradientMap: gradient(), transparent: true, opacity: 0.08 }); earG.userData = { key: "glass-ear", renderOrder: 1 };
+    stripeM.userData.renderOrder = 1;
+    for (const e of earShells) e.material = earG;
+    for (const e of earInners) e.visible = false;
+    for (const m of [skull, neck, torso, ...tuft, ...cheekFur, ...earShells]) {
+      m.renderOrder = 1;
+      for (const c of m.children) if (c.isMesh && c.material.side === THREE.BackSide && c.material !== lining) { c.material = inkG; c.renderOrder = 0.6; }
+      const d = new THREE.Mesh(m.geometry, depthM); d.renderOrder = 0.5; m.add(d);
+    }
     wallM.userData.key = "lining-wall";
     for (const [space, rx, ry, pos] of [[head, 5.8, 4.95, [0, 0, 1]], [root, 4.0, 4.5, [0, 8.6, 0.6]], [root, 1.45, 2.3, [0, 12.2, 0.4]]]) {
       const w = new THREE.Mesh(new THREE.CircleGeometry(1, 40), wallM); w.scale.set(rx, ry, 1); w.position.set(...pos); space.add(w);
@@ -291,7 +310,7 @@ vec3 furAt() {
         }
         if (!ok || hi - lo < 0.5) continue;
         const len = (hi - lo) - 0.25, t = new THREE.Mesh(new THREE.BoxGeometry(w, h, len), matFor(c, glow, opacity));
-        t.position.set(x, y, (lo + hi) / 2); t.renderOrder = t.material.userData.renderOrder || 0; space.add(t); return { t, lo, hi, w, h, len };
+        t.position.set(x, y, (lo + hi) / 2); t.renderOrder = t.material.userData.renderOrder || 0; space.add(t); anim.tubes.push(t); return { t, lo, hi, w, h, len };
       }
     };
     for (const c of w2.candles || []) {
@@ -326,10 +345,11 @@ vec3 furAt() {
       for (const e of eyes) {
         const r = tube(head, [skull], e.eye.position.x, e.eye.position.y, 1.9, 0.9, ec, 0.9, 0.8, -1.2); // a short glowing bar behind the glass (a long one smears in perspective)
         if (!r) continue;
-        const c = new THREE.Mesh(new THREE.BoxGeometry(r.w * 0.7, r.h * 0.55, r.len + 0.1), coreM); c.position.copy(r.t.position); head.add(c);
+        anim.tubes.pop(); anim.eyes.push(r.t);
+        const c = new THREE.Mesh(new THREE.BoxGeometry(r.w * 0.7, r.h * 0.55, r.len + 0.1), coreM); c.position.copy(r.t.position); head.add(c); anim.eyes.push(c);
         const z = through([skull], head, r.t.position.x, r.t.position.y);
         const g = new THREE.Mesh(new THREE.PlaneGeometry(r.w * 1.6, r.h * 2.4), haloM);
-        g.position.set(r.t.position.x, r.t.position.y, (z ? z[0] : r.lo) - 0.08); g.rotation.y = Math.PI; g.renderOrder = 1; head.add(g);
+        g.position.set(r.t.position.x, r.t.position.y, (z ? z[0] : r.lo) - 0.08); g.rotation.y = Math.PI; g.renderOrder = 1; head.add(g); anim.eyes.push(g);
       }
     }
   }
@@ -375,5 +395,22 @@ vec3 furAt() {
       m.geometry.setAttribute("color", new THREE.BufferAttribute(cl, 3));
     }
   }
-  return { root, head, arms, hands, elbows, legs, feet, tail };
+  // Live parts (kart): the eyes look into the turn and blink; the candle tubes sway against it with a
+  // little lag and bob over bumps. They are kept out of the kart's part-merge (userData.keep).
+  let update = null;
+  if (anim.eyes.length || anim.tubes.length) {
+    for (const b of eyeBars) anim.eyes.push(b);
+    for (const o of [...anim.eyes, ...anim.tubes]) { o.userData.keep = true; o.userData.base = o.position.clone(); o.userData.sy = o.scale.y; }
+    let look = 0, sway = 0, swayV = 0, bob = 0, nextBlink = 2 + Math.random() * 3, blinkT = -1;
+    update = (dt, { steer = 0, heave = 0, drift = false } = {}) => {
+      look += (-steer * (drift ? 0.7 : 0.5) - look) * Math.min(1, dt * 8);
+      swayV += ((steer * 0.35 - sway) * 60 - swayV * 7) * dt; sway += swayV * dt;  // spring: lags, overshoots a little
+      bob += (Math.max(-0.4, Math.min(0.4, heave * 0.2)) - bob) * Math.min(1, dt * 10);
+      nextBlink -= dt; if (nextBlink <= 0) { blinkT = 0; nextBlink = 2.5 + Math.random() * 3.5; }
+      let lid = 1; if (blinkT >= 0) { blinkT += dt; lid = blinkT < 0.07 ? 1 - blinkT / 0.07 : blinkT < 0.16 ? (blinkT - 0.07) / 0.09 : 1; lid = Math.max(0.08, lid); if (blinkT >= 0.16) blinkT = -1; }
+      for (const o of anim.eyes) { o.position.x = o.userData.base.x + look * 0.45; o.scale.y = o.userData.sy * lid; }
+      for (const o of anim.tubes) { o.position.x = o.userData.base.x + sway; o.position.y = o.userData.base.y + bob; }
+    };
+  }
+  return { root, head, arms, hands, elbows, legs, feet, tail, tip, eyes, update };
 }

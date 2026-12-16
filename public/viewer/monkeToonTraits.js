@@ -641,6 +641,7 @@ export function applyWave2(k, spec) {
       e.eye.visible = e.glint.visible = false;
       const bar = k.part(new THREE.BoxGeometry(1.9, 0.9, 0.5), m);
       bar.position.copy(e.eye.position).add(V(0, 0, 0.05)); bar.rotation.y = e.eye.rotation.y; k.head.add(bar);
+      k.eyeBars?.push(bar);
     }
   }
 }
