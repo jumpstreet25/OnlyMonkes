@@ -3,7 +3,7 @@
 // riders, so a tuning change that breaks a move is caught before it ships.
 //  1. A wheelie can be started and held at top speed (Ashman: "start and hold a wheelie while going fast").
 //  2. Level 1 never ends: ramps keep coming, and holding only the gas rides past 1 km.
-//  2b. Points: 3/s wheelie, 5/s stoppie, 1 every 5 s riding + 10 every minute; money = moneyFor.
+//  2b. Points: 3/s wheelie, 5/s stoppie, 1 every 5 s riding + 10 every minute; money = half the points.
 //  3. A backflip and the Backflip-Tailwhip land off the big ramp.
 //  4. Endo, burnout, bunny hop, tailwhip off a small kicker and a two-trick combo all bank.
 //  5. Every training lesson can be checked, and every crash has a title and Monke lines.
@@ -43,7 +43,7 @@ const hold = (target) => (t, r) => {
 { const { r } = ride(trainingTrack(), (t) => ({ gas: t < 3 ? 1 : 0.06 }), 61); ok(r.rideT >= 60 && r.pts === 12 * RATE.ride5s + RATE.rideMinute, `a minute riding: ${r.pts} points (12 + 10)`); }
 { const { r, evs } = ride(trainingTrack(), hold(1.05), 13.1); const secs = r.line ? r.line.time : 0;
   ok(r.mode === "wheelie" && Math.abs(r.line.pts - secs * RATE.wheelie) < 0.5, `wheelie pays ${RATE.wheelie}/s (${r.line.pts.toFixed(1)} in ${secs.toFixed(1)} s)`); }
-ok(moneyFor(100, 260) === 510, "money = 5 per point + 1 per 25 m");
+ok(moneyFor(2000) === 1000 && moneyFor(7) === 3, "money = half the points (2,000 → $1,000)");
 { const fast = createRun(lvl([]), { motor: 3, battery: 3 }), slow = createRun(lvl([]));
   for (let i = 0; i < 6 / DT; i++) { step(fast, { gas: 1 }); step(slow, { gas: 1 }); }
   ok(fast.v > slow.v + 2, `upgrades make the bike faster (${fast.v.toFixed(1)} vs ${slow.v.toFixed(1)} m/s)`); }

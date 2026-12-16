@@ -73,11 +73,11 @@ const lerp = (a, b, t) => a + (b - a) * t;
 // and pedals. No brand marks. Colours come from the shop paint (PAINTS).
 const PAINTS = {
   banana: { name: "Banana", frame: 0x1c1e24, accent: 0xffd23f, price: 0 },
-  red: { name: "Lava Red", frame: 0xf2f2f2, accent: 0xe63946, price: 3000 },
-  blue: { name: "Ocean Blue", frame: 0x1c1e24, accent: 0x2f8cff, price: 3000 },
-  pink: { name: "Bubblegum", frame: 0xe91671, accent: 0xffd23f, price: 3000 },
-  green: { name: "Jungle", frame: 0x24301f, accent: 0x7dff4a, price: 5000 },
-  gold: { name: "Golden Monke", frame: 0xb8901f, accent: 0x1c1e24, price: 20000 },
+  red: { name: "Lava Red", frame: 0xf2f2f2, accent: 0xe63946, price: 300 },
+  blue: { name: "Ocean Blue", frame: 0x1c1e24, accent: 0x2f8cff, price: 300 },
+  pink: { name: "Bubblegum", frame: 0xe91671, accent: 0xffd23f, price: 300 },
+  green: { name: "Jungle", frame: 0x24301f, accent: 0x7dff4a, price: 500 },
+  gold: { name: "Golden Monke", frame: 0xb8901f, accent: 0x1c1e24, price: 2000 },
 };
 const MAT = {
   frame: std(0x1c1e24, 0.35, 0.4), accent: std(0xffd23f, 0.2, 0.35), metal: std(0xc9ced6, 0.9, 0.25), dark: std(0x2a2d34, 0.5, 0.45),
@@ -479,7 +479,7 @@ const fmt$ = (v) => "$" + Math.round(v).toLocaleString();
 function payRun() {
   if (paid) return null;
   paid = true;
-  const earned = moneyFor(run.pts, run.dist);
+  const earned = moneyFor(run.pts);
   store.set("money", money() + earned);
   const out = { earned, bestPts: false, bestMoney: false };
   if (mode === "level") {
@@ -692,7 +692,7 @@ function drawGauge() {
 function updateHud() {
   $("pts").textContent = run.pts.toLocaleString();
   const b = mode === "level" ? bestOf("level1") : 0;
-  $("bestline").textContent = `${Math.round(run.dist).toLocaleString()} m · ${fmt$(moneyFor(run.pts, run.dist))}${b ? ` · best 🍌 ${b.toLocaleString()}` : ""}${mode === "training" ? " · Training" : ""}`;
+  $("bestline").textContent = `${Math.round(run.dist).toLocaleString()} m · ${fmt$(moneyFor(run.pts))}${b ? ` · best 🍌 ${b.toLocaleString()}` : ""}${mode === "training" ? " · Training" : ""}`;
   $("mph").textContent = Math.round((run.air ? Math.hypot(run.air.vx, run.air.vy) : run.v) * 2.237);
   const live = $("live");
   if (run.line && run.line.pts >= 1) {
