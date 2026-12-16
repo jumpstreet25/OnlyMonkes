@@ -1,0 +1,48 @@
+#!/usr/bin/env node
+// StuntMonke checks without a browser (2026-12-16): the riding rules (stunt-sim.js) on scripted
+// riders, so a tuning change that breaks a move is caught before it ships.
+//  1. A wheelie can be started and held at top speed (Ashman: "start and hold a wheelie while going fast").
+//  2. Level 1 can be finished holding only the gas.
+//  3. A backflip and the Backflip-Tailwhip land off the big ramp.
+//  4. Endo, burnout, bunny hop, tailwhip off a small kicker and a two-trick combo all bank.
+//  5. Every training lesson can be checked, and every crash has a title and Monke lines.
+//
+//   node scripts/web/check-stunt.mjs
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const load = (f) => import(pathToFileURL(path.join(ROOT, "public/viewer", f)).href);
+const { createRun, step, DT, LEVEL1, trainingTrack } = await load("stunt-sim.js");
+const { LESSONS } = await load("stunt-train.js");
+const { pickLine, CRASH_TITLE } = await load("stunt-voice.js");
+
+let bad = 0;
+const ok = (cond, what) => { console.log(`${cond ? "ok  " : "FAIL"} ${what}`); if (!cond) bad++; };
+const lvl = (ramps = LEVEL1.ramps, finish = LEVEL1.finish) => ({ ...LEVEL1, ramps: ramps.map((r) => ({ ...r })), finish });
+function ride(track, ctl, secs) {
+  const r = createRun(track), evs = [];
+  for (let i = 0; i < secs / DT; i++) { step(r, ctl(i * DT, r)); evs.push(...r.events.map((e) => ({ ...e }))); if (r.mode === "crashed" || r.mode === "finished") break; }
+  return { r, evs, moves: evs.filter((e) => e.type === "bank").flatMap((e) => e.moves) };
+}
+const hold = (target) => (t, r) => {
+  if (t < 3) return { gas: 1 };
+  if (r.mode === "ride" && t < 3.3) return { gas: 1, pop: 1, back: 1 };
+  const u = (target - r.a) * 3 - r.w * 0.8;
+  return { gas: u > 0 ? 1 : 0, brake: u < -0.6 ? 1 : 0, back: u > 0.8 ? 1 : 0 };
+};
+
+{ const { r } = ride(trainingTrack(), hold(1.05), 12); ok(r.mode === "wheelie" && r.v > 13 && r.line?.dist > 100, `wheelie held at ${(r.v * 2.237).toFixed(0)} mph for ${r.line?.dist.toFixed(0)} m`); }
+{ const { r } = ride(lvl(), () => ({ gas: 1 }), 90); ok(r.mode === "finished", `level 1 on the gas alone: ${r.mode} at ${r.x.toFixed(0)} m`); }
+const big = lvl(LEVEL1.ramps.slice(-2), 700);
+{ const { r, moves } = ride(big, (t, r) => ({ gas: 1, back: r.air && r.air.spin < 4.4 ? 1 : 0 }), 60); ok(r.mode === "finished" && moves.includes("backflip"), "backflip off the big ramp lands"); }
+{ const { r, moves } = ride(big, (t, r) => ({ gas: 1, back: r.air && r.air.spin < 4.4 ? 1 : 0, whip: r.air && r.air.t > 0.15 && r.air.t < 0.2 ? 1 : 0 }), 60); ok(r.mode === "finished" && moves.includes("bftw"), "Backflip-Tailwhip lands"); }
+{ const { moves } = ride(trainingTrack(), (t, r) => ({ gas: t < 2 ? 1 : 0, brake: t > 2 ? (r.a < -0.5 ? 0.4 : 1) : 0 }), 6); ok(moves.includes("endo"), "endo"); }
+{ const { moves } = ride(trainingTrack(), (t) => ({ gas: 1, brake: t < 2 ? 1 : 0 }), 3); ok(moves.includes("burnout"), "burnout"); }
+{ const { moves } = ride(trainingTrack(), (t) => ({ gas: 1, fwd: t > 2 && t < 2.2 ? 1 : 0, pop: t > 2.1 && t < 2.2 ? 1 : 0 }), 4); ok(moves.includes("hop"), "bunny hop"); }
+{ const { moves } = ride(lvl([LEVEL1.ramps[2]], 260), (t, r) => ({ gas: 1, whip: r.air && r.air.t < 0.05 ? 1 : 0 }), 40); ok(moves.includes("tailwhip"), "tailwhip off a small kicker"); }
+{ const { evs } = ride(trainingTrack(), (t, r) => ({ ...hold(0.95)(t, r), tricks: { wave: t > 4 && t < 5 ? 1 : 0, knee: t > 5 && t < 6 ? 1 : 0 }, ...(t > 6.5 ? { gas: 0, brake: 1 } : {}) }), 8);
+  ok(evs.some((e) => e.type === "bank" && e.combo >= 1.5), "two tricks in one wheelie make a combo"); }
+ok(LESSONS.every((l) => l.title && l.tip && typeof l.check === "function"), `${LESSONS.length} training lessons`);
+for (const k of ["loop", "endo", "whip", "loopland", "noseland", "smash", "handsoff", "bail"]) ok(!!CRASH_TITLE[k] && pickLine(k, { speed: 10 }).text.length > 5, `crash "${k}" has a title and lines`);
+if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); }

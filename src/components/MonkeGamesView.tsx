@@ -1,10 +1,11 @@
 /**
  * MonkeGames (2026-12-13): one Banana Menu tab for the games. The "Games today" card on top,
  * then a card per game with its pixel icon (assets/games, drawn by hand on a 32×32 grid in the
- * Saga Monkes style). MonkeCaves + MonkeKart keep their config gates; Monke KO is open to all.
+ * Saga Monkes style). MonkeCaves + MonkeKart keep their config gates; Monke KO is open to all;
+ * StuntMonke is listed on the website only.
  */
 import React from "react";
-import { Image, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
+import { Image, Platform, Pressable, StyleSheet, Text, View, type ImageSourcePropType } from "react-native";
 import { useTranslation } from "react-i18next";
 import { FONTS, THEME } from "@/lib/constants";
 import { GameHubCard } from "@/components/GameHubCard";
@@ -17,6 +18,8 @@ export function MonkeGamesView({ showCaves, showRacer, open }: { showCaves: bool
     ...(showCaves ? [{ key: "caves", route: "/monkecaves", name: t("menuDrawer.monkeCaves"), sub: t("monkeGames.cavesSub"), icon: require("../../assets/games/monkecaves.png") }] : []),
     ...(showRacer ? [{ key: "kart", route: "/racer", name: t("menuDrawer.monkeRC"), sub: t("monkeGames.kartSub"), icon: require("../../assets/games/monkekart.png") }] : []),
     { key: "ko", route: "/box", name: t("monkeGames.ko"), sub: t("monkeGames.koSub"), icon: require("../../assets/games/monkeko.png") },
+    // StuntMonke (2026-12-16, designed by Ashman): website only for now.
+    ...(Platform.OS === "web" ? [{ key: "stunt", route: "/stuntmonke", name: t("monkeGames.stunt"), sub: t("monkeGames.stuntSub"), icon: require("../../assets/games/stuntmonke.png") }] : []),
   ];
   return (
     <View>

@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+<link rel="preconnect" href="https://arweave.net" crossorigin />
+<title>StuntMonke</title>
+<!--
+  StuntMonke (2026-12-16, designed by Ashman): a side-view 3D wheelie and stunt game. Your cartoon
+  Saga Monke rides the Banana Bike (an e-bike with a 90s banana seat) down a city street and earns
+  BananaPoints for wheelies, stoppies, flips, tailwhips and tricks. Training (optional) and Level 1
+  (Banana Boulevard). ?n=<monke> picks the rider. window.__stunt for tests.
+-->
+<style>
+  :root { --bg: #14101f; --text: #F7F3E8; --muted: #b5aec4; --banana: #FFD23F; --accent: #E91671; --good: #7dff9a; --bad: #ff6b6b; --panel: rgba(16,12,26,0.94); }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 14px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; }
+  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+  .hud { position: fixed; pointer-events: none; text-shadow: 0 2px 0 rgba(0,0,0,0.6); }
+  #score { top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); }
+  #score b { font: 900 30px/1 system-ui, sans-serif; color: var(--banana); display: block; }
+  #score span { font-size: 11px; letter-spacing: 1.5px; color: var(--text); opacity: 0.85; }
+  #score small { display: block; margin-top: 4px; font-size: 12px; color: var(--muted); }
+  #speed { top: max(10px, env(safe-area-inset-top)); right: max(64px, calc(env(safe-area-inset-right) + 64px)); text-align: right; }
+  #speed b { font: 900 26px/1 system-ui, sans-serif; display: block; }
+  #speed span { font-size: 11px; letter-spacing: 1.5px; opacity: 0.85; }
+  #gauge { position: fixed; left: 50%; top: max(8px, env(safe-area-inset-top)); transform: translateX(-50%); width: 220px; height: 124px; pointer-events: none; }
+  #live { position: fixed; left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 128px); transform: translateX(-50%); text-align: center; pointer-events: none; text-shadow: 0 2px 0 rgba(0,0,0,0.7); opacity: 0; transition: opacity .15s; }
+  #live.on { opacity: 1; }
+  #live b { font: 900 26px/1 system-ui, sans-serif; color: var(--banana); display: block; }
+  #live span { font: 800 13px/1.2 system-ui, sans-serif; letter-spacing: 1px; }
+  #pop { position: fixed; left: 50%; top: 42%; transform: translate(-50%, -50%); font: 900 40px/1 system-ui, sans-serif; color: var(--banana); text-shadow: 0 4px 0 #000; pointer-events: none; opacity: 0; white-space: nowrap; text-align: center; }
+  #pop small { display: block; font-size: 16px; color: var(--text); margin-top: 6px; }
+  #pop.go { animation: pop 1.1s ease-out; }
+  @keyframes pop { 0% { opacity: 1; transform: translate(-50%, -50%) scale(1.4); } 60% { opacity: 1; transform: translate(-50%, -60%) scale(1); } 100% { opacity: 0; transform: translate(-50%, -80%) scale(1); } }
+  #bubble { position: fixed; left: 50%; bottom: 22%; transform: translateX(-50%); max-width: min(420px, 86vw); padding: 10px 14px; border-radius: 14px; background: #fff; color: #1a1426; font: 700 15px/1.3 system-ui, sans-serif; pointer-events: none; opacity: 0; transition: opacity .2s; text-align: center; }
+  #bubble.on { opacity: 1; }
+  #keys { position: fixed; left: 50%; bottom: max(10px, env(safe-area-inset-bottom)); transform: translateX(-50%); font-size: 12px; color: var(--muted); background: rgba(0,0,0,0.45); padding: 6px 12px; border-radius: 10px; pointer-events: none; white-space: nowrap; }
+  #keys kbd { display: inline-block; min-width: 16px; padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,0.14); color: var(--text); font: 700 11px/1.4 ui-monospace, monospace; text-align: center; }
+  body.touch #keys { display: none; }
+  .topbtn { position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: 42px; height: 42px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.4); color: #fff; font: 800 16px/1 system-ui, sans-serif; border-radius: 10px; z-index: 4; }
+  #pad { position: fixed; inset: auto 0 0 0; height: 0; display: none; }
+  body.touch #pad { display: block; }
+  #pad button { position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); width: 74px; height: 74px; border-radius: 50%; border: 3px solid rgba(255,255,255,0.3); background: rgba(0,0,0,0.38); color: #fff; font: 900 13px/1.1 system-ui, sans-serif; touch-action: none; }
+  #pad button.on { background: rgba(255,210,63,0.45); border-color: var(--banana); }
+  #pad #tBrake { left: max(16px, env(safe-area-inset-left)); }
+  #pad #tFwd { left: calc(max(16px, env(safe-area-inset-left)) + 86px); width: 60px; height: 60px; }
+  #pad #tGas { right: max(16px, env(safe-area-inset-right)); }
+  #pad #tPop { right: calc(max(16px, env(safe-area-inset-right)) + 86px); width: 60px; height: 60px; }
+  #pad #tBack { right: calc(max(16px, env(safe-area-inset-right)) + 22px); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 88px); width: 60px; height: 60px; }
+  #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8,5,16,0.72); z-index: 5; }
+  #msg[hidden] { display: none; }
+  .card { width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 20px 18px 16px; border-radius: 18px; background: var(--panel); border: 1px solid rgba(255,255,255,0.12); text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
+  .card h1 { margin: 0; font: 900 38px/1 system-ui, sans-serif; color: var(--banana); letter-spacing: 1px; text-shadow: 0 4px 0 #000; }
+  .card h1 em { font-style: normal; color: var(--accent); }
+  .card .sub { color: var(--muted); font-size: 13px; margin: 6px 0 14px; }
+  .card .talk { display: flex; gap: 12px; align-items: center; margin: 14px 0; text-align: left; }
+  .card .talk img { width: 72px; height: 72px; border-radius: 12px; image-rendering: pixelated; border: 2px solid rgba(255,255,255,0.2); background: #222; flex: none; }
+  .card .talk p { position: relative; margin: 0; padding: 10px 12px; border-radius: 12px; background: #fff; color: #1a1426; font: 700 14px/1.35 system-ui, sans-serif; }
+  .card .talk p::before { content: ""; position: absolute; left: -8px; top: 22px; border: 8px solid transparent; border-left: 0; border-right-color: #fff; }
+  .card .mood { font-size: 10px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--muted); margin: -8px 0 10px 84px; text-align: left; }
+  .card .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 10px 0 14px; }
+  .card .stats div { background: rgba(255,255,255,0.06); border-radius: 10px; padding: 8px; }
+  .card .stats b { display: block; font: 900 20px/1.1 system-ui, sans-serif; color: var(--banana); }
+  .card .stats span { font-size: 11px; color: var(--muted); }
+  .card ul { text-align: left; margin: 6px 0 14px; padding-left: 0; list-style: none; color: var(--muted); font-size: 13px; }
+  .card li { margin: 5px 0; } .card li kbd { display: inline-block; min-width: 18px; padding: 1px 6px; margin-right: 6px; border-radius: 5px; background: rgba(255,255,255,0.14); color: var(--text); font: 700 12px/1.5 ui-monospace, monospace; text-align: center; }
+  .card button.go { width: 100%; padding: 14px; border: 0; border-radius: 12px; background: var(--banana); color: #1a1200; font: 900 17px/1 system-ui, sans-serif; letter-spacing: 1px; cursor: pointer; }
+  .card .note { margin-top: 10px; font-size: 11px; color: var(--muted); }
+  #lesson { position: fixed; left: max(12px, env(safe-area-inset-left)); top: calc(max(10px, env(safe-area-inset-top)) + 72px); width: min(300px, 42vw); background: rgba(10,8,20,0.72); border: 1px solid rgba(255,210,63,0.4); border-radius: 12px; padding: 9px 11px; pointer-events: none; }
+  #lesson[hidden] { display: none; }
+  #lesson b { display: block; color: var(--banana); font-size: 13px; margin-bottom: 3px; }
+  #lesson span { display: block; font-size: 13px; line-height: 1.35; }
+  #lesson small { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; }
+  #feed { position: fixed; right: max(12px, env(safe-area-inset-right)); top: calc(max(10px, env(safe-area-inset-top)) + 64px); display: flex; flex-direction: column; align-items: flex-end; gap: 4px; pointer-events: none; }
+  #feed div { font: 900 17px/1.1 system-ui, sans-serif; text-shadow: 0 2px 0 #000; transition: opacity .5s, transform .5s; }
+  #feed div.gone { opacity: 0; transform: translateX(20px); }
+  #feed i { font-style: normal; font-size: 13px; } #feed em { font-style: normal; color: var(--banana); }
+  #feed .t2 { color: #9fd8ff; } #feed .t3 { color: #ff9bd2; } #feed .t4 { color: var(--banana); font-size: 24px; }
+  #progress { position: fixed; left: 50%; top: calc(max(8px, env(safe-area-inset-top)) + 122px); transform: translateX(-50%); width: 220px; height: 5px; border-radius: 3px; background: rgba(0,0,0,0.4); pointer-events: none; }
+  #progress[hidden] { display: none; }
+  #progress i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--banana); }
+  #live { top: calc(max(8px, env(safe-area-inset-top)) + 134px) !important; }
+  #tricks { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); display: none; gap: 5px; }
+  body.touch #tricks { display: flex; }
+  #tricks button { padding: 8px 7px; border-radius: 9px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.42); color: #fff; font: 800 11px/1.1 system-ui, sans-serif; touch-action: none; max-width: 64px; }
+  #tricks button[data-tier="2"] { border-color: rgba(159,216,255,0.6); } #tricks button[data-tier="3"] { border-color: rgba(255,155,210,0.7); }
+  #tricks button.on { background: rgba(255,210,63,0.45); border-color: var(--banana); }
+  body.touch #pad #tWhip { left: max(16px, env(safe-area-inset-left)); bottom: calc(max(16px, env(safe-area-inset-bottom)) + 88px); width: 60px; height: 60px; }
+  .card button.go.alt { margin-top: 8px; background: var(--accent); color: #fff; }
+  .card .acts { display: flex; gap: 8px; margin-top: 8px; }
+  .card .acts button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: var(--text); font: 800 13px system-ui, sans-serif; cursor: pointer; }
+  .card details { margin-top: 10px; text-align: left; color: var(--muted); font-size: 12px; }
+  .card summary { cursor: pointer; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="score" class="hud"><span>BANANAPOINTS</span><b id="pts">0</b><small id="bestline"></small></div>
+<div id="speed" class="hud"><b id="mph">0</b><span>MPH</span></div>
+<canvas id="gauge" width="440" height="248"></canvas>
+<div id="progress" hidden><i></i></div>
+<div id="live"><b id="livePts">0</b><span id="liveName">WHEELIE</span></div>
+<div id="lesson" hidden></div>
+<div id="feed"></div>
+<div id="pop"></div>
+<div id="bubble"></div>
+<div id="keys"><kbd>→</kbd> gas <kbd>←</kbd> brake <kbd>↑</kbd><kbd>↓</kbd> lean/flip <kbd>Space</kbd> pop · tricks <kbd>J</kbd><kbd>K</kbd><kbd>U</kbd><kbd>I</kbd><kbd>L</kbd><kbd>O</kbd> · <kbd>T</kbd> whip</div>
+<button class="topbtn" id="pause" aria-label="Pause">II</button>
+<div id="pad">
+  <button id="tBrake">BRAKE</button><button id="tFwd">LEAN<br>FWD</button>
+  <button id="tWhip">WHIP</button><button id="tPop">POP</button><button id="tBack">LEAN<br>BACK</button><button id="tGas">GAS</button>
+</div>
+<div id="tricks"></div>
+<div id="msg"></div>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js" } }
+</script>
+<script type="module" src="/viewer/stunt.js"></script>
+</body>
+</html>

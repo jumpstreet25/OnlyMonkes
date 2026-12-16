@@ -1369,6 +1369,8 @@
     "ko": "Monke KO",
     "cavesSub": "Arrasa las cuevas con tu monke. Cueva diaria + reto semanal.",
     "kartSub": "Corre la pista de hoy y la copa semanal en tu propio kart.",
-    "koSub": "Sube por el circuito cripto a puñetazos. Toca para golpear, desliza para esquivar."
+    "koSub": "Sube por el circuito cripto a puñetazos. Toca para golpear, desliza para esquivar.",
+    "stunt": "StuntMonke",
+    "stuntSub": "Caballitos, stoppies, mortales y tailwhips en la Banana Bike. Aterriza trucos para ganar BananaPoints."
   }
 }
