@@ -257,7 +257,7 @@ vec3 furAt() {
     root.updateMatrixWorld(true);
     const lining = new THREE.MeshToonMaterial({ color: col([30, 31, 44]), gradientMap: gradient(), side: THREE.BackSide });
     lining.userData.key = "lining";
-    for (const m of [skull, neck, torso]) { const l = new THREE.Mesh(m.geometry, lining); l.scale.setScalar(0.985); m.add(l); }
+    for (const m of [neck, torso]) { const l = new THREE.Mesh(m.geometry, lining); l.scale.setScalar(0.985); m.add(l); }
     // a dark wall across the middle of the head and body, so the face, muzzle and belly (which
     // sit partly inside) don't show through the glass; the tubes cross it
     const wallM = new THREE.MeshToonMaterial({ color: col([30, 31, 44]), gradientMap: gradient(), side: THREE.DoubleSide });
@@ -276,7 +276,7 @@ vec3 furAt() {
       const d = new THREE.Mesh(m.geometry, depthM); d.renderOrder = 0.5; m.add(d);
     }
     wallM.userData.key = "lining-wall";
-    for (const [space, rx, ry, pos] of [[head, 5.8, 4.95, [0, 0, 1]], [root, 4.0, 4.5, [0, 8.6, 0.6]], [root, 1.45, 2.3, [0, 12.2, 0.4]]]) {
+    for (const [space, rx, ry, pos] of [[head, 5.8, 4.95, [0, 0, 0.9]], [root, 4.0, 4.5, [0, 8.6, 0.6]], [root, 1.45, 2.3, [0, 12.2, 0.4]]]) {
       const w = new THREE.Mesh(new THREE.CircleGeometry(1, 40), wallM); w.scale.set(rx, ry, 1); w.position.set(...pos); space.add(w);
     }
     const ray = new THREE.Raycaster(), tubeM = new Map();
@@ -316,6 +316,7 @@ vec3 furAt() {
     for (const c of w2.candles || []) {
       const w = c.w || 1;
       if (c.on === "head") {
+        if (w2.glass.brain !== false) continue; // the brain's crown shows the top chart instead
         const y = c.row >= 8 ? 0.8 + (9 - c.row) * 1.07 : 3.3 + (7.5 - c.row) * 0.8;
         tube(head, [skull], (c.col + w / 2 - 9) * 1.2, y, w * 1.2 * 0.92, (c.row >= 8 ? 1.07 : 0.8) * 0.9, c.c, 0.25);
       } else {
@@ -329,6 +330,50 @@ vec3 furAt() {
         tube(root, [neck, torso], p.x * 0.9, y, 1.15 * w, 1.25 * 0.9, c.c, 0.25);
       }
     }
+
+    // ── The brain (owner 2026-12-15, option C): a cartoon brain floating in the glass head with the
+    // chart standing on it as a crown of candle tubes, rising left to right as you look from behind
+    // (the kart camera), and a spine of candles from the back up through the neck into it. ──
+    const brain = new THREE.Group(); brain.position.set(0, 1.9, -0.9); head.add(brain);
+    const brainM = new THREE.MeshToonMaterial({ color: col(mix(w2.skin || skin, [255, 190, 220], 0.4)), emissive: col(mix(w2.skin || skin, [255, 190, 220], 0.4)), emissiveIntensity: 0.45, gradientMap: gradient() });
+    brainM.userData.key = "brain";
+    for (const sx of [-1, 1]) {
+      // a hemisphere with wandering folds: the radius dips along a few wavy grooves
+      const g = new THREE.SphereGeometry(1, 48, 32), pa = g.getAttribute("position"), v = new THREE.Vector3();
+      for (let i = 0; i < pa.count; i++) {
+        v.fromBufferAttribute(pa, i);
+        const th = Math.atan2(v.z, v.x) * sx, ph = Math.acos(Math.max(-1, Math.min(1, v.y)));
+        const fold = Math.abs(Math.sin(5 * ph + 1.6 * Math.sin(3 * th + sx)) * Math.sin(4 * th + 1.3 * Math.sin(5 * ph)));
+        v.multiplyScalar(1 - 0.16 * Math.pow(1 - fold, 3)); // narrow deep grooves between plump folds
+        if (v.x * sx < 0) v.x *= 0.45; // flat inner face where the halves meet
+        pa.setXYZ(i, v.x, v.y, v.z);
+      }
+      g.computeVertexNormals();
+      const h = part(g, brainM); h.scale.set(1.5, 1.45, 2.4); h.position.set(sx * 0.9, 0, 0); brain.add(h);
+    }
+    // the crown: the top-of-head chart (green bar, green | red) as a rising row of candle tubes
+    const crown = [];
+    const seq = [[G0(), 0.6], [G0(), 0.85], [R0(), 0.55], [G0(), 1.1], [G0(), 1.35], [R0(), 0.8], [G0(), 1.6]];
+    function G0() { return w2.eyes?.color || [73, 191, 0]; }
+    function R0() { return [191, 0, 0]; }
+    seq.forEach(([c, hgt], i) => {
+      const x = 2.1 - i * 0.7;                       // +x (viewer's left from behind) → −x (right)
+      const top = 1.45 * Math.sqrt(Math.max(0.05, 1 - Math.pow((Math.abs(x) - 0.9) / 1.5, 2))) - 0.2;
+      const t = new THREE.Mesh(new THREE.BoxGeometry(0.55, hgt, 0.55), matFor(c, 0.35).clone()); // own material: it pulses
+      t.geometry.translate(0, hgt / 2, 0); t.position.set(x, top, -0.4); brain.add(t);
+      t.userData.red = c[0] > c[1]; crown.push(t);
+    });
+    anim.brain = brain; anim.crown = crown;
+    // the spine: candle "vertebrae" from the middle of the back up the neck into the brain
+    const spine = [];
+    const spineAt = [[6.6, -2.2], [8.0, -2.4], [9.4, -2.3], [10.8, -1.8], [12.0, -0.9], [13.2, -0.8], [14.4, -0.9], [15.6, -1.0]];
+    spineAt.forEach(([y, z], i) => {
+      const c = i === 3 ? [191, 0, 0] : G0();       // red at the shoulders, like the art
+      const t = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.7, 0.85), matFor(c, 0.3)); t.position.set(-0.2, y, z); root.add(t); spine.push(t);
+    });
+    // the top of the spine reaches into the head and plugs into the brain stem
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.9, 10), brainM); stem.position.set(0, -2.45, -0.1); brain.add(stem);
+    anim.spine = spine;
     if (w2.glass.eyeTubes) {
       // eye tubes: a see-through green tube round a bright core, and a soft glow where each
       // comes out on the back of the head
@@ -343,7 +388,8 @@ vec3 furAt() {
       const haloM = new THREE.MeshBasicMaterial({ map: haloT, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, opacity: 0.9 });
       haloM.userData.key = "eyehalo"; haloM.userData.renderOrder = 1;
       for (const e of eyes) {
-        const r = tube(head, [skull], e.eye.position.x, e.eye.position.y, 1.9, 0.9, ec, 0.9, 0.8, -1.2); // a short glowing bar behind the glass (a long one smears in perspective)
+        const zb = through([skull], head, e.eye.position.x, e.eye.position.y);
+        const r = tube(head, [skull], e.eye.position.x, e.eye.position.y, 1.9, 0.9, ec, 0.9, 0.8, zb ? zb[0] + 1.3 : -1.2); // a short glowing bar just inside the glass, clear of the brain
         if (!r) continue;
         anim.tubes.pop(); anim.eyes.push(r.t);
         const c = new THREE.Mesh(new THREE.BoxGeometry(r.w * 0.7, r.h * 0.55, r.len + 0.1), coreM); c.position.copy(r.t.position); head.add(c); anim.eyes.push(c);
@@ -398,11 +444,13 @@ vec3 furAt() {
   // Live parts (kart): the eyes look into the turn and blink; the candle tubes sway against it with a
   // little lag and bob over bumps. They are kept out of the kart's part-merge (userData.keep).
   let update = null;
-  if (anim.eyes.length || anim.tubes.length) {
+  if (anim.eyes.length || anim.tubes.length || anim.brain) {
     for (const b of eyeBars) anim.eyes.push(b);
-    for (const o of [...anim.eyes, ...anim.tubes]) { o.userData.keep = true; o.userData.base = o.position.clone(); o.userData.sy = o.scale.y; }
+    for (const o of [...anim.eyes, ...anim.tubes, ...(anim.spine || []), ...(anim.brain ? [anim.brain] : [])]) { o.userData.keep = true; o.userData.base = o.position.clone(); o.userData.sy = o.scale.y; }
+    const B = { x: 0, vx: 0, y: 0, vy: 0, z: 0, vz: 0, roll: 0, vroll: 0, sq: 1, vsq: 0, spin: 0, wasAir: false, pulse: 0, flare: 0, wasHit: false };
     let look = 0, sway = 0, swayV = 0, bob = 0, nextBlink = 2 + Math.random() * 3, blinkT = -1;
-    update = (dt, { steer = 0, heave = 0, drift = false } = {}) => {
+    update = (dt, { steer = 0, heave = 0, drift = false, boost = false, brake = false, air = false, trick = false, hit = false } = {}) => {
+      dt = Math.min(dt, 0.05);
       look += (-steer * (drift ? 0.7 : 0.5) - look) * Math.min(1, dt * 8);
       swayV += ((steer * 0.35 - sway) * 60 - swayV * 7) * dt; sway += swayV * dt;  // spring: lags, overshoots a little
       bob += (Math.max(-0.4, Math.min(0.4, heave * 0.2)) - bob) * Math.min(1, dt * 10);
@@ -410,6 +458,34 @@ vec3 furAt() {
       let lid = 1; if (blinkT >= 0) { blinkT += dt; lid = blinkT < 0.07 ? 1 - blinkT / 0.07 : blinkT < 0.16 ? (blinkT - 0.07) / 0.09 : 1; lid = Math.max(0.08, lid); if (blinkT >= 0.16) blinkT = -1; }
       for (const o of anim.eyes) { o.position.x = o.userData.base.x + look * 0.45; o.scale.y = o.userData.sy * lid; }
       for (const o of anim.tubes) { o.position.x = o.userData.base.x + sway; o.position.y = o.userData.base.y + bob; }
+      if (anim.brain) {
+        // cartoony jar physics: springs that lag and overshoot
+        const spr = (k, c, tgt, p, v) => v + ((tgt - p) * k - v * c) * dt;
+        B.vx = spr(70, 5, steer * 0.9, B.x, B.vx); B.x += B.vx * dt;                  // sloshes out of the turn
+        B.vroll = spr(60, 5, -steer * 0.35 * (drift ? 1.6 : 1), B.roll, B.vroll); B.roll += B.vroll * dt;
+        if (air) B.vy += (1.4 - B.y) * 8 * dt; B.vy = spr(80, 6, air ? 0.9 : 0, B.y, B.vy); B.y += B.vy * dt;  // floats up in the air
+        if (B.wasAir && !air) B.vsq -= 6;                                            // squish on landing
+        B.vsq = spr(120, 8, 1, B.sq, B.vsq); B.sq += B.vsq * dt;
+        if (brake || (hit && !B.wasHit)) { B.vz += (hit ? 9 : 3) * dt * 60 * 0.02; B.flare = 1; } // lurch forward, red flares
+        B.vz = spr(70, 6, 0, B.z, B.vz); B.z += B.vz * dt;
+        if (trick) B.spin += dt * 9; else B.spin += (Math.round(B.spin / (Math.PI * 2)) * Math.PI * 2 - B.spin) * Math.min(1, dt * 6);
+        B.wasAir = air; B.wasHit = hit;
+        B.pulse += ((boost ? 1 : 0) - B.pulse) * Math.min(1, dt * 6); B.flare = Math.max(0, B.flare - dt * 2.5);
+        const b = anim.brain, bb = b.userData.base;
+        b.position.set(bb.x + Math.max(-0.8, Math.min(0.8, B.x)), bb.y + B.y + bob * 0.5, bb.z + Math.max(-0.7, Math.min(0.9, B.z)));
+        b.rotation.set(0, B.spin, B.roll);
+        b.scale.set(1 + (1 - B.sq) * 0.6, B.sq, 1 + (1 - B.sq) * 0.6);
+        const tt = performance.now() / 1000;
+        anim.crown.forEach((c, i) => {
+          const pump = c.userData.red ? 0 : B.pulse * (0.35 + 0.25 * Math.sin(tt * 14 + i));
+          c.scale.y = 1 + pump + (c.userData.red ? B.flare * 0.5 : 0);
+          c.material.emissiveIntensity = c.userData.red ? 0.35 + B.flare * 1.2 : 0.35 + B.pulse * 0.8;
+        });
+        anim.spine.forEach((o, i) => {   // bends with the brain, more toward the top
+          const f = i / (anim.spine.length - 1);
+          o.position.x = o.userData.base.x + B.x * f * f * 0.9; o.position.z = o.userData.base.z + B.z * f * f * 0.6;
+        });
+      }
     };
   }
   return { root, head, arms, hands, elbows, legs, feet, tail, tip, eyes, update };
