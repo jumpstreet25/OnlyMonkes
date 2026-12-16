@@ -2069,7 +2069,7 @@ function drawCar(dt) {
       headYaw += (want - headYaw) * Math.min(1, dt * (state === "done" ? 3 : 7));
       headNod += (Math.max(-0.12, Math.min(0.12, -hv * 0.05 - pt * 0.8)) - headNod) * Math.min(1, dt * 10);
       driver.headGroup.rotation.set(headNod, headYaw, 0, "YXZ");
-      driver.update?.(dt, { steer: st, heave: hv, drift: !!run.drifting, boost: run.boost > 0, brake: !!input.brake, air: !!run.air, trick: !!run.air && !!run.spin, hit: run.hitWall > 0.1 });
+      driver.update?.(dt, { steer: st, drift: !!run.drifting, boost: run.boost > 0, place: rivals && state === "race" ? (place ?? playerPlace(run, rivals, playerFinishK)) : 0 });
       if (gearGroup) gearGroup.rotation.set(headNod, headYaw, 0, "YXZ");
     }
   }
