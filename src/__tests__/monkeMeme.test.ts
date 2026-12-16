@@ -49,7 +49,7 @@ describe("prompt", () => {
   it("keeps the 3D monke from image 1 and adds the trait words", () => {
     const traits = selectionFromTraits(M1760);
     const p = buildMemePrompt({ traits, scene: "buying the dip" });
-    expect(p).toContain("3D monkey figure built from cubes");
+    expect(p).toContain("3D cartoon monkey character");
     expect(p).toContain("exactly the same colors as image 1");
     expect(p).toContain("red devil horns");
     expect(p).toContain("Scene: buying the dip.");
