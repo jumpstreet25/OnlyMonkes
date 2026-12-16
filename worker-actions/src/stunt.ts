@@ -6,7 +6,7 @@
  * racer.ts). Anyone can read the world bests; only Saga Monke holders post.
  *
  * The checks only stop impossible runs: the game version, points under a per-second ceiling, money
- * exactly what the game pays for those points and that distance. KV is written only when a best
+ * exactly half the points (what the game pays). KV is written only when a best
  * is beaten (writes are the free plan's limit), so there is no per-submit write.
  *   POST /api/stunt/run   { proof, v, pts, money, secs, dist, n? } → { ok, best, world, improved }
  *   GET  /api/stunt/board → { world }   (30 s edge cache)
@@ -23,8 +23,8 @@ export const STUNT_VERSION = 1;
 export const MAX_PTS_PER_SEC = 80;
 const MAX_SECS = 4 * 3600;
 const MAX_SPEED = 20; // m/s, over the bike's best top speed
-/** stunt-sim.js moneyFor: the game pays 5 per BananaPoint and 1 per 25 m ridden. */
-export const moneyFor = (pts: number, dist: number) => pts * 5 + Math.floor(dist / 25);
+/** stunt-sim.js moneyFor: the game pays half the BananaPoints (2,000 points = $1,000). */
+export const moneyFor = (pts: number) => Math.floor(pts / 2);
 
 type Rec = { v: number; n: number | null; name: string; at: number };
 type World = { pts: Rec | null; money: Rec | null };
@@ -48,7 +48,7 @@ export function runProblem(r: Record<string, unknown>): string | null {
   if ((secs as number) > MAX_SECS) return "run too long";
   if ((dist as number) > (secs as number) * MAX_SPEED + 50) return "too far for the time";
   if ((pts as number) > (secs as number) * MAX_PTS_PER_SEC + 300) return "too many points for the time";
-  if (money !== moneyFor(pts as number, dist as number)) return "money doesn't match";
+  if (money !== moneyFor(pts as number)) return "money doesn't match";
   return null;
 }
 

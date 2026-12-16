@@ -16,7 +16,7 @@ function kv() {
 }
 const run = (over: Record<string, unknown> = {}) => {
   const pts = (over.pts as number) ?? 500, dist = (over.dist as number) ?? 1200;
-  return { proof: { kind: "holder", token: "good" }, v: STUNT_VERSION, pts, dist, secs: 120, money: moneyFor(pts, dist), n: 8982, ...over };
+  return { proof: { kind: "holder", token: "good" }, v: STUNT_VERSION, pts, dist, secs: 120, money: moneyFor(pts), n: 8982, ...over };
 };
 
 test("runProblem refuses impossible runs", () => {
@@ -24,6 +24,7 @@ test("runProblem refuses impossible runs", () => {
   expect(runProblem(run({ v: 0 }))).toMatch(/version/);
   expect(runProblem(run({ pts: 120 * MAX_PTS_PER_SEC + 1000 }))).toMatch(/points/);
   expect(runProblem(run({ money: 1 }))).toMatch(/money/);
+  expect(moneyFor(2000)).toBe(1000);
   expect(runProblem(run({ dist: 99999 }))).toMatch(/far/);
   expect(runProblem(run({ pts: 1.5 }))).toBe("bad run");
 });
