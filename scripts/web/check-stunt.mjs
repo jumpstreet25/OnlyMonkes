@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const load = (f) => import(pathToFileURL(path.join(ROOT, "public/viewer", f)).href);
-const { createRun, step, DT, level1, trainingTrack, moneyFor, RATE, RIDES, MPH, makeTrack, extendTrack, MAP_RAMPS, PAD_BOOST, INFERNO, SPEED_MAX, TRICKS } = await load("stunt-sim.js");
+const { createRun, step, DT, level1, trainingTrack, moneyFor, RATE, RIDES, MPH, makeTrack, extendTrack, MAP_RAMPS, PAD_BOOST, INFERNO, SPEED_MAX, TRICKS, COP } = await load("stunt-sim.js");
 const { LESSONS } = await load("stunt-train.js");
 const { pickLine, CRASH_TITLE } = await load("stunt-voice.js");
 
@@ -80,7 +80,7 @@ for (const k of ["loop", "endo", "whip", "bar", "kickflip", "loopland", "noselan
   for (let i = 0; i < 20 / DT; i++) { before = r.v; step(r, { gas: 1 }); if (r.events.some((e) => e.type === "boost")) { got = true; after = r.v; break; } }
   ok(got && Math.abs(after / before - PAD_BOOST) < 0.01, `a boost strip gives +5% once (${(after / before).toFixed(3)}x)`);
   let n = 0; for (let i = 0; i < 4 / DT; i++) { step(r, { gas: 1 }); n += r.events.filter((e) => e.type === "boost").length; } ok(n === 0, "and not again on the same strip"); }
-for (const m of ["boulevard", "highway", "cliffs", "cyber"]) { const t = makeTrack(m, 7), pads = new Map(), kicks = []; for (let x = 0; x <= 4000; x += 100) { extendTrack(t, x); for (const p of t.pads) pads.set(p.x, p); for (const q of t.ramps) if (q.kind === "kick") kicks.push(q.x); }
+for (const m of ["boulevard", "ramps", "cliffs", "cyber"]) { const t = makeTrack(m, 7), pads = new Map(), kicks = []; for (let x = 0; x <= 4000; x += 100) { extendTrack(t, x); for (const p of t.pads) pads.set(p.x, p); for (const q of t.ramps) if (q.kind === "kick") kicks.push(q.x); }
   ok(pads.size > 0 && [...pads.keys()].every((px) => kicks.some((kx) => kx - px >= 2 && kx - px <= 12)), `${m}: boost strips sit in front of jumps (${pads.size} in 4 km)`); }
 function inferno(ride, seed, o = {}) {
   const track = makeTrack("inferno", seed), r = createRun(track, { ride, ...(o.up || {}) }); let flights = [], from = 0;
@@ -96,4 +96,15 @@ for (const ride of ["storm", "ultra"]) for (const seed of [1, 2, 3]) { const { r
 { const { flights } = inferno("storm", 9); ok(Math.min(...flights) >= INFERNO.pitMax + 15, `Storm Kong's shortest flight (${Math.round(Math.min(...flights))} m) clears the widest pit (${INFERNO.pitMax} m) by 15 m+`); }
 { const { r } = inferno("storm", 4, { gas: (r) => (r.x > 300 ? 0 : 1) }); ok(r.mode === "crashed" && r.crash.kind === "toxic" || r.mode !== "crashed" && false, "lifting off the gas before the ramp drops you in the toxic waste"); }
 { const { r } = inferno("hopper", 4, { to: 4000 }); ok(r.mode === "crashed", `the Jungle Hopper is too slow for Inferno (${r.crash.kind} at ${Math.round(r.x)} m)`); }
-if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); }
+// ── 7. Highway maps (Ashman, 2026-12-17) ──
+{ const t = makeTrack("highway", 3); for (let x = 0; x <= 3000; x += 100) extendTrack(t, x); ok(t.ramps.length === 0 && t.pads.length === 0, "Highway has no ramps"); }
+{ const t = makeTrack("ramps", 3), hs = new Set(); for (let x = 0; x <= 6000; x += 100) { extendTrack(t, x); for (const r of t.ramps) if (r.kind === "kick") hs.add(r.h >= 2.5 ? "large" : r.h >= 1.05 ? "medium" : "small"); }
+  ok(hs.has("small") && hs.has("medium") && hs.has("large"), `Ramps has small, medium and large (${[...hs]})`); }
+{ const t = makeTrack("police", 3); let big = 0; for (let x = 0; x <= 6000; x += 100) { extendTrack(t, x); for (const r of t.ramps) if (r.h > 1.3) big++; } ok(big === 0, "Police Chase has little ramps only"); }
+{ const flat = (n) => { const t = makeTrack("police", n); return ride(t, () => ({ gas: 1 }), 90, { ride: "city" }); };
+  const a = flat(3); ok(a.r.mode !== "crashed" && (a.r.stats.escapes || 0) >= 1, `flat out you lose the police (${a.r.stats.escapes || 0} escapes, ${a.r.mode})`);
+  const b = ride(makeTrack("police", 3), (t) => ({ gas: t < 8 ? 1 : 0 }), 60, { ride: "city" });
+  ok(b.r.mode === "crashed" && b.r.crash?.kind === "busted", `lifting off the gas gets you busted (${b.r.crash?.kind})`);
+  const c = ride(makeTrack("police", 3), () => ({ gas: 1 }), 90, { ride: "banana" }); ok(c.r.mode !== "crashed", "the starter bike can run from them too"); }
+if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); 
+}

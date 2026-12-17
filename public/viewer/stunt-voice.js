@@ -90,6 +90,12 @@ const LINES = {
     cocky: ["Landing with no hands. Bold. Wrong, but bold.", "Who needs handlebars? You, apparently."],
     hilarious: ["Monke was still waving at the crowd when the ground arrived.", "Hands up! Like you're on a roller coaster! That crashed!"],
   },
+  busted: {
+    chirpy: ["The police caught up! Keep the gas on and don't brake!", "Busted! Next time take the little ramps flat out."],
+    smart: ["The patrol car closes whenever you lose speed. Gas down, no braking, no wobbling.", "They drive 80% of your top speed. Any slowdown and the gap is gone."],
+    cocky: ["You can't outrun the law with the brakes on.", "Pulled over. License and banana, please."],
+    hilarious: ["Officer Gorilla would like a word about the wheelie.", "Busted! The siren was very loud. You heard it. You just didn't listen."],
+  },
   toxic: {
     chirpy: ["You came up short! Keep the gas on all the way to the ramp!", "Splash! Hold full speed through the boost strip and don't let off."],
     smart: ["That pit needs more speed at the lip. Hit the boost strip flat out and keep the gas down.", "You were still on the gas? Wide pits need every mph. Don't brake before the ramp."],
@@ -121,4 +127,4 @@ export function pickLine(kind, { speed = 0, lost = 0 } = {}) {
   return { mood, text };
 }
 
-export const CRASH_TITLE = { loop: "LOOPED OUT!", endo: "OVER THE BARS!", whip: "TAILWHIP FAIL!", kickflip: "KICKFLIP FAIL!", bar: "BARSPIN FAIL!", loopland: "OVER-ROTATED!", noseland: "NOSE DIVE!", smash: "SPLAT!", handsoff: "NO HANDS, NO LANDING!", bail: "BAIL!", toxic: "TOXIC SPLASH!" };
+export const CRASH_TITLE = { loop: "LOOPED OUT!", endo: "OVER THE BARS!", whip: "TAILWHIP FAIL!", kickflip: "KICKFLIP FAIL!", bar: "BARSPIN FAIL!", loopland: "OVER-ROTATED!", noseland: "NOSE DIVE!", smash: "SPLAT!", handsoff: "NO HANDS, NO LANDING!", bail: "BAIL!", toxic: "TOXIC SPLASH!", busted: "BUSTED!" };

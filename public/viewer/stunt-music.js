@@ -9,7 +9,7 @@ const BPM = 76, STEP = 60 / BPM / 4;           // sixteenth note
 const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 export function createMusic() {
-  let ctx = null, master = null, timer = null, nextT = 0, step = 0, on = false, vol = 0.9;
+  let sirenO = null, sirenG = null, ctx = null, master = null, timer = null, nextT = 0, step = 0, on = false, vol = 0.9;
 
   function build() {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -63,6 +63,19 @@ export function createMusic() {
       on = true; nextT = ctx.currentTime + 0.1;
       master.gain.cancelScheduledValues(ctx.currentTime); master.gain.linearRampToValueAtTime(vol * 0.5, ctx.currentTime + 1.5);
       timer = setInterval(tick, 120); tick();
+    },
+    // Police siren: a two-tone wail that gets louder as the patrol car closes in (level 0..1). Plays even with the music off.
+    siren(level) {
+      if (level <= 0 && !sirenG) return;
+      try { if (!ctx) build(); ctx.resume?.(); } catch { return; }
+      if (!sirenG) {
+        sirenO = ctx.createOscillator(); sirenO.type = "sawtooth"; sirenG = ctx.createGain(); sirenG.gain.value = 0;
+        const f = ctx.createBiquadFilter(); f.type = "lowpass"; f.frequency.value = 1800;
+        sirenO.connect(f); f.connect(sirenG); sirenG.connect(ctx.destination); sirenO.start();
+      }
+      const t = ctx.currentTime;
+      sirenO.frequency.setTargetAtTime(Math.sin(t * 5.2) > 0 ? 960 : 720, t, 0.05);
+      sirenG.gain.setTargetAtTime(Math.max(0, level) * 0.045, t, 0.15);
     },
     stop() {
       if (!on) return;

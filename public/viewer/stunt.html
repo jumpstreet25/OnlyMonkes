@@ -116,6 +116,11 @@
   @keyframes toastUp { 0% { opacity: 0; transform: translate(-50%, 10px) scale(0.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -24px); } }
   .cash-have { font-style: normal; }
   #musicBtn { top: max(10px, env(safe-area-inset-top)); right: calc(max(12px, env(safe-area-inset-right)) + 118px); width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; font-size: 17px !important; }
+  #copFlash { position: fixed; inset: 0; pointer-events: none; opacity: 0; z-index: 3; background: radial-gradient(ellipse at 0% 50%, rgba(255,40,40,0.55), transparent 55%), radial-gradient(ellipse at 100% 50%, rgba(50,90,255,0.55), transparent 55%); }
+  #copFlash.on { animation: copflash 0.5s steps(1) infinite; } @keyframes copflash { 0% { opacity: 0.9; transform: scaleX(1); } 50% { opacity: 0.9; transform: scaleX(-1); } }
+  #cop { position: fixed; top: max(10px, env(safe-area-inset-top)); right: calc(max(12px, env(safe-area-inset-right)) + 166px); min-width: 92px; padding: 3px 9px 5px; border-radius: 12px; border: 3px solid var(--ink, #0a1b3d); background: var(--navy, #0f2a5c); color: #fff; font: 700 14px/1.2 var(--fun, system-ui); box-shadow: 0 3px 0 var(--ink, #0a1b3d); z-index: 4; text-align: center; }
+  #cop i { display: block; height: 6px; border-radius: 4px; background: rgba(255,255,255,0.18); margin-top: 3px; overflow: hidden; } #cop u { display: block; height: 100%; width: 50%; background: #5dd35d; transition: width 0.15s, background 0.15s; }
+  #cop.hot { animation: copborder 0.5s steps(1) infinite; } @keyframes copborder { 0% { border-color: #ff3b3b; } 50% { border-color: #3b6bff; } }
   #shopBtn { top: calc(max(10px, env(safe-area-inset-top)) + 50px); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
   #board { top: calc(max(10px, env(safe-area-inset-top)) + 100px); right: max(12px, env(safe-area-inset-right)); width: 178px; padding: 8px 10px; border-radius: 12px; background: rgba(15,10,28,0.72); border: 1px solid rgba(255,255,255,0.14); font-size: 11px; color: var(--text); pointer-events: auto; cursor: pointer; }
   #board > b { display: block; font-size: 10px; letter-spacing: 1.5px; color: var(--banana); margin-bottom: 4px; }
@@ -132,6 +137,7 @@
   .card .shop button { min-width: 74px; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--banana); color: #1a1200; font: 900 13px system-ui, sans-serif; cursor: pointer; }
   .card .shop button:disabled { background: rgba(255,255,255,0.12); color: var(--muted); cursor: default; }
   .card .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
+  .card .maps.m3 { grid-template-columns: repeat(3, 1fr); } .card .maps.m3 .map b { font-size: 12px; } .card .maps.m3 .map span { font-size: 10px; }
   .card .map { padding: 9px 8px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.07); color: var(--text); text-align: left; cursor: pointer; }
   .card .map b { display: block; font: 800 13px/1.2 system-ui, sans-serif; } .card .map span { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
   .card .map.on { border-color: var(--banana); } .card .map:hover { background: rgba(255,255,255,0.13); }
@@ -221,6 +227,8 @@
 <div id="speed" class="hud"><b id="mph">0</b><span>MPH</span></div>
 <canvas id="gauge" width="440" height="248"></canvas>
 <div id="progress" hidden><i></i></div>
+<div id="copFlash"></div>
+<div id="cop" hidden><b>🚓 <span id="copGap">70</span> m</b><i><u id="copBar"></u></i></div>
 <div id="live"><b id="livePts">0</b><span id="liveName">WHEELIE</span></div>
 <div id="lesson" hidden></div>
 <div id="feed"></div>

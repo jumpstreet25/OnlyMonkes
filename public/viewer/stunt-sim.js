@@ -121,7 +121,7 @@ function bikeFor(u = {}) {
   const ride = RIDES[u.ride] || RIDES.banana, top = (ride.mph + Math.max(0, Math.min(SPEED_MAX, u.speed | 0))) * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
   const accel = BIKE.accel * pull * (1 + 0.12 * lv("motor")), k = BIKE.drag / accel;
   const settle = (-k + Math.sqrt(k * k + 4)) / 2;   // drag holds you at this share of vMax: aim so the real top speed is the shop's
-  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
+  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, topMs: top * (1 + 0.05 * lv("battery")), vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
 }
 
 export function createRun(track, upgrades) {
@@ -138,6 +138,28 @@ export function createRun(track, upgrades) {
     stats: { flips: 0, whips: 0, bars: 0, bftw: 0, endos: 0, hops: 0, jumps: 0, burnouts: 0, tricks: new Set() },
     events: [],
   };
+}
+
+// Police chase (Ashman, 2026-12-17): a patrol car wakes up 40 m into the run, 70 m behind you, and drives at a share of
+// your ride's top speed (80% at first, +5% each time you shake it). Lose speed (brake, a crash recovery, a ramp face) and it
+// closes in; under 3 m behind you is BUSTED. Get 220 m ahead and you "lose them" for bonus points, then a faster one picks you up.
+export const COP = { wake: 40, start: 70, busted: 3, escape: 220, base: 0.8, step: 0.05, maxLevel: 4, accel: 7 };
+function copStep(r) {
+  const px = r.air ? r.air.cx : r.x;
+  let C = r.cop;
+  if (!C) { if (px > COP.wake) r.cop = C = { x: px - COP.start, v: r.v * 0.9, level: 0 }; else return false; }
+  const top = r.bike.topMs * (COP.base + COP.step * C.level);
+  C.v = C.v < top ? Math.min(top, C.v + COP.accel * DT) : Math.max(top, C.v - COP.accel * DT);
+  C.x += C.v * DT;
+  r.copGap = px - C.x;
+  if (r.copGap < COP.busted) { crash(r, "busted", true); return true; }
+  if (r.copGap > COP.escape) {
+    C.level = Math.min(COP.maxLevel, C.level + 1);
+    const pts = 40 * C.level; r.pts += pts; r.stats.escapes = (r.stats.escapes || 0) + 1;
+    r.events.push({ type: "escape", pts, level: C.level });
+    C.x = px - COP.start; C.v = r.v * 0.9;
+  }
+  return false;
 }
 
 function openLine(r, kind) {
@@ -196,6 +218,7 @@ export function step(r, k) {
     if (Math.floor(r.rideT / 60) > Math.floor(before / 60)) { r.pts += RATE.rideMinute; r.events.push({ type: "minute", pts: RATE.rideMinute, minutes: Math.floor(r.rideT / 60) }); }
   }
   if (T.gen) extendTrack(T, r.air ? r.air.cx : r.x);
+  if (T.gen?.chase && copStep(r)) return r;
   const B = r.bike, gas0 = +k.gas || 0, brake = +k.brake || 0, back = +k.back || 0, fwd = +k.fwd || 0;
 
   // tricks held
@@ -427,7 +450,9 @@ export function meter(r) {
 // endless gauntlets of boost strip → flaming kicker → toxic pit → long landing hill, with a higher launch cap.
 export const MAP_RAMPS = {
   boulevard: { gap: 1, big: 0.15, mid: 0.2, bump: 0, pad: 0.6 },
-  highway: { gap: 1.35, big: 0.12, mid: 0.32, bump: 0, pad: 0.6 },
+  highway: { none: true },                                                  // Highway (2026-12-17): a clear road, no ramps
+  ramps: { gap: 1.1, big: 0.25, mid: 0.3, bump: 0, pad: 0.6 },              // small, medium and large ramps
+  police: { small: true, chase: true, gap: 0.9, big: 0, mid: 0, bump: 0, pad: 0 }, // little ramps only, with the police on your tail
   cliffs: { gap: 1, big: 0.14, mid: 0.14, bump: 0.3, pad: 0.6 },
   cyber: { gap: 0.75, big: 0.16, mid: 0.26, bump: 0, pad: 0.6 },
   inferno: { inferno: true, launchVy: 13, impactBonus: 4, gap: 1 },
@@ -445,9 +470,10 @@ export function extendTrack(track, x) {
   let changed = false;
   const P = typeof track.gen === "object" ? track.gen : MAP_RAMPS.boulevard;
   if (P.inferno) return extendInferno(track, x);
+  if (P.none) { track.genX = x + 400; return; }
   while (track.genX < x + 300) {
     const at = track.genX, roll = rng(track), early = at < 300, gap = () => (60 + rng(track) * 60) * P.gap;
-    if (!early && (roll < P.big || at - (track.lastBig ?? 0) > 450)) {
+    if (!early && !P.small && (roll < P.big || at - (track.lastBig ?? 0) > 450)) {
       track.lastBig = at;
       if (rng(track) < P.pad) track.pads.push({ x: at - 10, len: PAD_LEN });
       track.ramps.push({ x: at, len: 5.5, h: 3, kind: "kick" }, { x: at + 8, len: 30, h: 3, kind: "hill" });

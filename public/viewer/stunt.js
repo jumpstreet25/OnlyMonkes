@@ -5,11 +5,11 @@
 // stunt-maps.js; Monke's crash lines in stunt-voice.js; the training lessons in stunt-train.js.
 import * as THREE from "three";
 import { createMusic } from "/viewer/stunt-music.js";
-import { DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_MAX, MPH, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
+import { COP, DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_MAX, MPH, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
 import { PAD_LEN } from "/viewer/stunt-sim.js";
 import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
-import { MAPS, MAIN_MAPS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
+import { MAPS, MAIN_MAPS, HIGHWAY_MAPS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
 import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
@@ -289,6 +289,39 @@ function stepFx(dt, cx) {
   CHEV.offset.x = -(t * 1.6) % 1; POOL.offset.x = (t * 0.03) % 1;
 }
 
+// ── Police car (Police Chase map): white patrol car with a flashing red/blue light bar, drives up behind you ──
+const copGroup = new THREE.Group(); copGroup.visible = false; scene.add(copGroup);
+const copRed = new THREE.MeshBasicMaterial({ color: 0xff2a2a }), copBlue = new THREE.MeshBasicMaterial({ color: 0x2a5aff });
+{
+  const white = lam(0xf2f2f2), black = lam(0x15151c), glass = lam(0x203040), tyre = lam(0x111114), amber = new THREE.MeshBasicMaterial({ color: 0xfff2a8 });
+  const body = box(74, 13, 30, white); body.position.set(0, 11, 0); copGroup.add(body);
+  const hood = box(20, 4, 30, black); hood.position.set(24, 17.6, 0); copGroup.add(hood);
+  const stripe = box(74, 4, 30.4, black); stripe.position.set(0, 9, 0); copGroup.add(stripe);
+  const cab = box(32, 11, 26, white); cab.position.set(-6, 22, 0); copGroup.add(cab);
+  const win = box(33, 6, 26.6, glass); win.position.set(-6, 23, 0); copGroup.add(win);
+  for (const [x, z] of [[22, 15.5], [22, -15.5], [-22, 15.5], [-22, -15.5]]) { const w = new THREE.Mesh(new THREE.CylinderGeometry(6, 6, 5, 14), tyre); w.rotation.x = Math.PI / 2; w.position.set(x, 6, z); copGroup.add(w); }
+  const lr = box(5, 3, 11, copRed); lr.position.set(-6, 29, -6.5); copGroup.add(lr);
+  const lb = box(5, 3, 11, copBlue); lb.position.set(-6, 29, 6.5); copGroup.add(lb);
+  for (const z of [-10, 10]) { const hl = box(1.5, 3, 5, amber); hl.position.set(37.2, 12, z); copGroup.add(hl); }
+  copGroup.userData = { lr, lb };
+}
+const copHud = $("cop"), copGapEl = $("copGap"), copBar = $("copBar"), copFlash = $("copFlash");
+function siren(level) { music.siren(level); }
+function updateCop(dt) {
+  const c = run.cop, chase = track.gen?.chase && c && state === "play" && run.mode !== "crashed" || (track.gen?.chase && c && state === "dead" && fall?.info?.kind === "busted");
+  copGroup.visible = !!chase; copHud.hidden = !(track.gen?.chase && c && (state === "play" || state === "paused")); 
+  if (!chase) { copFlash.classList.remove("on"); copHud.classList.remove("hot"); if (!(track.gen?.chase && c)) siren(0); else if (state !== "play") siren(0); return; }
+  const gap = Math.max(0, run.copGap ?? 70), near = Math.max(0, Math.min(1, 1 - gap / 90));
+  copGroup.position.set(c.x * S, heightAt(track, c.x) * S, -8);
+  copGroup.rotation.z = groundAngle(track, c.x);
+  const t = performance.now() / 1000, on = Math.sin(t * 14) > 0;
+  copGroup.userData.lr.visible = on; copGroup.userData.lb.visible = !on;
+  copGapEl.textContent = Math.round(gap); copBar.style.width = Math.round(100 * Math.min(1, gap / COP.escape)) + "%";
+  copBar.style.background = gap < 25 ? "#ff4d4d" : gap < 60 ? "#ffd23f" : "#5dd35d";
+  copHud.classList.toggle("hot", gap < 30); copFlash.classList.toggle("on", gap < 45);
+  siren(state === "play" ? near : 0);
+}
+
 // ── Burnout smoke ──
 const smokeTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 64; const g = c.getContext("2d"), gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, "rgba(235,235,240,0.9)"); gr.addColorStop(1, "rgba(235,235,240,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); return new THREE.CanvasTexture(c); })();
 const puffs = [];
@@ -441,8 +474,8 @@ function start(m, map) {
 function togglePause() {
   if (state === "play") {
     state = "paused";
-    showCard(`<h1>Paused</h1><div class="sub">Take a banana break. The street never ends — a run only stops when you crash.</div><button class="go" id="resume">RESUME</button><div class="acts"><button id="bailOut">💥 Crash out (end run)</button></div>${tiltBtnHtml()}`);
-    $("resume").onclick = togglePause; $("bailOut").onclick = crashOut; wireTiltBtn();
+    showCard(`<h1>Paused</h1><div class="sub">Take a banana break. The street never ends — a run only stops when you crash.</div><button class="go" id="resume">RESUME</button><div class="acts"><button id="mainMenu">🏠 Main menu (change map)</button><button id="bailOut">💥 Crash out (end run)</button></div>${tiltBtnHtml()}`);
+    $("resume").onclick = togglePause; $("bailOut").onclick = crashOut; $("mainMenu").onclick = toMainMenu; wireTiltBtn();
   } else if (state === "paused") { $("msg").hidden = true; state = "play"; last = performance.now(); recenterTilt(); }
 }
 $("pause").onclick = () => togglePause();
@@ -454,6 +487,12 @@ const kickMusic = () => { if (wantMusic() && !music.on) { music.start(); syncMus
 addEventListener("pointerdown", kickMusic); addEventListener("keydown", kickMusic);
 musicBtn.onclick = (e) => { e.stopPropagation(); if (music.on) { music.stop(); store.set("music", false); } else { store.set("music", true); music.start(); } syncMusicBtn(); };
 syncMusicBtn();
+// Pause → Main menu: ends the run (points and cash are paid like any run), then back to the map list.
+function toMainMenu() {
+  if (mode === "level") payRun();
+  fall = null; copGroup.visible = false; siren(0);
+  titleCard();
+}
 function crashOut() {
   $("msg").hidden = true; state = "play"; last = performance.now();
   if (run.mode !== "crashed") { run.line = null; run.air = null; run.mode = "crashed"; run.events.push({ type: "crash", kind: "bail", speed: Math.max(6, run.v), deadly: true, x: run.x, lost: 0 }); run.crash = run.events.at(-1); onEvents(); }
@@ -484,6 +523,8 @@ function titleCard() {
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
     <div class="shopHead">PICK A MAP</div>
     <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}${mapBtn("inferno")}</div>
+    <div class="shopHead">🛣️ HIGHWAY</div>
+    <div class="maps m3">${HIGHWAY_MAPS.map(mapBtn).join("")}</div>
     <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div>${tiltBtnHtml()}
     <div class="note">Riding: <b>${esc(RIDES[rideId].name)}</b> · ${RIDES[rideId].mph} mph · ${fmt$(money())}${b1 ? ` · best 🍌 ${b1.toLocaleString()}` : ""}<br>The street never ends: ride until you crash.</div>
     <details><summary>Controls</summary><ul>
@@ -642,6 +683,7 @@ function onEvents() {
     if (e.type === "move") feed(boardName(e.name), e.tier, e.pts);
     if (e.type === "bank") popText(`+${e.pts.toLocaleString()}`, bankLabel(e));
     if (e.type === "boost") { feed("BOOST +5%", 2); burst(rig.position.x + 10, rig.position.y + 6, 0xffd23f, 22, 160, 9); }
+    if (e.type === "escape") { popText("LOST THEM!", `+${e.pts} · they send a faster car`); feed("LOST THE POLICE", 3, e.pts); }
     if (e.type === "crash") startFall(e);
     if (e.type === "minute") feed(`${e.minutes} MINUTE${e.minutes > 1 ? "S" : ""} RIDING`, 1, e.pts);
   }
@@ -828,7 +870,7 @@ function frame(now) {
   bike.rear.rotation.z = wheelSpin;
   if (!(run.mode === "stoppie" && keys.brake)) bike.front.rotation.z = burning ? bike.front.rotation.z : wheelSpin;
   if (burning && state === "play" && Math.random() < dt * 30) puff(rig.position.x - 2, rig.position.y + 3);
-  stepPuffs(dt); stepFx(dt, rig.position.x);
+  stepPuffs(dt); stepFx(dt, rig.position.x); updateCop(dt);
   // rider: tricks + lean
   if (rider.parent === tilt) {
     const target = trickPose(now / 1000, run.mode === "air");
