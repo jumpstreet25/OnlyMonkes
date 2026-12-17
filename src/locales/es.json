@@ -1376,7 +1376,10 @@
       "pendingSub": "Tu hot wallet ya existe. Fondéala y elige un tamaño.",
       "finish": "Terminar ›",
       "needSetup": "Las compras del bot usan tu hot wallet de AutonoMonke. Configúrala primero.",
-      "webNote": "AutonoMonke se configura en la app del teléfono."
+      "webNote": "AutonoMonke se configura en la app del teléfono.",
+      "fundTitle": "Fondea tu hot wallet · {{amount}} SOL",
+      "fundSub": "AutonoMonke no puede operar hasta que llegue SOL. Un toque lo envía desde tu wallet.",
+      "fund": "Fondear ›"
     },
     "paper": {
       "badge": "PAPEL",
@@ -1483,7 +1486,9 @@
     "pauseBody": "No abrirá operaciones nuevas. Las abiertas mantienen su stop y sus objetivos hasta cerrar.",
     "keep": "Seguir operando",
     "pause": "Pausar",
-    "failed": "No se pudo contactar al bot. Inténtalo de nuevo."
+    "failed": "No se pudo contactar al bot. Inténtalo de nuevo.",
+    "fundEmpty": "Fondea la wallet · {{amount}} SOL",
+    "fund": "Fondear"
   },
   "autonoWalk": {
     "stepOf": "Paso {{n}} de {{total}}",
@@ -1537,7 +1542,15 @@
       "sent": "Enviados {{amount}} SOL. Aparecen en unos segundos.",
       "sendFailed": "La transferencia no se completó.",
       "ack": "Ya copié la dirección de mi hot wallet",
-      "tracked": "¿La perdiste? Envía /autonomonke status en este DM y el bot te la muestra."
+      "tracked": "¿La perdiste? Envía /autonomonke status en este DM y el bot te la muestra.",
+      "sendMain": "Enviar {{amount}} SOL desde mi wallet",
+      "other": "Otra",
+      "sendOther": "Enviar",
+      "badAmount": "Escribe una cantidad entre 0 y {{max}} SOL.",
+      "walletApp": "Tu app de wallet se abre para aprobarlo. No hay que copiar ni pegar nada.",
+      "newWalletNote": "Una wallet recién creada aparece vacía o como 'no encontrada' en Jupiter y los exploradores hasta que llega el primer SOL. Es normal.",
+      "orCopy": "O copia la dirección y envía desde donde quieras (un exchange, otra wallet):",
+      "done": "Listo"
     },
     "size": {
       "title": "¿Cuánto por operación?",
