@@ -1088,6 +1088,9 @@
     "limitReached": "You've used today's MonkeMemes. More tomorrow.",
     "shareX": "Share to X",
     "shareMore": "More…",
+    "postChat": "Post to Main Chat",
+    "postedShort": "Posted ✓",
+    "posted": "Posted to Main Chat 🐒",
     "shareText": "Made my MonkeMeme on @xOnlyMonkes 🐒 #SagaMonkes #OnlyMonkes",
     "footnote": "Your monke in Monke3D, drawn into the scene by FLUX.2 [klein] on free GPUs — Hugging Face first, Cloudflare as backup.",
     "err": {
@@ -1102,7 +1105,8 @@
       "badNumber": "That's not a Saga Monke number (1–10014, burned monkes excluded).",
       "pfpFailed": "Couldn't load that monke's art. Try again.",
       "no3d": "This monke can't be shown in 3D yet. Pick it by number above.",
-      "snapFailed": "Couldn't build your 3D monke. Check your connection and reopen MonkeMeme."
+      "snapFailed": "Couldn't build your 3D monke. Check your connection and reopen MonkeMeme.",
+      "postFailed": "Couldn't post it to Main Chat. Try again."
     },
     "numberPlaceholder": "Any Monke # (e.g. 8930)",
     "loadNumber": "Load",

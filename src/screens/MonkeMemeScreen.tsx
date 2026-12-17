@@ -34,6 +34,11 @@ import { useAppStore } from "@/store/appStore";
 import { WorldScreenShell, useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 import { shareImageToX } from "@/lib/shareToX";
+import { useXmtp } from "@/hooks/useXmtp";
+import { useChatStore } from "@/store/chatStore";
+import { REACTIONS } from "@/lib/constants";
+import { manipulateAsync, SaveFormat } from "expo-image-manipulator";
+import { toast } from "sonner-native";
 import { Monke3DSnap } from "@/components/Monke3DSnap";
 import { addShareLink } from "@/lib/shareLink";
 import type { OwnedNFT } from "@/types";
@@ -146,6 +151,8 @@ export default function MonkeMemeScreen() {
   const [snap, setSnap] = useState<{ n: number; png: string } | null>(null);
   const [snapFailed, setSnapFailed] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [postedUrl, setPostedUrl] = useState<string | null>(null);
+  const { send } = useXmtp();
 
   const memeRef = useRef<React.ComponentRef<typeof View>>(null);
 
@@ -290,6 +297,38 @@ export default function MonkeMemeScreen() {
       setSharing(false);
     }
   }, [resultLoaded, resultUrl, sharing, capture, shareText, t]);
+
+  // Same as the PnL / Clout cards: a 540px JPEG as an IMAGE: message in Main Chat.
+  const onPostChat = useCallback(async () => {
+    if (!resultLoaded || sharing || postedUrl === resultUrl) return;
+    setSharing(true);
+    try {
+      const shot = await capture(memeRef, 1080);
+      const small = await manipulateAsync(shot, [{ resize: { width: 540 } }], { compress: 0.7, format: SaveFormat.JPEG });
+      const b64 = await FileSystem.readAsStringAsync(small.uri, { encoding: FileSystem.EncodingType.Base64 });
+      const payload = `IMAGE:data:image/jpeg;base64,${b64}`;
+      const { myInboxId, username } = useAppStore.getState();
+      const id = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      if (myInboxId) {
+        const reactions = Object.fromEntries(
+          REACTIONS.map((emoji) => [emoji, { emoji, count: 0, reactedByMe: false, reactors: [] }]),
+        ) as never;
+        useChatStore.getState().addMessage({
+          id, senderAddress: myInboxId, senderUsername: username ?? undefined,
+          content: payload, sentAt: new Date(), reactions, status: "sending",
+        });
+      }
+      await send(payload);
+      if (myInboxId) useChatStore.getState().updateMessageStatus(id, "sent");
+      setPostedUrl(resultUrl);
+      toast.success(t("monkeMeme.posted"));
+    } catch (e) {
+      setError(t("monkeMeme.err.postFailed"));
+      captureError(e, { area: "monkememe", step: "post-chat" });
+    } finally {
+      setSharing(false);
+    }
+  }, [resultLoaded, resultUrl, postedUrl, sharing, capture, send, t]);
 
   if (!allowed || (cfg && !monkeMemeVisible(cfg, isAdmin, walletAddress))) {
     const disabled = allowed && cfg && !monkeMemeVisible(cfg, isAdmin, walletAddress);
@@ -469,6 +508,15 @@ export default function MonkeMemeScreen() {
             </View>
             {!resultLoaded && <ActivityIndicator style={styles.resultSpinner} color={THEME.accent} />}
             <View style={styles.shareRow}>
+              {Platform.OS !== "web" ? (
+                <Pressable
+                  style={[styles.shareBtnChat, (!resultLoaded || postedUrl === resultUrl) && styles.btnDisabled]}
+                  onPress={onPostChat}
+                  disabled={!resultLoaded || sharing || postedUrl === resultUrl}
+                >
+                  <Text style={styles.shareBtnText}>{postedUrl === resultUrl ? t("monkeMeme.postedShort") : t("monkeMeme.postChat")}</Text>
+                </Pressable>
+              ) : null}
               <Pressable style={[styles.shareBtn, !resultLoaded && styles.btnDisabled]} onPress={onShareX} disabled={!resultLoaded}>
                 <Text style={styles.shareBtnText}>{t("monkeMeme.shareX")}</Text>
               </Pressable>
@@ -572,7 +620,8 @@ const styles = StyleSheet.create({
     textShadowRadius: 4,
   },
   resultSpinner: { position: "absolute", top: "40%" },
-  shareRow: { flexDirection: "row", gap: 10, marginTop: 14 },
+  shareRow: { flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 10, marginTop: 14 },
+  shareBtnChat: { backgroundColor: THEME.accent, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 22 },
   shareBtn: { backgroundColor: "#000", borderRadius: 12, paddingVertical: 12, paddingHorizontal: 22, borderWidth: 1, borderColor: "#333" },
   shareBtnAlt: { backgroundColor: THEME.surfaceHigh, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 22 },
   shareBtnText: { color: "#fff", fontFamily: FONTS.bodySemi, fontSize: 14 },
