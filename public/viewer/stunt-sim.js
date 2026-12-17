@@ -104,11 +104,11 @@ export const UPGRADES = {
 // stand: ridden standing up (scooter, board). Looks are in stunt-rides.js.
 export const MPH = 0.44704;
 export const RIDES = {
-  banana:  { name: "Banana Bike",   kind: "bike",    mph: 27,  price: 0,     what: "Your first e-moto" },
-  board:   { name: "Banana Board",  kind: "board",   mph: 32,  price: 110,   what: "Electric skateboard · W = kickflip", stand: true },
-  city:    { name: "City Monke",    kind: "bike",    mph: 32,  price: 300,   what: "Step-through e-moped" },
+  banana:  { name: "Banana Bike",   kind: "bike",    mph: 30,  price: 0,     what: "Your first e-moto" },
+  board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard · W = kickflip", stand: true },
+  city:    { name: "City Monke",    kind: "bike",    mph: 40,  price: 300,   what: "Step-through e-moped" },
   scooter: { name: "Kong Kick",     kind: "scooter", mph: 55,  price: 500,   what: "Dual-motor e-scooter", stand: true },
-  hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 54,  price: 1000,  what: "Light electric dirt bike" },
+  hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 55,  price: 1000,  what: "Light electric dirt bike" },
   storm:   { name: "Storm Kong",    kind: "bike",    mph: 97,  price: 5000,  what: "Big electric MX bike" },
   ultra:   { name: "Ultra Ape",     kind: "bike",    mph: 119, price: 10000, what: "Electric supermoto rocket" },
 };
