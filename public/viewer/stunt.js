@@ -1,18 +1,19 @@
-// StuntMonke (2026-12-16, designed by Ashman): the 3D side view, the Banana Bike, the cartoon
-// monke rider, the endless city street and its ramps, the HUD, training, Level 1, the crash card
-// (points + Banana Cash, Shop or Restart), the shop (upgrades + paint) and the bests board under ‖.
-// The riding rules are in stunt-sim.js; Monke's crash lines in stunt-voice.js; the training
-// lessons in stunt-train.js.
+// StuntMonke (2026-12-16, designed by Ashman): the 3D side view, the cartoon monke rider, the
+// ramps, the HUD, training, the map picker, the crash card (points + Banana Cash, Shop or Restart),
+// the Monke Shop (rides, upgrades, paint; 🛍 button under ‖) and the bests board.
+// The riding rules are in stunt-sim.js; the rides' 3D models in stunt-rides.js; the maps in
+// stunt-maps.js; Monke's crash lines in stunt-voice.js; the training lessons in stunt-train.js.
 import * as THREE from "three";
-import { DT, BIKE, ZONES, TRICKS, TRICK_KEYS, COM, level1, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES } from "/viewer/stunt-sim.js";
+import { DT, BIKE, ZONES, TRICKS, TRICK_KEYS, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
+import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
+import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
+import { MAPS, MAIN_MAPS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
 import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
 import { imageFor } from "/viewer/monkeModel.js";
 
 const params = new URLSearchParams(location.search);
-const S = 16;            // world units per metre
-const R = 6, WB = 20;    // wheel radius, wheelbase (units)
 const $ = (id) => document.getElementById(id);
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem("stunt:" + k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem("stunt:" + k, JSON.stringify(v)); } catch {} } };
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -37,120 +38,15 @@ function resize() {
 }
 addEventListener("resize", resize); resize();
 
-function gradientTex(stops, w = 4, h = 256) {
-  const c = document.createElement("canvas"); c.width = w; c.height = h;
-  const g = c.getContext("2d"), gr = g.createLinearGradient(0, 0, 0, h);
-  stops.forEach(([t, col]) => gr.addColorStop(t, col));
-  g.fillStyle = gr; g.fillRect(0, 0, w, h);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
-}
-scene.background = gradientTex([[0, "#4f8fe8"], [0.55, "#9cc9f5"], [1, "#ffd9b0"]]);
-scene.fog = new THREE.Fog(0xf3d7c0, 700, 1800);
-scene.add(new THREE.HemisphereLight(0xdcecff, 0x6b5a4a, 1.6));
-const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(-0.4, 1, 0.7); scene.add(sun);
-
-// ── Small helpers ──
-const lam = (c, extra = {}) => new THREE.MeshLambertMaterial({ color: c, ...extra });
-const std = (c, metal = 0, rough = 0.5) => new THREE.MeshStandardMaterial({ color: c, metalness: metal, roughness: rough });
-const V = (x, y, z = 0) => new THREE.Vector3(x, y, z);
-function tube(a, b, r, mat) {
-  const d = new THREE.Vector3().subVectors(b, a), len = d.length();
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 12), mat);
-  m.position.copy(a).addScaledVector(d, 0.5);
-  m.quaternion.setFromUnitVectors(V(0, 1, 0), d.normalize());
-  return m;
-}
-function curveTube(points, r, mat, seg = 40) {
-  return new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), seg, r, 12, false), mat);
-}
-function box(w, h, d, mat) { return new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat); }
-function rand(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
-const lerp = (a, b, t) => a + (b - a) * t;
-
-// ── The Banana Bike (2026-12-16 v2, Ashman: "look like a Tuttio e-bike") ──
-// An e-moto shape: a fat battery down tube, a long flat moto seat, an inverted moto fork, 20×4 fat
-// tyres on cast wheels, a swingarm with a rear shock, a metal grab plate at the back, wide MX bars
-// and pedals. No brand marks. Colours come from the shop paint (PAINTS).
-const PAINTS = {
-  banana: { name: "Banana", frame: 0x1c1e24, accent: 0xffd23f, price: 0 },
-  red: { name: "Lava Red", frame: 0xf2f2f2, accent: 0xe63946, price: 300 },
-  blue: { name: "Ocean Blue", frame: 0x1c1e24, accent: 0x2f8cff, price: 300 },
-  pink: { name: "Bubblegum", frame: 0xe91671, accent: 0xffd23f, price: 300 },
-  green: { name: "Jungle", frame: 0x24301f, accent: 0x7dff4a, price: 500 },
-  gold: { name: "Golden Monke", frame: 0xb8901f, accent: 0x1c1e24, price: 2000 },
-};
-const MAT = {
-  frame: std(0x1c1e24, 0.35, 0.4), accent: std(0xffd23f, 0.2, 0.35), metal: std(0xc9ced6, 0.9, 0.25), dark: std(0x2a2d34, 0.5, 0.45),
-  tire: lam(0x17171c), tread: lam(0x2b2b33), rim: std(0x24262c, 0.6, 0.35), seat: std(0x15161a, 0, 0.8), gold: std(0xd9a425, 0.8, 0.3),
-  grip: lam(0x26222e), light: new THREE.MeshBasicMaterial({ color: 0xfff6c8 }), tail: new THREE.MeshBasicMaterial({ color: 0xff3344 }),
-};
-function setPaint(id) { const p = PAINTS[id] || PAINTS.banana; MAT.frame.color.setHex(p.frame); MAT.accent.color.setHex(p.accent); }
-function wheel(motor) {
-  const g = new THREE.Group();
-  g.add(new THREE.Mesh(new THREE.TorusGeometry(R - 1.25, 1.25, 12, 40), MAT.tire));      // fat tyre
-  for (let i = 0; i < 22; i++) { const k = box(0.7, 0.5, 2.7, MAT.tread); const t = (i / 22) * Math.PI * 2; k.position.set(Math.cos(t) * (R - 0.05), Math.sin(t) * (R - 0.05), 0); k.rotation.z = t; g.add(k); }
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(R - 2.6, 0.35, 8, 36), MAT.rim); rim.scale.z = 3.5; g.add(rim);
-  for (let i = 0; i < 6; i++) { const s = box(0.5, R - 2.6, 0.6, MAT.rim); const t = (i / 6) * Math.PI * 2; s.position.set(Math.cos(t) * (R - 2.6) / 2, Math.sin(t) * (R - 2.6) / 2, 0); s.rotation.z = t + Math.PI / 2; g.add(s); }
-  const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 2.3, 0.15, 24), MAT.metal); disc.rotation.x = Math.PI / 2; disc.position.z = 1.7; g.add(disc);
-  const hub = new THREE.Mesh(new THREE.CylinderGeometry(motor ? 1.9 : 0.8, motor ? 1.9 : 0.8, 2.6, 18), motor ? MAT.dark : MAT.metal); hub.rotation.x = Math.PI / 2; g.add(hub);
-  if (motor) { const ring = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.2, 6, 24), MAT.accent); ring.position.z = 1.35; g.add(ring); }
-  return g;
-}
-function slab(pts, depth, mat, z = 0) {           // a flat side-view shape, extruded across the bike
-  const sh = new THREE.Shape(pts.map(([x, y]) => new THREE.Vector2(x, y)));
-  const m = new THREE.Mesh(new THREE.ExtrudeGeometry(sh, { depth, bevelEnabled: true, bevelSize: 0.3, bevelThickness: 0.3, bevelSegments: 2 }), mat);
-  m.position.z = z - depth / 2; return m;
-}
-function buildBike() {
-  const g = new THREE.Group();
-  const rear = wheel(true); rear.position.set(0, R, 0); g.add(rear);
-  const front = wheel(false); front.position.set(WB, R, 0); g.add(front);
-  // battery down tube: the big slab from the pedals up to the head tube
-  g.add(slab([[8, 5.6], [11.6, 5.2], [17.6, 13.4], [17.2, 16.4], [14.6, 16.6]], 3.4, MAT.frame));
-  g.add(slab([[10.2, 7.2], [11.4, 7], [16.2, 13.6], [15.2, 14.4]], 3.6, MAT.accent));           // stripe
-  g.add(slab([[3.4, 12.2], [15.2, 15.2], [15.6, 16.6], [3, 13.8]], 2.4, MAT.frame));             // top rail
-  g.add(slab([[-0.8, 12.6], [3.6, 12.2], [8.6, 6.4], [7, 5.8]], 1.6, MAT.frame));                // seat stay
-  for (const z of [-1.7, 1.7]) g.add(tube(V(9.6, 6.6, z), V(0, R, z), 0.7, MAT.dark));           // swingarm
-  g.add(tube(V(3.4, 12.4, 0), V(5.4, 7, 0), 0.75, MAT.accent));                                  // rear shock
-  g.add(curveTube([V(3.4, 12.4), V(4.1, 10.6), V(4.7, 8.8)], 0.95, MAT.metal, 12));
-  // long flat moto seat with a coloured band
-  g.add(slab([[-2.6, 13.3], [11, 13.3], [12.2, 14.1], [11.6, 14.6], [-2.2, 14.6], [-3, 14]], 3.6, MAT.seat));
-  g.add(slab([[-2.3, 13.15], [11.2, 13.15], [11.4, 13.5], [-2.5, 13.5]], 3.8, MAT.accent));
-  // rear fender, metal grab plate, tail light
-  g.add(slab([[-5.4, 13.6], [-2.4, 13], [1, 13], [1, 13.4], [-2.2, 13.8], [-5.2, 14.2]], 2.8, MAT.frame));
-  g.add(slab([[-3.4, 14.2], [-1.6, 14.2], [-2.6, 17.4], [-4.4, 17.2]], 0.5, MAT.metal, 1.9));
-  g.add(slab([[-3.4, 14.2], [-1.6, 14.2], [-2.6, 17.4], [-4.4, 17.2]], 0.5, MAT.metal, -1.9));
-  const tl = box(0.5, 0.8, 2, MAT.tail); tl.position.set(-5.5, 13.8, 0); g.add(tl);
-  // inverted fork: fat upper legs, thin chrome lowers
-  const HT = V(17, 17), FA = V(WB, R);
-  for (const z of [-2, 2]) {
-    const top = V(HT.x, HT.y, z), mid = V(lerp(HT.x, FA.x, 0.62), lerp(HT.y, FA.y, 0.62), z);
-    g.add(tube(top, mid, 0.85, MAT.gold)); g.add(tube(mid, V(FA.x, FA.y, z), 0.5, MAT.metal));
-  }
-  g.add(box(2, 1.1, 5.2, MAT.dark).translateX(HT.x).translateY(HT.y));                          // triple clamp
-  g.add(slab([[16.6, 12.4], [20.4, 9.8], [26.4, 10.8], [26, 11.8], [20.6, 11.2], [17.2, 13.6]], 2.8, MAT.accent)); // front fender
-  // number plate + round headlight
-  g.add(slab([[17.2, 14.2], [19.6, 14.6], [20.4, 19.4], [18.4, 19.6]], 1.6, MAT.accent));
-  const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 0.4, 18), MAT.light); lamp.rotation.z = Math.PI / 2 - 0.2; lamp.position.set(20.25, 16.6, 0); g.add(lamp);
-  // risers + wide MX bars, grips where the monke's hands are
-  for (const s of [-1, 1]) {
-    g.add(tube(V(17, 17.4, s * 1.2), V(16.4, 20.6, s * 1.4), 0.4, MAT.dark));
-    g.add(curveTube([V(16.4, 20.6, s * 0.2), V(16.2, 21, s * 2.8), V(15.6, 21.6, s * 4.8)], 0.36, MAT.dark, 16));
-    g.add(tube(V(15.6, 21.6, s * 4.8), V(14, 21.8, s * 4.8), 0.62, MAT.grip));
-  }
-  g.add(tube(V(16.3, 21.3, -2.2), V(16.3, 21.3, 2.2), 0.3, MAT.dark));                            // crossbar
-  // pedals (it's still an e-bike)
-  const crank = new THREE.Group(); crank.position.set(10.6, 6.8, 0); g.add(crank);
-  for (const s of [-1, 1]) { const arm = box(0.5, 3, 0.4, MAT.metal); arm.position.set(0, s * 1.4, s * 2.3); crank.add(arm); const ped = box(1.8, 0.4, 1.4, MAT.dark); ped.position.set(0, s * 2.8, s * 2.9); crank.add(ped); }
-  return { g, rear, front, crank };
-}
 
 // ── Rig: rig (ground point / air centre) → tilt (wheelie / stoppie pivot) → whip (tailwhip) → bike ──
 const rig = new THREE.Group(); scene.add(rig);
 const tilt = new THREE.Group(); rig.add(tilt);
 const whip = new THREE.Group(); whip.position.x = WB / 2; tilt.add(whip);
-const bike = buildBike(); bike.g.position.x = -WB / 2; whip.add(bike.g);
-const SEAT = V(6.6, 13.4);           // where the rider's hips sit
+const owned = (id) => id === "banana" || store.get("rides", []).includes(id);
+let rideId = store.get("ride", "banana"); if (!RIDES[rideId] || !owned(rideId)) rideId = "banana";
+let bike = buildRide(rideId); bike.g.position.x = -WB / 2; whip.add(bike.g);
+const SEAT = bike.seat.clone();      // where the rider's hips sit (each ride has its own)
 const rider = new THREE.Group(); rider.position.copy(SEAT); tilt.add(rider);
 let monke = null;
 function blob(w, h, alpha) {
@@ -167,9 +63,15 @@ const HIP_Y = 4.6;
 // A pose: arms (shoulder x = forward/up, z = out), elbows, legs (x = thighs forward), the whole
 // rider moved/turned on the seat. Tricks change it; it eases toward the target every frame.
 const SIT = { aLx: -1.95, aLz: -0.28, aRx: -1.95, aRz: 0.28, eL: -0.25, eR: -0.25, lLx: 1.25, lRx: 1.25, lLz: 0, lRz: 0, dx: 0, dy: 0, rot: 0 };
-const cur = { ...SIT };
+// standing rides: hands on the scooter's T-bar; on the board side-on to the camera, arms out
+const STAND = {
+  scooter: { aLx: -1.5, aLz: -0.3, aRx: -1.5, aRz: 0.3, eL: -0.35, eR: -0.35, lLx: 0.15, lRx: 0.15, lLz: 0, lRz: 0, dx: 0, dy: 0, rot: -0.12 },
+  board: { aLx: -0.35, aLz: -1.2, aRx: -0.35, aRz: 1.2, eL: -0.25, eR: -0.25, lLx: 0.3, lRx: 0.3, lLz: -0.25, lRz: 0, dx: 0, dy: 0, rot: 0 },
+};
+const basePose = () => STAND[bike.stand] || SIT;
+const cur = { ...basePose() };
 function trickPose(t, air) {
-  const p = { ...SIT }, tr = run.tricks;
+  const p = { ...basePose() }, tr = run.tricks;
   if (tr.sitback) { p.dx = -3.4; p.dy = 0.4; p.rot = 0.3; p.aLx = p.aRx = -1.45; }
   if (tr.stand) {
     if (air) { p.rot = -1.2; p.dx = -2; p.dy = 4; p.lLx = p.lRx = -0.1; p.aLx = p.aRx = -1.55; }      // Superman
@@ -222,7 +124,7 @@ function fixLasers(m) {
     lens.position.copy(e.eye.position).add(V(0, 0, 0.35)); m.head.add(lens);
   }
 }
-function placeMonke(m) { m.root.rotation.y = Math.PI / 2; m.root.position.set(0, -HIP_Y, 0); rider.add(m.root); }
+function placeMonke(m) { m.root.rotation.y = bike.stand === "board" ? 0.3 : Math.PI / 2; m.root.position.set(0, -HIP_Y, 0); rider.add(m.root); }
 function fallbackMonke() {
   // if the cartoon monke can't be built (no network), a simple stand-in so the game still runs
   const root = new THREE.Group(), fur = lam(0x7a4a2a), skin = lam(0xe8c39a);
@@ -242,87 +144,26 @@ async function loadMonke(num) {
   try { m = await buildToonFor(num, { lod: 0.7 }); } catch (e) { console.warn("[stunt] toon", e); }
   if (!m) m = fallbackMonke();
   try { fixLasers(m); } catch (e) { console.warn("[stunt] lasers", e); }
-  monke = m; applyPose(m, SIT); placeMonke(m); ready = true;
+  monke = m; Object.assign(cur, basePose()); applyPose(m, cur); placeMonke(m); ready = true;
 }
 
-// ── The city street ──
-const CHUNK = 320, NCHUNK = 7;
-const roadMat = lam(0x3a3a44), lineMat = lam(0xf5f0dc), yellowMat = lam(0xffc93c), walkMat = lam(0xc9c2b8), curbMat = lam(0x9a948c);
-function windowTex() {
-  const c = document.createElement("canvas"); c.width = c.height = 64;
-  const g = c.getContext("2d");
-  g.fillStyle = "#ffffff"; g.fillRect(0, 0, 64, 64);
-  g.fillStyle = "#26324a"; g.fillRect(14, 12, 36, 38);
-  g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(16, 14, 10, 34);
-  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+// ── The map's world (sky, street, backdrop, effects: stunt-maps.js) ──
+let mapId = store.get("map", "boulevard"), scenery = null;
+const holiday = MAPS[params.get("holiday")]?.holiday ? params.get("holiday") : holidayOn();   // ?holiday=halloween previews one
+if (!MAPS[mapId] || (MAPS[mapId].holiday && mapId !== holiday)) mapId = "boulevard";
+function setWorld(id) { if (scenery && id === scenery.id) return; scenery?.dispose(); scenery = buildWorld(scene, id); scenery.id = id; }
+setWorld(mapId);
+function setRide(id) {
+  if (!RIDES[id]) return;
+  rideId = id; store.set("ride", id);
+  whip.remove(bike.g); bike.g.traverse((o) => o.geometry?.dispose());
+  bike = buildRide(id); bike.g.position.x = -WB / 2; whip.add(bike.g);
+  SEAT.copy(bike.seat); Object.assign(cur, basePose()); applyPose(monke, cur);
+  if (monke) monke.root.rotation.y = bike.stand === "board" ? 0.3 : Math.PI / 2;
+  if (rider.parent === tilt) rider.position.copy(SEAT);
+  const v = run.v; run.bike = createRun(trainingTrack(), upgrades()).bike; run.v = Math.min(v, run.bike.vMax);
 }
-const WIN = windowTex();
-const PALETTE = [0xe07a5f, 0xf2cc8f, 0x81b29a, 0x6d8fd6, 0xc77dff, 0xef476f, 0xffd166, 0x9aa5b1, 0xd4a373];
-function building(w, h, d, color) {
-  const geo = new THREE.BoxGeometry(w, h, d);
-  const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * w / 18, uv.getY(i) * h / 22);
-  const m = new THREE.Mesh(geo, lam(color, { map: WIN })); m.position.y = h / 2; return m;
-}
-function lampPost() {
-  const g = new THREE.Group(), pole = lam(0x2e3440);
-  g.add(tube(V(0, 0), V(0, 62), 0.9, pole));
-  g.add(tube(V(0, 62), V(0, 64, 10), 0.6, pole));
-  const head = box(4, 1.6, 7, pole); head.position.set(0, 63.6, 12); g.add(head);
-  const glow = box(3, 0.4, 5.5, new THREE.MeshBasicMaterial({ color: 0xfff1b5 })); glow.position.set(0, 62.7, 12); g.add(glow);
-  return g;
-}
-function hydrant() {
-  const g = new THREE.Group(), red = lam(0xd62828);
-  const b = new THREE.Mesh(new THREE.CylinderGeometry(1.6, 1.9, 6, 12), red); b.position.y = 3; g.add(b);
-  const t = new THREE.Mesh(new THREE.SphereGeometry(1.7, 12, 8), red); t.position.y = 6; g.add(t);
-  g.add(tube(V(-2.4, 4), V(2.4, 4), 0.6, red));
-  return g;
-}
-function tree() {
-  const g = new THREE.Group();
-  g.add(tube(V(0, 0), V(0, 20), 1.1, lam(0x6b4a2b)));
-  const leaves = lam(0x4f9d4a);
-  for (const [x, y, s] of [[0, 26, 9], [-5, 22, 6], [5, 23, 6.5]]) { const b = new THREE.Mesh(new THREE.IcosahedronGeometry(s, 1), leaves); b.position.set(x, y, 0); g.add(b); }
-  return g;
-}
-function buildChunk(seed) {
-  const g = new THREE.Group(), rnd = rand(seed);
-  const road = box(CHUNK, 1, 70, roadMat); road.position.set(CHUNK / 2, -0.5, -5); g.add(road);
-  for (let x = 0; x < CHUNK; x += 80) { const dash = box(40, 0.1, 1.4, lineMat); dash.position.set(x + 20, 0.05, -18); g.add(dash); }
-  const edge = box(CHUNK, 0.1, 0.8, yellowMat); edge.position.set(CHUNK / 2, 0.05, -37); g.add(edge);
-  const farCurb = box(CHUNK, 1.6, 2, curbMat); farCurb.position.set(CHUNK / 2, 0.8, -41); g.add(farCurb);
-  const farWalk = box(CHUNK, 1.6, 28, walkMat); farWalk.position.set(CHUNK / 2, 0.8, -56); g.add(farWalk);
-  const nearCurb = box(CHUNK, 1.4, 2, curbMat); nearCurb.position.set(CHUNK / 2, 0.7, 31); g.add(nearCurb);
-  const nearWalk = box(CHUNK, 1.4, 240, walkMat); nearWalk.position.set(CHUNK / 2, 0.7, 152); g.add(nearWalk);
-  for (let x = 0; x < CHUNK; x += 32) { const j = box(0.5, 0.1, 28, curbMat); j.position.set(x, 1.65, -56); g.add(j); }
-  let x = 0;
-  while (x < CHUNK - 10) {
-    const w = 48 + Math.floor(rnd() * 50), h = 50 + Math.floor(rnd() * 110), col = PALETTE[Math.floor(rnd() * PALETTE.length)], bw = Math.min(w, CHUNK - x);
-    const b = building(bw, h, 60, col); b.position.x = x + bw / 2; b.position.z = -102; g.add(b);
-    const aw = box(bw - 8, 2, 8, lam(rnd() < 0.5 ? 0xffffff : PALETTE[Math.floor(rnd() * PALETTE.length)]));
-    aw.position.set(b.position.x, 22, -69); aw.rotation.x = 0.35; g.add(aw);
-    const door = box(10, 18, 1, lam(0x2b2d42)); door.position.set(b.position.x - w * 0.2, 9, -71.6); g.add(door);
-    if (rnd() < 0.5) { const top = box(10, 8, 10, lam(0x8d99ae)); top.position.set(b.position.x + (rnd() - 0.5) * w * 0.5, h + 4, -100); g.add(top); }
-    x += w + 2;
-  }
-  const lp = lampPost(); lp.position.set(CHUNK * 0.3, 1.6, -46); g.add(lp);
-  if (rnd() < 0.6) { const t = tree(); t.position.set(CHUNK * 0.7, 1.6, -50); g.add(t); }
-  if (rnd() < 0.5) { const h = hydrant(); h.position.set(CHUNK * (0.5 + rnd() * 0.3), 1.4, 38); g.add(h); }
-  const lpn = lampPost(); lpn.rotation.y = Math.PI; lpn.position.set(CHUNK * 0.8, 1.4, 40); g.add(lpn);
-  return g;
-}
-const chunks = [];
-for (let i = 0; i < NCHUNK; i++) { const c = buildChunk(1000 + i * 77); c.position.x = (i - 1) * CHUNK; scene.add(c); chunks.push(c); }
-let skyline;
-{
-  const c = document.createElement("canvas"); c.width = 1024; c.height = 256;
-  const g = c.getContext("2d"), r2 = rand(7);
-  g.fillStyle = "#8aa3c8";
-  for (let x = 0; x < 1024;) { const w = 30 + r2() * 70, h = 60 + r2() * 170; g.fillRect(x, 256 - h, w, h); x += w + 4; }
-  const t = new THREE.CanvasTexture(c); t.wrapS = THREE.RepeatWrapping; t.repeat.x = 3; t.colorSpace = THREE.SRGBColorSpace;
-  skyline = new THREE.Mesh(new THREE.PlaneGeometry(4800, 380), new THREE.MeshBasicMaterial({ map: t, transparent: true, fog: false }));
-  skyline.position.set(0, 160, -900); scene.add(skyline);
-}
+
 // distance marks painted on the road every 25 m
 const marks = [];
 for (let i = 0; i < 4; i++) {
@@ -410,8 +251,8 @@ for (const [id, k] of [["tGas", "gas"], ["tBrake", "brake"], ["tBack", "back"], 
 
 // ── Game state ──
 let mode = "level";          // level | training
-let track = level1();
-const upgrades = () => store.get("upg", {});
+let track = makeTrack(MAPS[mapId].ramps);
+const upgrades = () => ({ ...store.get("upg", {}), ride: rideId });
 setPaint(store.get("paint", "banana"));
 let run = createRun(track, upgrades()), state = "title", acc = 0, last = performance.now();
 let lesson = store.get("lesson", 0), lessonRamps = null;
@@ -420,7 +261,7 @@ let wheelSpin = 0, camX = 0, camY = 40, lean = 0;
 
 function bestOf(id) { return store.get("best:" + id, 0); }
 function newTrack() {
-  return mode === "level" ? level1() : trainingTrack();
+  return mode === "level" ? makeTrack(MAPS[mapId].ramps) : trainingTrack();
 }
 function restart() {
   track = newTrack(); run = createRun(track, upgrades()); fall = null; paid = false;
@@ -428,13 +269,18 @@ function restart() {
   tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, 0); whip.rotation.set(0, 0, 0);
   if (rider.parent !== tilt) tilt.add(rider);
   rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
-  Object.assign(cur, SIT); applyPose(monke, SIT);
+  Object.assign(cur, basePose()); applyPose(monke, cur);
   $("msg").hidden = true; state = "play"; camX = 0; camY = 40;
   if (mode === "training") showLesson(); else $("lesson").hidden = true;
   $("progress").hidden = true;
   updateHud(); drawBoard();
 }
-function start(m) { mode = m; store.set("n", n); restart(); }
+function start(m, map) {
+  mode = m; store.set("n", n);
+  if (map && MAPS[map]) { mapId = map; if (!MAPS[map].holiday) store.set("map", map); }
+  setWorld(mode === "training" ? "boulevard" : mapId);
+  restart();
+}
 function togglePause() {
   if (state === "play") {
     state = "paused";
@@ -451,24 +297,24 @@ document.addEventListener("visibilitychange", () => { if (document.hidden && sta
 
 function showCard(html) { const m = $("msg"); m.innerHTML = `<div class="card">${html}</div>`; m.hidden = false; }
 function titleCard() {
-  state = "title";
+  state = "title"; shopFromRun = false;
   const trained = store.get("trained", false), b1 = bestOf("level1");
+  const mapBtn = (id) => `<button class="map${MAPS[id].holiday ? " holi" : ""}${id === mapId ? " on" : ""}" data-map="${id}"><b>${MAPS[id].emoji} ${esc(MAPS[id].name)}</b><span>${MAPS[id].holiday ? `Holiday map · ${esc(MAPS[id].holiday)}!` : esc(MAPS[id].blurb)}</span></button>`;
   showCard(`<h1>Stunt<em>Monke</em></h1>
-    <div class="sub">Ride the Banana Bike. Wheelies, stoppies, flips and tailwhips for BananaPoints.</div>
-    <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Get me on that bike and don't flip me! (Unless it's on purpose.)</p></div>
-    <button class="go" id="goTrain">🎓 TRAINING ${trained ? "✓" : ""}</button>
-    <button class="go alt" id="goL1">🏁 LEVEL 1 · BANANA BOULEVARD</button>
-    <div class="acts"><button id="goShop">🛒 Shop · ${fmt$(store.get("money", 0))}</button></div>
-    <div class="note">${b1 ? `Best run: ${b1.toLocaleString()} BananaPoints · ` : ""}The street never ends: ride until you crash. Training is optional.</div>
+    <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
+    <div class="shopHead">PICK A MAP</div>
+    <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}</div>
+    <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div>
+    <div class="note">Riding: <b>${esc(RIDES[rideId].name)}</b> · ${RIDES[rideId].mph} mph · ${fmt$(money())}${b1 ? ` · best 🍌 ${b1.toLocaleString()}` : ""}<br>The street never ends: ride until you crash.</div>
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
       <li><kbd>Space</kbd> Pop a wheelie &nbsp; <kbd>↓</kbd>+<kbd>Space</kbd> Bunny hop</li>
       <li>Tricks (hold): <kbd>J</kbd> Wave <kbd>K</kbd> Knee <kbd>U</kbd> Sit-Back <kbd>I</kbd> Stand / Superman <kbd>L</kbd> No Hands <kbd>O</kbd> Tail Grab</li>
       <li><kbd>T</kbd> Tailwhip (in the air) &nbsp; <kbd>P</kbd> Pause</li>
     </ul></details>`);
+  $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => start("level", b.dataset.map)));
   $("goTrain").onclick = () => start("training");
-  $("goL1").onclick = () => start("level");
-  $("goShop").onclick = shopCard;
+  $("goShop").onclick = () => shopCard();
   drawBoard();
 }
 
@@ -516,34 +362,42 @@ function drawBoard() {
     <div><span>World best Cash</span><i>${wm ? fmt$(wm.v) : "—"}</i></div>${wm ? `<small>${esc(wm.name)}</small>` : ""}`;
 }
 $("board").onclick = () => $("board").classList.toggle("min");
-function shopCard() {
-  state = "shop";
-  const upg = upgrades(), owned = store.get("paints", ["banana"]), cur = store.get("paint", "banana");
+// The Monke Shop: rides (each one faster), upgrades and paint. Opened from the 🛍 button during a
+// run it pauses the run; a ride or paint you pick goes on straight away.
+let shopFromRun = false;
+const RIDE_ICON = { bike: "🏍️", scooter: "🛴", board: "🛹" };
+function shopCard(fromRun = shopFromRun) {
+  shopFromRun = fromRun; state = "shop";
+  const upg = store.get("upg", {}), paints0 = store.get("paints", ["banana"]), paintOn = store.get("paint", "banana");
+  const rides = Object.entries(RIDES).sort((a, b) => a[1].price - b[1].price).map(([id, r]) => {
+    const have = owned(id);
+    return `<div class="shop ride${id === rideId ? " on" : ""}"><div><b>${RIDE_ICON[r.kind]} ${esc(r.name)} <em>${r.mph} mph</em></b><span>${esc(r.what)}</span></div>
+      ${id === rideId ? `<button disabled>RIDING</button>` : have ? `<button data-ride="${id}">USE</button>` : `<button data-buyride="${id}" ${money() < r.price ? "disabled" : ""}>${fmt$(r.price)}</button>`}</div>`;
+  }).join("");
   const rows = Object.entries(UPGRADES).map(([id, u]) => {
     const lv = upg[id] | 0, price = u.prices[lv];
     return `<div class="shop"><div><b>${u.name} ${"●".repeat(lv)}${"○".repeat(3 - lv)}</b><span>${u.what}</span></div>
       ${price == null ? `<button disabled>MAX</button>` : `<button data-up="${id}" ${money() < price ? "disabled" : ""}>${fmt$(price)}</button>`}</div>`;
   }).join("");
   const paints = Object.entries(PAINTS).map(([id, p]) => {
-    const have = owned.includes(id), sw = `<i style="background:#${p.frame.toString(16).padStart(6, "0")};border-color:#${p.accent.toString(16).padStart(6, "0")}"></i>`;
-    return `<div class="shop"><div><b>${sw}${p.name}</b></div>${id === cur ? `<button disabled>ON</button>` : have ? `<button data-paint="${id}">USE</button>` : `<button data-buy="${id}" ${money() < p.price ? "disabled" : ""}>${fmt$(p.price)}</button>`}</div>`;
+    const have = paints0.includes(id), sw = `<i style="background:#${p.frame.toString(16).padStart(6, "0")};border-color:#${p.accent.toString(16).padStart(6, "0")}"></i>`;
+    return `<div class="shop"><div><b>${sw}${p.name}</b></div>${id === paintOn ? `<button disabled>ON</button>` : have ? `<button data-paint="${id}">USE</button>` : `<button data-buy="${id}" ${money() < p.price ? "disabled" : ""}>${fmt$(p.price)}</button>`}</div>`;
   }).join("");
-  showCard(`<h1>Bike <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b> Banana Cash</div>
-    <div class="shopHead">UPGRADES</div>${rows}<div class="shopHead">PAINT</div><div class="paints">${paints}</div>
-    <button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`);
-  $("msg").querySelectorAll("[data-up]").forEach((b) => (b.onclick = () => {
-    const id = b.dataset.up, lv = upg[id] | 0, price = UPGRADES[id].prices[lv];
-    if (price == null || money() < price) return;
-    store.set("money", money() - price); store.set("upg", { ...upg, [id]: lv + 1 }); shopCard(); drawBoard();
-  }));
-  $("msg").querySelectorAll("[data-buy]").forEach((b) => (b.onclick = () => {
-    const id = b.dataset.buy, price = PAINTS[id].price;
-    if (money() < price) return;
-    store.set("money", money() - price); store.set("paints", [...owned, id]); store.set("paint", id); setPaint(id); shopCard(); drawBoard();
-  }));
-  $("msg").querySelectorAll("[data-paint]").forEach((b) => (b.onclick = () => { store.set("paint", b.dataset.paint); setPaint(b.dataset.paint); shopCard(); }));
-  $("ride").onclick = () => start(mode); $("home").onclick = titleCard;
+  showCard(`<h1>Monke <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b> Banana Cash</div>
+    <div class="shopHead">RIDES</div>${rides}
+    <div class="shopHead">UPGRADES · work on every ride</div>${rows}<div class="shopHead">PAINT</div><div class="paints">${paints}</div>
+    ${fromRun ? `<button class="go" id="ride">▶ BACK TO RIDING</button>` : `<button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`}`);
+  const on = (sel, fn) => $("msg").querySelectorAll(sel).forEach((b) => (b.onclick = () => fn(b)));
+  const spend = (price) => { if (money() < price) return false; store.set("money", money() - price); drawBoard(); return true; };
+  on("[data-buyride]", (b) => { const id = b.dataset.buyride; if (!spend(RIDES[id].price)) return; store.set("rides", [...store.get("rides", []), id]); setRide(id); shopCard(); });
+  on("[data-ride]", (b) => { setRide(b.dataset.ride); shopCard(); });
+  on("[data-up]", (b) => { const id = b.dataset.up, lv = upg[id] | 0, price = UPGRADES[id].prices[lv]; if (price == null || !spend(price)) return; store.set("upg", { ...upg, [id]: lv + 1 }); setRide(rideId); shopCard(); });
+  on("[data-buy]", (b) => { const id = b.dataset.buy; if (!spend(PAINTS[id].price)) return; store.set("paints", [...paints0, id]); store.set("paint", id); setPaint(id); shopCard(); });
+  on("[data-paint]", (b) => { store.set("paint", b.dataset.paint); setPaint(b.dataset.paint); shopCard(); });
+  $("ride").onclick = () => { if (fromRun) { shopFromRun = false; $("msg").hidden = true; state = "play"; last = performance.now(); } else start(mode === "training" ? "level" : mode, mapId); };
+  if (!fromRun) $("home").onclick = titleCard;
 }
+$("shopBtn").onclick = () => { if (state === "play" && run.mode !== "crashed") shopCard(true); else if (state === "title" || state === "dead") shopCard(false); };
 
 // ── Training ──
 function showLesson() {
@@ -668,7 +522,7 @@ function stepFall(dt) {
     const keep = { x: run.x, pts: run.pts, best: run.best, stats: run.stats, t: run.t, dist: run.dist, rideT: run.rideT };
     run = createRun(track, upgrades()); Object.assign(run, keep);
     fall = null; tilt.rotation.set(0, 0, 0); tilt.add(rider); rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
-    Object.assign(cur, SIT); applyPose(monke, SIT);
+    Object.assign(cur, basePose()); applyPose(monke, cur);
   }
 }
 function deadCard() {
@@ -686,7 +540,7 @@ function deadCard() {
     <button class="go" id="again">🔄 RESTART</button>
     <button class="go alt" id="shop">🛒 SHOP</button>
     <div class="note">Enter = restart</div>`);
-  $("again").onclick = restart; $("shop").onclick = shopCard;
+  $("again").onclick = restart; $("shop").onclick = () => shopCard(false);
 }
 
 // ── HUD ──
@@ -766,7 +620,7 @@ function frame(now) {
     }
   }
   const burning = run.line?.kind === "burnout";
-  const spinRate = burning ? 40 : (run.air ? Math.hypot(run.air.vx, run.air.vy) : run.v) * S / R;
+  const spinRate = burning ? 40 : (run.air ? Math.hypot(run.air.vx, run.air.vy) : run.v) * S / bike.r;
   if (state === "play") wheelSpin -= spinRate * dt;
   bike.rear.rotation.z = wheelSpin;
   if (!(run.mode === "stoppie" && keys.brake)) bike.front.rotation.z = burning ? bike.front.rotation.z : wheelSpin;
@@ -796,9 +650,7 @@ function frame(now) {
   camera.position.set(camX, camY + run.v * 0.6, dist);
   camera.lookAt(tmp.set(camX, camY - 6, 0));
 
-  for (const c of chunks) if (c.position.x + CHUNK < camX - 500) c.position.x += CHUNK * NCHUNK;
-  for (const c of chunks) if (c.position.x > camX + CHUNK * (NCHUNK - 2)) c.position.x -= CHUNK * NCHUNK; // after a restart
-  skyline.position.x = camX * 0.92;
+  scenery.update(camX, dt);
   const m25 = 25 * S;
   marks.forEach((k, i) => {
     const want = Math.floor((camX - 300) / m25) + i;
@@ -810,7 +662,7 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 
-window.__stunt = { get run() { return run; }, get state() { return state; }, get ready() { return ready; }, get lesson() { return lesson; }, keys, start, restart, n: () => n };
+window.__stunt = { get run() { return run; }, get scenery() { return scenery; }, scene, get state() { return state; }, get ready() { return ready; }, get lesson() { return lesson; }, keys, start, restart, n: () => n };
 loadMonke(n);
 syncRamps(track);
 loadWorld();

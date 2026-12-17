@@ -21,7 +21,7 @@ export const WB = 1.25, R = 0.375;          // wheelbase, wheel radius (m)
 export const COM = { x: 0.5, y: 0.95 };     // bike + rider centre, from the back wheel's contact point
 
 export const BIKE = {
-  vMax: 15,          // m/s on the flat (about 34 mph)
+  vMax: 15,          // reference speed (m/s) for the handling numbers; each ride sets its own top speed
   accel: 6.5,
   brake: 9, rearBrake: 4, drag: 0.25,
   wheelieBP: 78 * DEG, loopOut: 104 * DEG,
@@ -87,13 +87,31 @@ export function groundAngle(track, x) {
 // landings, gyro = a steadier wheelie.
 export const UPGRADES = {
   motor: { name: "Motor", what: "Faster acceleration", prices: [150, 400, 900] },
-  battery: { name: "Battery", what: "Higher top speed", prices: [150, 400, 900] },
+  battery: { name: "Battery", what: "+5% top speed a level", prices: [150, 400, 900] },
   susp: { name: "Suspension", what: "Survive harder landings", prices: [200, 500, 1100] },
   gyro: { name: "Gyro", what: "Steadier wheelies and stoppies", prices: [250, 600, 1300] },
 };
+// Rides (Ashman, 2026-12-16): top speed in mph and price in Banana Cash. The starter is the
+// slowest so every buy is faster. Faster rides also pull harder (accel grows with top speed).
+// stand: ridden standing up (scooter, board). Looks are in stunt-rides.js.
+export const MPH = 0.44704;
+export const RIDES = {
+  banana:  { name: "Banana Bike",   kind: "bike",    mph: 25,  price: 0,     what: "Your first e-moto" },
+  board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard", stand: true },
+  city:    { name: "City Monke",    kind: "bike",    mph: 30,  price: 300,   what: "Step-through e-moped" },
+  scooter: { name: "Kong Kick",     kind: "scooter", mph: 55,  price: 500,   what: "Dual-motor e-scooter", stand: true },
+  hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 50,  price: 1000,  what: "Light electric dirt bike" },
+  storm:   { name: "Storm Kong",    kind: "bike",    mph: 90,  price: 5000,  what: "Big electric MX bike" },
+  ultra:   { name: "Ultra Ape",     kind: "bike",    mph: 110, price: 10000, what: "Electric supermoto rocket" },
+};
+/** A ramp can't throw you higher than this (m/s up), so fast rides fly far, not into space. */
+export const MAX_LAUNCH_VY = 9.5;
 function bikeFor(u = {}) {
   const lv = (k) => Math.max(0, Math.min(3, u[k] | 0));
-  return { ...BIKE, accel: BIKE.accel * (1 + 0.12 * lv("motor")), vMax: BIKE.vMax + 1.5 * lv("battery"), impact: 11 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
+  const ride = RIDES[u.ride] || RIDES.banana, top = ride.mph * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
+  const accel = BIKE.accel * pull * (1 + 0.12 * lv("motor")), k = BIKE.drag / accel;
+  const settle = (-k + Math.sqrt(k * k + 4)) / 2;   // drag holds you at this share of vMax: aim so the real top speed is the shop's
+  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", brake: BIKE.brake * Math.max(1, pull), accel, vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
 }
 
 export function createRun(track, upgrades) {
@@ -288,7 +306,7 @@ function takeoff(r, th, h, isHop) {
   const p = th + r.a, c = Math.cos(p), s = Math.sin(p);
   r.air = {
     cx: r.x + COM.x * c - COM.y * s, cy: h + COM.x * s + COM.y * c,
-    vx: r.v * Math.cos(th), vy: r.v * Math.sin(th),
+    vx: r.v * Math.cos(th), vy: Math.min(MAX_LAUNCH_VY, r.v * Math.sin(th)),
     p, w: r.w * 0.6, spin: 0, whip: -1, whips: 0, nb: 0, nf: 0, bftw: null, t: 0, hop: isHop,
   };
   if (r.line && (r.line.kind === "wheelie" || r.line.kind === "stoppie")) { r.line.kind = "air"; r.line.time = 0; }
@@ -345,7 +363,9 @@ function stepAir(r, k, back, fwd) {
   const th = groundAngle(T, rx);
   const rel = Math.atan2(Math.sin(A.p - th), Math.cos(A.p - th));     // bike vs ground, −π..π
   const along = A.vx * Math.cos(th) + A.vy * Math.sin(th);
-  const impact = A.vx * Math.sin(th) - A.vy * Math.cos(th);           // speed into the ground
+  // speed into the ground; landing on the up side of a ramp mostly rolls up it (fast rides fly far
+  // and often come down on the next ramp's face), so only a little of that counts
+  const into = A.vx * Math.sin(th), impact = (th > 0 ? into * 0.15 : into) - A.vy * Math.cos(th);
   const handsOff = Object.keys(r.tricks).some((id) => TRICKS[id].noGas || TRICKS[id].handsOffLand);
   r.x = rx; r.v = Math.max(0, along);
   if (A.whip >= 0) return crash(r, "whip", r.v > 3), r;
@@ -367,30 +387,43 @@ export function meter(r) {
   return { angle: r.a, frac: up / bp, zone: z?.name || null, mult: z?.mult || 0 };
 }
 
-// ── Levels: endless ──
-// Level 1 (Banana Boulevard): a ramp every 60–120 m forever — mostly small kickers, sometimes a
-// mid kicker with a landing hill, and a big ramp for flips at least every ~500 m. The first
-// stretch is gentle. A seeded random street, so every run is different.
-export function level1(seed = (Date.now() % 1e9) | 0) {
-  return { id: "level1", name: "Level 1 · Banana Boulevard", finish: Infinity, gen: "level1", seed, genX: 60, ramps: [], dirty: true };
+// ── Maps: endless ──
+// Every map is an endless street with a seeded random ramp every 60–120 m (spaced by gap):
+// mostly small kickers, sometimes a mid kicker with a landing hill (mid), a big flip ramp (big,
+// and at least every ~500 m), and on some maps rolling hills with no kicker (bump). The first
+// stretch is gentle. The looks are in stunt-maps.js.
+export const MAP_RAMPS = {
+  boulevard: { gap: 1, big: 0.15, mid: 0.2, bump: 0 },
+  highway: { gap: 1.35, big: 0.12, mid: 0.32, bump: 0 },
+  cliffs: { gap: 1, big: 0.14, mid: 0.14, bump: 0.3 },
+  cyber: { gap: 0.75, big: 0.16, mid: 0.26, bump: 0 },
+};
+export function makeTrack(map = "boulevard", seed = (Date.now() % 1e9) | 0) {
+  return { id: map, finish: Infinity, gen: MAP_RAMPS[map] || MAP_RAMPS.boulevard, seed, genX: 60, ramps: [], dirty: true };
 }
+export const level1 = (seed) => makeTrack("boulevard", seed);
 function rng(track) { track.seed = (track.seed * 1664525 + 1013904223) >>> 0; return track.seed / 4294967296; }
 /** Adds ramps up to 300 m ahead of x and drops ones well behind. */
 export function extendTrack(track, x) {
   let changed = false;
+  const P = typeof track.gen === "object" ? track.gen : MAP_RAMPS.boulevard;
   while (track.genX < x + 300) {
-    const at = track.genX, roll = rng(track), early = at < 300;
-    if (!early && (roll < 0.15 || at - (track.lastBig ?? 0) > 450)) {
+    const at = track.genX, roll = rng(track), early = at < 300, gap = () => (60 + rng(track) * 60) * P.gap;
+    if (!early && (roll < P.big || at - (track.lastBig ?? 0) > 450)) {
       track.lastBig = at;
       track.ramps.push({ x: at, len: 5.5, h: 3, kind: "kick" }, { x: at + 8, len: 30, h: 3, kind: "hill" });
-      track.genX = at + 40 + 60 + rng(track) * 60;
-    } else if (!early && roll < 0.35) {
+      track.genX = at + 40 + gap();
+    } else if (!early && roll < P.big + P.mid) {
       const h = 1.1 + rng(track) * 0.4;
       track.ramps.push({ x: at, len: 3.4, h, kind: "kick" }, { x: at + 6, len: 15, h, kind: "hill" });
-      track.genX = at + 22 + 60 + rng(track) * 50;
+      track.genX = at + 22 + gap() * 0.85;
+    } else if (!early && roll < P.big + P.mid + P.bump) {
+      const len = 22 + rng(track) * 22, h = 1.2 + rng(track) * 1.6;
+      track.ramps.push({ x: at, len, h, kind: "hill" });
+      track.genX = at + len + gap() * 0.6;
     } else {
       track.ramps.push({ x: at, len: 2.6 + rng(track) * 1, h: 0.6 + rng(track) * 0.6, kind: "kick" });
-      track.genX = at + 60 + rng(track) * 60;
+      track.genX = at + gap();
     }
     changed = true;
   }
