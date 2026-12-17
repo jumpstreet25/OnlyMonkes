@@ -125,6 +125,7 @@ import { handleCaves, isCavesPath } from "./caves";
 import { handleCavesAuth, isCavesAuthPath, monkeNumberFromName } from "./cavesAuth";
 import { monkeImageForNumber } from "./shareCard";
 import { handleRacer, isRacerPath } from "./racer";
+import { handleStunt, isStuntPath } from "./stunt";
 import { handleTesters, isTestersPath } from "./testers";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
 import { handleGameFunnel, isGameFunnelPath } from "./gameFunnel";
@@ -4023,6 +4024,7 @@ export default {
     if (isReferralPath(path)) return handleReferral(path, request, env, ctx);
     if (isCavesPath(path)) return handleCaves(request, env, path);
     if (isRacerPath(path)) return handleRacer(request, env, path);
+    if (isStuntPath(path)) return handleStunt(request, env, path);
     if (isTestersPath(path)) return handleTesters(request, env, path);
     if (isGamePerfPath(path)) return handleGamePerf(request, env, ctx, CORS_HEADERS);
     if (isGameFunnelPath(path)) return handleGameFunnel(request, env, ctx, CORS_HEADERS);
