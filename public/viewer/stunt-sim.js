@@ -73,16 +73,18 @@ const HOLD_TO_COUNT = 0.35;  // a trick counts in the combo once held this long
 
 // ── The ground ──
 // track.ramps: { x, len, h, kind: "kick" (a wedge with a drop at the end) | "hill" (up a quarter
-// of the way, then down: the landing side of a big jump) }.
+// of the way, then down: the landing side of a big jump) | "land" (Inferno: starts at h, slopes down to the ground) }.
 export function heightAt(track, x) {
   let h = 0;
   for (const r of track.ramps) {
     if (x < r.x || x > r.x + r.len) continue;
     const t = (x - r.x) / r.len;
-    h = Math.max(h, r.kind === "kick" ? r.h * t : (t < 0.25 ? r.h * t / 0.25 : r.h * (1 - (t - 0.25) / 0.75)));
+    h = Math.max(h, r.kind === "kick" ? r.h * t : r.kind === "land" ? r.h * (1 - t) : (t < 0.25 ? r.h * t / 0.25 : r.h * (1 - (t - 0.25) / 0.75)));
   }
   return h;
 }
+/** A toxic pit (Inferno): the ground is gone between x and x + len. */
+export const pitAt = (track, x) => (track.pits ? track.pits.find((p) => x >= p.x && x <= p.x + p.len) || null : null);
 const kickAt = (track, x) => track.ramps.find((r) => r.kind === "kick" && x >= r.x && x < r.x + r.len) || null;
 /** Ground angle under the bike when its back wheel is at x. */
 export function groundAngle(track, x) {
@@ -114,6 +116,9 @@ export const RIDES = {
 };
 /** A ramp can't throw you higher than this (m/s up), so fast rides fly far, not into space. */
 export const MAX_LAUNCH_VY = 9.5;
+/** Boost strips (Ashman, 2026-12-17): a conveyor before a jump gives +5% speed once as you roll onto it. */
+export const PAD_BOOST = 1.05;
+export const PAD_LEN = 8;
 function bikeFor(u = {}) {
   const lv = (k) => Math.max(0, Math.min(3, u[k] | 0));
   const ride = RIDES[u.ride] || RIDES.banana, top = ride.mph * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
@@ -290,9 +295,17 @@ export function step(r, k) {
   if (r.a > B.loopOut) return crash(r, "loop"), r;
   if (-r.a > B.endoOver) return crash(r, "endo"), r;
 
+  // boost strip: +5% once as the back wheel rolls onto it
+  if (T.pads) {
+    const pad = T.pads.find((q) => r.x >= q.x && r.x < q.x + q.len);
+    if (pad && r.padHit !== pad.x) { r.padHit = pad.x; r.v *= PAD_BOOST; r.events.push({ type: "boost", x: pad.x }); }
+  }
+
   // off the end of a kicker: fly
   const k0 = kickAt(T, xBefore);
   if (k0 && r.x >= k0.x + k0.len) { takeoff(r, Math.atan2(k0.h, k0.len), k0.h, false); return r; }
+  // no ground: the back wheel (or a front wheel that isn't up in a wheelie) in a toxic pit
+  if (T.pits && (pitAt(T, r.x) || (r.mode !== "wheelie" && !kickAt(T, r.x) && pitAt(T, r.x + WB * Math.cos(th))))) return crash(r, "toxic", true), r;
 
   // points while up: per metre, by how high the bike is and the tricks held
   if (r.line && (r.mode === "wheelie" || r.mode === "stoppie")) {
@@ -314,7 +327,7 @@ function takeoff(r, th, h, isHop) {
   const p = th + r.a, c = Math.cos(p), s = Math.sin(p);
   r.air = {
     cx: r.x + COM.x * c - COM.y * s, cy: h + COM.x * s + COM.y * c,
-    vx: r.v * Math.cos(th), vy: Math.min(MAX_LAUNCH_VY, r.v * Math.sin(th)),
+    vx: r.v * Math.cos(th), vy: Math.min(r.track.launchVy ?? MAX_LAUNCH_VY, r.v * Math.sin(th)),
     p, w: r.w * 0.6, spin: 0, whip: -1, whips: 0, bar: -1, bars: 0, nb: 0, nf: 0, bftw: null, t: 0, hop: isHop,
   };
   if (r.line && (r.line.kind === "wheelie" || r.line.kind === "stoppie")) { r.line.kind = "air"; r.line.time = 0; }
@@ -376,6 +389,7 @@ function stepAir(r, k, back, fwd) {
   const c = Math.cos(A.p), s = Math.sin(A.p);
   const rx = A.cx - COM.x * c + COM.y * s, ry = A.cy - COM.x * s - COM.y * c;  // back wheel contact
   const fx = rx + WB * c, fy = ry + WB * s;
+  if (T.pits && ((ry <= 0 && pitAt(T, rx)) || (fy <= 0 && pitAt(T, fx)))) return crash(r, "toxic", true), r;
   if (ry > heightAt(T, rx) + 0.001 && fy > heightAt(T, fx) + 0.001) return r;
 
   // touchdown
@@ -390,7 +404,7 @@ function stepAir(r, k, back, fwd) {
   if (A.whip >= 0) return crash(r, "whip", r.v > 3), r;
   if (A.bar >= 0) return crash(r, "bar", r.v > 3), r;
   if (Math.abs(rel) > r.bike.landTol) return crash(r, rel > 0 ? "loopland" : "noseland", r.v > 3 || impact > 6), r;
-  if (impact > r.bike.impact) return crash(r, "smash", true), r;
+  if (impact > r.bike.impact + (T.impactBonus || 0)) return crash(r, "smash", true), r;
   if (handsOff && !A.hop) return crash(r, "handsoff", r.v > 3), r;
   r.air = null;
   r.events.push({ type: "land", hard: impact > 7, air: true, time: A.t });
@@ -412,14 +426,20 @@ export function meter(r) {
 // mostly small kickers, sometimes a mid kicker with a landing hill (mid), a big flip ramp (big,
 // and at least every ~500 m), and on some maps rolling hills with no kicker (bump). The first
 // stretch is gentle. The looks are in stunt-maps.js.
+// pad = chance a big or mid jump has a boost strip in front of it. Inferno (Storm Kong / Ultra Ape only):
+// endless gauntlets of boost strip → flaming kicker → toxic pit → long landing hill, with a higher launch cap.
 export const MAP_RAMPS = {
-  boulevard: { gap: 1, big: 0.15, mid: 0.2, bump: 0 },
-  highway: { gap: 1.35, big: 0.12, mid: 0.32, bump: 0 },
-  cliffs: { gap: 1, big: 0.14, mid: 0.14, bump: 0.3 },
-  cyber: { gap: 0.75, big: 0.16, mid: 0.26, bump: 0 },
+  boulevard: { gap: 1, big: 0.15, mid: 0.2, bump: 0, pad: 0.6 },
+  highway: { gap: 1.35, big: 0.12, mid: 0.32, bump: 0, pad: 0.6 },
+  cliffs: { gap: 1, big: 0.14, mid: 0.14, bump: 0.3, pad: 0.6 },
+  cyber: { gap: 0.75, big: 0.16, mid: 0.26, bump: 0, pad: 0.6 },
+  inferno: { inferno: true, launchVy: 13, impactBonus: 4, gap: 1 },
 };
+/** Inferno pit widths: Storm Kong's worst full-throttle flight at launch cap 13 is the limit (checked in check-stunt.mjs). */
+export const INFERNO = { runUp: 350, kickLen: 9, kickH: 4, landLen: 100, landH: 3, pitMin: 48, pitStep: 7, pitMax: 76 };
 export function makeTrack(map = "boulevard", seed = (Date.now() % 1e9) | 0) {
-  return { id: map, finish: Infinity, gen: MAP_RAMPS[map] || MAP_RAMPS.boulevard, seed, genX: 60, ramps: [], dirty: true };
+  const gen = MAP_RAMPS[map] || MAP_RAMPS.boulevard;
+  return { id: map, finish: Infinity, gen, seed, genX: gen.inferno ? INFERNO.runUp : 60, n: 0, ramps: [], pads: [], pits: [], launchVy: gen.launchVy, impactBonus: gen.impactBonus || 0, dirty: true };
 }
 export const level1 = (seed) => makeTrack("boulevard", seed);
 function rng(track) { track.seed = (track.seed * 1664525 + 1013904223) >>> 0; return track.seed / 4294967296; }
@@ -427,14 +447,17 @@ function rng(track) { track.seed = (track.seed * 1664525 + 1013904223) >>> 0; re
 export function extendTrack(track, x) {
   let changed = false;
   const P = typeof track.gen === "object" ? track.gen : MAP_RAMPS.boulevard;
+  if (P.inferno) return extendInferno(track, x);
   while (track.genX < x + 300) {
     const at = track.genX, roll = rng(track), early = at < 300, gap = () => (60 + rng(track) * 60) * P.gap;
     if (!early && (roll < P.big || at - (track.lastBig ?? 0) > 450)) {
       track.lastBig = at;
+      if (rng(track) < P.pad) track.pads.push({ x: at - 10, len: PAD_LEN });
       track.ramps.push({ x: at, len: 5.5, h: 3, kind: "kick" }, { x: at + 8, len: 30, h: 3, kind: "hill" });
       track.genX = at + 40 + gap();
     } else if (!early && roll < P.big + P.mid) {
       const h = 1.1 + rng(track) * 0.4;
+      if (rng(track) < P.pad) track.pads.push({ x: at - 10, len: PAD_LEN });
       track.ramps.push({ x: at, len: 3.4, h, kind: "kick" }, { x: at + 6, len: 15, h, kind: "hill" });
       track.genX = at + 22 + gap() * 0.85;
     } else if (!early && roll < P.big + P.mid + P.bump) {
@@ -447,8 +470,36 @@ export function extendTrack(track, x) {
     }
     changed = true;
   }
+  trimTrack(track, x, changed);
+}
+function trimTrack(track, x, changed) {
   const keep = track.ramps.filter((r) => r.x + r.len > x - 120);
   if (keep.length !== track.ramps.length) { track.ramps = keep; changed = true; }
+  if (track.pads) { const kp = track.pads.filter((q) => q.x + q.len > x - 120); if (kp.length !== track.pads.length) { track.pads = kp; changed = true; } }
+  if (track.pits) { const kp = track.pits.filter((q) => q.x + q.len > x - 120); if (kp.length !== track.pits.length) { track.pits = kp; changed = true; } }
   if (changed) track.dirty = true;
+}
+/** Inferno: gauntlet n = boost strip, flaming kicker, toxic pit (wider each time, then it starts over a bit
+ *  shorter), long landing hill, then a recovery straight. Between gauntlets, sometimes a plain flaming kicker. */
+function extendInferno(track, x) {
+  const I = INFERNO;
+  let changed = false;
+  while (track.genX < x + 400) {
+    const at = track.genX, n = track.n++, width = Math.min(I.pitMax, I.pitMin + (n % 5) * I.pitStep);
+    track.pads.push({ x: at, len: PAD_LEN });
+    const kx = at + PAD_LEN + 4;
+    track.ramps.push({ x: kx, len: I.kickLen, h: I.kickH, kind: "kick" });
+    const px = kx + I.kickLen;
+    track.pits.push({ x: px, len: width });
+    track.ramps.push({ x: px + width, len: I.landLen, h: I.landH, kind: "land" });
+    let end = px + width + I.landLen + 90 + rng(track) * 70;
+    if (rng(track) < 0.5) {   // a plain flaming kicker for points
+      track.pads.push({ x: end, len: PAD_LEN });
+      track.ramps.push({ x: end + PAD_LEN + 4, len: 6, h: 3, kind: "kick" }, { x: end + PAD_LEN + 12, len: 40, h: 3, kind: "hill" });
+      end += PAD_LEN + 12 + 40 + 80 + rng(track) * 60;
+    }
+    track.genX = end; changed = true;
+  }
+  trimTrack(track, x, changed);
 }
 export function trainingTrack() { return { id: "training", name: "Training", finish: Infinity, ramps: [], dirty: true }; }

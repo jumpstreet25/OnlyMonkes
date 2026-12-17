@@ -199,6 +199,10 @@
     .card .acts { margin-top: 6px; } .card .acts button { padding: 8px; } .card .note { margin-top: 5px; } .card details { margin-top: 6px; padding: 5px 8px; }
     .card .sub { margin: 2px 0 6px; } .card button.go { padding: 9px; font-size: 17px; } .tabs { margin: 6px 0; }
   }
+  .card .map.hot { grid-column: 1 / -1; background: linear-gradient(90deg, #8a1c12, #e0561a); } .card .map.hot span { color: #ffd9a0; }
+  .card .map.hot.on { background: linear-gradient(90deg, #ff8a3a, #ffc93c); color: var(--ink); } .card .map.hot.on span { color: #5a1a08; }
+  #feed { right: max(64px, calc(env(safe-area-inset-right) + 64px)) !important; }
+  #board > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Sticker tabs (the Monke Shop) */
   .tabs { display: flex; gap: 6px; margin: 10px 0 8px; } .tabs button { flex: 1; padding: 9px 4px 8px; border: 3px solid var(--ink); border-radius: 14px; background: var(--btn); color: #fff; font: 700 13px/1 var(--fun); letter-spacing: 0.5px; box-shadow: 0 3px 0 var(--ink), inset 0 2px 0 rgba(255,255,255,0.2); cursor: pointer; }
   .tabs button.on { background: var(--blue); color: var(--ink); transform: rotate(-1.5deg) translateY(-2px); box-shadow: 0 5px 0 var(--ink), inset 0 2px 0 rgba(255,255,255,0.55); }

@@ -17,6 +17,8 @@ export const MAPS = {
   thanksgiving: { name: "Harvest Lane", emoji: "🦃", ramps: "cliffs", holiday: "Thanksgiving" },
   july4: { name: "Fourth of July", emoji: "🎇", ramps: "highway", holiday: "the 4th of July" },
   easter: { name: "Easter Meadow", emoji: "🐣", ramps: "boulevard", holiday: "Easter" },
+  // Inferno (2026-12-17, Ashman): endless flaming ramps over toxic waste, only for Storm Kong and Ultra Ape.
+  inferno: { name: "Inferno", emoji: "🔥", ramps: "inferno", blurb: "Flaming ramps over toxic waste", locked: ["storm", "ultra"] },
 };
 export const MAIN_MAPS = ["boulevard", "highway", "cliffs", "cyber"];
 
@@ -52,6 +54,10 @@ const T = {
   cyber: { sky: [[0, "#05010f"], [0.5, "#1a0b3d"], [1, "#3d1a78"]], fog: 0x1a0b3d, fogNear: 500, fogFar: 1600, hemi: [0x6d5dfc, 0x1a1030, 0.9], sun: [0xc0a0ff, 0.8],
     road: 0x15151f, walk: 0x22223a, curb: 0x2e2e50, glowLines: [0x29f3ff, 0xff2bd6], back: "cyber", lamp: "neon", far: ["sign", "none"], near: ["none"], night: true, lit: 0x6ff3ff,
     palette: [0x151a2e, 0x1b1433, 0x101828, 0x231a3a], skyline: ["cyber", "#2a1a5a"] },
+  inferno: { sky: [[0, "#1a0508"], [0.45, "#7a1a10"], [0.8, "#e0561a"], [1, "#ffb347"]], fog: 0x6a1a10, fogNear: 500, fogFar: 1500, hemi: [0xff9a60, 0x2a0a0a, 1.0], sun: [0xff7a3a, 1.5], sunDir: [-0.8, 0.4, 0.5],
+    road: 0x1d1a20, walk: 0x3a2a2a, curb: 0x5a3a2a, glowLines: [0xff7a1a, 0xffc93c], back: "city", night: true, lit: 0xff7a1a,
+    palette: [0x2a1a1a, 0x32201c, 0x241a20, 0x3a2418], bh: [60, 70], lamp: "spooky", far: ["stack", "barrel", "stack", "none"], near: ["barrel", "none"],
+    skyline: ["blocks", "#3a0f10"], disc: [0xff5a1a, 130, 95], fx: "embers" },
   christmas: { sky: [[0, "#1d2b53"], [0.6, "#5d4c8e"], [1, "#f0b8b8"]], fog: 0xd9cde3, hemi: [0xdfe8ff, 0x8a8aa0, 1.5], sun: [0xffe6d0, 1.6],
     road: 0x4a4a58, walk: 0xf4f7fb, curb: 0xdde3ea, back: "city", palette: [0xb23a48, 0x2f6b4f, 0xf2e8cf, 0x8c5e3c, 0x386fa4, 0xd9a441], night: true, lit: 0xffd98a,
     lamp: "candy", far: ["xmastree", "gifts", "snowman"], near: ["gifts", "none"], skyline: ["blocks", "#5a5f8c"], decor: "xmas", fx: "snow" },
@@ -119,6 +125,8 @@ function buildWorldParts(th, M) {
     corn: () => { const g = new THREE.Group(), c = m("corn", () => lam(0xc9a85a)); for (let i = 0; i < 4; i++) g.add(tube(V(i * 1.5 - 2, 0, (i % 2) * 1.2), V(i * 1.5 - 1.6 + Math.sin(i) * 2, 18, 0), 0.5, c)); return g; },
     egg: () => { const cols = [0xff9ec7, 0x9ed8ff, 0xc8ff9e, 0xfff09e, 0xd8b4ff]; const c = cols[Math.floor(Math.random() * cols.length)]; const tex = m("eggT" + c, () => canvasTex(64, 64, (g) => { g.fillStyle = "#" + c.toString(16).padStart(6, "0"); g.fillRect(0, 0, 64, 64); g.fillStyle = "#ffffff"; g.fillRect(0, 18, 64, 6); g.fillRect(0, 40, 64, 6); g.fillStyle = "#ff6fa8"; for (let x = 4; x < 64; x += 12) { g.beginPath(); g.arc(x, 31, 3, 0, 7); g.fill(); } })); const e = new THREE.Mesh(new THREE.SphereGeometry(5, 18, 14), m("egg" + c, () => new THREE.MeshLambertMaterial({ map: tex }))); e.scale.y = 1.35; e.position.y = 6.6; return e; },
     flowers: () => { const g = new THREE.Group(), cols = [0xff6fa8, 0xffd23f, 0xb46bff, 0xffffff]; for (let i = 0; i < 9; i++) { const f = new THREE.Mesh(new THREE.SphereGeometry(1.2, 8, 6), m("fl" + (i % 4), () => lam(cols[i % 4]))); f.position.set((i % 3) * 3 - 3, 2 + (i % 2), Math.floor(i / 3) * 3 - 3); g.add(f); } return g; },
+    barrel: () => { const g = new THREE.Group(), b = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 7, 12), m("barrel", () => lam(0x3a4a2a, { emissive: 0x103008 }))); b.position.y = 3.5; g.add(b); const band = new THREE.Mesh(new THREE.CylinderGeometry(3.1, 3.1, 1.2, 12), m("barrelB", () => basic(0x9aff3a))); band.position.y = 4.2; g.add(band); const sk = new THREE.Mesh(new THREE.CylinderGeometry(3.12, 3.12, 1.2, 12), m("barrelY", () => basic(0xffd23f))); sk.position.y = 1.8; g.add(sk); return g; },
+    stack: () => { const g = new THREE.Group(), body = new THREE.Mesh(new THREE.CylinderGeometry(7, 10, 80, 14), m("stack", () => lam(0x4a3a36))); body.position.y = 40; g.add(body); const band = new THREE.Mesh(new THREE.CylinderGeometry(7.4, 8.2, 8, 14), m("stackB", () => lam(0xe0561a, { emissive: 0x401400 }))); band.position.y = 62; g.add(band); const top = new THREE.Mesh(new THREE.ConeGeometry(5, 18, 10), m("flame", () => basic(0xffa030))); top.position.y = 89; g.add(top); const core = new THREE.Mesh(new THREE.ConeGeometry(2.6, 11, 8), m("flameC", () => basic(0xfff0a0))); core.position.y = 86; g.add(core); return g; },
     sign: () => { const words = ["MONKE", "BANANA", "NEON", "24/7", "ROBO"], w = words[Math.floor(Math.random() * words.length)], col = Math.random() < 0.5 ? "#29f3ff" : "#ff2bd6"; const s = new THREE.Mesh(new THREE.PlaneGeometry(40, 15), new THREE.MeshBasicMaterial({ map: signTex(w, col, "#0a0618"), toneMapped: false })); s.position.y = 34; return s; },
   };
   function lamp(style) {
@@ -250,7 +258,7 @@ function snowLike(root, color, count, size, fall, sway) {
     t += dt; pts.position.x = camX;
     for (let i = 0; i < count; i++) {
       let y = pos[i * 3 + 1] - fall * dt * (0.6 + (i % 5) * 0.12);
-      if (y < -10) y += 510;
+      if (y < -10) y += 510; else if (y > 500) y -= 510;
       pos[i * 3 + 1] = y; pos[i * 3] += Math.sin(t * 1.3 + i) * sway * dt;
     }
     geo.attributes.position.needsUpdate = true;
@@ -325,6 +333,7 @@ export function buildWorld(scene, id) {
     : th.fx === "leaves" ? snowLike(root, [0xd9622b, 0xe8a33d, 0xb23a1e, 0x8a5a2b], 260, 4, 26, 40)
     : th.fx === "petals" ? snowLike(root, [0xffb7d5, 0xffffff, 0xffd6e8], 260, 3.2, 18, 30)
     : th.fx === "fireworks" ? fireworks(root, th.fireworks)
+    : th.fx === "embers" ? snowLike(root, [0xff7a1a, 0xffc93c, 0xff3b1a], 320, 3, -22, 14)
     : th.fx === "bats" ? bats(root) : null;
   return {
     update(camX, dt) {

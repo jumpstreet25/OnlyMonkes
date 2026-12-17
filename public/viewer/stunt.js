@@ -4,8 +4,9 @@
 // The riding rules are in stunt-sim.js; the rides' 3D models in stunt-rides.js; the maps in
 // stunt-maps.js; Monke's crash lines in stunt-voice.js; the training lessons in stunt-train.js.
 import * as THREE from "three";
-import { DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
+import { DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
+import { PAD_LEN } from "/viewer/stunt-sim.js";
 import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
 import { MAPS, MAIN_MAPS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
 import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
@@ -157,7 +158,8 @@ async function loadMonke(num) {
 // ── The map's world (sky, street, backdrop, effects: stunt-maps.js) ──
 let mapId = store.get("map", "boulevard"), scenery = null;
 const holiday = MAPS[params.get("holiday")]?.holiday ? params.get("holiday") : holidayOn();   // ?holiday=halloween previews one
-if (!MAPS[mapId] || (MAPS[mapId].holiday && mapId !== holiday)) mapId = "boulevard";
+const mapLocked = (id) => !!(MAPS[id]?.locked && !MAPS[id].locked.includes(rideId));   // Inferno: Storm Kong / Ultra Ape only
+if (!MAPS[mapId] || (MAPS[mapId].holiday && mapId !== holiday) || mapLocked(mapId)) mapId = "boulevard";
 function setWorld(id) { if (scenery && id === scenery.id) return; scenery?.dispose(); scenery = buildWorld(scene, id); scenery.id = id; }
 setWorld(mapId);
 function setRide(id) {
@@ -197,24 +199,100 @@ function stripeTex() {
 const WOOD = lam(0xffffff, { map: stripeTex() }), SIDE = lam(0x8a5a2b), LIP = lam(0xffd23f);
 const rampGroup = new THREE.Group(); scene.add(rampGroup);
 const DEPTH = 56;
-function rampMesh(r) {
+const canvasTex = (w, h, draw, repeat) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d")); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; };
+// Inferno ramps: charred steel with glowing cracks, a molten lip, flames along the slope (see the FX below)
+const HOT_TOP = new THREE.MeshBasicMaterial({ map: canvasTex(128, 128, (g) => {
+  g.fillStyle = "#2a1512"; g.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 26; i++) { g.strokeStyle = i % 3 ? "#ff5a1a" : "#ffb02e"; g.lineWidth = 1 + (i % 3); g.beginPath(); let x = Math.random() * 128, y = Math.random() * 128; g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (Math.random() - 0.4) * 40; y += (Math.random() - 0.5) * 30; g.lineTo(x, y); } g.stroke(); }
+}, true) });
+const HOT_SIDE = lam(0x2a1814, { emissive: 0x4a1400 }), HOT_LIP = new THREE.MeshBasicMaterial({ color: 0xff7a1a }), LAND_TOP = lam(0x2e2426), LAND_SIDE = lam(0x1c1416);
+function rampMesh(r, inf) {
   const L = r.len * S, H = r.h * S, sh = new THREE.Shape();
   if (r.kind === "kick") { sh.moveTo(0, 0); sh.lineTo(L, H); sh.lineTo(L, 0); }
+  else if (r.kind === "land") { sh.moveTo(0, 0); sh.lineTo(0, H); sh.lineTo(L, 0); }
   else { sh.moveTo(0, 0); sh.lineTo(L * 0.25, H); sh.lineTo(L, 0); }
   sh.closePath();
   const geo = new THREE.ExtrudeGeometry(sh, { depth: DEPTH, bevelEnabled: false });
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 30, uv.getY(i) / 30);
   const g = new THREE.Group();
-  const m = new THREE.Mesh(geo, [SIDE, WOOD]); g.add(m);
-  if (r.kind === "kick") { const lip = box(1.6, 1, DEPTH, LIP); lip.position.set(L - 0.6, H + 0.2, DEPTH / 2); lip.rotation.z = Math.atan2(H, L); g.add(lip); }
+  const m = new THREE.Mesh(geo, inf ? (r.kind === "kick" ? [HOT_SIDE, HOT_TOP] : [LAND_SIDE, LAND_TOP]) : [SIDE, WOOD]); g.add(m);
+  if (r.kind === "kick") { const lip = box(1.6, 1, DEPTH, inf ? HOT_LIP : LIP); lip.position.set(L - 0.6, H + 0.2, DEPTH / 2); lip.rotation.z = Math.atan2(H, L); g.add(lip); }
   g.position.set(r.x * S, 0.02, -DEPTH / 2);
+  return g;
+}
+// Boost strip (+5% as you roll onto it): a conveyor with yellow chevrons that flow forward
+const CHEV = canvasTex(128, 64, (g) => {
+  g.fillStyle = "#1c1822"; g.fillRect(0, 0, 128, 64); g.fillStyle = "#ffd23f";
+  for (let x = 0; x < 128; x += 32) { g.beginPath(); g.moveTo(x + 4, 6); g.lineTo(x + 20, 32); g.lineTo(x + 4, 58); g.lineTo(x + 14, 58); g.lineTo(x + 30, 32); g.lineTo(x + 14, 6); g.fill(); }
+}, true);
+CHEV.repeat.set(PAD_LEN * S / 32, 1);
+const PAD_TOP = new THREE.MeshBasicMaterial({ map: CHEV }), PAD_SIDE = lam(0x2a2430), PAD_EDGE = new THREE.MeshBasicMaterial({ color: 0xffd23f });
+function padMesh(p) {
+  const L = p.len * S, g = new THREE.Group();
+  const slab = new THREE.Mesh(new THREE.BoxGeometry(L, 1.2, DEPTH), [PAD_SIDE, PAD_SIDE, PAD_TOP, PAD_SIDE, PAD_SIDE, PAD_SIDE]); slab.position.set(L / 2, 0.6, 0); g.add(slab);
+  for (const x of [0.6, L - 0.6]) { const e = box(1.2, 1.6, DEPTH, PAD_EDGE); e.position.set(x, 0.8, 0); g.add(e); }
+  g.position.set(p.x * S, 0, 0);
+  return g;
+}
+// Toxic pit: a glowing green pool across the whole road, hazard posts at both edges
+const POOL = canvasTex(256, 128, (g) => {
+  const gr = g.createLinearGradient(0, 0, 0, 128); gr.addColorStop(0, "#9aff3a"); gr.addColorStop(1, "#2fa81c"); g.fillStyle = gr; g.fillRect(0, 0, 256, 128);
+  for (let i = 0; i < 60; i++) { g.fillStyle = `rgba(${200 + (i % 3) * 20},255,${70 + (i % 5) * 20},${0.25 + Math.random() * 0.35})`; g.beginPath(); g.ellipse(Math.random() * 256, Math.random() * 128, 4 + Math.random() * 16, 2 + Math.random() * 6, 0, 0, 7); g.fill(); }
+}, true);
+const POOL_MAT = new THREE.MeshBasicMaterial({ map: POOL }), HAZ = new THREE.MeshBasicMaterial({ map: canvasTex(64, 64, (g) => { g.fillStyle = "#ffd23f"; g.fillRect(0, 0, 64, 64); g.fillStyle = "#15131a"; for (let i = -64; i < 128; i += 32) { g.beginPath(); g.moveTo(i, 64); g.lineTo(i + 16, 64); g.lineTo(i + 80, 0); g.lineTo(i + 64, 0); g.fill(); } }, true) });
+function pitMesh(p) {
+  const L = p.len * S, g = new THREE.Group(), W = 72;
+  POOL.repeat.set(L / 128, 1);
+  const pool = new THREE.Mesh(new THREE.BoxGeometry(L, 1, W), POOL_MAT); pool.position.set(L / 2, 0.3, -5); g.add(pool);
+  for (const x of [0, L]) { const post = box(3, 7, W, HAZ); post.position.set(x, 3.5, -5); g.add(post); }
+  g.position.set(p.x * S, 0, 0);
   return g;
 }
 function syncRamps(track) {
   track.dirty = false;
   rampGroup.traverse((o) => o.geometry?.dispose());
   rampGroup.clear();
-  for (const r of track.ramps) rampGroup.add(rampMesh(r));
+  const inf = track.id === "inferno";
+  for (const r of track.ramps) rampGroup.add(rampMesh(r, inf));
+  for (const p of track.pads || []) rampGroup.add(padMesh(p));
+  for (const p of track.pits || []) rampGroup.add(pitMesh(p));
+  fireSpots.length = 0;
+  if (inf) {
+    for (const r of track.ramps) if (r.kind === "kick") fireSpots.push({ x0: r.x * S, y0: 0, x1: (r.x + r.len) * S, y1: r.h * S, rate: 14, color: 0xff8a1a });
+    for (const p of track.pits || []) { fireSpots.push({ x0: p.x * S, y0: 6, x1: p.x * S, y1: 14, rate: 6, color: 0xff6a1a }, { x0: (p.x + p.len) * S, y0: 6, x1: (p.x + p.len) * S, y1: 14, rate: 6, color: 0xff6a1a }, { x0: p.x * S, y0: 2, x1: (p.x + p.len) * S, y1: 2, rate: Math.min(18, p.len * 0.3), color: 0x7dff3a, bubble: true }); }
+  }
+}
+
+// ── Particles: flames, toxic bubbles, boost sparks, splashes (additive sprites, one shared pool) ──
+const fireSpots = [];
+const fxTex = canvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.4, "rgba(255,255,255,0.55)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
+const fxPool = [];
+for (let i = 0; i < 260; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); sp.visible = false; scene.add(sp); fxPool.push({ sp, life: 0 }); }
+let fxAt = 0;
+function emit(x, y, z, o) {
+  const p = fxPool[fxAt++ % fxPool.length]; p.life = p.max = o.life; p.vx = o.vx; p.vy = o.vy; p.size = o.size; p.grow = o.grow ?? -0.5;
+  p.sp.visible = true; p.sp.position.set(x, y, z); p.sp.material.color.setHex(o.color); p.sp.scale.setScalar(o.size);
+}
+function burst(x, y, color, n, speed = 120, size = 12) { for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7); emit(x, y, (Math.random() - 0.5) * 30, { vx: Math.cos(a) * v, vy: Math.abs(Math.sin(a)) * v + 30, life: 0.5 + Math.random() * 0.5, size: size * (0.6 + Math.random()), color, grow: -0.6 }); } }
+function stepFx(dt, cx) {
+  for (const f of fireSpots) {
+    if (Math.abs((f.x0 + f.x1) / 2 - cx) > 700 && Math.abs(f.x0 - cx) > 700) continue;
+    let n = f.rate * dt; if (Math.random() < n % 1) n++;
+    for (let i = 0; i < Math.floor(n); i++) {
+      const t = Math.random(), z = (Math.random() - 0.5) * 50;
+      if (f.bubble) emit(f.x0 + (f.x1 - f.x0) * t, 2, z - 5, { vx: 0, vy: 14 + Math.random() * 20, life: 0.6 + Math.random() * 0.5, size: 5 + Math.random() * 6, color: f.color, grow: 0.4 });
+      else emit(f.x0 + (f.x1 - f.x0) * t, f.y0 + (f.y1 - f.y0) * t + 2, z, { vx: (Math.random() - 0.5) * 10, vy: 30 + Math.random() * 40, life: 0.45 + Math.random() * 0.45, size: 12 + Math.random() * 14, color: Math.random() < 0.3 ? 0xffd23f : f.color });
+    }
+  }
+  for (const p of fxPool) {
+    if (p.life <= 0) continue;
+    p.life -= dt; if (p.life <= 0) { p.sp.visible = false; continue; }
+    const k = p.life / p.max;
+    p.sp.position.x += p.vx * dt; p.sp.position.y += p.vy * dt; p.vy -= (p.grow < 0 ? -8 : 0) * dt;
+    p.sp.scale.setScalar(Math.max(1, p.size * (1 + p.grow * (1 - k)))); p.sp.material.opacity = Math.min(1, k * 1.6);
+  }
+  const t = performance.now() / 1000;
+  CHEV.offset.x = -(t * 1.6) % 1; POOL.offset.x = (t * 0.03) % 1;
 }
 
 // ── Burnout smoke ──
@@ -342,7 +420,9 @@ let lesson = store.get("lesson", 0), lessonRamps = null;
 let fall = null;             // the crash animation
 let wheelSpin = 0, camX = 0, camY = 40, lean = 0;
 
-function bestOf(id) { return store.get("best:" + id, 0); }
+// Every map has its own bests (boulevard keeps the old "level1" key).
+const bestKey = () => (mapId === "boulevard" ? "level1" : mapId);
+function bestOf(id = bestKey()) { return store.get("best:" + id, 0); }
 function newTrack() {
   return mode === "level" ? makeTrack(MAPS[mapId].ramps) : trainingTrack();
 }
@@ -362,7 +442,7 @@ function start(m, map) {
   mode = m; store.set("n", n);
   if (map && MAPS[map]) { mapId = map; if (!MAPS[map].holiday) store.set("map", map); }
   setWorld(mode === "training" ? "boulevard" : mapId);
-  restart();
+  restart(); if (mode === "level") loadWorld();
 }
 function togglePause() {
   if (state === "play") {
@@ -378,15 +458,30 @@ function crashOut() {
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden && state === "play") togglePause(); });
 
+function toast(text) {
+  document.querySelectorAll(".toast").forEach((o) => o.remove());
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = text;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 1600);
+}
+// Inferno is for Storm Kong and Ultra Ape riders: switch to one you own (Ultra first), or send you to the shop.
+function enterMap(id) {
+  const M = MAPS[id];
+  if (M.locked && !M.locked.includes(rideId)) {
+    const mine = [...M.locked].reverse().find((r) => owned(r));
+    if (!mine) { toast("🔒 Inferno needs a Storm Kong or Ultra Ape"); shopTab = "rides"; shopCard(false); return; }
+    setRide(mine); toast(`🔥 Riding the ${RIDES[mine].name}`);
+  }
+  start("level", id);
+}
 function showCard(html) { const m = $("msg"); m.innerHTML = `<div class="card">${html}</div>`; m.hidden = false; }
 function titleCard() {
   state = "title"; shopFromRun = false;
-  const trained = store.get("trained", false), b1 = bestOf("level1");
-  const mapBtn = (id) => `<button class="map${MAPS[id].holiday ? " holi" : ""}${id === mapId ? " on" : ""}" data-map="${id}"><b>${MAPS[id].emoji} ${esc(MAPS[id].name)}</b><span>${MAPS[id].holiday ? `Holiday map · ${esc(MAPS[id].holiday)}!` : esc(MAPS[id].blurb)}</span></button>`;
+  const trained = store.get("trained", false), b1 = bestOf();
+  const mapBtn = (id) => `<button class="map${MAPS[id].holiday ? " holi" : ""}${MAPS[id].locked ? " hot" : ""}${id === mapId ? " on" : ""}" data-map="${id}"><b>${MAPS[id].emoji} ${esc(MAPS[id].name)}${MAPS[id].locked && mapLocked(id) ? " 🔒" : ""}</b><span>${MAPS[id].holiday ? `Holiday map · ${esc(MAPS[id].holiday)}!` : MAPS[id].locked ? `${esc(MAPS[id].blurb)} · ${MAPS[id].locked.map((r) => RIDES[r].name).join(" or ")} only` : esc(MAPS[id].blurb)}</span></button>`;
   showCard(`<h1>Stunt<em>Monke</em></h1>
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
     <div class="shopHead">PICK A MAP</div>
-    <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}</div>
+    <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}${mapBtn("inferno")}</div>
     <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div>${tiltBtnHtml()}
     <div class="note">Riding: <b>${esc(RIDES[rideId].name)}</b> · ${RIDES[rideId].mph} mph · ${fmt$(money())}${b1 ? ` · best 🍌 ${b1.toLocaleString()}` : ""}<br>The street never ends: ride until you crash.</div>
     <details><summary>Controls</summary><ul>
@@ -396,14 +491,15 @@ function titleCard() {
       <li>Big tricks (hold two keys): <kbd>A</kbd>+<kbd>S</kbd> No Hands &nbsp; <kbd>D</kbd>+<kbd>S</kbd> Tail Grab</li>
       <li><kbd>W</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>B</kbd> Barspin &nbsp; <kbd>P</kbd> Pause</li>
     </ul></details>`);
-  $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => start("level", b.dataset.map)));
+  $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => enterMap(b.dataset.map)));
   $("goTrain").onclick = () => start("training");
   $("goShop").onclick = () => shopCard(); wireTiltBtn();
   drawBoard();
 }
 
 // ── Banana Cash (pretend game money, kept in this browser only — never real money), shop, bests board ──
-let paid = false, world = null;
+let paid = false;
+const worlds = {}, worldNow = () => worlds[mapId] || null;
 const money = () => store.get("money", 0);
 const fmt$ = (v) => "💵 " + Math.round(v).toLocaleString();
 function payRun() {
@@ -413,9 +509,9 @@ function payRun() {
   store.set("money", money() + earned);
   const out = { earned, bestPts: false, bestMoney: false };
   if (mode === "level") {
-    if (run.pts > bestOf("level1")) { store.set("best:level1", run.pts); out.bestPts = true; }
+    if (run.pts > bestOf()) { store.set("best:" + bestKey(), run.pts); out.bestPts = true; }
     if (earned > store.get("bestMoney", 0)) { store.set("bestMoney", earned); out.bestMoney = true; }
-    if (run.pts > 0) post({ event: "run", v: STUNT_VERSION, pts: run.pts, money: earned, secs: Math.round(run.t * 10) / 10, dist: Math.round(run.dist * 10) / 10, n });
+    if (run.pts > 0) post({ event: "run", v: STUNT_VERSION, pts: run.pts, money: earned, secs: Math.round(run.t * 10) / 10, dist: Math.round(run.dist * 10) / 10, n, map: mapId, ride: rideId });
   }
   drawBoard();
   return out;
@@ -428,19 +524,19 @@ function post(m) {
 function onReply(raw) {
   let d; try { d = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
   const rec = (r) => (r && Number.isFinite(r.v) && typeof r.name === "string" ? { v: r.v, name: r.name.slice(0, 40) } : null);
-  if (d?.type === "stuntRun" && d.world) { world = { pts: rec(d.world.pts), money: rec(d.world.money) }; drawBoard(); }
+  if (d?.type === "stuntRun" && d.world) { worlds[typeof d.map === "string" ? d.map : "boulevard"] = { pts: rec(d.world.pts), money: rec(d.world.money) }; drawBoard(); }
 }
 const onHost = (e) => { if (window.ReactNativeWebView || e.origin === location.origin) onReply(e.data); };
 addEventListener("message", onHost);
 document.addEventListener("message", onHost); // Android WebView
 async function loadWorld() {
-  try { const r = await fetch("/api/stunt/board"); if (r.ok) onReply({ type: "stuntRun", world: (await r.json()).world }); } catch {}
+  const map = mapId; try { const r = await fetch("/api/stunt/board?map=" + map); if (r.ok) onReply({ type: "stuntRun", map, world: (await r.json()).world }); } catch {}
 }
 function drawBoard() {
   const el = $("board"); if (!el) return;
-  const wp = world?.pts, wm = world?.money;
-  el.innerHTML = `<b>🏆 BESTS</b>
-    <div><span>Your best run</span><i>🍌 ${bestOf("level1").toLocaleString()}</i></div>
+  const W = worldNow(), wp = W?.pts, wm = W?.money;
+  el.innerHTML = `<b>🏆 ${esc(MAPS[mapId].name)}</b>
+    <div><span>Your best run</span><i>🍌 ${bestOf().toLocaleString()}</i></div>
     <div><span>Your Banana Cash</span><i>${fmt$(money())}</i></div>
     <div><span>World best run</span><i>🍌 ${wp ? wp.v.toLocaleString() : "—"}</i></div>${wp ? `<small>${esc(wp.name)}</small>` : ""}
     <div><span>World best Cash</span><i>${wm ? fmt$(wm.v) : "—"}</i></div>${wm ? `<small>${esc(wm.name)}</small>` : ""}`;
@@ -456,7 +552,7 @@ function shopCard(fromRun = shopFromRun) {
   const rides = Object.entries(RIDES).sort((a, b) => a[1].price - b[1].price).map(([id, r]) => {
     const have = owned(id);
     return `<div class="shop ride${id === rideId ? " on" : ""}"><div><b>${RIDE_ICON[r.kind]} ${esc(r.name)} <em>${r.mph} mph</em></b><span>${esc(r.what)}</span></div>
-      ${id === rideId ? `<button disabled>RIDING</button>` : have ? `<button data-ride="${id}">USE</button>` : `<button data-buyride="${id}" ${money() < r.price ? "disabled" : ""}>${fmt$(r.price)}</button>`}</div>`;
+      ${id === rideId ? `<button disabled>RIDING</button>` : have ? (fromRun && MAPS[mapId].locked && !MAPS[mapId].locked.includes(id) ? `<button disabled>🔥 NO</button>` : `<button data-ride="${id}">USE</button>`) : `<button data-buyride="${id}" ${money() < r.price ? "disabled" : ""}>${fmt$(r.price)}</button>`}</div>`;
   }).join("");
   const rows = Object.entries(UPGRADES).map(([id, u]) => {
     const lv = upg[id] | 0, price = u.prices[lv];
@@ -541,6 +637,7 @@ function onEvents() {
     if (e.type === "trick") feed(e.name, e.tier);
     if (e.type === "move") feed(boardName(e.name), e.tier, e.pts);
     if (e.type === "bank") popText(`+${e.pts.toLocaleString()}`, bankLabel(e));
+    if (e.type === "boost") { feed("BOOST +5%", 2); burst(rig.position.x + 10, rig.position.y + 6, 0xffd23f, 22, 160, 9); }
     if (e.type === "crash") startFall(e);
     if (e.type === "minute") feed(`${e.minutes} MINUTE${e.minutes > 1 ? "S" : ""} RIDING`, 1, e.pts);
   }
@@ -560,6 +657,7 @@ const BALL_R = 8.5, BALL_C = 5.5;    // ball radius; ball middle above the hips
 const TUCK = { aLx: -1.1, aLz: -0.7, aRx: -1.1, aRz: 0.7, eL: -1.7, eR: -1.7, lLx: 2.3, lRx: 2.3, lLz: 0, lRz: 0, dx: 0, dy: 0, rot: 0 };
 function startFall(e) {
   fall = { t: 0, deadly: e.deadly, kind: e.kind, info: e, x: run.x };
+  if (e.kind === "toxic") burst(rig.position.x + 20, 6, 0x7dff3a, 60, 170, 14);
   rider.updateMatrixWorld(true);
   const fwd = e.speed * S;
   if (e.deadly) {
@@ -584,12 +682,15 @@ function stepBall(f, dt) {
   applyPose(monke, cur);
   f.vel.y -= 520 * dt;
   ball.position.addScaledVector(f.vel, dt);
-  const g = heightAt(track, ball.position.x / S) * S;
+  const sunk = f.kind === "toxic" && pitAt(track, ball.position.x / S);
+  const g = sunk ? -BALL_R * 2.6 : heightAt(track, ball.position.x / S) * S;
+  if (sunk && f.vel.y < 0 && ball.position.y < 4 && !f.splashed) { f.splashed = true; burst(ball.position.x, 6, 0x7dff3a, 40, 140, 14); }
   if (ball.position.y - BALL_R < g) {
     ball.position.y = g + BALL_R;
     if (f.vel.y < 0) { const up = -f.vel.y * 0.5; f.vel.y = up > 30 ? up : 0; if (up > 30) f.bounces++; }
     f.vel.x = Math.sign(f.vel.x) * Math.max(0, Math.abs(f.vel.x) - (f.vel.y ? 40 : 55) * dt - Math.abs(f.vel.x) * 0.25 * dt);
     f.spin = lerp(f.spin, -f.vel.x / BALL_R, Math.min(1, dt * 12));   // on the road: it rolls
+    if (sunk) { f.vel.x *= Math.exp(-6 * dt); f.vel.y = 0; f.spin *= Math.exp(-6 * dt); }
   }
   ball.rotation.z += f.spin * dt;
   tilt.rotation.x = Math.max(-Math.PI / 2, tilt.rotation.x - dt * 5);
@@ -663,7 +764,7 @@ function drawGauge() {
 }
 function updateHud() {
   $("pts").textContent = run.pts.toLocaleString();
-  const b = mode === "level" ? bestOf("level1") : 0;
+  const b = mode === "level" ? bestOf() : 0;
   $("bestline").textContent = `${Math.round(run.dist).toLocaleString()} m · ${fmt$(moneyFor(run.pts))}${b ? ` · best 🍌 ${b.toLocaleString()}` : ""}${mode === "training" ? " · Training" : ""}`;
   $("mph").textContent = Math.round((run.air ? Math.hypot(run.air.vx, run.air.vy) : run.v) * 2.237);
   const live = $("live");
@@ -724,7 +825,7 @@ function frame(now) {
   bike.rear.rotation.z = wheelSpin;
   if (!(run.mode === "stoppie" && keys.brake)) bike.front.rotation.z = burning ? bike.front.rotation.z : wheelSpin;
   if (burning && state === "play" && Math.random() < dt * 30) puff(rig.position.x - 2, rig.position.y + 3);
-  stepPuffs(dt);
+  stepPuffs(dt); stepFx(dt, rig.position.x);
   // rider: tricks + lean
   if (rider.parent === tilt) {
     const target = trickPose(now / 1000, run.mode === "air");
