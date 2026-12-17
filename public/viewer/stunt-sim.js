@@ -97,7 +97,7 @@ export const UPGRADES = {
 export const MPH = 0.44704;
 export const RIDES = {
   banana:  { name: "Banana Bike",   kind: "bike",    mph: 25,  price: 0,     what: "Your first e-moto" },
-  board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard", stand: true },
+  board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard · T = kickflip", stand: true },
   city:    { name: "City Monke",    kind: "bike",    mph: 30,  price: 300,   what: "Step-through e-moped" },
   scooter: { name: "Kong Kick",     kind: "scooter", mph: 55,  price: 500,   what: "Dual-motor e-scooter", stand: true },
   hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 50,  price: 1000,  what: "Light electric dirt bike" },

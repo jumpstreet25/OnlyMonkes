@@ -46,6 +46,12 @@ const whip = new THREE.Group(); whip.position.x = WB / 2; tilt.add(whip);
 const owned = (id) => id === "banana" || store.get("rides", []).includes(id);
 let rideId = store.get("ride", "banana"); if (!RIDES[rideId] || !owned(rideId)) rideId = "banana";
 let bike = buildRide(rideId); bike.g.position.x = -WB / 2; whip.add(bike.g);
+// On the skateboard T is a kickflip (Ashman): the board spins round its long side, about the deck's
+// middle, instead of a tailwhip round the up axis. Same move in the rules, board names on screen.
+const onBoard = () => bike.stand === "board";
+const boardName = (name) => (onBoard() ? String(name).replace("TAILWHIP", "KICKFLIP").replace("Tailwhip", "Kickflip") : name);
+function placeWhip() { whip.position.y = onBoard() ? 3.4 : 0; bike.g.position.y = -whip.position.y; $("tWhip").textContent = onBoard() ? "FLIP" : "WHIP"; }
+placeWhip();
 const SEAT = bike.seat.clone();      // where the rider's hips sit (each ride has its own)
 const rider = new THREE.Group(); rider.position.copy(SEAT); tilt.add(rider);
 let monke = null;
@@ -157,7 +163,7 @@ function setRide(id) {
   if (!RIDES[id]) return;
   rideId = id; store.set("ride", id);
   whip.remove(bike.g); bike.g.traverse((o) => o.geometry?.dispose());
-  bike = buildRide(id); bike.g.position.x = -WB / 2; whip.add(bike.g);
+  bike = buildRide(id); bike.g.position.x = -WB / 2; whip.add(bike.g); placeWhip();
   SEAT.copy(bike.seat); Object.assign(cur, basePose()); applyPose(monke, cur);
   if (monke) monke.root.rotation.y = bike.stand === "board" ? 0.3 : Math.PI / 2;
   if (rider.parent === tilt) rider.position.copy(SEAT);
@@ -310,7 +316,7 @@ function titleCard() {
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
       <li><kbd>Space</kbd> Pop a wheelie &nbsp; <kbd>↓</kbd>+<kbd>Space</kbd> Bunny hop</li>
       <li>Tricks (hold): <kbd>J</kbd> Wave <kbd>K</kbd> Knee <kbd>U</kbd> Sit-Back <kbd>I</kbd> Stand / Superman <kbd>L</kbd> No Hands <kbd>O</kbd> Tail Grab</li>
-      <li><kbd>T</kbd> Tailwhip (in the air) &nbsp; <kbd>P</kbd> Pause</li>
+      <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>P</kbd> Pause</li>
     </ul></details>`);
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => start("level", b.dataset.map)));
   $("goTrain").onclick = () => start("training");
@@ -453,7 +459,7 @@ function feed(name, tier, pts) {
 function onEvents() {
   for (const e of run.events) {
     if (e.type === "trick") feed(e.name, e.tier);
-    if (e.type === "move") feed(e.name, e.tier, e.pts);
+    if (e.type === "move") feed(boardName(e.name), e.tier, e.pts);
     if (e.type === "bank") popText(`+${e.pts.toLocaleString()}`, bankLabel(e));
     if (e.type === "crash") startFall(e);
     if (e.type === "minute") feed(`${e.minutes} MINUTE${e.minutes > 1 ? "S" : ""} RIDING`, 1, e.pts);
@@ -527,8 +533,8 @@ function stepFall(dt) {
 }
 function deadCard() {
   state = "dead";
-  const e = fall.info, line = pickLine(e.kind, e), pay = payRun() || { earned: 0 };
-  showCard(`<h1>${CRASH_TITLE[e.kind] || "WIPEOUT!"}</h1>
+  const e = fall.info, kind = e.kind === "whip" && onBoard() ? "kickflip" : e.kind, line = pickLine(kind, e), pay = payRun() || { earned: 0 };
+  showCard(`<h1>${CRASH_TITLE[kind] || "WIPEOUT!"}</h1>
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>${esc(line.text)}</p></div>
     <div class="mood">Monke is feeling ${line.mood}</div>
     <div class="stats big">
@@ -608,11 +614,12 @@ function frame(now) {
     const A = run.air;
     rig.position.set(A.cx * S, A.cy * S, 0); rig.rotation.z = A.p;
     tilt.position.set(-COM.x * S, -COM.y * S, 0); tilt.rotation.z = 0;
-    whip.rotation.y = A.whip >= 0 ? A.whip * Math.PI * 2 : 0;
+    const turn = A.whip >= 0 ? A.whip * Math.PI * 2 : 0;
+    if (onBoard()) { whip.rotation.set(turn, 0, 0); } else whip.rotation.set(0, turn, 0);
   } else {
     const gx = run.x;
     rig.position.set(gx * S, heightAt(track, gx) * S, 0); rig.rotation.z = groundAngle(track, gx);
-    whip.rotation.y = 0;
+    whip.rotation.set(0, 0, 0);
     if (!fall || !fall.deadly) {
       const a = run.a;
       if (a >= 0) { tilt.position.set(0, 0, 0); tilt.rotation.z = a; }
@@ -633,7 +640,8 @@ function frame(now) {
     for (const key in cur) cur[key] = lerp(cur[key], target[key], k);
     applyPose(monke, cur);
     lean += ((keys.back - keys.fwd) * 0.25 - lean) * Math.min(1, dt * 10);
-    rider.position.set(SEAT.x + cur.dx, SEAT.y + cur.dy, 0);
+    const hop = onBoard() && run.air && run.air.whip >= 0 ? Math.sin(run.air.whip * Math.PI) * 5 : 0;   // feet up while the board flips
+    rider.position.set(SEAT.x + cur.dx, SEAT.y + cur.dy + hop, 0);
     rider.rotation.z = lean + cur.rot - Math.max(0, run.a) * 0.2;
   }
   const gx = run.air ? run.air.cx : run.x;
