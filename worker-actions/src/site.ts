@@ -120,6 +120,7 @@ function head(title: string, description: string, path: string, extraCss = ""): 
 <header class="top"><div class="wrap">
   <a href="/welcome" aria-label="OnlyMonkes home"><img src="/site/logo.png" alt="OnlyMonkes" width="146" height="34"></a>
   <nav>
+    <a href="/games">Games</a>
     <a class="hide-sm" href="/welcome#access">Access</a>
     <a class="hide-sm" href="/welcome#features">Features</a>
     <a class="hide-sm" href="/welcome#explore">Explore</a>
@@ -208,13 +209,18 @@ a.tool .go{margin-top:auto;color:var(--sky);font-weight:700}
 details{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 20px;margin-bottom:10px}
 summary{cursor:pointer;font-weight:700;font-size:17px}
 details p{color:var(--mut);margin-top:10px}
+.games{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin:18px 0}
+.games a{display:block;background:var(--card);border:1px solid var(--line);border-radius:18px;padding:8px;text-decoration:none;color:inherit}
+.games img{display:block;width:100%;height:auto;aspect-ratio:16/9;object-fit:cover;border-radius:12px;background:#0a0b12}
+.games b{display:block;font-family:"Fredoka",sans-serif;font-size:17px;padding:8px 4px 2px}
+.center{text-align:center}
 .shots{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
 .shots figure{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:10px;margin:0}
 .shots img{display:block;width:100%;height:auto;aspect-ratio:720/1138;object-fit:cover;border-radius:14px;background:#0a0b12}
 .shots figcaption{padding:12px 6px 4px}
 .shots figcaption b{display:block;font-family:"Fredoka",sans-serif;font-size:18px}
 .shots figcaption span{color:var(--mut);font-size:14px}
-@media (max-width:860px){.hero .wrap{grid-template-columns:1fr}.hero img.mascot{max-width:220px;order:-1}.tiers,.explore{grid-template-columns:1fr}.shots{grid-template-columns:1fr 1fr}.grid,.steps{grid-template-columns:1fr 1fr}}
+@media (max-width:860px){.hero .wrap{grid-template-columns:1fr}.hero img.mascot{max-width:220px;order:-1}.tiers,.explore{grid-template-columns:1fr}.shots{grid-template-columns:1fr 1fr}.games{grid-template-columns:1fr 1fr}.grid,.steps{grid-template-columns:1fr 1fr}}
 @media (max-width:560px){.grid,.steps{grid-template-columns:1fr}.shots{grid-template-columns:1fr;max-width:340px;margin:0 auto}.hero{padding-top:40px}}
 `;
 
@@ -245,6 +251,7 @@ export function renderLanding(stats: SiteStats | null, globePins: number | null 
     <div class="ctas">
       <a class="btn primary" href="/get">Get the app</a>
       <a class="btn ghost" href="${WEB_APP_BASE}">Open the web app</a>
+      <a class="btn ghost" href="/games">🎮 Play the games</a>
     </div>
     <p class="note">For Seeker and Saga, on the Solana dApp Store.</p>
     <div class="stats">${statChips}</div>
@@ -293,10 +300,22 @@ export function renderLanding(stats: SiteStats | null, globePins: number | null 
     <div class="card"><div class="ic">🐒</div><h3>Monke, the bot</h3><p>Ask about any token, check your bags, set targets and ladders, all by DM. Nothing trades without your YES.</p></div>
     <div class="card"><div class="ic">📈</div><h3>MonkeTrades</h3><p>Alerts with entry, targets and stop, plus a one-tap buy you sign in your own wallet.</p></div>
     <div class="card"><div class="ic">🛒</div><h3>Marketplace</h3><p>List, bid and swap Saga Monkes holder to holder, settled on-chain.</p></div>
-    <div class="card"><div class="ic">🕹️</div><h3>MonkeCaves</h3><p>A retro cave shooter starring your own monke, plus Jungle Royale online. Earn bananas every day.</p></div>
+    <div class="card"><div class="ic">🕹️</div><h3>MonkeGames</h3><p>MonkeCaves, Monke KO, MonkeKart and StuntMonke, starring your own monke. Earn bananas every day. <a href="/games">Play the free demos</a>.</p></div>
     <div class="card"><div class="ic">🎙️</div><h3>Avatar Rooms</h3><p>Voice rooms where your monke PFP talks when you do.</p></div>
   </div>
   <p class="risk">MonkeTrades alerts and AutonoMonke are not financial advice. Crypto trading is risky and can lose money; past results don't predict future ones. See the <a href="/terms">terms</a>.</p>
+</div></section>
+
+<section id="games"><div class="wrap">
+  <h2>MonkeGames</h2>
+  <p class="sub">Four games starring Saga Monkes. Try the free demos in your browser; the full games come with a Saga Monke.</p>
+  <div class="games">
+    <a href="/games"><img src="https://media.onlymonkes.app/games/caves-v1.jpg" alt="MonkeCaves gameplay" width="960" height="540" loading="lazy"><b>MonkeCaves</b></a>
+    <a href="/games"><img src="https://media.onlymonkes.app/games/ko-v1.jpg" alt="Monke KO gameplay" width="960" height="540" loading="lazy"><b>Monke KO</b></a>
+    <a href="/games"><img src="https://media.onlymonkes.app/games/kart-v1.jpg" alt="MonkeKart gameplay" width="960" height="540" loading="lazy"><b>MonkeKart</b></a>
+    <a href="/games"><img src="https://media.onlymonkes.app/games/stunt-v1.jpg" alt="StuntMonke gameplay" width="960" height="540" loading="lazy"><b>StuntMonke</b></a>
+  </div>
+  <p class="center"><a class="btn primary" href="/games">🎮 Play the free demos</a></p>
 </div></section>
 
 <section id="screens"><div class="wrap">
