@@ -44,7 +44,7 @@
   #keys span { white-space: nowrap; }
   @media (max-width: 560px) { #keys { font-size: 11px; gap: 3px 9px; padding: 5px 8px; } }
   #keys kbd { display: inline-block; min-width: 16px; padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,0.14); color: var(--text); font: 700 11px/1.4 ui-monospace, monospace; text-align: center; }
-  body.touch #keys { display: none; }
+  #keys { display: none !important; }   /* Ashman: the key bar was too big, the Controls list on the title card has the keys */
   .topbtn { position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: 42px; height: 42px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.4); color: #fff; font: 800 16px/1 system-ui, sans-serif; border-radius: 10px; z-index: 4; }
   /* phone controls, portrait and landscape: left thumb leans (or tilt the phone), right thumb drives
      (brake / gas) with barspin / whip / pop above it. Sizes follow the screen. Style tricks: a 3×2 grid
