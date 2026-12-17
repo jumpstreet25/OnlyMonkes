@@ -59,8 +59,11 @@ function wheels(g, o, r = o.r ?? R) {
   const front = wheel({ ...o, motor: false }); front.position.set(WB, r, 0); g.add(front);
   return { rear, front };
 }
+/** The handlebars go in their own group so a barspin can turn them round the steering axis at x. */
+function barsGroup(g, x) { const b = new THREE.Group(); b.name = "bars"; b.userData.x = x; g.add(b); return b; }
 /** Wide bars with grips where the seated monke's hands are; dy lifts them for a taller bike. */
-function mxBars(g, dy = 0, mat = MAT.dark) {
+function mxBars(g0, dy = 0, mat = MAT.dark) {
+  const g = barsGroup(g0, 16.4);
   for (const s of [-1, 1]) {
     g.add(tube(V(17, 17.4 + dy * 0.4, s * 1.2), V(16.4, 20.6 + dy, s * 1.4), 0.4, mat));
     g.add(curveTube([V(16.4, 20.6 + dy, s * 0.2), V(16.2, 21 + dy, s * 2.8), V(15.6, 21.6 + dy, s * 4.8)], 0.36, mat, 16));
@@ -127,11 +130,12 @@ function city() {
   for (const z of [-1.6, 1.6]) g.add(tube(V(17, 17, z), V(WB, R, z), 0.55, MAT.metal));                           // plain fork
   g.add(tube(V(17, 16), V(17, 18.4), 0.6, MAT.frame));
   // swept cruiser bars, round headlight, mirrors, front basket
+  const cb = barsGroup(g, 17);
   for (const s of [-1, 1]) {
-    g.add(curveTube([V(17, 18.4, 0), V(16.8, 19.6, s * 2.6), V(15.6, 21.4, s * 4.6), V(14, 21.8, s * 4.8)], 0.34, MAT.metal, 16));
-    g.add(tube(V(15.2, 21.7, s * 4.8), V(13.6, 21.8, s * 4.8), 0.62, MAT.grip));
-    g.add(tube(V(16, 21.6, s * 4.2), V(16.6, 25, s * 5), 0.15, MAT.metal));
-    const mir = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.3, 14), MAT.metal); mir.rotation.z = Math.PI / 2; mir.position.set(16.7, 25.4, s * 5.1); g.add(mir);
+    cb.add(curveTube([V(17, 18.4, 0), V(16.8, 19.6, s * 2.6), V(15.6, 21.4, s * 4.6), V(14, 21.8, s * 4.8)], 0.34, MAT.metal, 16));
+    cb.add(tube(V(15.2, 21.7, s * 4.8), V(13.6, 21.8, s * 4.8), 0.62, MAT.grip));
+    cb.add(tube(V(16, 21.6, s * 4.2), V(16.6, 25, s * 5), 0.15, MAT.metal));
+    const mir = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 0.3, 14), MAT.metal); mir.rotation.z = Math.PI / 2; mir.position.set(16.7, 25.4, s * 5.1); cb.add(mir);
   }
   const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.5, 16, 12), MAT.metal); lamp.position.set(18.6, 18.2, 0); g.add(lamp);
   const glass = new THREE.Mesh(new THREE.CircleGeometry(1.2, 16), MAT.light); glass.position.set(20.1, 18.2, 0); glass.rotation.y = Math.PI / 2; g.add(glass);
@@ -223,9 +227,10 @@ function scooter() {
   g.add(curveTube([V(17.6, 5.6), V(17.4, 9), V(16.4, 14), V(15.6, 17.4)], 0.85, MAT.frame, 20));                    // stem
   g.add(box(1.8, 1.4, 2.4, MAT.dark).translateX(17.3).translateY(8.2));                                              // folding clamp
   const lamp = box(0.5, 1.2, 2.4, MAT.light); lamp.position.set(18, 12.2, 0); g.add(lamp);
-  g.add(tube(V(15.6, 17.6, -5), V(15.6, 17.6, 5), 0.38, MAT.dark));                                                 // T-bar
-  for (const s of [-1, 1]) g.add(tube(V(15.6, 17.6, s * 3.4), V(15.6, 17.6, s * 5.6), 0.62, MAT.grip));
-  g.add(box(1.2, 0.9, 2.2, MAT.cyan).translateX(15.6).translateY(18.2));                                             // display
+  const tb = barsGroup(g, 15.6);
+  tb.add(tube(V(15.6, 17.6, -5), V(15.6, 17.6, 5), 0.38, MAT.dark));                                                // T-bar
+  for (const s of [-1, 1]) tb.add(tube(V(15.6, 17.6, s * 3.4), V(15.6, 17.6, s * 5.6), 0.62, MAT.grip));
+  tb.add(box(1.2, 0.9, 2.2, MAT.cyan).translateX(15.6).translateY(18.2));                                             // display
   return { g, rear, front: fm, r, seat: V(9.8, 6 + 4.6), stand: "scooter" };
 }
 
@@ -251,4 +256,8 @@ function board() {
 }
 
 export const BUILDERS = { banana, city, hopper, storm, ultra, scooter, board };
-export function buildRide(id) { return (BUILDERS[id] || banana)(); }
+export function buildRide(id) {
+  const b = (BUILDERS[id] || banana)(), bars = b.g.getObjectByName("bars");
+  if (bars) { const x = bars.userData.x; for (const o of bars.children) o.position.x -= x; bars.position.x = x; b.bars = bars; }  // pivot on the steering axis
+  return b;
+}
