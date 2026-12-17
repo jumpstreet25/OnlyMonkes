@@ -17,6 +17,7 @@ export function MonkeGamesView({ showCaves, showRacer, open }: { showCaves: bool
     ...(showCaves ? [{ key: "caves", route: "/monkecaves", name: t("menuDrawer.monkeCaves"), sub: t("monkeGames.cavesSub"), icon: require("../../assets/games/monkecaves.png") }] : []),
     ...(showRacer ? [{ key: "kart", route: "/racer", name: t("menuDrawer.monkeRC"), sub: t("monkeGames.kartSub"), icon: require("../../assets/games/monkekart.png") }] : []),
     { key: "ko", route: "/box", name: t("monkeGames.ko"), sub: t("monkeGames.koSub"), icon: require("../../assets/games/monkeko.png") },
+    { key: "stunt", route: "/stuntmonke", name: t("monkeGames.stunt"), sub: t("monkeGames.stuntSub"), icon: require("../../assets/games/stuntmonke.png") },
   ];
   return (
     <View>
