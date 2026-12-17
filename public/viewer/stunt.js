@@ -229,12 +229,23 @@ function stepPuffs(dt) { for (const p of puffs) { if (p.life <= 0) continue; p.l
 const keys = { gas: 0, brake: 0, back: 0, fwd: 0, pop: 0, whip: 0, bar: 0, tricks: {} };
 const KEYMAP = { ArrowRight: "gas", KeyD: "gas", ArrowLeft: "brake", KeyA: "brake", ArrowUp: "back", KeyW: "back", ArrowDown: "fwd", KeyS: "fwd", Space: "pop", KeyT: "whip", KeyB: "bar" };
 addEventListener("keydown", (e) => {
+  // a button clicked with the mouse keeps focus, and Enter/Space would press it as well (pausing the
+  // new run right after Enter restarted it): the keyboard drives the game, never a focused button
+  if ((e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space") && document.activeElement?.tagName === "BUTTON") { e.preventDefault(); document.activeElement.blur(); }
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 1; e.preventDefault(); }
   if (TRICK_KEYS[e.code]) { keys.tricks[TRICK_KEYS[e.code]] = 1; e.preventDefault(); }
   if (e.repeat) return;
   if (e.code === "KeyP" || e.code === "Escape") togglePause();
   if (e.code === "KeyN" && state === "play" && mode === "training") nextLesson(true);
-  if ((e.code === "Enter" || e.code === "KeyR") && state === "dead") restart();
+  if ((e.code === "Enter" || e.code === "NumpadEnter" || e.code === "KeyR") && state === "dead") { e.preventDefault(); restart(); }
+  else if (e.code === "Enter" || e.code === "NumpadEnter") {
+    // Enter on the other cards: the main button (resume, ride from the shop, the picked map)
+    if (state === "paused") togglePause();
+    else if (state === "shop") $("ride")?.click();
+    else if (state === "title") $("msg").querySelector(".map.on")?.click();
+  }
+  // secret (Ashman): the minus key gives 500 Banana Cash, every time. Pretend money in this browser only.
+  if (e.code === "Minus" || e.code === "NumpadSubtract") secretCash();
 });
 addEventListener("keyup", (e) => {
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 0; e.preventDefault(); }
@@ -269,6 +280,52 @@ if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch"
   for (const [b] of padBtns) b.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
+// Tilt to lean (phones): turn the phone like a steering wheel. Left side down = lean back, right side
+// down = lean forward. Gravity's direction across the screen gives the angle; it is measured from how
+// the phone was held when the run started (or when tilt was switched on), so any grip works, portrait
+// or landscape, and a platform that reports gravity upside down still turns the same way.
+const tiltCtl = { on: false, zero: null, a: 0, seen: false };
+const TILT_DEAD = 5 * Math.PI / 180, TILT_FULL = 22 * Math.PI / 180;
+function onMotion(e) {
+  const g = e.accelerationIncludingGravity;
+  if (!g || g.x == null || Math.hypot(g.x, g.y) < 2.5) return;   // lying flat: no steering angle
+  tiltCtl.seen = true;
+  const ang = Math.atan2(g.x, g.y);
+  if (tiltCtl.zero == null) tiltCtl.zero = ang;
+  const d = Math.atan2(Math.sin(ang - tiltCtl.zero), Math.cos(ang - tiltCtl.zero));
+  tiltCtl.a += (d - tiltCtl.a) * 0.45;
+  const ind = $("tiltInd"); if (ind) ind.style.setProperty("--t", `${(-tiltCtl.a * 180 / Math.PI).toFixed(1)}deg`);
+}
+const recenterTilt = () => { tiltCtl.zero = null; tiltCtl.a = 0; };
+addEventListener("orientationchange", recenterTilt);
+screen.orientation?.addEventListener?.("change", recenterTilt);
+async function setTilt(on) {
+  if (on) {
+    try { if (typeof DeviceMotionEvent?.requestPermission === "function" && (await DeviceMotionEvent.requestPermission()) !== "granted") on = false; } catch { on = false; }
+  }
+  tiltCtl.on = on; store.set("tilt", on); recenterTilt();
+  document.body.classList.toggle("tilt", on);
+  removeEventListener("devicemotion", onMotion);
+  if (on) {
+    addEventListener("devicemotion", onMotion);
+    tiltCtl.seen = false;
+    setTimeout(() => { if (tiltCtl.on && !tiltCtl.seen) { setTilt(false); say("No tilt sensor here, use the LEAN buttons!"); } }, 2500);
+  }
+  return on;
+}
+/** The keys the game reads: buttons and keyboard, with tilt added to lean when it's on. */
+function controls() {
+  if (!tiltCtl.on) return keys;
+  const t = tiltCtl.a, amt = (x) => Math.max(0, Math.min(1, (x - TILT_DEAD) / (TILT_FULL - TILT_DEAD)));
+  return { ...keys, back: Math.max(keys.back, amt(t)), fwd: Math.max(keys.fwd, amt(-t)) };
+}
+const tiltBtnHtml = () => (document.body.classList.contains("touch") ? `<button id="tiltTog" class="tiltTog">📱 Tilt to lean: <b>${tiltCtl.on ? "ON" : "OFF"}</b></button>` : "");
+function wireTiltBtn() {
+  const b = $("tiltTog"); if (!b) return;
+  b.onclick = async () => { const on = await setTilt(!tiltCtl.on); b.innerHTML = `📱 Tilt to lean: <b>${on ? "ON" : "OFF"}</b>`; };
+}
+if (store.get("tilt", false) && document.body.classList.contains("touch") && typeof DeviceMotionEvent?.requestPermission !== "function") setTilt(true);
+
 // ── Game state ──
 let mode = "level";          // level | training
 let track = makeTrack(MAPS[mapId].ramps);
@@ -290,7 +347,7 @@ function restart() {
   if (rider.parent !== tilt) tilt.add(rider);
   rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
   Object.assign(cur, basePose()); applyPose(monke, cur);
-  $("msg").hidden = true; state = "play"; camX = 0; camY = 40;
+  $("msg").hidden = true; state = "play"; camX = 0; camY = 40; recenterTilt();
   if (mode === "training") showLesson(); else $("lesson").hidden = true;
   $("progress").hidden = true;
   updateHud(); drawBoard();
@@ -304,9 +361,9 @@ function start(m, map) {
 function togglePause() {
   if (state === "play") {
     state = "paused";
-    showCard(`<h1>Paused</h1><div class="sub">Take a banana break. The street never ends — a run only stops when you crash.</div><button class="go" id="resume">RESUME</button><div class="acts"><button id="bailOut">💥 Crash out (end run)</button></div>`);
-    $("resume").onclick = togglePause; $("bailOut").onclick = crashOut;
-  } else if (state === "paused") { $("msg").hidden = true; state = "play"; last = performance.now(); }
+    showCard(`<h1>Paused</h1><div class="sub">Take a banana break. The street never ends — a run only stops when you crash.</div><button class="go" id="resume">RESUME</button><div class="acts"><button id="bailOut">💥 Crash out (end run)</button></div>${tiltBtnHtml()}`);
+    $("resume").onclick = togglePause; $("bailOut").onclick = crashOut; wireTiltBtn();
+  } else if (state === "paused") { $("msg").hidden = true; state = "play"; last = performance.now(); recenterTilt(); }
 }
 $("pause").onclick = () => togglePause();
 function crashOut() {
@@ -324,7 +381,7 @@ function titleCard() {
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
     <div class="shopHead">PICK A MAP</div>
     <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}</div>
-    <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div>
+    <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div>${tiltBtnHtml()}
     <div class="note">Riding: <b>${esc(RIDES[rideId].name)}</b> · ${RIDES[rideId].mph} mph · ${fmt$(money())}${b1 ? ` · best 🍌 ${b1.toLocaleString()}` : ""}<br>The street never ends: ride until you crash.</div>
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
@@ -334,7 +391,7 @@ function titleCard() {
     </ul></details>`);
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => start("level", b.dataset.map)));
   $("goTrain").onclick = () => start("training");
-  $("goShop").onclick = () => shopCard();
+  $("goShop").onclick = () => shopCard(); wireTiltBtn();
   drawBoard();
 }
 
@@ -545,6 +602,14 @@ function stepFall(dt) {
     Object.assign(cur, basePose()); applyPose(monke, cur);
   }
 }
+function secretCash() {
+  store.set("money", money() + 500); drawBoard();
+  document.querySelectorAll(".toast").forEach((o) => o.remove());
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = `🤫 Secret! +💵500 · you have ${fmt$(money())}`;
+  document.body.appendChild(t); setTimeout(() => t.remove(), 1600);
+  if (state === "shop") shopCard();
+  else $("msg").querySelectorAll(".cash-have").forEach((el) => (el.textContent = fmt$(money())));
+}
 function deadCard() {
   state = "dead";
   const e = fall.info, kind = e.kind === "whip" && onBoard() ? "kickflip" : e.kind, line = pickLine(kind, e), pay = payRun() || { earned: 0 };
@@ -553,7 +618,7 @@ function deadCard() {
     <div class="mood">Monke is feeling ${line.mood}</div>
     <div class="stats big">
       <div><b>🍌 ${run.pts.toLocaleString()}</b><span>BananaPoints${pay.bestPts ? " · NEW BEST!" : ""}</span></div>
-      <div><b class="cash">+${Math.round(pay.earned).toLocaleString()} 💵</b><span>Banana Cash${pay.bestMoney ? " · NEW BEST!" : ""} · you have ${fmt$(money())}</span></div>
+      <div><b class="cash">+${Math.round(pay.earned).toLocaleString()} 💵</b><span>Banana Cash${pay.bestMoney ? " · NEW BEST!" : ""} · you have <i class="cash-have">${fmt$(money())}</i></span></div>
       <div><b>${Math.round(run.dist).toLocaleString()} m</b><span>${mode === "level" ? "Ridden" : "Lesson " + (lesson + 1)}</span></div>
       <div><b>${run.stats.flips}</b><span>Flips landed</span></div>
     </div>
@@ -614,7 +679,7 @@ function frame(now) {
     acc += dt;
     while (acc >= DT) {
       acc -= DT;
-      step(run, run.mode === "crashed" ? {} : keys);
+      step(run, run.mode === "crashed" ? {} : controls());
       onEvents();
       if (track.dirty) syncRamps(track);
       if (state !== "play") break;
@@ -654,7 +719,7 @@ function frame(now) {
     const k = Math.min(1, dt * (run.air && run.air.bar >= 0 ? 30 : 12));   // hands snap off for a barspin
     for (const key in cur) cur[key] = lerp(cur[key], target[key], k);
     applyPose(monke, cur);
-    lean += ((keys.back - keys.fwd) * 0.25 - lean) * Math.min(1, dt * 10);
+    { const c = controls(); lean += ((c.back - c.fwd) * 0.25 - lean) * Math.min(1, dt * 10); }
     const hop = onBoard() && run.air && run.air.whip >= 0 ? Math.sin(run.air.whip * Math.PI) * 5 : 0;   // feet up while the board flips
     rider.position.set(SEAT.x + cur.dx, SEAT.y + cur.dy + hop, 0);
     rider.rotation.z = lean + cur.rot - Math.max(0, run.a) * 0.2;
@@ -687,7 +752,7 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 
-window.__stunt = { get run() { return run; }, get scenery() { return scenery; }, scene, get state() { return state; }, get ready() { return ready; }, get lesson() { return lesson; }, keys, start, restart, n: () => n };
+window.__stunt = { ctl: () => { const c = controls(); return { back: +c.back.toFixed(2), fwd: +c.fwd.toFixed(2) }; }, get run() { return run; }, get scenery() { return scenery; }, scene, get state() { return state; }, get ready() { return ready; }, get lesson() { return lesson; }, keys, start, restart, n: () => n };
 loadMonke(n);
 syncRamps(track);
 loadWorld();

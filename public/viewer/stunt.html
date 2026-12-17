@@ -38,22 +38,29 @@
   #keys kbd { display: inline-block; min-width: 16px; padding: 1px 5px; border-radius: 4px; background: rgba(255,255,255,0.14); color: var(--text); font: 700 11px/1.4 ui-monospace, monospace; text-align: center; }
   body.touch #keys { display: none; }
   .topbtn { position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right)); width: 42px; height: 42px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.4); color: #fff; font: 800 16px/1 system-ui, sans-serif; border-radius: 10px; z-index: 4; }
-  /* phone controls: left thumb leans (back / fwd), right thumb drives (gas / brake) with pop, whip and
-     barspin above it; slide a thumb from button to button. Style tricks sit in a row above. */
-  #pad { position: fixed; inset: auto 0 0 0; height: 0; display: none; --m: max(14px, env(safe-area-inset-bottom)); --l: max(14px, env(safe-area-inset-left)); --r: max(14px, env(safe-area-inset-right)); --big: 78px; --sm: 58px; --gap: 10px; }
+  /* phone controls, portrait and landscape: left thumb leans (or tilt the phone), right thumb drives
+     (brake / gas) with barspin / whip / pop above it. Sizes follow the screen. Style tricks: a 3×2 grid
+     above the lean buttons in landscape, a row above everything in portrait. */
+  body { --m: max(12px, env(safe-area-inset-bottom)); --l: max(12px, env(safe-area-inset-left)); --r: max(12px, env(safe-area-inset-right)); --big: clamp(60px, 18vmin, 88px); --sm: calc(var(--big) * 0.74); --gap: calc(var(--big) * 0.13); }
+  #pad { position: fixed; inset: auto 0 0 0; height: 0; display: none; }
+  /* landscape phones: the bests board moves left, under the points, clear of the right-hand buttons */
+  @media (orientation: landscape) and (max-height: 520px) { body.touch #board { right: auto !important; left: var(--l); top: calc(max(10px, env(safe-area-inset-top)) + 78px) !important; } }
   body.touch #pad { display: block; }
-  #pad button { position: fixed; bottom: var(--m); width: var(--big); height: var(--big); border-radius: 50%; border: 3px solid rgba(255,255,255,0.3); background: rgba(0,0,0,0.38); color: #fff; font: 900 13px/1.1 system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; padding: 0; }
+  #pad button { position: fixed; bottom: var(--m); width: var(--big); height: var(--big); border-radius: 50%; border: 3px solid rgba(255,255,255,0.3); background: rgba(0,0,0,0.38); color: #fff; font: 900 clamp(11px, 3.2vmin, 14px)/1.1 system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; padding: 0; }
   #pad button[hidden] { display: none; }
   #pad button.on { background: rgba(255,210,63,0.45); border-color: var(--banana); }
   #pad #tBack { left: var(--l); }
   #pad #tFwd { left: calc(var(--l) + var(--big) + var(--gap)); }
+  body.tilt #pad #tBack, body.tilt #pad #tFwd { display: none; }
   #pad #tGas { right: var(--r); border-color: rgba(120,230,140,0.6); }
   #pad #tBrake { right: calc(var(--r) + var(--big) + var(--gap)); border-color: rgba(255,120,120,0.55); }
-  #pad #tPop, #pad #tWhip, #pad #tBar { width: var(--sm); height: var(--sm); bottom: calc(var(--m) + var(--big) + var(--gap)); font-size: 12px; }
+  #pad #tPop, #pad #tWhip, #pad #tBar { width: var(--sm); height: var(--sm); bottom: calc(var(--m) + var(--big) + var(--gap)); font-size: clamp(10px, 2.9vmin, 12px); }
   #pad #tPop { right: calc(var(--r) + (var(--big) - var(--sm)) / 2); }
   #pad #tWhip { right: calc(var(--r) + var(--big) + var(--gap) + (var(--big) - var(--sm)) / 2); }
-  #pad #tBar { right: calc(var(--r) + 2 * var(--big) + 2 * var(--gap) + (var(--big) - var(--sm)) / 2); }
-  @media (orientation: portrait) { #pad { --big: 72px; --sm: 54px; --gap: 8px; } }
+  #pad #tBar { right: calc(var(--r) + var(--big) + var(--gap) + (var(--big) - var(--sm)) / 2); bottom: calc(var(--m) + var(--big) + 2 * var(--gap) + var(--sm)); }
+  #tiltInd { position: fixed; left: var(--l); bottom: var(--m); width: calc(var(--big) * 1.3); height: calc(var(--big) * 0.62); display: none; align-items: flex-end; justify-content: center; border-radius: 14px; background: rgba(0,0,0,0.38); border: 2px solid rgba(255,255,255,0.25); color: var(--muted); font: 800 10px system-ui, sans-serif; padding-bottom: 4px; pointer-events: none; }
+  body.touch.tilt #tiltInd { display: flex; }
+  #tiltInd i { position: absolute; left: 18%; right: 18%; top: 42%; height: 4px; border-radius: 2px; background: var(--banana); transform: rotate(var(--t, 0deg)); }
   #msg { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(8,5,16,0.72); z-index: 5; }
   #msg[hidden] { display: none; }
   .card { width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 20px 18px 16px; border-radius: 18px; background: var(--panel); border: 1px solid rgba(255,255,255,0.12); text-align: center; box-shadow: 0 20px 60px rgba(0,0,0,0.5); }
@@ -87,17 +94,20 @@
   #progress[hidden] { display: none; }
   #progress i { display: block; height: 100%; width: 0; border-radius: 3px; background: var(--banana); }
   #live { top: calc(max(8px, env(safe-area-inset-top)) + 134px) !important; }
-  #tricks { position: fixed; left: 50%; transform: translateX(-50%); bottom: max(14px, env(safe-area-inset-bottom)); display: none; gap: 5px; }
-  @media (orientation: portrait) { #tricks { left: 8px; right: 8px; transform: none; justify-content: center; bottom: calc(max(14px, env(safe-area-inset-bottom)) + 150px); } #tricks button { flex: 1; } }
-  @media (orientation: landscape) and (max-width: 900px) { #tricks { bottom: max(10px, env(safe-area-inset-bottom)); gap: 4px; } #tricks button { max-width: 54px; padding: 8px 4px; font-size: 10px; } }
-  body.touch #tricks { display: flex; }
-  #tricks button { padding: 8px 7px; border-radius: 9px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.42); color: #fff; font: 800 11px/1.1 system-ui, sans-serif; touch-action: none; max-width: 64px; }
+  #tricks { position: fixed; display: none; gap: 5px; }
+  body.touch #tricks { display: grid; }
+  #tricks button { padding: 6px 4px; border-radius: 9px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.42); color: #fff; font: 800 clamp(9px, 2.6vmin, 11px)/1.1 system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; min-height: 34px; }
+  @media (orientation: landscape) { #tricks { left: var(--l); bottom: calc(var(--m) + var(--big) + var(--gap) + 4px); width: calc(var(--big) * 2.2 + var(--gap)); grid-template-columns: repeat(3, 1fr); } body.tilt #tricks { bottom: calc(var(--m) + var(--big) * 0.62 + var(--gap)); } }
+  @media (orientation: portrait) { #tricks { left: 8px; right: 8px; grid-template-columns: repeat(6, 1fr); bottom: calc(var(--m) + var(--big) * 1.74 + 3 * var(--gap) + var(--big) * 0.74 + 4px); } }
   #tricks button[data-tier="2"] { border-color: rgba(159,216,255,0.6); } #tricks button[data-tier="3"] { border-color: rgba(255,155,210,0.7); }
   #tricks button.on { background: rgba(255,210,63,0.45); border-color: var(--banana); }
   .card button.go.alt { margin-top: 8px; background: var(--accent); color: #fff; }
   .card .acts { display: flex; gap: 8px; margin-top: 8px; }
   .card .acts button { flex: 1; padding: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: transparent; color: var(--text); font: 800 13px system-ui, sans-serif; cursor: pointer; }
   @media (orientation: portrait) and (max-width: 600px) { #board { top: calc(max(10px, env(safe-area-inset-top)) + 150px) !important; } }
+  .toast { position: fixed; left: 50%; top: 38%; transform: translateX(-50%); z-index: 30; padding: 10px 18px; border-radius: 14px; background: rgba(20,14,30,0.92); border: 2px solid var(--banana); color: var(--banana); font: 900 18px/1.2 system-ui, sans-serif; pointer-events: none; animation: toastUp 1.6s ease-out forwards; white-space: nowrap; }
+  @keyframes toastUp { 0% { opacity: 0; transform: translate(-50%, 10px) scale(0.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -24px); } }
+  .cash-have { font-style: normal; }
   #shopBtn { top: calc(max(10px, env(safe-area-inset-top)) + 50px); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
   #board { top: calc(max(10px, env(safe-area-inset-top)) + 100px); right: max(12px, env(safe-area-inset-right)); width: 178px; padding: 8px 10px; border-radius: 12px; background: rgba(15,10,28,0.72); border: 1px solid rgba(255,255,255,0.14); font-size: 11px; color: var(--text); pointer-events: auto; cursor: pointer; }
   #board > b { display: block; font-size: 10px; letter-spacing: 1.5px; color: var(--banana); margin-bottom: 4px; }
@@ -119,6 +129,7 @@
   .card .map.on { border-color: var(--banana); } .card .map:hover { background: rgba(255,255,255,0.13); }
   .card .map.holi { grid-column: 1 / -1; background: linear-gradient(90deg, rgba(233,22,113,0.35), rgba(255,210,63,0.3)); border-color: rgba(255,210,63,0.6); }
   .card .shop.ride b em { font-style: normal; font-size: 11px; color: var(--banana); margin-left: 4px; } .card .shop.ride.on { outline: 1px solid var(--banana); }
+  .card .tiltTog { width: 100%; margin-top: 8px; padding: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2); background: rgba(255,255,255,0.06); color: var(--text); font: 800 13px system-ui, sans-serif; cursor: pointer; }
   .card details { margin-top: 10px; text-align: left; color: var(--muted); font-size: 12px; }
   .card summary { cursor: pointer; text-align: center; }
 </style>
@@ -143,6 +154,7 @@
   <button id="tWhip">WHIP</button><button id="tBar">BAR<br>SPIN</button><button id="tPop">POP</button><button id="tBrake">BRAKE</button><button id="tGas">GAS</button>
 </div>
 <div id="tricks"></div>
+<div id="tiltInd"><i></i>TILT</div>
 <div id="msg"></div>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js" } }
