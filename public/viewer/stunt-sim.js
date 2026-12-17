@@ -96,8 +96,8 @@ export const UPGRADES = {
   susp: { name: "Suspension", what: "Survive harder landings", prices: [200, 500, 1100] },
   gyro: { name: "Gyro", what: "Steadier wheelies and stoppies", prices: [250, 600, 1300] },
 };
-/** Extra Speed (Ashman, 2026-12-17): +1 mph on every ride per buy, 10,000 Banana Cash each, up to 10. */
-export const SPEED_PRICE = 10000, SPEED_MAX = 10;
+/** Extra Speed (Ashman, 2026-12-17): +1 mph on every ride per buy, 10,000 Banana Cash each, up to 50. */
+export const SPEED_PRICE = 10000, SPEED_MAX = 50;
 // Rides (Ashman, 2026-12-16; bikes and the board +8% on 2026-12-17, scooter unchanged): top speed in mph and price in Banana Cash. The starter is the
 // slowest so every buy is faster. Faster rides also pull harder (accel grows with top speed).
 // stand: ridden standing up (scooter, board). Looks are in stunt-rides.js.
@@ -121,13 +121,15 @@ function bikeFor(u = {}) {
   const ride = RIDES[u.ride] || RIDES.banana, top = (ride.mph + Math.max(0, Math.min(SPEED_MAX, u.speed | 0))) * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
   const accel = BIKE.accel * pull * (1 + 0.12 * lv("motor")), k = BIKE.drag / accel;
   const settle = (-k + Math.sqrt(k * k + 4)) / 2;   // drag holds you at this share of vMax: aim so the real top speed is the shop's
-  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, topMs: top * (1 + 0.05 * lv("battery")), vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
+  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, topMs: top * (1 + 0.05 * lv("battery")), vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp") + 0.15 * Math.max(0, Math.min(SPEED_MAX, u.speed | 0)), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
 }
 
 export function createRun(track, upgrades) {
+  const bike = bikeFor(upgrades);
+  track.pace = bike.topMs;   // Inferno spaces its hazards by how far this rider flies (about 2.9 × top speed)
   if (track.gen) extendTrack(track, 0);
   return {
-    track, bike: bikeFor(upgrades), t: 0, x: 0, v: 0, a: 0, w: 0, rideT: 0, dist: 0,
+    track, bike, t: 0, x: 0, v: 0, a: 0, w: 0, rideT: 0, dist: 0,
     mode: "ride",                 // ride | wheelie | stoppie | air | crashed
     air: null,                    // { cx, cy, vx, vy, p, w, spin, whip, whips, t, hop }
     pts: 0, line: null,           // line: the open points line
@@ -147,8 +149,9 @@ export const COP = { wake: 40, start: 70, busted: 3, escape: 220, base: 0.8, ste
 function copStep(r) {
   const px = r.air ? r.air.cx : r.x;
   let C = r.cop;
-  if (!C) { if (px > COP.wake) r.cop = C = { x: px - COP.start, v: r.v * 0.9, level: 0 }; else return false; }
-  const top = r.bike.topMs * (COP.base + COP.step * C.level);
+  if (!C) { if (px > COP.wake) r.cop = C = { x: px - COP.start, v: r.v * 0.9, level: 0, peak: r.v }; else return false; }
+  C.peak = Math.max(C.peak, r.v);   // the car tracks the fastest you have gone so far, so it only gains when you slow down
+  const top = Math.min(r.bike.topMs, C.peak) * (COP.base + COP.step * C.level);
   C.v = C.v < top ? Math.min(top, C.v + COP.accel * DT) : Math.max(top, C.v - COP.accel * DT);
   C.x += C.v * DT;
   r.copGap = px - C.x;
@@ -515,11 +518,12 @@ function extendInferno(track, x) {
     const px = kx + I.kickLen;
     track.pits.push({ x: px, len: width });
     track.ramps.push({ x: px + width, len: I.landLen, h: I.landH, kind: "land" });
-    let end = px + width + I.landLen + 90 + rng(track) * 70;
+    const FL = 2.9 * (track.pace || 50) + 20;   // a full-throttle flight, plus a margin
+    let end = Math.max(px + width + I.landLen + 90 + rng(track) * 70, at + FL);
     if (rng(track) < 0.5) {   // a plain flaming kicker for points
       track.pads.push({ x: end, len: PAD_LEN });
       track.ramps.push({ x: end + PAD_LEN + 4, len: 6, h: 3, kind: "kick" }, { x: end + PAD_LEN + 12, len: 40, h: 3, kind: "hill" });
-      end += PAD_LEN + 12 + 40 + 80 + rng(track) * 60;
+      end = Math.max(end + PAD_LEN + 12 + 40 + 80 + rng(track) * 60, end + FL);
     }
     track.genX = end; changed = true;
   }

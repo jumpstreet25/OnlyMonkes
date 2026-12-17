@@ -8,9 +8,7 @@ import { V, lam, tube, box, rand, gradientTex, canvasTex, basic, slab } from "/v
 
 export const MAPS = {
   boulevard: { name: "Banana Boulevard", emoji: "🏙️", ramps: "boulevard", blurb: "The city street" },
-  highway: { name: "Highway", emoji: "🛣️", ramps: "highway", blurb: "Open road, no ramps" },
-  ramps: { name: "Ramps", emoji: "🛫", ramps: "ramps", blurb: "Small, medium, large" },
-  police: { name: "Police Chase", emoji: "🚓", ramps: "police", blurb: "Little ramps · get away!" },
+  highway: { name: "Highway", emoji: "🛣️", ramps: "ramps", blurb: "Long and fast" },
   cliffs: { name: "Sunset Cliffs", emoji: "🌅", ramps: "cliffs", blurb: "Hills by the sea" },
   cyber: { name: "Cyber City", emoji: "🌃", ramps: "cyber", blurb: "Neon night, ramps everywhere" },
   christmas: { name: "Christmas Town", emoji: "🎄", ramps: "boulevard", holiday: "Christmas" },
@@ -22,9 +20,15 @@ export const MAPS = {
   // Inferno (2026-12-17, Ashman): endless flaming ramps over toxic waste, only for Storm Kong and Ultra Ape.
   inferno: { name: "Inferno", emoji: "🔥", ramps: "inferno", blurb: "Flaming ramps over toxic waste", locked: ["storm", "ultra"] },
 };
-export const MAIN_MAPS = ["boulevard", "cliffs", "cyber"];
-/** The three highway maps, shown under Inferno on the title card. */
-export const HIGHWAY_MAPS = ["highway", "ramps", "police"];
+export const MAIN_MAPS = ["boulevard", "highway", "cliffs", "cyber"];
+/** The kind of ride, picked separately from the map (Ashman, 2026-12-17: "Police Chase on Cyber City"). gen = a MAP_RAMPS key;
+ *  Classic keeps the map's own ramps. Inferno ignores it. */
+export const KINDS = {
+  classic: { name: "Classic", emoji: "🏁", blurb: "The map's own ramps" },
+  clear: { name: "Clear road", emoji: "🛣️", gen: "highway", blurb: "No ramps" },
+  ramps: { name: "Ramps", emoji: "🛫", gen: "ramps", blurb: "Small, medium, large" },
+  police: { name: "Police Chase", emoji: "🚓", gen: "police", blurb: "Little ramps · get away!" },
+};
 
 function easterSunday(y) { // Anonymous Gregorian computus
   const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3);
@@ -81,7 +85,6 @@ const T = {
     road: 0x6a6470, walk: 0x8fd18a, curb: 0xf2d0e0, back: "city", palette: [0xffc8dd, 0xbde0fe, 0xcdeac0, 0xfff1a8, 0xe0c3fc, 0xffd6a5], lamp: "street",
     far: ["blossom", "egg", "flowers"], near: ["egg", "flowers", "none"], skyline: ["hills", "#a8e0a0", "#b8c8f0"], fx: "petals" },
 };
-T.ramps = T.police = T.highway;   // the three highway maps share one look
 
 // ── Parts ──
 const CHUNK = 320, NCHUNK = 7;
