@@ -31,11 +31,13 @@ const OPTIONS = { hookSwipe: false, roundSeconds: 60, hapticsBridge: false };
 if (params.has("hookSwipe")) OPTIONS.hookSwipe = params.get("hookSwipe") === "1";
 if (params.has("roundSeconds")) OPTIONS.roundSeconds = Math.max(30, Math.min(90, parseInt(params.get("roundSeconds"), 10) || 60));
 if (params.has("hapticsBridge")) OPTIONS.hapticsBridge = params.get("hapticsBridge") === "1";
-// 3D view (trial, 2026-12-13): ?view=3d draws the same fight in three.js (box3d.js). Rules, input,
-// sound and HUD are shared; the 2D canvas stays on top for sparks, the token and hit flashes.
-const VIEW3D = params.get("view") === "3d";
-const STYLE3D = params.get("style") === "smooth" ? "smooth" : "blocks";
-let ring3d = null, ring3dFor = null;
+// Cartoon 3D (default since 2026-12-17; ?view=2d = the pixel game): box3d.js draws the same fight
+// in three.js. Rules, input, sound and HUD are shared; the 2D canvas stays on top (drawn at OVER×
+// so it stays sharp) for the token and hit flashes.
+const VIEW3D = params.get("view") !== "2d";
+const OVER = VIEW3D ? 3 : 1;
+let ring3d = null, ring3dFor = null, ring3dMod = null;
+document.documentElement.classList.toggle("v3d", VIEW3D);
 const OPT_KEY = "om:box:opts";
 const reducedDefault = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const opts = { swipe: 24, vibe: true, sound: true, motion: !reducedDefault, hints: true };
@@ -94,16 +96,32 @@ const foe = { looks: null, head: null, headW: null, loaded: false };
 // head = the art, headW = white silhouette; foe.rows / me.looks.back feed the sprite grid
 function setMe(g, loaded) { me.grid = g; me.headBox = null; const tr = loaded ? traitsOf(n) : null; me.looks = looksFromGrid(g.px, g.solid, FUR_TONES[tr?.fur] || null); me.look = fighterLook(n, g.px, g.solid, me.looks, tr); me.head = rowsCanvas(me.looks.back); me.headW = rowsCanvas(me.looks.back, "#fff"); me.loaded = loaded; }
 // Opponents are original characters (box-cast.js), not Saga Monkes.
-function setFoe(c) { foe.c = c; foe.rows = headRows(c); foe.head = rowsCanvas(foe.rows); foe.headW = rowsCanvas(foe.rows, "#fff"); foe.loaded = true; foe.pic = rowsCanvas(portraitRows(c)).toDataURL(); }
+function setFoe(c) { foe.c = c; foe.rows = headRows(c); foe.head = rowsCanvas(foe.rows); foe.headW = rowsCanvas(foe.rows, "#fff"); foe.loaded = true; foe.pic = toonPics.foes[foeDef.cast] || rowsCanvas(portraitRows(c)).toDataURL(); }
+// 3D: cartoon head shots (box3d.js portraits) replace the pixel ones once they're drawn.
+const toonPics = { me: null, foes: {} };
 setMe(standInGrid([110, 92, 98], [70, 70, 90]), false);
 setFoe(CAST[foeDef.cast]);
 function pickFoe(id) { foeDef = FOES[id]; setFoe(CAST[foeDef.cast]); foeSf = null; $("foename").textContent = foeDef.name; $("foepic").src = foe.pic; }
-gridFor(n).then((g) => setMe(g, true)).catch(() => {});
+// 3D waits for your art (up to 8 s; then the stand-in monke, swapped for yours if it arrives later)
+let gridDone = false;
+gridFor(n).then((g) => setMe(g, true)).catch(() => {}).finally(() => { gridDone = true; if (VIEW3D) drawPortraits(); });
+if (VIEW3D) setTimeout(() => { if (!gridDone) { gridDone = true; drawPortraits(); } }, 8000);
+function drawPortraits() {
+  load3d().then(({ portraits }) => portraits({ n: me.loaded ? n : 0, meLook: me.look, casts: Object.fromEntries(ROSTER.map((id) => [FOES[id].cast, CAST[FOES[id].cast]])) }))
+    .then((p) => {
+      Object.assign(toonPics, p);
+      foe.pic = toonPics.foes[foeDef.cast] || foe.pic;
+      $("mepic").src = pic(n); $("foepic").src = foe.pic;
+      for (const k in castPic) delete castPic[k];
+      if (pageState === "title" && !$("msg").hidden) titleCard();
+    })
+    .catch((e) => console.warn("portraits unavailable", e));
+}
 
 // ── Canvas + layout ──
 const view = $("view");
 const view3d = VIEW3D ? Object.assign(document.createElement("canvas"), { id: "view3d" }) : null;
-if (view3d) { view3d.style.cssText = `position:fixed;display:block;image-rendering:${STYLE3D === "smooth" ? "auto" : "pixelated"}`; view.before(view3d); }
+if (view3d) { view3d.style.cssText = "position:fixed;display:block"; view.before(view3d); view.style.imageRendering = "auto"; }
 let ctx = view.getContext("2d");
 let W = 180, H = 320, land = false, S = null;
 const SCENES = {
@@ -123,15 +141,17 @@ function layout() {
   document.body.classList.toggle("land", land);
   S = land ? SCENES.l : SCENES.p;
   W = S.W; H = S.H;
-  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+  if (view.width !== W * OVER || view.height !== H * OVER) { view.width = W * OVER; view.height = H * OVER; }
   const dpr = devicePixelRatio || 1;
   const top = land ? 0 : Math.round(Math.min(104, h * 0.12));
   const maxH = land ? h : h * 0.62;
-  const scale = Math.max(1, Math.floor(Math.min((w * dpr) / W, (maxH * dpr) / H)));
+  // pixel game: whole-number scale (crisp pixels); 3D: as big as fits
+  const scale = VIEW3D ? Math.min((w * dpr) / W, (maxH * dpr) / H) : Math.max(1, Math.floor(Math.min((w * dpr) / W, (maxH * dpr) / H)));
   const cw = (W * scale) / dpr, ch = (H * scale) / dpr;
   view.style.width = cw + "px"; view.style.height = ch + "px";
   view.style.left = Math.round((w - cw) / 2) + "px"; view.style.top = (land ? Math.round((h - ch) / 2) : top) + "px";
-  if (view3d) for (const k of ["left", "top", "width", "height"]) view3d.style[k] = view.style[k];
+  // 3D fills the screen sideways, and everything above the deck upright (behind the HUD)
+  if (view3d) Object.assign(view3d.style, { left: "0px", top: "0px", width: w + "px", height: (land ? h : Math.round(top + ch)) + "px" });
   ctx.imageSmoothingEnabled = false;
   const deckTop = land ? h : Math.round(top + ch);
   const deck = $("deck");
@@ -676,9 +696,15 @@ function drawMe() {
 
 function draw() {
   fx.frame++;
+  ctx.setTransform(OVER, 0, 0, OVER, 0, 0);
   ctx.save();
   if (fx.shake > 0) { fx.shake--; const m = fx.shakeMag; ctx.translate((fx.frame % 2 ? m : -m) * (fx.shake / 8), (fx.frame % 3 - 1) * m * 0.5); }
-  if (!draw3d()) { drawRing(); drawFoe(); drawMe(); }
+  if (!draw3d()) {
+    // 3D still loading: a plain navy ring, never a flash of the pixel game
+    if (VIEW3D) { ctx.fillStyle = "#0e1a33"; ctx.fillRect(-8, -8, W + 16, H + 16); }
+    else { drawRing(); drawFoe(); drawMe(); }
+  }
+  if (VIEW3D && ring3d) fx.sparks.length = 0; // 3D draws its own impact star
   for (const s of fx.sparks) {
     if (s.x == null) {
       if (s.who === "foe" && fx.meGlove) { s.x = fx.meGlove.x; s.y = fx.meGlove.y - 4; }
@@ -707,34 +733,37 @@ function draw() {
   if (fx.flashMe > 0) fx.flashMe--; if (fx.flashFoe > 0) fx.flashFoe--; if (fx.shell > 0) fx.shell--; if (fx.recover > 0) fx.recover--;
 }
 
-// 3D view: load three.js + box3d.js once your monke's art is in, then draw the fight there each frame.
+// 3D view: three.js + box3d.js load on demand; the ring is (re)built for your monke and this opponent.
+function load3d() {
+  // The site build swaps in box3d's hashed bundle (build-games.mjs LAZY); unbuilt, the plain module.
+  const url = typeof __BOX3D_URL__ !== "undefined" ? __BOX3D_URL__ : "/viewer/box3d.js";
+  return (ring3dMod ||= import(new URL(url, location.href).href));
+}
 function draw3d() {
   if (!VIEW3D) return false;
   const key = `${n}:${foeDef.id}:${me.loaded}`;
-  if (ring3dFor !== key && me.grid && foe.c) {
+  if (ring3dFor !== key && foe.c && gridDone) {
     ring3dFor = key;
     const want = key;
-    // The site build swaps in box3d's hashed bundle (build-games.mjs LAZY); unbuilt, the plain module.
-    const url = typeof __BOX3D_URL__ !== "undefined" ? __BOX3D_URL__ : "/viewer/box3d.js";
-    import(new URL(url, location.href).href).then(({ createRing3D }) => {
-      if (ring3dFor !== want) return;
-      ring3d = createRing3D(view3d, { meLook: me.look, meBack: me.looks.back, cast: foe.c, C, style: STYLE3D });
-    }).catch((e) => { console.warn("3D view unavailable", e); });
+    load3d().then(({ createRing3D }) => createRing3D(view3d, { n: me.loaded ? n : 0, meLook: me.look, cast: foe.c, castId: foeDef.cast }))
+      .then((r) => { if (ring3dFor === want) { ring3d?.dispose(); ring3d = r; } else r.dispose(); })
+      .catch((e) => { console.warn("3D view unavailable", e); });
   }
   if (!ring3d) return false;
   const F = f?.foe, M = f?.me, t = fx.frame;
-  const foeDown = !!F && (f.phase === "foedown" || (f.phase === "done" && f.result?.win));
+  const won = !!f && f.phase === "done" && f.result?.win;
+  const foeDown = !!F && (f.phase === "foedown" || won);
   const act = F ? F.act : "guard";
-  const meP = mePose(M, t);
   let punch = null;
   if (M?.act === "punch") {
     const P = PUNCH[M.k], k = M.t < P.s ? -0.25 * (M.t / P.s) : M.t < P.s + P.a ? 1 : 1 - (M.t - P.s - P.a) / P.r;
-    punch = { side: M.side, k: Math.max(0, k) };
+    punch = { side: M.side, kind: M.k, k };
   }
-  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, W, H); ctx.restore();
+  const meDown = !!f && (f.phase === "mydown" || (f.phase === "done" && f.result && !f.result.win && f.result.how !== "DEC" && f.result.how !== "DRAW"));
+  ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.clearRect(0, 0, view.width, view.height); ctx.restore();
   ring3d.render({
     W, H, land, foeP: foeDown ? null : foePose(F || { act: "guard" }, act, t), foeDown,
-    meP, meDown: f?.phase === "mydown", punch, flashFoe: fx.flashFoe > 0, shake: fx.shake > 0 ? fx.shakeMag : 0, frame: fx.frame,
+    meP: mePose(M, t), M, punch, meDown, meWon: won, flashFoe: fx.flashFoe > 0, flashMe: fx.flashMe > 0, shake: fx.shake > 0 ? fx.shakeMag : 0, frame: fx.frame,
   });
   return true;
 }
@@ -776,9 +805,9 @@ let zonesT = 0;
 function showZones(on) { const z = $("zones"); clearTimeout(zonesT); z.classList.toggle("gone", !on); if (on) zonesT = setTimeout(() => z.classList.add("gone"), 25000); }
 
 // ── Cards: title, end, pause ──
-const pic = (num) => imageFor(num) || "";
+const pic = (num) => (num === n && toonPics.me) || imageFor(num) || "";
 const castPic = {};
-const foePic = (id) => castPic[id] || (castPic[id] = rowsCanvas(portraitRows(CAST[FOES[id].cast])).toDataURL());
+const foePic = (id) => castPic[id] || (castPic[id] = toonPics.foes[FOES[id].cast] || rowsCanvas(portraitRows(CAST[FOES[id].cast])).toDataURL());
 function rosterStrip() {
   return `<div class="roster">${ROSTER.map((id, i) => {
     const open = unlocked(id), won = i < beaten;

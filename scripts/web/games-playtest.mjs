@@ -191,7 +191,8 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
 // Box helpers: the recogniser's recent actions as short strings ("punch:jab:L", "dodge:L*" = cancels its punch).
 const boxActs = (page) => page.evaluate(() => window.__box.input.map((a) => a.a + (a.k ? ":" + a.k : "") + (a.side ? ":" + a.side : "") + (a.cancel != null ? "*" : "") + (a.on != null ? (a.on ? "+" : "-") : "")));
 {
-  const { page, errors } = await open("/viewer/box.html?debug=1&auto&n=1234");
+  // the pixel game (?view=2d): its sprite likeness check reads the 2D boxer
+  const { page, errors } = await open("/viewer/box.html?view=2d&debug=1&auto&n=1234");
   if (!(await until(page, () => window.__box?.state === "fight", 15000))) fail(`box: never reached the fight (${await page.evaluate(() => window.__box?.state)})`);
   const rate = await fps(page, 3000);
   (rate >= 30 ? ok : fail)(`box: ${rate.toFixed(1)} fps (floor 30)`);
@@ -222,15 +223,19 @@ const boxActs = (page) => page.evaluate(() => window.__box.input.map((a) => a.a 
   if (errors.length) fail("box errors: " + errors.slice(0, 3).join(" | ")); else ok("box: no page errors");
   await page.close();
 }
-// Monke KO 3D view (?view=3d, trial 2026-12-13): three.js loads on demand and draws the same fight.
+// Monke KO's default view, cartoon 3D (2026-12-17): three.js + box3d.js load on demand and draw the
+// same fight; the HUD and cards show cartoon portraits.
 {
-  const { page, errors } = await open("/viewer/box.html?view=3d&debug=1&auto&n=1234");
+  const { page, errors } = await open("/viewer/box.html?debug=1&auto&n=1234");
   if (!(await until(page, () => window.__box?.state === "fight", 15000))) fail("box 3d: never reached the fight");
-  if (await until(page, () => window.__box.monkeLoaded, 15000)) {
-    (await until(page, () => window.__box.view3d, 15000) ? ok : fail)("box 3d: 3D ring loaded (on-demand bundle)");
-    const rate = await fps(page, 3000);
-    (rate >= 20 ? ok : fail)(`box 3d: ${rate.toFixed(1)} fps (floor 20)`);
-  } else console.log("skip box 3d: monke art didn't load from arweave");
+  (await until(page, () => window.__box.view3d, 30000) ? ok : fail)("box 3d: cartoon ring loaded (on-demand bundle)");
+  const rate = await fps(page, 3000);
+  (rate >= 3 ? ok : fail)(`box 3d: ${rate.toFixed(1)} fps (floor 3, software GL)`);
+  // cartoon head shots are ~10 KB; the pixel stand-ins under 1 KB
+  (await until(page, () => document.getElementById("foepic").src.length > 4000, 30000) ? ok : fail)("box 3d: cartoon portrait in the HUD");
+  const how = await page.evaluate(() => { const b = window.__box; b.hold = true; for (let i = 0; i < 60 * 60 * 6 && b.fight.phase !== "done"; i++) b.step(1); b.hold = false; return `${b.fight.phase} ${b.fight.result?.how ?? ""}`; });
+  // the end card follows a banner timed in drawn frames, slow on software GL
+  (await until(page, () => !document.getElementById("msg").hidden && /FIGHT AGAIN/.test(document.getElementById("msg").textContent), 20000) ? ok : fail)(`box 3d: end card shown (${how}, ${await page.evaluate(() => window.__box.state)})`);
   if (errors.length) fail("box 3d errors: " + errors.slice(0, 3).join(" | ")); else ok("box 3d: no page errors");
   await page.close();
 }
@@ -242,7 +247,7 @@ for (const [label, vp] of [["portrait", { width: 412, height: 915 }], ["landscap
   await page.addInitScript(() => { localStorage.setItem("om:landscape:ask", "0"); localStorage.setItem("om:box:fights", "9"); });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
-  await page.goto(BASE + "/viewer/box.html?debug=1&n=1234", { waitUntil: "domcontentloaded" });
+  await page.goto(BASE + "/viewer/box.html?view=2d&debug=1&n=1234", { waitUntil: "domcontentloaded" }); // input is the same in 3D; 2D keeps the latency test about input
   await until(page, () => !!window.__box, 15000);
   await page.evaluate(() => { window.__box.start(); window.__box.hold = true; });
   const L = await page.evaluate(() => window.__box.layout);

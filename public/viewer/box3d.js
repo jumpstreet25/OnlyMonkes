@@ -1,392 +1,254 @@
 /**
- * Monke KO in 3D (trial, 2026-12-13, owner: "create a 3D version for the games too"). Opened with
- * ?view=3d. Only the drawing changes: the same rules (box-sim.js), controls, sounds, HUD and
- * replays run underneath, and this module only turns each frame's fight state and the 2D poses
- * (box.js foePose / mePose) into a three.js scene.
- * - Both boxers are built from the same data as the 2D sprites, so they match the 2D game:
- *   you = your monke's back-of-head art (ears, hat, hair, accessories), your outfit's back and its
- *   trait detail, trunks, shoes and glove colours (box-outfits.js fighterLook); the opponent = his
- *   pixel head (front = the art), shirt front with trim / emblem, trunks, shoes, tail, gloves.
- * - Rendered small and scaled up with crisp pixels, so it stays in the same pixel-art look.
- * Loaded on demand (three.js only downloads when someone opens the 3D view).
+ * Monke KO in cartoon 3D (2026-12-17, owner: "same 3D cartoon changes" as MonkeKart / Monke 3D).
+ * The default view; ?view=2d keeps the pixel game. Only the drawing lives here: the same rules
+ * (box-sim.js), controls, sounds, HUD and replays run underneath, and each frame box.js hands over
+ * the fight state and its 2D poses (foePose / mePose), which this module turns into the scene.
+ * - You: your own Saga Monke as the cartoon monke (toonFor.js, your traits), seen from behind, in
+ *   boxing gloves in your outfit's colours (box-outfits.js fighterLook).
+ * - Him: the opponent's cartoon model (box-toonCast.js), original characters, not Saga Monkes.
+ * - The ring is OnlyMonkes blue. Loaded on demand (three.js only downloads with the game).
  */
 import * as THREE from "three";
-import { drawOutfitBack } from "/viewer/box-outfits.js";
+import { buildToonFor, bake } from "/viewer/toonFor.js";
+import { buildToonMonke } from "/viewer/monkeToon.js";
+import { buildToonFoe, toonKit, ARM } from "/viewer/box-toonCast.js";
 
 const DEG = Math.PI / 180;
-const col = (c) => new THREE.Color().setRGB(c[0] / 255, c[1] / 255, c[2] / 255, THREE.SRGBColorSpace);
+const NAVY = 0x0e1a33, INKC = 0x17101f;
+const FOE_SCALE = 1.2, ME_SCALE = 0.78, ME_Z = 24;
+// A plain brown monke for burned numbers / 1/1s not modelled yet (and before your art is in).
+const STAND_IN = { fur: "Brown", furTone: [125, 84, 56], furDark: [96, 62, 40], skin: [238, 204, 168] };
 
-// Voxels → one mesh: every visible face of every cell, coloured per cell (hidden faces skipped).
-function voxelMesh(cells, mat) {
-  const has = new Set(cells.map((c) => `${c.x},${c.y},${c.z}`));
-  const F = [
-    [[1, 0, 0], [[1, 0, 0], [1, 1, 0], [1, 1, 1], [1, 0, 1]]], [[-1, 0, 0], [[0, 0, 1], [0, 1, 1], [0, 1, 0], [0, 0, 0]]],
-    [[0, 1, 0], [[0, 1, 1], [1, 1, 1], [1, 1, 0], [0, 1, 0]]], [[0, -1, 0], [[0, 0, 0], [1, 0, 0], [1, 0, 1], [0, 0, 1]]],
-    [[0, 0, 1], [[0, 0, 1], [1, 0, 1], [1, 1, 1], [0, 1, 1]]], [[0, 0, -1], [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]]],
-  ];
-  const pos = [], nor = [], cl = [];
-  for (const c of cells) {
-    const k = col(c.c);
-    for (const [n, q] of F) {
-      if (has.has(`${c.x + n[0]},${c.y + n[1]},${c.z + n[2]}`)) continue;
-      for (const i of [0, 1, 2, 0, 2, 3]) { pos.push(c.x + q[i][0], c.y + q[i][1], c.z + q[i][2]); nor.push(...n); cl.push(k.r, k.g, k.b); }
-    }
+/** Your monke in gloves, its arms ready for reach(). Falls back to the stand-in monke. */
+async function buildMe(n, gloveC, lod) {
+  const m = (n && (await buildToonFor(n, { lod }).catch(() => null))) || buildToonMonke({ ...STAND_IN, lod });
+  const K = toonKit(lod);
+  m.gloves = {};
+  for (const k of ["L", "R"]) {
+    m.hands[k].visible = false;
+    const g = K.glove(gloveC); g.position.y = -ARM.fore; m.elbows[k].add(g); m.gloves[k] = g;
   }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute("normal", new THREE.Float32BufferAttribute(nor, 3));
-  g.setAttribute("color", new THREE.Float32BufferAttribute(cl, 3));
-  return new THREE.Mesh(g, mat);
-}
-const box = (w, h, d, c, mat) => voxelMesh(boxCells(w, h, d, c), mat);
-function boxCells(w, h, d, c) { const out = []; for (let x = 0; x < w; x++) for (let y = 0; y < h; y++) for (let z = 0; z < d; z++) out.push({ x, y, z, c }); return out; }
-function centred(mesh, w, h, d) { mesh.geometry.translate(-w / 2, -h / 2, -d / 2); return mesh; }
-
-/** Cells from a 2D paint grid (rows of colours or null), extruded D deep; face = the z the grid sits on. */
-function paintCells(grid, D, colourAt) {
-  const H = grid.length, cells = [];
-  grid.forEach((r, y) => r.forEach((c, x) => { if (c) for (let z = 0; z < D; z++) cells.push({ x, y: H - 1 - y, z, c: colourAt(c, z, x, y) }); }));
-  return cells;
-}
-/** A w×h paint grid filled with c, with dot / rect / pattern like the 2D sprite painter. */
-function painter(w, h, c) {
-  const g = Array.from({ length: h }, () => Array(w).fill(c));
-  const sp = {
-    g,
-    dot(x, y, m) { x = Math.round(x); y = Math.round(y); if (m && y >= 0 && y < h && x >= 0 && x < w) g[y][x] = m; return sp; },
-    rect(x, y, rw, rh, m) { for (let j = 0; j < rh; j++) for (let i = 0; i < rw; i++) sp.dot(x + i, y + j, m); return sp; },
-    pattern(rows, x, y, map) { rows.forEach((r, j) => [...r].forEach((ch, i) => { if (map[ch]) sp.dot(x + i, y + j, map[ch]); })); return sp; },
-    part() { return sp; },
-  };
-  return sp;
-}
-/** A limb: a unit block stretched between two points each frame. */
-function limb(c, thick, mat) {
-  const m = centred(box(1, 1, 1, c, mat), 1, 1, 1);
-  const a = new THREE.Vector3(), b = new THREE.Vector3();
-  // from / to in the parent's space; the parent must already be placed (lookAt uses world space).
-  m.span = (from, to) => {
-    m.position.copy(from).add(to).multiplyScalar(0.5);
-    m.scale.set(thick, thick, Math.max(0.1, from.distanceTo(to)));
-    m.parent.localToWorld(b.copy(to)); m.lookAt(b);
-  };
+  // ~140 parts → a few meshes: each forearm, each upper arm, the head, the rest (the arms move,
+  // so they are merged on their own)
+  for (const k of ["L", "R"]) { bake(m.elbows[k]); bake(m.arms[k], m.elbows[k]); }
+  bake(m.head);
+  bake(m.root, [m.head, m.arms.L, m.arms.R]);
   return m;
 }
 
-/** A glove: a padded block with a cuff. */
-function glove(c, mat) {
+const _d = new THREE.Vector3(), _u = new THREE.Vector3(), _q = new THREE.Vector3(), _w = new THREE.Vector3(), _x = new THREE.Vector3(), _m = new THREE.Matrix4(), _p = new THREE.Vector3();
+const _Y = new THREE.Vector3(), _Z = new THREE.Vector3();
+/**
+ * Two-bone arm: points the shoulder group so its glove lands on target (both in the fighter's
+ * root space), the elbow bending toward pole. Arms hang along −y and the elbow bends toward +z
+ * (box-toonCast.js / monkeToon.js layout), upper arm ARM.upper, forearm ARM.fore.
+ */
+export function reach(sh, el, target, pole) {
+  const a = ARM.upper, b = ARM.fore;
+  _d.copy(target).sub(sh.position);
+  const dist = Math.min(a + b - 0.05, Math.max(1.5, _d.length()));
+  _d.normalize();
+  const cosA = (a * a + dist * dist - b * b) / (2 * a * dist), alpha = Math.acos(Math.max(-1, Math.min(1, cosA)));
+  _q.copy(pole).addScaledVector(_d, -pole.dot(_d)).normalize();
+  _u.copy(_d).multiplyScalar(Math.cos(alpha)).addScaledVector(_q, Math.sin(alpha)); // upper arm
+  const elbowP = _p.copy(sh.position).addScaledVector(_u, a);
+  const hand = _w.copy(sh.position).addScaledVector(_d, dist); // target pulled in to reach
+  _w.copy(hand).sub(elbowP).normalize(); // forearm
+  const bend = Math.acos(Math.max(-1, Math.min(1, _u.dot(_w))));
+  // shoulder frame: local −y = upper arm, local +z = the way the forearm bends
+  _Y.copy(_u).negate();
+  _Z.copy(_w).addScaledVector(_u, -_w.dot(_u));
+  if (_Z.lengthSq() < 1e-6) _Z.copy(_q);
+  _Z.normalize();
+  _x.crossVectors(_Y, _Z).normalize();
+  _m.makeBasis(_x, _Y, _Z); sh.quaternion.setFromRotationMatrix(_m);
+  el.rotation.set(-bend, 0, 0);
+}
+
+/** A cartoon impact star (yellow, ink outline), shown where a punch lands. */
+function starBurst() {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 16; i++) { const r = i % 2 ? 1.1 : 2.6, a = (i / 16) * Math.PI * 2; s[i ? "lineTo" : "moveTo"](Math.cos(a) * r, Math.sin(a) * r); }
+  const geo = new THREE.ShapeGeometry(s);
   const g = new THREE.Group();
-  g.add(centred(box(5, 5, 5, c, mat), 5, 5, 5));
-  const cuff = centred(box(3, 3, 2, [235, 235, 235], mat), 3, 3, 2); cuff.position.z = 3.2; g.add(cuff);
+  const ink = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: INKC, depthTest: false })); ink.scale.setScalar(1.22); ink.renderOrder = 10;
+  const fill = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xffd23f, depthTest: false })); fill.renderOrder = 11;
+  const core = new THREE.Mesh(new THREE.CircleGeometry(0.8, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false })); core.renderOrder = 12;
+  g.add(ink, fill, core); g.visible = false;
   return g;
 }
 
-const isEye = (c) => c && ((c[0] < 40 && c[1] < 40 && c[2] < 50) || (c[0] > 245 && c[1] > 245 && c[2] > 245));
-
-// ── Block style: one cube per art pixel ──
-function blockKit(foeMat) {
-  return {
-    flash: [foeMat],
-    box: (w, h, d, c, m) => centred(box(w, h, d, c, m), w, h, d),
-    /** grid → blocks D deep; at(c, z, x, y, D) colours each cell; x centred on cx, y from 0 up. */
-    paint(grid, D, { at }, m, cx) {
-      const mesh = voxelMesh(paintCells(grid, D, (c, z, x, y) => at(c, z, x, y, D)), m);
-      mesh.geometry.translate(-cx, 0, -D / 2);
-      return mesh;
-    },
-    glove,
-    limb,
-  };
-}
-
-// ── Smooth style: rounded toon-shaded parts with a dark outline; flat art becomes a smoothed,
-//    bevelled "cookie" (the art upscaled with EPX, its outline traced and rounded) ──
-function smoothKit() {
-  const flash = [];
-  const grad = new THREE.DataTexture(new Uint8Array([90, 170, 255]), 3, 1, THREE.RedFormat);
-  grad.minFilter = grad.magFilter = THREE.NearestFilter; grad.needsUpdate = true;
-  const INK = new THREE.MeshBasicMaterial({ color: 0x150c1f, side: THREE.BackSide });
-  const toon = (c, map = null) => { const m = new THREE.MeshToonMaterial({ color: map ? 0xffffff : col(c), map, gradientMap: grad }); flash.push(m); return m; };
-  const OUT = 0.45;
-  function outlined(geo, mats) {
-    const mesh = new THREE.Mesh(geo, mats);
-    geo.computeBoundingBox();
-    const b = geo.boundingBox, size = new THREE.Vector3(), mid = new THREE.Vector3();
-    b.getSize(size); b.getCenter(mid);
-    const ink = new THREE.Mesh(geo, INK);
-    ink.scale.set(1 + (2 * OUT) / Math.max(size.x, 0.5), 1 + (2 * OUT) / Math.max(size.y, 0.5), 1 + (2 * OUT) / Math.max(size.z, 0.5));
-    ink.position.copy(mid).multiply(new THREE.Vector3(1 - ink.scale.x, 1 - ink.scale.y, 1 - ink.scale.z));
-    mesh.add(ink);
-    return mesh;
-  }
-  /** A rounded pill w×h×d. */
-  function pill(w, h, d) {
-    const r = Math.min(w, d) / 2, len = Math.max(0, h - 2 * r);
-    const g = new THREE.CapsuleGeometry(r, len, 6, 14);
-    g.scale(w / (2 * r), len ? 1 : h / (2 * r), d / (2 * r));
-    return g;
-  }
-  const key = (c) => (c ? c.join(",") : "");
-  /** EPX / Scale2x: doubles pixel art, rounding its diagonals. */
-  function epx(g) {
-    const H = g.length, W = g[0].length, at = (x, y) => (x < 0 || y < 0 || x >= W || y >= H ? null : g[y][x]);
-    const out = Array.from({ length: H * 2 }, () => Array(W * 2).fill(null));
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const P0 = g[y][x], A = at(x, y - 1), B = at(x + 1, y), Cc = at(x - 1, y), D = at(x, y + 1);
-      const eq = (u, v) => key(u) === key(v);
-      out[2 * y][2 * x] = eq(Cc, A) && !eq(Cc, D) && !eq(A, B) ? A : P0;
-      out[2 * y][2 * x + 1] = eq(A, B) && !eq(A, Cc) && !eq(B, D) ? B : P0;
-      out[2 * y + 1][2 * x] = eq(D, Cc) && !eq(D, B) && !eq(Cc, A) ? Cc : P0;
-      out[2 * y + 1][2 * x + 1] = eq(B, D) && !eq(B, A) && !eq(D, Cc) ? D : P0;
-    }
-    return out;
-  }
-  /** Outer outlines of the solid cells (y down), as closed point loops. */
-  function trace(g) {
-    const H = g.length, W = g[0].length, on = (x, y) => x >= 0 && y >= 0 && x < W && y < H && !!g[y][x];
-    const next = new Map(), add = (a, b) => { const k = a.join(); (next.get(k) || next.set(k, []).get(k)).push(b); };
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (on(x, y)) {
-      if (!on(x, y - 1)) add([x, y], [x + 1, y]);
-      if (!on(x + 1, y)) add([x + 1, y], [x + 1, y + 1]);
-      if (!on(x, y + 1)) add([x + 1, y + 1], [x, y + 1]);
-      if (!on(x - 1, y)) add([x, y + 1], [x, y]);
-    }
-    const loops = [];
-    for (const [k0, list] of next) while (list.length) {
-      const start = k0.split(",").map(Number), loop = [start];
-      let p = list.pop();
-      while (p.join() !== k0) { loop.push(p); const l = next.get(p.join()); if (!l?.length) break; p = l.pop(); }
-      loops.push(loop);
-    }
-    const area = (l) => l.reduce((s2, p, i) => { const q = l[(i + 1) % l.length]; return s2 + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
-    const withA = loops.map((l) => ({ l, a: area(l) })).filter((x) => Math.abs(x.a) > 2);
-    if (!withA.length) return [];
-    const big = withA.reduce((a, b) => (Math.abs(b.a) > Math.abs(a.a) ? b : a));
-    return withA.filter((x) => Math.sign(x.a) === Math.sign(big.a)).map((x) => x.l);
-  }
-  function chaikin(pts, n) {
-    for (let k = 0; k < n; k++) {
-      const out = [];
-      pts.forEach((p, i) => { const q = pts[(i + 1) % pts.length]; out.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]); });
-      pts = out;
-    }
-    return pts;
-  }
-  function corners(l) {
-    return l.filter((p, i) => { const a = l[(i - 1 + l.length) % l.length], b = l[(i + 1) % l.length]; return (p[0] - a[0]) * (b[1] - p[1]) !== (p[1] - a[1]) * (b[0] - p[0]); });
-  }
-  return {
-    flash,
-    box: (w, h, d, c, m) => outlined(pill(w, h, d), toon(c)),
-    paint(grid, D, { side }, m, cx) {
-      const H = grid.length, W = grid[0].length;
-      const up = epx(epx(epx(grid))), S = 8; // 8× art, its stair-steps rounded by EPX, kept crisp
-      const cv = document.createElement("canvas"); cv.width = W * S * 2; cv.height = H * S * 2;
-      const small = document.createElement("canvas"); small.width = W * S; small.height = H * S;
-      const sx = small.getContext("2d");
-      up.forEach((r, y) => r.forEach((c, x) => { if (c) { sx.fillStyle = `rgb(${c[0]},${c[1]},${c[2]})`; sx.fillRect(x, y, 1, 1); } }));
-      const g2 = cv.getContext("2d"); g2.imageSmoothingEnabled = false;
-      g2.fillStyle = `rgb(${side[0]},${side[1]},${side[2]})`; g2.fillRect(0, 0, cv.width, cv.height);
-      g2.drawImage(small, 0, 0, cv.width, cv.height);
-      const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace;
-      tex.repeat.set(1 / W, 1 / H); tex.anisotropy = 4;
-      const shapes = trace(up).map((l) => new THREE.Shape(chaikin(corners(l), 2).map(([x, y]) => new THREE.Vector2(x / S, H - y / S))));
-      const bt = Math.min(1.2, D / 4), depth = Math.max(0.5, D - 2 * bt);
-      const geo = new THREE.ExtrudeGeometry(shapes, { depth, bevelEnabled: true, bevelThickness: bt, bevelSize: 0.5, bevelSegments: 3, curveSegments: 2 });
-      geo.translate(-cx, 0, -depth / 2);
-      const capM = toon(null, tex), sideM = toon(side);
-      return outlined(geo, [capM, sideM]);
-    },
-    glove(c, m) {
-      const g = new THREE.Group();
-      const ball = new THREE.SphereGeometry(3.4, 18, 14); ball.scale(1, 0.95, 1.1);
-      g.add(outlined(ball, toon(c)));
-      const cuff = new THREE.CylinderGeometry(1.5, 1.7, 1.4, 14); cuff.rotateX(Math.PI / 2);
-      const cm = outlined(cuff, toon([235, 235, 235])); cm.position.z = 3.6; g.add(cm);
-      return g;
-    },
-    limb(c, thick, m) {
-      const geo = new THREE.CapsuleGeometry(thick / 2, 1, 4, 10); geo.rotateX(Math.PI / 2);
-      const mesh = outlined(geo, toon(c));
-      const b = new THREE.Vector3();
-      mesh.span = (from, to) => {
-        mesh.position.copy(from).add(to).multiplyScalar(0.5);
-        mesh.scale.set(1, 1, Math.max(0.1, from.distanceTo(to)) / (1 + thick));
-        mesh.parent.localToWorld(b.copy(to)); mesh.lookAt(b);
-      };
-      return mesh;
-    },
-  };
-}
-
-export function createRing3D(canvas, { meLook, meBack, cast, C, style = "blocks" }) {
-  const smooth = style === "smooth";
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: smooth, alpha: false });
-  renderer.outputColorSpace = THREE.SRGBColorSpace;
-  renderer.setPixelRatio(1);
-  const scene = new THREE.Scene();
-  scene.background = col(hexRgb(C.bgTop));
-  scene.fog = new THREE.Fog(scene.background, 90, 160);
-  scene.add(new THREE.AmbientLight(0xffffff, 1.7));
-  const key = new THREE.DirectionalLight(0xffffff, 2.0); key.position.set(10, 40, 40); scene.add(key);
-  const rim = new THREE.DirectionalLight(0xe91671, 0.9); rim.position.set(-30, 20, -40); scene.add(rim);
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const foeMat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const P = smooth ? smoothKit() : blockKit(foeMat);
-
-  // Ring: mat, posts, three ropes on the far side and down both sides; the crowd on a backdrop.
+/** The ring: blue canvas, white posts with blue pads, white and blue ropes, a crowd in the dark. */
+function buildRing(scene) {
+  const K = toonKit(0.6);
   const ring = new THREE.Group(); scene.add(ring);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(110, 110), new THREE.MeshLambertMaterial({ color: col(hexRgb(C.mat)) }));
-  floor.rotation.x = -Math.PI / 2; floor.position.z = -30; ring.add(floor);
-  for (let i = 0; i < 9; i++) { const l = new THREE.Mesh(new THREE.PlaneGeometry(110, 0.4), new THREE.MeshBasicMaterial({ color: col(hexRgb(C.matLine)) })); l.rotation.x = -Math.PI / 2; l.position.set(0, 0.02, 20 - i * 11); ring.add(l); }
-  for (const [x, z] of [[-44, -70], [44, -70], [-44, 18], [44, 18]]) { const p = centred(box(2, 30, 2, hexRgb(C.post), mat), 2, 30, 2); p.position.set(x, 15, z); ring.add(p); }
-  C.ropes.forEach((rc, i) => {
-    const y = 12 + i * 7, c = hexRgb(rc);
-    const back = new THREE.Mesh(new THREE.BoxGeometry(88, 0.8, 0.8), new THREE.MeshLambertMaterial({ color: col(c) })); back.position.set(0, y, -70); ring.add(back);
-    for (const x of [-44, 44]) { const s = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.8, 88), new THREE.MeshLambertMaterial({ color: col(c) })); s.position.set(x, y, -26); ring.add(s); }
+  const cv = document.createElement("canvas"); cv.width = cv.height = 256;
+  const g = cv.getContext("2d");
+  g.fillStyle = "#6CB4EE"; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = "#9fd0f6"; g.lineWidth = 10; g.beginPath(); g.arc(128, 128, 70, 0, Math.PI * 2); g.stroke();
+  g.strokeStyle = "rgba(255,255,255,0.55)"; g.lineWidth = 3; g.strokeRect(8, 8, 240, 240);
+  const tex = new THREE.CanvasTexture(cv); tex.colorSpace = THREE.SRGBColorSpace; tex.anisotropy = 4;
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(64, 64), new THREE.MeshLambertMaterial({ map: tex }));
+  floor.rotation.x = -Math.PI / 2; floor.position.z = 6; ring.add(floor);
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(66, 4, 66), new THREE.MeshBasicMaterial({ color: 0x1d3f73 })); apron.position.set(0, -2.02, 6); ring.add(apron);
+  const postM = K.toon([240, 244, 250]), padM = K.toon([108, 180, 238]);
+  for (const [x, z] of [[-31, -26], [31, -26]]) {
+    const p = K.part(new THREE.CylinderGeometry(0.9, 0.9, 20, 10), postM); p.position.set(x, 10, z); ring.add(p);
+    const pad = K.part(new THREE.BoxGeometry(2.6, 14, 2.6), padM); pad.position.set(x, 11, z); ring.add(pad);
+  }
+  [[255, 255, 255], [108, 180, 238], [255, 255, 255]].forEach((c, i) => {
+    const y = 8 + i * 4.5, m = K.toon(c);
+    const back = K.part(new THREE.CylinderGeometry(0.42, 0.42, 62, 8), m); back.rotation.z = Math.PI / 2; back.position.set(0, y, -26); ring.add(back);
+    for (const x of [-31, 31]) { const s = K.part(new THREE.CylinderGeometry(0.42, 0.42, 60, 8), m); s.rotation.x = Math.PI / 2; s.position.set(x, y, 4); ring.add(s); }
   });
-  const crowdTex = (() => {
-    const cv = document.createElement("canvas"); cv.width = 160; cv.height = 48;
-    const g = cv.getContext("2d"); g.fillStyle = C.bgTop; g.fillRect(0, 0, 160, 48);
-    let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
-    for (let y = 2; y < 48; y += 4) for (let x = 1; x < 160; x += 4) if (rnd() > 0.25) { g.fillStyle = `hsl(${Math.floor(rnd() * 360)},${30 + Math.floor(rnd() * 30)}%,${22 + Math.floor(rnd() * 18)}%)`; g.fillRect(x, y, 3, 3); }
-    const t = new THREE.CanvasTexture(cv); t.magFilter = t.minFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t;
-  })();
-  const crowd = new THREE.Mesh(new THREE.PlaneGeometry(220, 66), new THREE.MeshBasicMaterial({ map: crowdTex, fog: false }));
-  crowd.position.set(0, 38, -110); scene.add(crowd);
-
-  // Opponent: legs, shorts, shirt, head, two gloves. Origin = top of his shorts.
-  // Same parts, sizes and colours as the 2D sprite (box.js buildFoe), one unit = one sprite pixel.
-  // P draws each part in the chosen style (blocks, or smooth toon shapes with outlines).
-  const foe = new THREE.Group(), body = new THREE.Group(), head = new THREE.Group();
-  foe.add(body); body.add(head);
-  const fur = cast.fur, shirt = cast.shirt || fur, shorts = cast.shorts || [60, 60, 200], trim = cast.trim || [240, 240, 240];
-  const furD = cast.palette.g || cast.palette.t || fur, SHOE = [44, 38, 52];
-  for (const x of [-4, 4]) {
-    const l = P.box(4, 10, 5, fur, foeMat); l.position.set(x, -10, 0); foe.add(l);
-    const s2 = P.box(6, 3, 7, SHOE, foeMat); s2.position.set(x, -15.5, 1); foe.add(s2);
+  // crowd: rows of round heads and shoulders in navy-blue shades
+  const crowd = new THREE.Group(); scene.add(crowd);
+  const headG = new THREE.SphereGeometry(1.5, 8, 6), bodyG = new THREE.SphereGeometry(2.1, 8, 6); bodyG.scale(1, 0.8, 0.7);
+  let s = 11; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  const shades = [0x203a66, 0x274a80, 0x1a2f55, 0x2f5893, 0x22406f];
+  const N = 120, heads = new THREE.InstancedMesh(headG, new THREE.MeshLambertMaterial(), N), bodies = new THREE.InstancedMesh(bodyG, new THREE.MeshLambertMaterial(), N);
+  const o = new THREE.Object3D(), c = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const row = i % 5, x = -78 + rnd() * 156, y = 6 + row * 5.2, z = -44 - row * 6;
+    o.position.set(x, y + 2.6, z); o.scale.setScalar(0.9 + rnd() * 0.3); o.updateMatrix(); heads.setMatrixAt(i, o.matrix);
+    o.position.y = y; o.updateMatrix(); bodies.setMatrixAt(i, o.matrix);
+    c.setHex(shades[Math.floor(rnd() * shades.length)]); heads.setColorAt(i, c); bodies.setColorAt(i, c);
   }
-  const sh = P.box(16, 6, 10, shorts, foeMat); sh.position.y = -3; foe.add(sh);
-  const band = P.box(16, 1, 10, [236, 236, 244], foeMat); band.position.y = -0.5; band.scale.set(1.02, 1, 1.02); foe.add(band);
-  // shirt: the 2D front (tank top / vest / jacket + emblem) on the front, plain shirt behind
-  const TW = 16, TH = 15, sp = painter(TW, TH, shirt), cx = TW / 2;
-  if (cast.jacket) {
-    for (let i = 0; i < 6; i++) { const w2 = Math.max(0, 3 - Math.floor(i / 2)); sp.rect(cx - w2, i, w2 * 2, 1, [244, 240, 236]); sp.dot(cx - w2 - 1, i, trim).dot(cx + w2, i, trim); }
-    sp.rect(1, TH - 1, 14, 1, trim); sp.dot(cx - 4, 8, trim).dot(cx - 4, 10, trim);
-  } else if (cast.vest) {
-    sp.rect(cx - 4, 0, 8, 3, fur).rect(cx - 3, 3, 6, 1, fur);
-    sp.rect(1, Math.round(TH * 0.38), 14, 1, trim).rect(1, Math.round(TH * 0.68), 14, 1, trim);
-  } else {
-    sp.rect(1, TH - 1, 14, 1, trim).rect(cx - 3, 0, 6, 2, fur).rect(cx - 2, 2, 4, 1, fur);
-    sp.dot(cx - 4, 0, trim).dot(cx - 3, 2, trim).dot(cx - 2, 3, trim).dot(cx - 1, 3, trim).dot(cx, 3, trim).dot(cx + 1, 3, trim).dot(cx + 2, 2, trim).dot(cx + 3, 0, trim);
-  }
-  if (cast.emblem) sp.pattern(cast.emblem, cx - 2, 5, { W: trim });
-  body.add(P.paint(sp.g, 9, { side: shirt, at: (c, z, x, y, D) => (z === D - 1 ? c : y === TH - 1 ? trim : shirt) }, foeMat, TW / 2));
-  // head: his pixel rows; front = the art, behind it his darker fur
-  const foeRows = cast.head.map((r) => [...r].map((ch) => (ch === "." ? null : cast.palette[ch] || fur)));
-  head.add(P.paint(foeRows, 8, { side: furD, at: (c, z, x, y, D) => (z >= D - 2 && !isEye(c) ? c : z === D - 1 ? c : furD) }, foeMat, 8));
-  head.position.y = TH;
-  // tail behind him on his left (your right), like the 2D one
-  const TAILS = {
-    rat: [[6, -4, -5], [9, -3, -6], [12, -2, -6], [14, 1, -6], [15, 4, -5], [15, 7, -5], [14, 9, -4]],
-    fox: [[6, -2, -6], [9, -1, -7], [12, 1, -7], [14, 4, -7], [15, 7, -6]],
-    fin: [[6, -3, -6], [9, -2, -7], [12, -1, -7], [14, 2, -7], [15, -4, -7]],
-    puff: [[0, -2, -6]],
-  };
-  const tailCells = TAILS[cast.tailKind] || [];
-  const tw = cast.tailKind === "fox" ? 4 : cast.tailKind === "puff" ? 5 : 2;
-  tailCells.forEach(([x, y, z], i) => {
-    const last = i === tailCells.length - 1;
-    const c = cast.tailKind === "fox" && last && cast.tailTip ? cast.tailTip : cast.tail || furD;
-    const t = P.box(tw, tw, tw, c, foeMat); t.position.set(x, y, z); foe.add(t);
-  });
-  const gL = P.glove(cast.gloves || [210, 58, 58], foeMat), gR = P.glove(cast.gloves || [210, 58, 58], foeMat);
-  gL.rotation.y = gR.rotation.y = Math.PI; // cuffs toward him, the padded side at you
-  foe.add(gL, gR);
-  const foeShoulder = { L: new THREE.Vector3(-8.5, TH - 3, 0), R: new THREE.Vector3(8.5, TH - 3, 0) };
-  const foeArm = { L: P.limb(fur, 3, foeMat), R: P.limb(fur, 3, foeMat) };
-  for (const k of ["L", "R"]) { const sb = P.box(4, 4, 5, shirt, foeMat); sb.position.copy(foeShoulder[k]); body.add(sb); body.add(foeArm[k]); }
-  foe.position.set(0, 15, -40);
-  scene.add(foe);
+  crowd.add(heads, bodies);
+  return { crowd };
+}
 
-  // You, from behind. Built from the same look as the 2D boxer (box-outfits.js fighterLook + the
-  // back-of-head art): your monke's fur, outfit and its back detail, trunks, shoes and glove colour.
-  const meRoot = new THREE.Group(); scene.add(meRoot);
-  const L = meLook, o = L.outfit, bare = o.body === "fur";
-  const main = bare ? L.fur : o.main, upper = o.sleeve === "none" ? L.fur : main, lower = o.sleeve === "long" ? main : L.fur;
-  const meBody = new THREE.Group(), meHead = new THREE.Group();
-  meRoot.add(meBody); meBody.add(meHead);
-  for (const x of [-2, 2]) {
-    const l = P.box(2, 4, 3, L.fur, mat); l.position.set(x, -5, 0); meRoot.add(l);
-    const s2 = P.box(3, 2, 4, L.shoes, mat); s2.position.set(x, -8, 0.5); meRoot.add(s2);
+// one renderer per canvas: a new opponent rebuilds the scene, never the WebGL context
+const renderers = new WeakMap();
+/** The 3D ring. Resolves once both fighters are built. */
+export async function createRing3D(canvas, { n, meLook, cast, castId }) {
+  let renderer = renderers.get(canvas);
+  if (!renderer) {
+    renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderers.set(canvas, renderer);
   }
-  const ms = P.box(9, 3, 6, L.shorts, mat); ms.position.y = -1.5; meRoot.add(ms);
-  const mp = painter(9, 7, main);
-  drawOutfitBack(mp, L, { main, accent: o.accent || null, chain: o.chain || null, fur: L.fur }, 0, 0, 9, 7);
-  meBody.add(P.paint(mp.g, 6, { side: main, at: (c, z, x, y, D) => (z === D - 1 ? c : main) }, mat, 4.5));
-  if (o.hood) { const hd = P.box(7, 2, 3, main, mat); hd.position.set(0, 8, 2); meBody.add(hd); }
-  // head: the 2D back-of-head art (fur, ears, hat, hair, accessories); you see its back
-  let lo = 16, hi = -1, bottom = 0;
-  meBack.forEach((r, y) => r.forEach((c, x) => { if (c) { lo = Math.min(lo, x); hi = Math.max(hi, x); bottom = y; } }));
-  meHead.add(P.paint(meBack.slice(0, bottom + 1), 8, { side: L.furDark || L.fur, at: (c) => c }, mat, (lo + hi + 1) / 2));
-  meHead.position.y = 6;
-  const meShoulder = { L: new THREE.Vector3(-3.5, 6, 0), R: new THREE.Vector3(3.5, 6, 0) };
-  const meArm = { L: P.limb(lower, 2, mat), R: P.limb(lower, 2, mat) };
-  for (const k of ["L", "R"]) { const sb = P.box(3, 3, 3, upper, mat); sb.position.copy(meShoulder[k]); meBody.add(sb); meBody.add(meArm[k]); }
-  const mL = P.glove(L.gloves, mat), mR = P.glove(L.gloves, mat);
-  meBody.add(mL, mR);
-  const ME_BASE = new THREE.Vector3(0, 6, 14);
-  meRoot.scale.setScalar(0.62); // smaller than him, like the 2D game, so his whole upper body stays in view
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(NAVY);
+  scene.fog = new THREE.Fog(NAVY, 70, 130);
+  scene.add(new THREE.AmbientLight(0xffffff, 1.35));
+  const key = new THREE.DirectionalLight(0xffffff, 2.1); key.position.set(10, 40, 34); scene.add(key);
+  const rim = new THREE.DirectionalLight(0x9fd0ff, 0.9); rim.position.set(-30, 20, -40); scene.add(rim);
+  const { crowd } = buildRing(scene);
 
-  const cam = new THREE.PerspectiveCamera(52, 9 / 16, 0.5, 400);
-  const look = new THREE.Vector3();
+  const me = await buildMe(n, meLook?.gloves || [230, 60, 70], 0.6);
+  me.root.rotation.y = Math.PI; me.root.position.z = ME_Z; me.root.scale.setScalar(ME_SCALE); scene.add(me.root);
+  const foe = buildToonFoe(cast, { id: castId, lod: 0.7 });
+  for (const k of ["L", "R"]) { bake(foe.elbows[k]); bake(foe.arms[k], foe.elbows[k]); }
+  bake(foe.head); bake(foe.root, [foe.head, foe.arms.L, foe.arms.R]);
+  foe.root.scale.setScalar(FOE_SCALE); scene.add(foe.root);
+  const headY = foe.head.position.y;
+  const star = starBurst(); scene.add(star);
+  let starT = 0, wasFlash = false;
+
+  const cam = new THREE.PerspectiveCamera(50, 9 / 16, 0.5, 300);
+  const look = new THREE.Vector3(), tmp = new THREE.Vector3(), zAxis = new THREE.Vector3(0, 0, 1), spin = new THREE.Quaternion();
+  const V = (x, y, z) => new THREE.Vector3(x, y, z);
+  const pole = (sx, y = -1, z = -0.5) => V(sx, y, z).normalize();
+  const lerpV = (a, b, k) => a.clone().lerp(b, Math.max(0, Math.min(1, k)));
+
+  function poseFoe(p, down) {
+    const r = foe.root;
+    if (down) {
+      r.position.set(0, 2.2, -6); r.rotation.set(-1.4, 0, 0.12);
+      reach(foe.arms.L, foe.elbows.L, V(-6.5, 12, -1), pole(-1)); reach(foe.arms.R, foe.elbows.R, V(6.5, 12, -1), pole(1));
+      return;
+    }
+    r.position.set(p.x * 0.24, -p.y * 0.05 - p.crouch * 0.14, (p.s - 1) * 30);
+    r.rotation.set(-(p.s - 1) * 0.35, 0, -p.lean * DEG * 1.3);
+    foe.head.position.set(p.hdx * 0.16, headY - p.hdy * 0.12, 0);
+    for (const [k, q, sx] of [["L", p.L, -1], ["R", p.R, 1]]) {
+      const t = V(q.x * 0.2, 6 - q.y * 0.2 + (q.s - 1.15) * 11, 1.8 + (q.s - 1.15) * 9);
+      reach(foe.arms[k], foe.elbows[k], t, pole(sx, -1, -0.4));
+    }
+  }
+
+  // Your arms by screen side: from behind, the monke's "R" arm (its own left) is on screen left.
+  const ARM_OF = { L: "R", R: "L" };
+  function poseMe(mp, M, punch, down, won) {
+    const r = me.root, kk = punch ? Math.max(0, punch.k) : 0;
+    r.position.set(Math.max(-7, Math.min(7, mp.x * 0.24)), -mp.crouch * 0.28 - (down ? 3 : 0), ME_Z - kk * 2.2); // a dodge, or a step aside when he is down
+    const twist = punch ? (punch.side === "L" ? -1 : 1) * 0.22 * kk : 0;
+    r.rotation.set(down ? 0.35 : kk * 0.08, Math.PI + twist, mp.lean * DEG * 1.5);
+    for (const side of ["L", "R"]) {
+      const k = ARM_OF[side], sx = k === "L" ? -1 : 1; // root-space x of this arm
+      let t = V(sx * 3.3, 14.2, 3.6), pl = pole(sx, -1, -0.2);
+      if (M?.act === "block") t = V(sx * 0.9, 16.3, 5.3);
+      if (M?.tired && M?.act !== "block") t.y -= 2.2;
+      if (punch && punch.side === side) {
+        const w = punch.k < 0 ? Math.min(1, -punch.k * 4) : 1, s = Math.max(0, punch.k);
+        if (punch.kind === "hook") { t = lerpV(lerpV(t, V(sx * 5.6, 13.6, 1.4), w), V(-sx * 1.4, 15.6, 6.9), s); pl = pole(sx, 0.3, -0.3); }
+        else if (punch.kind === "upper") { t = lerpV(lerpV(t, V(sx * 2.2, 8.4, 3.6), w), V(sx * 0.7, 18.6, 5.6), s); pl = pole(sx, -1, 0.3); }
+        else t = lerpV(t, V(sx * 0.5, 15.2, 8.6), s);
+      }
+      if (down) { t = V(sx * 2.6, 6.8, 3.2); pl = pole(sx); }
+      if (won) { t = V(sx * 3.0, 23, 1.2); pl = pole(sx, 0.2, -0.6); }
+      reach(me.arms[k], me.elbows[k], t, pl);
+    }
+  }
 
   /**
-   * One frame. foeP / meP: the 2D poses (box.js); st: fight bits the poses don't carry.
-   * Units: one block = one art pixel; the 2D pose numbers are in the same pixel units.
+   * One frame. foeP / meP: the 2D poses (box.js); M: your fight state; punch: { side, kind, k }
+   * (k < 0 winding up, 0–1 out and back).
    */
-  function render({ W, H, land, foeP, foeDown, meP, meDown, punch, flashFoe, shake, frame }) {
-    if (smooth) {
-      const k = Math.min(2, devicePixelRatio || 1);
-      renderer.setSize(Math.round(canvas.clientWidth * k) || W * 2, Math.round(canvas.clientHeight * k) || H * 2, false);
-    } else renderer.setSize(W * 2, H * 2, false);
-    cam.aspect = W / H; cam.fov = land ? 40 : 58; cam.updateProjectionMatrix();
+  function render({ W, H, land, foeP, foeDown, meP, M, punch, meDown, meWon, flashFoe, flashMe, shake, frame }) {
+    const k = Math.min(1.75, devicePixelRatio || 1);
+    const cw = canvas.clientWidth || W * 2, ch = canvas.clientHeight || H * 2;
+    if (canvas.width !== Math.round(cw * k) || canvas.height !== Math.round(ch * k)) renderer.setSize(Math.round(cw * k), Math.round(ch * k), false);
+    cam.aspect = cw / ch; cam.fov = land ? 32 : 40; cam.updateProjectionMatrix();
 
-    // Opponent: a lunge (pose scale > 1) brings him toward you; lean rolls, crouch drops him.
-    if (foeDown) {
-      foe.position.set(0, 3, -44); foe.rotation.set(-Math.PI / 2 * 0.9, 0, 0.15);
-      gL.position.set(-10, 6, 2); gR.position.set(10, 6, 2);
-    } else {
-      const p = foeP, lunge = (p.s - 1) * 70;
-      foe.rotation.set(0, 0, -p.lean * 1.2 * DEG);
-      foe.position.set(p.x * 0.7, 15 - p.y * 0.4 - p.crouch * 0.6, -40 + lunge);
-      body.position.y = -p.crouch * 0.4;
-      head.position.set(p.hdx * 0.5, TH - p.hdy * 0.4, 0);
-      for (const [g, q] of [[gL, p.L], [gR, p.R]]) g.position.set(q.x * 0.6, -q.y * 0.5 - 2, 5 + (q.s - 1.15) * 26);
-    }
-    foe.updateMatrixWorld(true);
-    for (const [k, g] of [["L", gL], ["R", gR]]) foeArm[k].span(body.worldToLocal(foeShoulder[k].clone().applyMatrix4(body.matrixWorld)), body.worldToLocal(g.getWorldPosition(new THREE.Vector3())));
-    for (const fm of P.flash) fm.emissive.setScalar(flashFoe ? 0.45 : 0);
+    poseFoe(foeP, foeDown);
+    poseMe(meP, M, punch, meDown, meWon);
+    for (const m of foe.mats) m.emissive.setScalar(flashFoe ? 0.42 : 0);
+    crowd.position.y = Math.floor(frame / 10) % 2 ? 0.35 : 0;
 
-    // You: dodge slides and rolls, duck drops, punches reach out toward him.
-    const m = meP;
-    meRoot.position.set(ME_BASE.x + m.x * 0.35, ME_BASE.y - m.crouch * 0.55 - (meDown ? 8 : 0), ME_BASE.z);
-    meRoot.rotation.set(meDown ? -0.5 : 0, 0, -m.lean * 1.4 * DEG);
-    meHead.position.x = m.hdx * 0.3;
-    for (const [g, q, side] of [[mL, m.L, "L"], [mR, m.R, "R"]]) {
-      const reach = punch && punch.side === side ? punch.k : 0;
-      g.position.set(q.x * 0.45 * (1 - reach * 0.6), 6 - (q.y + 28) * 0.3 + reach * 8, -5 - reach * 24);
-    }
-    meRoot.updateMatrixWorld(true);
-    for (const [k, g] of [["L", mL], ["R", mR]]) meArm[k].span(meShoulder[k], g.position);
-
-    // Camera behind your shoulders, a little shake on big hits.
-    const sx = shake ? (frame % 2 ? 1 : -1) * shake * 0.4 : 0;
-    cam.position.set(sx, land ? 19 : 25, land ? 50 : 44);
-    look.set(0, land ? 15 : 15, -40);
+    // camera over your shoulders, a little shake on big hits
+    const sx = shake ? (frame % 2 ? 1 : -1) * shake * 0.35 : 0, sy = flashMe ? 0.4 : 0;
+    // high enough that his face shows over your head (your monke is smaller, nearer, lower)
+    if (land) { cam.position.set(sx, 40 + sy, 76); look.set(0, 14, -2); }
+    else { cam.position.set(sx, 37 + sy, 74); look.set(0, 13.5, -2); }
     cam.lookAt(look);
+
+    // impact star on his head when your punch lands
+    if (flashFoe && !wasFlash) { starT = 9; foe.head.getWorldPosition(tmp); star.position.copy(tmp).add(V((frame % 7 - 3) * 0.7, 1.5, 6)); }
+    wasFlash = flashFoe;
+    star.visible = starT > 0;
+    if (starT > 0) { star.scale.setScalar(0.7 + (9 - starT) * 0.12); star.quaternion.copy(cam.quaternion).multiply(spin.setFromAxisAngle(zAxis, starT * 0.3)); starT--; }
+
     renderer.render(scene, cam);
   }
-  return { render, canvas };
+  function dispose() {
+    scene.traverse((o) => { o.geometry?.dispose(); for (const m of [].concat(o.material || [])) { m.map?.dispose(); m.dispose(); } });
+  }
+  return { render, dispose, canvas };
 }
-function hexRgb(h) { return [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)]; }
+
+/**
+ * Cartoon portraits (head and shoulders, transparent) for the HUD, the VS card and the roster:
+ * { me, foes: { [castId]: dataURL } }. One small renderer, made and thrown away here.
+ */
+export async function portraits({ n, meLook, casts }) {
+  const cv = document.createElement("canvas"), S = 192;
+  const r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true, preserveDrawingBuffer: true });
+  r.setSize(S, S, false); r.outputColorSpace = THREE.SRGBColorSpace; r.setClearColor(0x000000, 0);
+  const cam = new THREE.PerspectiveCamera(30, 1, 1, 200);
+  const shot = (root, headY) => {
+    const sc = new THREE.Scene();
+    sc.add(new THREE.AmbientLight(0xffffff, 1.5)); const l = new THREE.DirectionalLight(0xffffff, 2.0); l.position.set(10, 30, 40); sc.add(l);
+    root.rotation.y = 0.3; sc.add(root);
+    cam.position.set(0, headY + 0.5, 34); cam.lookAt(0, headY - 2.2, 0);
+    r.render(sc, cam);
+    return cv.toDataURL("image/png");
+  };
+  const out = { me: null, foes: {} };
+  try {
+    if (n !== undefined) { const m = await buildMe(n, meLook?.gloves || [230, 60, 70], 0.7); out.me = shot(m.root, 17.5); }
+    for (const [id, c] of Object.entries(casts || {})) { const f = buildToonFoe(c, { id, lod: 0.7 }); out.foes[id] = shot(f.root, f.head.position.y); }
+  } finally { r.dispose(); r.forceContextLoss?.(); }
+  return out;
+}

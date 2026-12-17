@@ -1,7 +1,7 @@
 /**
  * MonkeGames (2026-12-13): one Banana Menu tab for the games. The "Games today" card on top,
- * then a card per game with its pixel icon (assets/games, drawn by hand on a 32×32 grid in the
- * Saga Monkes style). MonkeCaves + MonkeKart keep their config gates; Monke KO is open to all;
+ * then a card per game with its icon (assets/games: cartoon 3D scenes on OnlyMonkes blue since
+ * 2026-12-17, rendered by scripts/web/gen-game-icons-3d.mjs). MonkeCaves + MonkeKart keep their config gates; Monke KO is open to all;
  * StuntMonke is listed on the website only.
  */
 import React from "react";

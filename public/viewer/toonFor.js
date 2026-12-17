@@ -27,15 +27,16 @@ const matKey = (x) => [x.userData.key ?? "", x.type, x.color?.getHex(), x.vertex
 const ATTRS = ["position", "normal", "uv", "color", "ppos", "ppart"];
 /**
  * Merges a monke's parts that share a look into one mesh each (~140 parts would be ~140 draw calls
- * a monke). skip: a group to leave alone (merged on its own). A part with userData.keep stays as it
+ * a monke). skip: a group (or a list of them) to leave alone (merged on its own). A part with userData.keep stays as it
  * is (eyes that blink).
  */
 export function bake(root, skip) {
   root.updateMatrixWorld(true);
+  const skips = new Set([].concat(skip ?? []));
   const inv = root.matrixWorld.clone().invert(), groups = new Map(), parts = [], hidden = new Set();
   (function walk(o) {
     for (const c of [...o.children]) {
-      if (c === skip || c.userData.keep) continue;
+      if (skips.has(c) || c.userData.keep) continue;
       if (c.isMesh && !c.isSkinnedMesh && !Array.isArray(c.material)) {
         parts.push(c);
         if (c.visible) { const k = matKey(c.material); if (!groups.has(k)) groups.set(k, { mat: c.material, list: [] }); groups.get(k).list.push(c); }
@@ -59,7 +60,7 @@ export function bake(root, skip) {
   }
   // anything that isn't a merged mesh (sprites, lines) moves onto the root before its holder goes
   // (not from a hidden part: its ink outline used to be kept, so every kart had a tail outline on the seat)
-  for (const o of parts) if (!hidden.has(o)) for (const c of [...o.children]) if (!keep.has(c) && c !== skip) root.attach(c);
+  for (const o of parts) if (!hidden.has(o)) for (const c of [...o.children]) if (!keep.has(c) && !skips.has(c)) root.attach(c);
   for (const o of parts) o.parent?.remove(o);
 }
 
