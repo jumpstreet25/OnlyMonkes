@@ -22,7 +22,7 @@ export const STUNT_VERSION = 1;
 /** Highest average BananaPoints per second a run can plausibly hold (tricks + combos + flips). */
 export const MAX_PTS_PER_SEC = 150;
 const MAX_SECS = 4 * 3600;
-const MAX_SPEED = 60; // m/s, over the fastest ride (Ultra Ape 110 mph + battery upgrades ≈ 56.5 m/s)
+const MAX_SPEED = 66; // m/s, over the fastest ride (Ultra Ape 119 mph + battery upgrades ≈ 61.2 m/s)
 /** stunt-sim.js moneyFor: the game pays half the BananaPoints (2,000 points = $1,000). */
 export const moneyFor = (pts: number) => Math.floor(pts / 2);
 
