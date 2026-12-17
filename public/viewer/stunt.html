@@ -62,10 +62,9 @@
   body.tilt #pad #tBack, body.tilt #pad #tFwd { display: none; }
   #pad #tGas { right: var(--r); border-color: rgba(120,230,140,0.6); }
   #pad #tBrake { right: calc(var(--r) + var(--big) + var(--gap)); border-color: rgba(255,120,120,0.55); }
-  #pad #tPop, #pad #tWhip, #pad #tBar { width: var(--sm); height: var(--sm); bottom: calc(var(--m) + var(--big) + var(--gap)); font-size: clamp(10px, 2.9vmin, 12px); }
+  #pad #tPop, #pad #tWhip { width: var(--sm); height: var(--sm); bottom: calc(var(--m) + var(--big) + var(--gap)); font-size: clamp(10px, 2.9vmin, 12px); }
   #pad #tPop { right: calc(var(--r) + (var(--big) - var(--sm)) / 2); }
   #pad #tWhip { right: calc(var(--r) + var(--big) + var(--gap) + (var(--big) - var(--sm)) / 2); }
-  #pad #tBar { right: calc(var(--r) + var(--big) + var(--gap) + (var(--big) - var(--sm)) / 2); bottom: calc(var(--m) + var(--big) + 2 * var(--gap) + var(--sm)); }
   #tiltInd { position: fixed; left: var(--l); bottom: var(--m); width: calc(var(--big) * 1.3); height: calc(var(--big) * 0.62); display: none; align-items: flex-end; justify-content: center; border-radius: 14px; background: rgba(0,0,0,0.38); border: 2px solid rgba(255,255,255,0.25); color: var(--muted); font: 800 10px system-ui, sans-serif; padding-bottom: 4px; pointer-events: none; }
   body.touch.tilt #tiltInd { display: flex; }
   #tiltInd i { position: absolute; left: 18%; right: 18%; top: 42%; height: 4px; border-radius: 2px; background: var(--banana); transform: rotate(var(--t, 0deg)); }
@@ -116,6 +115,7 @@
   .toast { position: fixed; left: 50%; top: 38%; transform: translateX(-50%); z-index: 30; padding: 10px 18px; border-radius: 14px; background: rgba(20,14,30,0.92); border: 2px solid var(--banana); color: var(--banana); font: 900 18px/1.2 system-ui, sans-serif; pointer-events: none; animation: toastUp 1.6s ease-out forwards; white-space: nowrap; }
   @keyframes toastUp { 0% { opacity: 0; transform: translate(-50%, 10px) scale(0.9); } 12% { opacity: 1; transform: translate(-50%, 0) scale(1.05); } 80% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%, -24px); } }
   .cash-have { font-style: normal; }
+  #musicBtn { top: max(10px, env(safe-area-inset-top)); right: calc(max(12px, env(safe-area-inset-right)) + 118px); width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; font-size: 17px !important; }
   #shopBtn { top: calc(max(10px, env(safe-area-inset-top)) + 50px); display: flex; align-items: center; justify-content: center; padding: 0; cursor: pointer; }
   #board { top: calc(max(10px, env(safe-area-inset-top)) + 100px); right: max(12px, env(safe-area-inset-right)); width: 178px; padding: 8px 10px; border-radius: 12px; background: rgba(15,10,28,0.72); border: 1px solid rgba(255,255,255,0.14); font-size: 11px; color: var(--text); pointer-events: auto; cursor: pointer; }
   #board > b { display: block; font-size: 10px; letter-spacing: 1.5px; color: var(--banana); margin-bottom: 4px; }
@@ -228,16 +228,15 @@
 <div id="bubble"></div>
 <div id="keys">
   <span><kbd>→</kbd> gas <kbd>←</kbd> brake <kbd>↑</kbd><kbd>↓</kbd> lean / flip <kbd>Space</kbd> pop</span>
-  <span><kbd>Z</kbd> wave <kbd>X</kbd> knee <kbd>C</kbd> sit-back <kbd>E</kbd> stand</span>
-  <span><kbd>A</kbd>+<kbd>S</kbd> no hands <kbd>D</kbd>+<kbd>S</kbd> tail grab</span>
-  <span><kbd>W</kbd> whip <kbd>B</kbd> bars <kbd>P</kbd> pause</span>
+  <span><kbd>T</kbd> tailwhip <kbd>R</kbd> hand drag <kbd>Y</kbd> feet back <kbd>P</kbd> pause</span>
 </div>
 <button class="topbtn" id="pause" aria-label="Pause">II</button>
+<button class="topbtn" id="musicBtn" aria-label="Music" title="Lowfi music">🎵</button>
 <button class="topbtn" id="shopBtn" aria-label="Monke Shop" title="Monke Shop"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="#fff" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 8h14l-1.2 12H6.2z"/><path d="M9 10V7a3 3 0 0 1 6 0v3"/></svg></button>
 <div id="board" class="hud" role="button" title="Tap to hide"></div>
 <div id="pad">
   <button id="tBack">⟲<br>LEAN<br>BACK</button><button id="tFwd">⟳<br>LEAN<br>FWD</button>
-  <button id="tWhip">WHIP</button><button id="tBar">BAR<br>SPIN</button><button id="tPop">POP</button><button id="tBrake">BRAKE</button><button id="tGas">GAS</button>
+  <button id="tWhip">WHIP</button><button id="tPop">POP</button><button id="tBrake">BRAKE</button><button id="tGas">GAS</button>
 </div>
 <div id="tricks"></div>
 <div id="tiltInd"><i></i>TILT</div>

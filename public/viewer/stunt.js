@@ -4,7 +4,8 @@
 // The riding rules are in stunt-sim.js; the rides' 3D models in stunt-rides.js; the maps in
 // stunt-maps.js; Monke's crash lines in stunt-voice.js; the training lessons in stunt-train.js.
 import * as THREE from "three";
-import { DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
+import { createMusic } from "/viewer/stunt-music.js";
+import { DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_MAX, MPH, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
 import { PAD_LEN } from "/viewer/stunt-sim.js";
 import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
@@ -51,7 +52,7 @@ let bike = buildRide(rideId); bike.g.position.x = -WB / 2; whip.add(bike.g);
 // middle, instead of a tailwhip round the up axis. Same move in the rules, board names on screen.
 const onBoard = () => bike.stand === "board";
 const boardName = (name) => (onBoard() ? String(name).replace("TAILWHIP", "KICKFLIP").replace("Tailwhip", "Kickflip") : name);
-function placeWhip() { whip.position.y = onBoard() ? 3.4 : 0; bike.g.position.y = -whip.position.y; $("tWhip").textContent = onBoard() ? "FLIP" : "WHIP"; $("tBar").hidden = !bike.bars; }
+function placeWhip() { whip.position.y = onBoard() ? 3.4 : 0; bike.g.position.y = -whip.position.y; $("tWhip").textContent = onBoard() ? "FLIP" : "WHIP"; }
 placeWhip();
 const SEAT = bike.seat.clone();      // where the rider's hips sit (each ride has its own)
 const rider = new THREE.Group(); rider.position.copy(SEAT); tilt.add(rider);
@@ -79,16 +80,9 @@ const basePose = () => STAND[bike.stand] || SIT;
 const cur = { ...basePose() };
 function trickPose(t, air) {
   const p = { ...basePose() }, tr = run.tricks;
-  if (tr.sitback) { p.dx = -3.4; p.dy = 0.4; p.rot = 0.3; p.aLx = p.aRx = -1.45; }
-  if (tr.stand) {
-    if (air) { p.rot = -1.2; p.dx = -2; p.dy = 4; p.lLx = p.lRx = -0.1; p.aLx = p.aRx = -1.55; }      // Superman
-    else { p.dy = 5.5; p.dx = 1; p.lLx = p.lRx = 0.25; p.aLx = p.aRx = -1.45; p.eL = p.eR = -0.6; }  // Seat Stand
-  }
-  if (tr.knee) { p.lLx = 2.3; p.lLz = -0.5; }  // knee up and out
-  if (tr.wave) { p.aLx = -2.5 + Math.sin(t * 14) * 0.3; p.aLz = -0.4; p.eL = -0.5; } // the arm nearest the camera
-  if (tr.nohands) { p.aLx = p.aRx = -1.25; p.aLz = -1.35; p.aRz = 1.35; p.eL = p.eR = 0; p.rot = 0.12; } // arms out like a plane
+  if (tr.feetend) { p.dx = -4.6; p.dy = 3.2; p.rot = 0.2; p.lLx = p.lRx = 2.0; p.lLz = -0.15; p.lRz = 0.15; p.aLx = p.aRx = -1.3; p.eL = p.eR = -0.4; } // crouched, both feet on the very end of the bike
+  if (tr.handdrag) { p.rot = 0.14; p.dy = -0.4; p.aLx = 0.85; p.aLz = -1.0; p.eL = -0.1; }  // the near arm hangs down, hand dragging along the ground
   if (run.air && run.air.bar >= 0) { p.aLx = p.aRx = -2.6; p.aLz = -0.5; p.aRz = 0.5; p.eL = p.eR = -0.1; } // hands up off the spinning bars
-  if (tr.tailgrab) { p.aLx = p.aRx = 0.55; p.aLz = -0.35; p.aRz = 0.35; p.eL = p.eR = -0.2; p.rot = 0.18; p.dy = 0.8; } // hands back on the seat, tail does the holding
   return p;
 }
 function applyPose(m, p) {
@@ -306,7 +300,7 @@ function stepPuffs(dt) { for (const p of puffs) { if (p.life <= 0) continue; p.l
 // ── Input ──
 const keys = { gas: 0, brake: 0, back: 0, fwd: 0, pop: 0, whip: 0, bar: 0, tricks: {} };
 // Arrows drive; the left hand (A S D W Z X C E) does the tricks, so WASD no longer drives.
-const KEYMAP = { ArrowRight: "gas", ArrowLeft: "brake", ArrowUp: "back", ArrowDown: "fwd", Space: "pop", KeyT: "whip", KeyW: "whip", KeyB: "bar" };
+const KEYMAP = { ArrowRight: "gas", ArrowLeft: "brake", ArrowUp: "back", ArrowDown: "fwd", Space: "pop", KeyT: "whip" };
 const TRICK_CODES = new Set(Object.values(TRICK_BINDS).flat(2)), down = new Set(), kbTrick = {};
 function syncTricks() { for (const id in TRICK_BINDS) { const on = trickOn(id, down) ? 1 : 0; if (on !== (kbTrick[id] || 0)) { kbTrick[id] = on; keys.tricks[id] = on; } } }
 addEventListener("keydown", (e) => {
@@ -341,7 +335,7 @@ else addEventListener("touchstart", () => document.body.classList.add("touch"), 
 // (a little past its edge too), so a thumb can slide GAS → BRAKE or LEAN BACK → LEAN FWD.
 {
   const padBtns = [];
-  for (const [id, k] of [["tGas", "gas"], ["tBrake", "brake"], ["tBack", "back"], ["tFwd", "fwd"], ["tPop", "pop"], ["tWhip", "whip"], ["tBar", "bar"]]) padBtns.push([$(id), (v) => (keys[k] = v)]);
+  for (const [id, k] of [["tGas", "gas"], ["tBrake", "brake"], ["tBack", "back"], ["tFwd", "fwd"], ["tPop", "pop"], ["tWhip", "whip"]]) padBtns.push([$(id), (v) => (keys[k] = v)]);
   const row = $("tricks");
   for (const [id, t] of Object.entries(TRICKS)) {
     const b = document.createElement("button"); b.textContent = t.name.replace("Banana ", ""); b.dataset.tier = t.tier; row.appendChild(b);
@@ -452,6 +446,14 @@ function togglePause() {
   } else if (state === "paused") { $("msg").hidden = true; state = "play"; last = performance.now(); recenterTilt(); }
 }
 $("pause").onclick = () => togglePause();
+// Lowfi music (Ashman): starts with the first tap or key, 🎵 button toggles it, the choice is remembered.
+const music = createMusic(), musicBtn = $("musicBtn");
+const syncMusicBtn = () => { musicBtn.textContent = music.on ? "🎵" : "🔇"; musicBtn.setAttribute("aria-pressed", String(music.on)); };
+const wantMusic = () => store.get("music", true);
+const kickMusic = () => { if (wantMusic() && !music.on) { music.start(); syncMusicBtn(); } };
+addEventListener("pointerdown", kickMusic); addEventListener("keydown", kickMusic);
+musicBtn.onclick = (e) => { e.stopPropagation(); if (music.on) { music.stop(); store.set("music", false); } else { store.set("music", true); music.start(); } syncMusicBtn(); };
+syncMusicBtn();
 function crashOut() {
   $("msg").hidden = true; state = "play"; last = performance.now();
   if (run.mode !== "crashed") { run.line = null; run.air = null; run.mode = "crashed"; run.events.push({ type: "crash", kind: "bail", speed: Math.max(6, run.v), deadly: true, x: run.x, lost: 0 }); run.crash = run.events.at(-1); onEvents(); }
@@ -487,9 +489,8 @@ function titleCard() {
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
       <li><kbd>Space</kbd> Pop a wheelie &nbsp; <kbd>↓</kbd>+<kbd>Space</kbd> Bunny hop</li>
-      <li>Tricks (hold): <kbd>Z</kbd> Wave <kbd>X</kbd> Knee <kbd>C</kbd> Sit-Back <kbd>E</kbd> Stand / Superman</li>
-      <li>Big tricks (hold two keys): <kbd>A</kbd>+<kbd>S</kbd> No Hands &nbsp; <kbd>D</kbd>+<kbd>S</kbd> Tail Grab</li>
-      <li><kbd>W</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>B</kbd> Barspin &nbsp; <kbd>P</kbd> Pause</li>
+      <li>Tricks (hold): <kbd>R</kbd> Hand Drag &nbsp; <kbd>Y</kbd> Feet Back (feet on the very end of the bike)</li>
+      <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>P</kbd> Pause</li>
     </ul></details>`);
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => enterMap(b.dataset.map)));
   $("goTrain").onclick = () => start("training");
@@ -563,8 +564,10 @@ function shopCard(fromRun = shopFromRun) {
     const have = paints0.includes(id), sw = `<i style="background:#${p.frame.toString(16).padStart(6, "0")};border-color:#${p.accent.toString(16).padStart(6, "0")}"></i>`;
     return `<div class="shop"><div><b>${sw}${p.name}</b></div>${id === paintOn ? `<button disabled>ON</button>` : have ? `<button data-paint="${id}">USE</button>` : `<button data-buy="${id}" ${money() < p.price ? "disabled" : ""}>${fmt$(p.price)}</button>`}</div>`;
   }).join("");
+  const sp = Math.min(SPEED_MAX, upg.speed | 0), spRow = `<div class="shop speed"><div><b>⚡ Extra Speed <em>+${sp} mph</em></b><span>+1 mph on every ride · ${sp}/${SPEED_MAX}</span></div>
+      ${sp >= SPEED_MAX ? `<button disabled>MAX</button>` : `<button data-speed="1" ${money() < SPEED_PRICE ? "disabled" : ""}>${fmt$(SPEED_PRICE)}</button>`}</div>`;
   const tabs = [["rides", "🏍️ Rides"], ["upgrades", "⚡ Upgrades"], ["paint", "🎨 Paint"]];
-  const body = shopTab === "upgrades" ? `<div class="shopHead">UPGRADES · work on every ride</div>${rows}` : shopTab === "paint" ? `<div class="paints">${paints}</div>` : rides;
+  const body = shopTab === "upgrades" ? `<div class="shopHead">UPGRADES · work on every ride</div>${spRow}${rows}` : shopTab === "paint" ? `<div class="paints">${paints}</div>` : rides;
   showCard(`<h1>Monke <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b> Banana Cash</div>
     <div class="tabs">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === shopTab ? "on" : ""}">${n}</button>`).join("")}</div>${body}
     ${fromRun ? `<button class="go" id="ride">▶ BACK TO RIDING</button>` : `<button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`}`);
@@ -574,6 +577,7 @@ function shopCard(fromRun = shopFromRun) {
   on("[data-buyride]", (b) => { const id = b.dataset.buyride; if (!spend(RIDES[id].price)) return; store.set("rides", [...store.get("rides", []), id]); setRide(id); shopCard(); });
   on("[data-ride]", (b) => { setRide(b.dataset.ride); shopCard(); });
   on("[data-up]", (b) => { const id = b.dataset.up, lv = upg[id] | 0, price = UPGRADES[id].prices[lv]; if (price == null || !spend(price)) return; store.set("upg", { ...upg, [id]: lv + 1 }); setRide(rideId); shopCard(); });
+  on("[data-speed]", () => { const n = upg.speed | 0; if (n >= SPEED_MAX || !spend(SPEED_PRICE)) return; store.set("upg", { ...upg, speed: n + 1 }); setRide(rideId); shopCard(); });
   on("[data-buy]", (b) => { const id = b.dataset.buy; if (!spend(PAINTS[id].price)) return; store.set("paints", [...paints0, id]); store.set("paint", id); setPaint(id); shopCard(); });
   on("[data-paint]", (b) => { store.set("paint", b.dataset.paint); setPaint(b.dataset.paint); shopCard(); });
   $("ride").onclick = () => { if (fromRun) { shopFromRun = false; $("msg").hidden = true; state = "play"; last = performance.now(); } else start(mode === "training" ? "level" : mode, mapId); };

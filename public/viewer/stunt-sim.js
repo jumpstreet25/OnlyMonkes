@@ -24,7 +24,7 @@ export const BIKE = {
   vMax: 15,          // reference speed (m/s) for the handling numbers; each ride sets its own top speed
   accel: 6.5,
   brake: 9, rearBrake: 4, drag: 0.25,
-  wheelieBP: 78 * DEG, loopOut: 104 * DEG,
+  wheelieBP: 85 * DEG, loopOut: 112 * DEG,   // Ashman 2026-12-17: a little more room back in a wheelie (was 78 / 104)
   stoppieBP: 62 * DEG, endoOver: 92 * DEG,
 };
 
@@ -32,8 +32,8 @@ export const BIKE = {
 export const ZONES = [
   { name: "low", from: 4 * DEG, mult: 1 },
   { name: "good", from: 35 * DEG, mult: 1.5 },
-  { name: "sweet", from: 62 * DEG, mult: 2.5 },
-  { name: "danger", from: 84 * DEG, mult: 3 },
+  { name: "sweet", from: 66 * DEG, mult: 2.5 },
+  { name: "danger", from: 90 * DEG, mult: 3 },
 ];
 export const zoneOf = (a) => { let z = null; for (const q of ZONES) if (a >= q.from) z = q; return z; };
 
@@ -43,19 +43,12 @@ export const zoneOf = (a) => { let z = null; for (const q of ZONES) if (a >= q.f
 // noGas: both hands off the bars (the throttle is on the bars); handsOffLand: landing with it
 // still held is a crash.
 export const TRICKS = {
-  wave:     { key: "KeyZ", label: "Z", name: "One-Hand Wave",   air: "One-Hander", tier: 1, mult: 1.5, airPts: 6, ctrl: 0.9, wobble: 0.25 },
-  knee:     { key: "KeyX", label: "X", name: "Knee Tap",        air: "Can-Can",    tier: 1, mult: 1.8, airPts: 8, ctrl: 0.8, wobble: 0.45 },
-  sitback:  { key: "KeyC", label: "C", name: "Banana Sit-Back", air: "Seat Grab",  tier: 2, mult: 2.0, airPts: 10, ctrl: 0.9, wobble: 0.3, tipBack: 2.2 },
-  stand:    { key: "KeyE", label: "E", name: "Seat Stand",      air: "Superman",   tier: 2, mult: 2.5, airPts: 18, ctrl: 0.65, wobble: 0.9, handsOffLand: true },
-  nohands:  { key: "KeyA+KeyS", label: "A+S", name: "No Hands",        air: "No-Hander",  tier: 3, mult: 3.0, airPts: 16, ctrl: 0.35, wobble: 1.2, noGas: true },
-  tailgrab: { key: "KeyD+KeyS", label: "D+S", name: "Tail Grab",       air: "Tail Grab",  tier: 3, mult: 3.2, airPts: 20, ctrl: 0.45, wobble: 1.0, noGas: true },
+  handdrag: { key: "KeyR", label: "R", name: "Hand Drag", air: "Hand Drag", tier: 2, mult: 2.0, airPts: 12, ctrl: 0.85, wobble: 0.35 },
+  feetend:  { key: "KeyY", label: "Y", name: "Feet Back", air: "Feet Back", tier: 3, mult: 3.0, airPts: 18, ctrl: 0.55, wobble: 1.0, tipBack: 1.6 },
 };
-// Keyboard (Ashman, 2026-12-17): tricks live on the left hand — Z X C E singles, and A+S / D+S held together
-// for the two hands-off tricks. The old J K U I L O keys still work. A bind is a key or an array of keys that must all be down.
-export const TRICK_BINDS = {
-  wave: ["KeyZ", "KeyJ"], knee: ["KeyX", "KeyK"], sitback: ["KeyC", "KeyU"], stand: ["KeyE", "KeyI"],
-  nohands: [["KeyA", "KeyS"], "KeyL"], tailgrab: [["KeyD", "KeyS"], "KeyO"],
-};
+// Keyboard (Ashman, 2026-12-17): only three trick keys — T tailwhip (in the air), R Hand Drag, Y Feet Back (hold).
+// A bind is a key or an array of keys that must all be down.
+export const TRICK_BINDS = { handdrag: ["KeyR"], feetend: ["KeyY"] };
 export const trickOn = (id, down) => TRICK_BINDS[id].some((b) => (Array.isArray(b) ? b.every((c) => down.has(c)) : down.has(b)));
 // The big moves: fixed points
 export const MOVES = {
@@ -69,6 +62,8 @@ export const MOVES = {
   whipbar: { name: "WHIP + BARSPIN", tier: 4, pts: 120 },
   bftw: { name: "BACKFLIP-TAILWHIP", tier: 4, pts: 250 },
 };
+/** Landing nose-up (back wheel first) is forgiven this much more than nose-down. */
+const LAND_BACK = 14 * DEG;
 const HOLD_TO_COUNT = 0.35;  // a trick counts in the combo once held this long
 
 // ── The ground ──
@@ -101,13 +96,15 @@ export const UPGRADES = {
   susp: { name: "Suspension", what: "Survive harder landings", prices: [200, 500, 1100] },
   gyro: { name: "Gyro", what: "Steadier wheelies and stoppies", prices: [250, 600, 1300] },
 };
+/** Extra Speed (Ashman, 2026-12-17): +1 mph on every ride per buy, 10,000 Banana Cash each, up to 10. */
+export const SPEED_PRICE = 10000, SPEED_MAX = 10;
 // Rides (Ashman, 2026-12-16; bikes and the board +8% on 2026-12-17, scooter unchanged): top speed in mph and price in Banana Cash. The starter is the
 // slowest so every buy is faster. Faster rides also pull harder (accel grows with top speed).
 // stand: ridden standing up (scooter, board). Looks are in stunt-rides.js.
 export const MPH = 0.44704;
 export const RIDES = {
   banana:  { name: "Banana Bike",   kind: "bike",    mph: 30,  price: 0,     what: "Your first e-moto" },
-  board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard · W = kickflip", stand: true },
+  board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard · T = kickflip", stand: true },
   city:    { name: "City Monke",    kind: "bike",    mph: 40,  price: 300,   what: "Step-through e-moped" },
   scooter: { name: "Kong Kick",     kind: "scooter", mph: 55,  price: 500,   what: "Dual-motor e-scooter", stand: true },
   hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 55,  price: 1000,  what: "Light electric dirt bike" },
@@ -121,7 +118,7 @@ export const PAD_BOOST = 1.05;
 export const PAD_LEN = 8;
 function bikeFor(u = {}) {
   const lv = (k) => Math.max(0, Math.min(3, u[k] | 0));
-  const ride = RIDES[u.ride] || RIDES.banana, top = ride.mph * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
+  const ride = RIDES[u.ride] || RIDES.banana, top = (ride.mph + Math.max(0, Math.min(SPEED_MAX, u.speed | 0))) * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
   const accel = BIKE.accel * pull * (1 + 0.12 * lv("motor")), k = BIKE.drag / accel;
   const settle = (-k + Math.sqrt(k * k + 4)) / 2;   // drag holds you at this share of vMax: aim so the real top speed is the shop's
   return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
@@ -403,7 +400,7 @@ function stepAir(r, k, back, fwd) {
   r.x = rx; r.v = Math.max(0, along);
   if (A.whip >= 0) return crash(r, "whip", r.v > 3), r;
   if (A.bar >= 0) return crash(r, "bar", r.v > 3), r;
-  if (Math.abs(rel) > r.bike.landTol) return crash(r, rel > 0 ? "loopland" : "noseland", r.v > 3 || impact > 6), r;
+  if (Math.abs(rel) > r.bike.landTol + (rel > 0 ? LAND_BACK : 0)) return crash(r, rel > 0 ? "loopland" : "noseland", r.v > 3 || impact > 6), r;
   if (impact > r.bike.impact + (T.impactBonus || 0)) return crash(r, "smash", true), r;
   if (handsOff && !A.hop) return crash(r, "handsoff", r.v > 3), r;
   r.air = null;
