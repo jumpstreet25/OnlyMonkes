@@ -1226,6 +1226,14 @@
     "readyNextOpen": "Update downloaded. It switches on next time you open OnlyMonkes."
   },
   "trading": {
+    "quick": {
+      "buying": "Buying {{sol}} SOL of ${{symbol}} from your hot wallet…",
+      "selling": "Selling {{pct}}% of ${{symbol}}…",
+      "bought": "Bought {{tokens}} ${{symbol}} for {{sol}} SOL",
+      "sold": "Sold {{pct}}% of ${{symbol}} for {{sol}} SOL",
+      "failed": "${{symbol}}: {{error}}",
+      "timeout": "No answer from the bot yet. Check My bags before trying again."
+    },
     "openChannel": "Open the MonkeTrades chat",
     "quickBuy": "QUICK BUY",
     "updated": "updated {{ago}} ago",
@@ -1262,6 +1270,8 @@
       "result": "Result",
       "buy": "Buy {{sol}} SOL",
       "botBuy": "Bot buy",
+      "buyHot": "🤖 Buy {{sol}} SOL",
+      "ownWallet": "My wallet",
       "chart": "Chart",
       "peak": "Peak {{pct}}"
     },
@@ -1315,7 +1325,7 @@
       "failed": "Couldn't reach the bot. Try again."
     },
     "bags": {
-      "note": "Bags the bot holds for you (AutonoMonke). Sells need your YES in the bot DM.",
+      "note": "Bags in your AutonoMonke hot wallet. Sell buttons sell in one tap.",
       "refresh": "Refresh",
       "in": "{{amount}} {{base}} in · {{ago}} ago",
       "sell": "Sell {{pct}}%",

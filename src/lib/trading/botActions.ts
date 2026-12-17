@@ -1,7 +1,6 @@
 /**
- * Dashboard buttons → the same DM commands a user would type to the bot. Anything that trades
- * still needs the user's YES in the bot DM (the bot's live-quote confirm), so the screen opens
- * that DM right after sending.
+ * Dashboard buttons → the same DM commands a user would type to the bot. Buys and sells from the
+ * hot wallet go through quickTrade.ts instead (one tap, no DM); these are the rest.
  */
 import { BOT_INBOX_IDS } from "@/lib/constants";
 

@@ -635,6 +635,7 @@ function decodeStringMessage(raw: any, rawContent: string, myInboxId: string): C
     "IMAGE_CAPTION_REQUEST:", "IMAGE_CAPTION_RESPONSE:", "POLL_OPEN:", "POLL_RESULT:",
     "STREAK_CAPTION_REQUEST:", "STREAK_CAPTION_RESPONSE:", "JOIN_REQUEST:",
     "BADGE_GRANT:", "COPY_TRADE_STATUS:", "GENESIS_JOIN_REQUEST:", "TRANSLATION:", "MONKE_VOICE:", "BRIDGE_TAG",
+    "QUICK_TRADE:", "QUICK_TRADE_RESULT:",
   ];
   for (const p of STRUCTURED_PREFIXES) {
     // LOCATION_SYNC_REQUEST is a bare token (optionally with trailing :payload)
