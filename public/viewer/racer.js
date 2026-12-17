@@ -14,6 +14,7 @@ import { themeFor } from "/viewer/racer-themes.js";
 import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/viewer/racer-rivals.js";
 import { landscapeButton } from "/viewer/landscape.js";
 import { toonDriver } from "/viewer/racer-toon.js";
+import { buildLogoEngine, EXHAUST } from "/viewer/kart-engine.js";
 import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
 import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, weekDays, openDays, isSunday, addDays, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
@@ -913,10 +914,9 @@ function buildCar(ghostCar, C = { hull: HULL, trim: TRIM, glow: GLOW }) {
   // bucket seat
   add(new THREE.BoxGeometry(1.6, 0.35, 1.9), trim, -1.0, 1.05, 0);
   add(new THREE.BoxGeometry(0.35, 1.8, 1.9), trim, -1.85, 1.85, 0, 0, 0, 0.25);
-  // engine + exhaust on the left side behind the seat
-  add(new THREE.BoxGeometry(1.4, 1.1, 1.2), steel, -2.9, 1.35, -1.5);
-  add(new THREE.BoxGeometry(1.0, 0.25, 1.0), dark, -2.9, 1.98, -1.5);
-  add(tube(1.8, 0.2), dark, -3.9, 1.6, -1.5, 0, 0, Math.PI / 2);
+  // the engine behind the seat is the Saga Monkes logo in 3D (kart-engine.js, 2026-12-17); twin pipes, twin flames
+  const engine = ghostCar ? null : buildLogoEngine({ gloss, mat, lod: C.noShadow ? 0.6 : 1 });
+  if (engine) chassis.add(engine.root);
   // trim stripe on the nose
   add(new THREE.BoxGeometry(1.9, 0.06, 0.5), glow, 3.55, 1.52, 0, 0, 0, -0.32);
   const wheels = [];
@@ -928,7 +928,14 @@ function buildCar(ghostCar, C = { hull: HULL, trim: TRIM, glow: GLOW }) {
     pivot.add(wm); g.add(pivot); wheels.push({ pivot, w: wm, front: x > 0 });
   }
   if (!ghostCar && !C.noShadow) g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-  return { root: g, chassis, wheels, hull };
+  return { root: g, chassis, wheels, hull, engine };
+}
+/** The boost flame: one out of each exhaust (the second rides on the first, so it flickers with it). */
+function boostFlame(color) {
+  const fl = new THREE.Mesh(new THREE.ConeGeometry(0.9, 4, 8), new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85 }));
+  fl.rotation.z = Math.PI / 2; fl.position.set(EXHAUST[0].x - 1.4, EXHAUST[0].y, EXHAUST[0].z); fl.scale.setScalar(0.7); fl.visible = false;
+  const twin = new THREE.Mesh(fl.geometry, fl.material); twin.position.z = (EXHAUST[1].z - EXHAUST[0].z) / 0.55; fl.add(twin); // flames only show at z scale 0.55
+  return fl;
 }
 const car = buildCar(false);
 car.root.rotation.order = "YXZ";
@@ -1107,11 +1114,10 @@ const glowTex = canvasTex(64, 64, (g, w, h) => { const gr = g.createRadialGradie
 const underglow = new THREE.Mesh(new THREE.PlaneGeometry(16, 10), new THREE.MeshBasicMaterial({ map: glowTex, color: GLOW, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }));
 underglow.rotation.x = -Math.PI / 2; scene.add(underglow);
 // boost flame
-const flame = new THREE.Mesh(new THREE.ConeGeometry(0.9, 4, 8), new THREE.MeshBasicMaterial({ color: 0xffb030, transparent: true, opacity: 0.85 }));
-flame.rotation.z = Math.PI / 2; flame.position.set(-5.4, 1.6, -1.5); flame.scale.setScalar(0.7); flame.visible = false; car.chassis.add(flame);
+const flame = boostFlame(0xffb030); car.chassis.add(flame);
 if (HIGH) flame.material.blending = THREE.AdditiveBlending;
 const flameHalo = halo(new THREE.Sprite(new THREE.SpriteMaterial({ map: haloTex, color: 0xffb030, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })));
-flameHalo.position.set(-6.4, 1.6, -1.5); flameHalo.visible = false; car.chassis.add(flameHalo);
+flameHalo.position.set(EXHAUST[0].x - 2.4, EXHAUST[0].y, 0); flameHalo.visible = false; car.chassis.add(flameHalo);
 // driver: the holder's 3D block monke
 let driver = null;
 // The cartoon monke (?toon=1) or the block monke; either way the same seat, scale rule and head pivot.
@@ -1163,8 +1169,7 @@ function buildRivalCars() {
     if (R() < 0.55) { c.hull.map = paintTex(paints[Math.floor(R() * paints.length)]); c.hull.color.set(0xffffff); c.hull.needsUpdate = true; }
     if (R() < 0.45) { const hub = new THREE.MeshLambertMaterial({ color: rims[Math.floor(R() * rims.length)], flatShading: true }); for (const wh of c.wheels) wh.w.children[0].material = hub; }
     bakeKart(c);
-    const fl = new THREE.Mesh(new THREE.ConeGeometry(0.9, 4, 8), new THREE.MeshBasicMaterial({ color: glow, transparent: true, opacity: 0.85 }));
-    fl.rotation.z = Math.PI / 2; fl.position.set(-5.4, 1.6, -1.5); fl.visible = false; c.chassis.add(fl); c.flame = fl;
+    const fl = boostFlame(glow); c.chassis.add(fl); c.flame = fl;
     const sh = new THREE.Mesh(blob.geometry, blob.material); sh.rotation.x = -Math.PI / 2; scene.add(sh); c.blob = sh;
     c.label = rivalLabel(`#${rn}`, glow); c.root.add(c.label);
     c.spin = 0; c.pitch = 0; c.root.visible = false;
@@ -1387,7 +1392,7 @@ const HINT = {
 };
 function setHint() { if (isTouch) $("hint").textContent = HINT[ctrl]; }
 function showCard(html, onAct) {
-  card.innerHTML = html; card.hidden = false; card.classList.remove("res");
+  card.innerHTML = html; card.hidden = false; card.className = "card";
   card.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); onAct(b.dataset.act); }));
 }
 
@@ -1597,7 +1602,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden && ne
 function title() {
   if (newDay()) { location.reload(); return; }
   state = "title"; showPads();
-  showCard(`
+  showCard(`<div class="cols"><div class="ca">
     <h1>MONKEKART</h1>
     <div class="tag">${COURSE_NAME}</div>
     <div>MONKE #${n} <span class="dim">· <span class="swatch" style="background:${HULL}"></span>body <span class="swatch" style="background:${TRIM}"></span>trim</span></div>
@@ -1606,11 +1611,12 @@ function title() {
     <div class="dim" id="medaltargets">${medalLine()}</div>
     <div class="dim longtip">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels (spin) and oil (no steering) before bends</div>
     ${TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : ""}
+    </div><div class="cb">
     ${WEEK ? weekPicker() : ""}
     ${WEEK ? `<div class="dim">${TESTER ? "Your times go on the TESTERS board" : `Your first race each day pays ${DAILY_PAY} 🍌`} · fastest time tops each track's board</div><div class="dim" id="nexttrack">${nextTrackLine()}</div>` : ""}
     ${DEMO ? `<div class="dim">The week's tracks, leaderboards and bananas are for Saga Monke holders · ${GET_APP} · <a href="/viewer/tester">Tester key?</a></div>` : ""}
-    <div class="row"><button class="go" data-act="go">RACE</button><button data-act="board">BOARD</button>${DEMO ? "" : `<button data-act="cup">CUP</button>`}<button data-act="garage">GARAGE</button></div>
-  `, (act) => {
+    <div class="row acts"><button class="go" data-act="go">RACE</button><button data-act="board">BOARD</button>${DEMO ? "" : `<button data-act="cup">CUP</button>`}<button data-act="garage">GARAGE</button></div>
+  </div></div>`, (act) => {
     if (newDay()) location.reload();
     else if (act === "go") countdown();
     else if (act === "board") boardCard();
@@ -1618,6 +1624,7 @@ function title() {
     else if (act.startsWith("day::")) { const d = act.slice(5); if (d !== COURSE && OPEN.includes(d)) location.href = dayUrl(d); }
     else if (act === "garage") garageCard();
   });
+  card.classList.add("ttl");
   if (cupBoardFirst) { cupBoardFirst = false; cupBoardCard(); }
 }
 function medalLine() {
@@ -1638,7 +1645,8 @@ function weekPicker() {
 // This week's cup standings (worker racer.ts GET /api/racer/week): all six first, then by total.
 function cupBoardCard() {
   const weekOf = new Date(`${weekDays(WEEK)[0]}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" }).toUpperCase();
-  showCard(`<h1>WEEK CUP</h1><div class="tag">WEEK OF ${esc(weekOf)}</div><div class="dim" id="cupnote">Your best on each of the ${WEEK_N} tracks, added up</div><div class="stats" id="boardrows"><span>Loading…</span><b></b></div><div class="row"><button class="go" data-act="back">BACK</button></div>`, () => title());
+  showCard(`<h1>WEEK CUP</h1><div class="tag">WEEK OF ${esc(weekOf)}</div><div class="dim" id="cupnote">Your best on each of the ${WEEK_N} tracks, added up</div><div class="stats scroll" id="boardrows"><span>Loading…</span><b></b></div><div class="row acts"><button class="go" data-act="back">BACK</button></div>`, () => title());
+  card.classList.add("cup");
   fetch(`/api/racer/week?week=${WEEK}${BOARD_Q}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     const rows = document.getElementById("boardrows"); if (!rows) return;
     const top = Array.isArray(d?.top) ? d.top : null;
@@ -1653,28 +1661,28 @@ function cupBoardCard() {
 let garageTab = "paint";
 function setsGrid() {
   const sets = garage.sets || [];
-  if (!sets.length) return `<div class="dim" style="margin:10px 0">Sets open in the OnlyMonkes app</div>`;
-  return `<div style="display:grid;gap:6px;margin:8px 0">${sets.map((st) => {
+  if (!sets.length) return `<div class="dim">Sets open in the OnlyMonkes app</div>`;
+  return `<div class="items sets scroll">${sets.map((st) => {
     const miss = st.pieces.filter((id) => !garage.owned.includes(id));
     const names = st.pieces.map((id) => `${garage.owned.includes(id) ? "✓ " : ""}${esc(KART[id].name)}`).join(" · ");
-    const price = !miss.length ? "all yours" : miss.length < 2 ? "buy the last piece on its tab" : `${st.bananas} 🍌${st.usd ? ` + $${st.usd}` : ""} <span class="tag" style="font-size:10px;padding:0 4px">${Math.round((garage.setOff || 0) * 100)}% OFF</span>`;
+    const price = !miss.length ? "all yours" : miss.length < 2 ? "buy the last piece on its tab" : `${st.bananas} 🍌${st.usd ? ` + $${st.usd}` : ""} <span class="tag off">${Math.round((garage.setOff || 0) * 100)}% OFF</span>`;
     const act = miss.length >= 2 ? `buyset::${st.id}` : `wearset::${st.id}`;
-    return `<button data-act="${act}" style="margin:0;padding:8px 6px;font-size:13px;line-height:1.3;text-align:left"><b>${esc(st.name)}</b>${!miss.length ? " — tap to wear all" : ""}<br><span class="dim" style="font-size:11px">${names}</span><br><span style="font-size:11px">${price}</span></button>`;
+    return `<button class="it set" data-act="${act}"><b>${esc(st.name)}</b>${!miss.length ? " — tap to wear all" : ""}<small class="dim">${names}</small><small>${price}</small></button>`;
   }).join("")}</div>`;
 }
 function garageCard(tab = garageTab) {
   state = "garage"; garageTab = SLOTS.includes(tab) ? tab : "paint";
-  const tabs = `<div class="row" style="flex-wrap:wrap;gap:4px">${SLOTS.map((sl) => `<button data-act="tab:${sl}" ${sl === garageTab ? 'class="go"' : ""} style="padding:6px 9px;font-size:12px">${sl.toUpperCase()}</button>`).join("")}</div>`;
+  const tabs = `<div class="tabs">${SLOTS.map((sl) => `<button class="tab${sl === garageTab ? " on" : ""}" data-act="tab:${sl}">${sl.toUpperCase()}</button>`).join("")}</div>`;
   const items = Object.entries(KART).filter(([, v]) => v.slot === garageTab);
-  const grid = garageTab === "sets" ? setsGrid() : `<div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:8px 0">${[[null, { name: "Stock" }], ...items].map(([id, v]) => {
+  const grid = garageTab === "sets" ? setsGrid() : `<div class="items scroll">${[[null, { name: "Stock" }], ...items].map(([id, v]) => {
     const own = !id || garage.owned.includes(id), on = (id ? worn(garageTab) === id : !worn(garageTab));
-    const price = id && garage.prices[id] ? `<br><span class="dim" style="font-size:11px">${garage.prices[id]} 🍌${garage.usd ? ` + $${garage.usd}` : ""}</span>` : "";
-    return `<button data-act="${own ? "wear" : "buy"}:${garageTab}:${id || ""}" ${on ? 'class="go"' : ""} style="margin:0;padding:8px 6px;font-size:13px;line-height:1.25">${esc(v.name)}${own ? (on ? " ✓" : "") : price}</button>`;
+    const price = id && garage.prices[id] ? `<small class="price">${garage.prices[id]} 🍌${garage.usd ? ` + $${garage.usd}` : ""}</small>` : "";
+    return `<button class="it${on ? " on" : ""}${own ? "" : " buy"}" data-act="${own ? "wear" : "buy"}:${garageTab}:${id || ""}">${esc(v.name)}${own ? (on ? " ✓" : "") : price}</button>`;
   }).join("")}</div>`;
   const note = !inApp ? `<div class="dim">The garage opens in the OnlyMonkes app · ${GET_APP}</div>`
     : !garage.canBuy ? `<div class="dim">Buy looks on your phone · looks only, never faster</div>`
     : `<div class="dim">${garage.balance != null ? `You have ${garage.balance} 🍌 · ` : ""}${garage.usd ? `pay the $ in SOL, USDC or SKR${garage.skrOff ? ` (SKR ${Math.round(garage.skrOff * 100)}% off)` : ""} · ` : ""}looks only, never faster</div>`;
-  showCard(`<h1>GARAGE</h1>${tabs}${grid}${note}<div class="row"><button class="go" data-act="back">BACK</button></div>`, (act) => {
+  showCard(`<h1>GARAGE</h1>${tabs}${grid}${note}<div class="row acts"><button class="go" data-act="back">BACK</button></div>`, (act) => {
     const [what, slot, id] = String(act).split(":");
     if (what === "tab") garageCard(slot);
     else if (what === "wear") { if (id) kit[slot] = id; else delete kit[slot]; store.set("rc:kit", JSON.stringify(kit)); applyKit(); if (slot === "horn" && id) sfx.horn(id); garageCard(); }
@@ -1683,6 +1691,7 @@ function garageCard(tab = garageTab) {
     else if (what === "wearset") { const st = (garage.sets || []).find((x) => x.id === id); if (st && st.pieces.every((p) => garage.owned.includes(p))) { for (const p of st.pieces) kit[KART[p].slot] = p; store.set("rc:kit", JSON.stringify(kit)); applyKit(); toast("WEARING", st.name); } garageCard(); }
     else title();
   });
+  card.classList.add("gar");
 }
 if (inApp) post({ event: "garage" });
 // Today's daily board (worker racer.ts, public GET while RACER_BOARD is "on").
@@ -1691,10 +1700,10 @@ function boardCard() {
   const day = COURSE;
   showCard(`
     <div class="hd"><span>${esc(COURSE_NAME)}</span><span class="pill">BOARD</span></div>
-    <div class="lb" style="border-top:0"><div class="lbh"><span>${TESTER ? "TESTERS · TOP 10" : "TRACK TOP 10"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
+    <div class="lb"><div class="lbh"><span>${TESTER ? "TESTERS · TOP 10" : "TRACK TOP 10"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div></div>
     ${par ? `<div class="foot">${medalLine()}</div>` : ""}
     <div class="acts"><button class="go" data-act="back">BACK</button></div>`, () => (state === "done" && result ? resultsBack() : title()));
-  card.classList.add("res");
+  card.classList.add("res", "brd");
   fetch(`/api/racer/board?day=${day}${BOARD_Q}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
     const top = Array.isArray(d?.top) ? d.top : null;
     if (!top && document.getElementById("lbrows")) { document.getElementById("lbrows").innerHTML = `<div class="lbmsg">Board not open yet</div>`; return; }
@@ -2089,6 +2098,7 @@ function drawCar(dt) {
     if (fpsT >= 4 && fpsN / fpsT < 40) { if (QUAL === "high") { setMid(); fpsT = 0; fpsN = 0; } else setLow(); }
   }
   blob.position.set(run.x, carY + 0.15, run.z); blob.rotation.z = -run.a;
+  car.engine?.update(dt, { speed: speedOf(run) / V_MAX, drift: run.drifting ? run.driftCharge / DRIFT_TIERS[2].charge : 0, boost: run.boost });
   flame.visible = run.boost > 0; if (flame.visible) { flame.scale.set(0.55, 0.45 + Math.random() * 0.35, 0.55); flame.material.color.set(flameCols()[run.boost > 1 ? 1 : 0]); }
   flameHalo.visible = HIGH && flame.visible;
   if (flameHalo.visible) { flameHalo.material.color.copy(flame.material.color); flameHalo.scale.setScalar(5 + Math.random() * 2.5); }
