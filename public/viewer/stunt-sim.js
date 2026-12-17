@@ -109,8 +109,8 @@ export const RIDES = {
   city:    { name: "City Monke",    kind: "bike",    mph: 40,  price: 300,   what: "Step-through e-moped" },
   scooter: { name: "Kong Kick",     kind: "scooter", mph: 55,  price: 500,   what: "Dual-motor e-scooter", stand: true },
   hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 55,  price: 1000,  what: "Light electric dirt bike" },
-  storm:   { name: "Storm Kong",    kind: "bike",    mph: 97,  price: 5000,  what: "Big electric MX bike" },
-  ultra:   { name: "Ultra Ape",     kind: "bike",    mph: 119, price: 10000, what: "Electric supermoto rocket" },
+  storm:   { name: "Storm Kong",    kind: "bike",    mph: 90,   price: 5000,  what: "Big electric MX bike" },
+  ultra:   { name: "Ultra Ape",     kind: "bike",    mph: 110, price: 10000, what: "Electric supermoto rocket" },
 };
 /** A ramp can't throw you higher than this (m/s up), so fast rides fly far, not into space. */
 export const MAX_LAUNCH_VY = 9.5;
