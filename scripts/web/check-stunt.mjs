@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const load = (f) => import(pathToFileURL(path.join(ROOT, "public/viewer", f)).href);
-const { createRun, step, DT, level1, trainingTrack, moneyFor, RATE, RIDES, MPH, makeTrack, extendTrack, MAP_RAMPS, PAD_BOOST, INFERNO } = await load("stunt-sim.js");
+const { createRun, step, DT, level1, trainingTrack, moneyFor, RATE, RIDES, MPH, makeTrack, extendTrack, MAP_RAMPS, PAD_BOOST, INFERNO, SPEED_MAX, TRICKS } = await load("stunt-sim.js");
 const { LESSONS } = await load("stunt-train.js");
 const { pickLine, CRASH_TITLE } = await load("stunt-voice.js");
 
@@ -47,6 +47,11 @@ ok(moneyFor(2000) === 1000 && moneyFor(7) === 3, "money = half the points (2,000
 { const fast = createRun(lvl([]), { motor: 3, battery: 3 }), slow = createRun(lvl([]));
   for (let i = 0; i < 20 / DT; i++) { step(fast, { gas: 1 }); step(slow, { gas: 1 }); }
   ok(fast.v > slow.v * 1.1, `upgrades make the bike faster (${fast.v.toFixed(1)} vs ${slow.v.toFixed(1)} m/s)`); }
+{ const top = (u) => { const r = createRun(lvl([]), { ride: "city", ...u }); for (let i = 0; i < 40 / DT; i++) step(r, { gas: 1 }); return r.v / MPH; };
+  const d = top({ speed: 3 }) - top({});
+  ok(d > 2.5 && d < 3.5, `Extra Speed: 3 buys = +${d.toFixed(1)} mph`);
+  ok(Math.abs(top({ speed: 99 }) - top({ speed: SPEED_MAX })) < 0.2, "Extra Speed stops at its maximum"); }
+{ const tricks = (a) => Object.keys(a); ok(tricks(TRICKS).join() === "handdrag,feetend", "only two held tricks (plus T for the tailwhip)"); }
 for (const [id, R] of Object.entries(RIDES)) {
   const r = createRun(lvl([]), { ride: id }); for (let i = 0; i < 40 / DT; i++) step(r, { gas: 1 });
   const mph = r.v / MPH; ok(Math.abs(mph - R.mph) < R.mph * 0.06, `${R.name} tops out at ${mph.toFixed(0)} mph (shop says ${R.mph})`);
@@ -64,7 +69,7 @@ const landed = (r) => r.mode !== "crashed" && r.x > 110;
 { const { r, moves } = ride(lvl(KICK), (t, r) => ({ gas: 1, bar: r.air && r.air.t < 0.05 ? 1 : 0 }), 12); ok(landed(r) && moves.includes("barspin"), "barspin off a small kicker lands"); }
 { const { r, moves } = ride(lvl(KICK), (t, r) => ({ gas: 1, bar: r.air && r.air.t < 0.05 ? 1 : 0 }), 12, { ride: "scooter" }); ok(landed(r) && moves.includes("barspin"), "barspin on the scooter"); }
 { const { moves } = ride(lvl(KICK), (t, r) => ({ gas: 1, bar: r.air && r.air.t < 0.05 ? 1 : 0 }), 12, { ride: "board" }); ok(!moves.includes("barspin"), "no barspin on the skateboard"); }
-{ const { evs } = ride(trainingTrack(), (t, r) => ({ ...hold(0.95)(t, r), tricks: { wave: t > 4 && t < 5 ? 1 : 0, knee: t > 5 && t < 6 ? 1 : 0 }, ...(t > 6.5 ? { gas: 0, brake: 1 } : {}) }), 8);
+{ const { evs } = ride(trainingTrack(), (t, r) => ({ ...hold(0.95)(t, r), tricks: { handdrag: t > 4 && t < 5 ? 1 : 0, feetend: t > 5 && t < 6 ? 1 : 0 }, ...(t > 6.5 ? { gas: 0, brake: 1 } : {}) }), 8);
   ok(evs.some((e) => e.type === "bank" && e.combo >= 1.5), "two tricks in one wheelie make a combo"); }
 ok(LESSONS.every((l) => l.title && l.tip && typeof l.check === "function"), `${LESSONS.length} training lessons`);
 for (const k of ["loop", "endo", "whip", "bar", "kickflip", "loopland", "noseland", "smash", "handsoff", "bail", "toxic"]) ok(!!CRASH_TITLE[k] && pickLine(k, { speed: 10 }).text.length > 5, `crash "${k}" has a title and lines`);
