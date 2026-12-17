@@ -9,7 +9,7 @@
  * exactly half the points (what the game pays). KV is written only when a best
  * is beaten (writes are the free plan's limit), so there is no per-submit write.
  * Every map has its own bests (2026-12-17, Ashman). Boulevard keeps the original KV keys; the others add
- * ":<map>". Inferno is for Storm Kong and Ultra Ape riders only, so its runs must say which ride.
+ * ":<map>". Inferno is for Storm Kong, Ultra Ape and Big Banana riders only, so its runs must say which ride.
  *   POST /api/stunt/run   { proof, v, pts, money, secs, dist, n?, map?, ride? } → { ok, map, best, world, improved }
  *   GET  /api/stunt/board?map=<map> → { map, world }   (30 s edge cache)
  * KV (COMMUNITY_DATA): stunt:best:<id>[:<map>] { pts, money, n, at }, stunt:world[:<map>] { pts: Rec, money: Rec }
@@ -24,10 +24,10 @@ export const STUNT_VERSION = 1;
 /** Highest average BananaPoints per second a run can plausibly hold (tricks + combos + flips). */
 export const MAX_PTS_PER_SEC = 400;
 const MAX_SECS = 4 * 3600;
-const MAX_SPEED = 100; // m/s, over the fastest ride: Ultra Ape 110 mph + 3 battery levels + up to 50 mph of Extra Speed ≈ 82 m/s
+const MAX_SPEED = 140; // m/s, over the fastest ride: Big Banana 200 mph + 3 battery levels + 50 mph Extra Speed ≈ 128 m/s
 /** stunt-maps.js MAPS (every map, holiday ones too) and the rides that may enter Inferno. */
 export const STUNT_MAPS = ["boulevard", "highway", "cliffs", "cyber", "ramps", "police", "inferno", "christmas", "newyear", "halloween", "thanksgiving", "july4", "easter"];
-export const INFERNO_RIDES = ["storm", "ultra"];
+export const INFERNO_RIDES = ["storm", "ultra", "bigbanana"];
 const cleanMap = (m: unknown) => (typeof m === "string" && STUNT_MAPS.includes(m) ? m : m === undefined || m === null ? "boulevard" : null);
 const suffix = (map: string) => (map === "boulevard" ? "" : `:${map}`);
 /** stunt-sim.js moneyFor: the game pays half the BananaPoints (2,000 points = $1,000). */
@@ -51,7 +51,7 @@ export function runProblem(r: Record<string, unknown>): string | null {
   if (r.v !== STUNT_VERSION) return "old game version";
   const map = cleanMap(r.map);
   if (!map) return "unknown map";
-  if (map === "inferno" && !INFERNO_RIDES.includes(r.ride as string)) return "Inferno is for Storm Kong and Ultra Ape";
+  if (map === "inferno" && !INFERNO_RIDES.includes(r.ride as string)) return "Inferno is for Storm Kong, Ultra Ape and Big Banana";
   const pts = r.pts, money = r.money, secs = r.secs, dist = r.dist;
   if (![pts, money, secs, dist].every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0)) return "bad run";
   if (!Number.isInteger(pts) || !Number.isInteger(money)) return "bad run";
