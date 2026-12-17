@@ -85,12 +85,12 @@
   #msg .blurb { color: var(--text); font-size: 12px; margin: 0 4px 6px; line-height: 1.45; }
   #msg .unlock { color: var(--banana); font: 700 14px/1.4 var(--fun); margin: 0 0 10px; }
   #msg .acts2 { display: flex; gap: 8px; justify-content: center; margin-top: 10px; }
-  #msg button, #menu button { font: 700 14px/1 var(--fun); letter-spacing: 0.5px; padding: 11px 14px 10px; background: var(--btn); color: #fff; border: 3px solid var(--ink); border-radius: 14px; box-shadow: 0 4px 0 var(--ink), inset 0 2px 0 rgba(255,255,255,0.22); cursor: pointer; }
-  #msg button:active, #menu button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
-  #msg .acts2 button { flex: 1; }
+  #msg button, #msg a.btn, #msg a.go, #menu button { display: inline-block; box-sizing: border-box; text-align: center; text-decoration: none; font: 700 14px/1 var(--fun); letter-spacing: 0.5px; padding: 11px 14px 10px; background: var(--btn); color: #fff; border: 3px solid var(--ink); border-radius: 14px; box-shadow: 0 4px 0 var(--ink), inset 0 2px 0 rgba(255,255,255,0.22); cursor: pointer; }
+  #msg button:active, #msg a.btn:active, #msg a.go:active, #menu button:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  #msg .acts2 button, #msg .acts2 a { flex: 1; }
   #msg .stats { color: var(--muted); font-size: 12px; margin: 8px 0 12px; line-height: 1.6; padding: 8px 10px; background: rgba(7,18,38,0.35); border: 2px solid rgba(7,18,38,0.6); border-radius: 14px; }
-  #msg button.go { width: 100%; padding: 13px; background: var(--blue); color: var(--ink); font-size: 20px; letter-spacing: 1px; box-shadow: 0 4px 0 var(--ink), inset 0 2px 0 rgba(255,255,255,0.55); }
-  #msg .card > button.go { position: sticky; bottom: 0; z-index: 2; }
+  #msg button.go, #msg a.go { width: 100%; padding: 13px; background: var(--blue); color: var(--ink); font-size: 20px; letter-spacing: 1px; box-shadow: 0 4px 0 var(--ink), inset 0 2px 0 rgba(255,255,255,0.55); }
+  #msg .card > button.go, #msg .card > a.go { position: sticky; bottom: 0; z-index: 2; }
   #msg .note { margin-top: 8px; font-size: 11px; color: var(--muted); }
   /* Landscape: title + result cards go two columns so nothing scrolls on a phone held sideways */
   @media (orientation: landscape) and (max-height: 560px) {
@@ -101,7 +101,7 @@
     #msg .card > .roster { grid-row: 2; } #msg .card > .vs { grid-row: 3; } #msg .card > .who { grid-row: 4; }
     #msg .card > .blurb { grid-row: 2; margin-top: 8px; } #msg .card > ul { grid-row: 3 / span 2; margin-top: 0; }
     #msg .card > .stats { grid-row: 2 / span 2; } #msg .card > .unlock { grid-row: 4; }
-    #msg .card > button.go, #msg .card > .acts2 { grid-column: 1 / -1; }
+    #msg .card > button.go, #msg .card > a.go, #msg .card > .acts2 { grid-column: 1 / -1; }
     #msg .card > .note { grid-row: 5; }
     #msg .vs img { width: 66px; height: 66px; }
     #msg ul { font-size: 11px; padding-top: 6px; padding-bottom: 6px; }

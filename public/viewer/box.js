@@ -20,6 +20,12 @@ const params = new URLSearchParams(location.search);
 const AUTO = params.has("auto");
 const DEBUG = params.has("debug");
 const inApp = !!(window.ReactNativeWebView && window.__ONLYMONKES_APP === 1);
+// The free demo (2026-12-17, owner: "the games aren't free"): a bare browser plays Rookie Rugrat
+// only; the full circuit is for holders in the app — its WebView, or the web app framing this page
+// from our own origin (same rule as MonkeCaves). ?mode=demo forces the demo.
+const IN_APP = inApp || (() => { try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
+const DEMO = !IN_APP || params.get("mode") === "demo";
+const GET_URL = "/get", TENSOR_URL = "https://www.tensor.trade/trade/sagamonkes";
 
 // ── Options (‖ menu) ──
 // Owner switches (2026-12-13, Grok's Snapper brief): the open design questions, built and set to
@@ -52,8 +58,8 @@ if (!OWN) { do n = 1 + Math.floor(Math.random() * 8888); while (!imageFor(n)); }
 const CAREER_KEY = "om:box:career";
 let beaten = 0;
 try { beaten = Math.max(0, Math.min(ROSTER.length, parseInt(localStorage.getItem(CAREER_KEY) || "0", 10) || 0)); } catch { /* private mode */ }
-let foeDef = FOES[params.get("foe")] || FOES[ROSTER[Math.min(beaten, ROSTER.length - 1)]];
-const unlocked = (id) => ROSTER.indexOf(id) <= beaten || id === params.get("foe");
+let foeDef = DEMO ? FOES[ROSTER[0]] : FOES[params.get("foe")] || FOES[ROSTER[Math.min(beaten, ROSTER.length - 1)]];
+const unlocked = (id) => (DEMO ? ROSTER.indexOf(id) === 0 : ROSTER.indexOf(id) <= beaten || id === params.get("foe"));
 
 // Stand-in looks until the art arrives (and if arweave can't be reached).
 function standInGrid(furC, clothC) {
@@ -810,7 +816,7 @@ const castPic = {};
 const foePic = (id) => castPic[id] || (castPic[id] = toonPics.foes[FOES[id].cast] || rowsCanvas(portraitRows(CAST[FOES[id].cast])).toDataURL());
 function rosterStrip() {
   return `<div class="roster">${ROSTER.map((id, i) => {
-    const open = unlocked(id), won = i < beaten;
+    const open = unlocked(id), won = DEMO ? i === 0 && beaten > 0 : i < beaten;
     return `<button data-foe="${id}" class="${id === foeDef.id ? "on" : ""} ${open ? "" : "locked"}" ${open ? "" : "disabled"} aria-label="${FOES[id].name}${open ? "" : " (locked)"}">
       <img src="${foePic(id)}" alt=""><i>${open ? (won ? "✓" : i + 1) : "🔒"}</i></button>`;
   }).join("")}</div>`;
@@ -824,7 +830,7 @@ function titleCard() {
     <div class="blurb">${foeDef.blurb || ""}</div>
     <ul><li><b>Tap</b> left / right to jab · higher up to hook</li><li><b>Swipe</b> ← → to dodge · ↓ to duck</li><li><b>Two thumbs</b> at once to block</li><li>Counter openings to fill 🍌, then <b>tap the banana</b> to uppercut</li></ul>
     <button class="go">FIGHT</button>
-    ${OWN ? "" : `<div class="note">In the OnlyMonkes app you box as your own Saga Monke.</div>`}</div>`;
+    ${DEMO ? `<div class="note"><b class="demo">FREE DEMO</b> Rookie Rugrat. The full circuit is in the OnlyMonkes app, free with a Saga Monke, and you box as your own monke.</div>` : ""}</div>`;
   $("msg").querySelector(".go").addEventListener("click", () => { audio(); startFight(); });
   $("msg").querySelector(".roster").addEventListener("click", (e) => {
     const b = e.target.closest("button[data-foe]");
@@ -840,8 +846,10 @@ function showEnd() {
   const secs = Math.round(r.ticks / 60);
   const idx = ROSTER.indexOf(foeDef.id), firstWin = r.win && idx === beaten;
   if (firstWin) { beaten = idx + 1; try { localStorage.setItem(CAREER_KEY, String(beaten)); } catch { /* private mode */ } }
-  const next = r.win && idx >= 0 && idx + 1 < ROSTER.length ? ROSTER[idx + 1] : null;
-  const unlockLine = firstWin ? (next ? `<div class="unlock">🔓 ${FOES[next].name} unlocked</div>` : `<div class="unlock">🏆 Circuit cleared! More opponents are coming.</div>`) : "";
+  const next = !DEMO && r.win && idx >= 0 && idx + 1 < ROSTER.length ? ROSTER[idx + 1] : null;
+  const unlockLine = DEMO ? (r.win ? `<div class="unlock">That's the free demo! ${ROSTER.length - 1} more fighters wait in the OnlyMonkes app.</div>` : "")
+    : firstWin ? (next ? `<div class="unlock">🔓 ${FOES[next].name} unlocked</div>` : `<div class="unlock">🏆 Circuit cleared! More opponents are coming.</div>`) : "";
+  const demoActs = DEMO && r.win ? `<a class="go" href="${GET_URL}" target="_top">GET ONLYMONKES</a><div class="acts2"><a class="btn" href="${TENSOR_URL}" target="_blank" rel="noopener">GET A SAGA MONKE</a><a class="btn" href="/games" target="_top">MORE GAMES</a></div>` : "";
   $("msg").hidden = false;
   $("msg").innerHTML = `<div class="card"><h1>${head}</h1>
     <div class="vs"><img src="${pic(n)}" alt=""><span>${r.win ? "🏆" : "VS"}</span><img src="${foe.pic}" alt=""></div>
@@ -849,6 +857,7 @@ function showEnd() {
     Perfect dodges ${r.perfects} · counters ${r.counters}${r.tokens ? " · 🪙 golden token" : ""} · damage ${r.dealt} dealt / ${r.taken} taken</div>
     ${unlockLine}
     ${next ? `<button class="go next">NEXT: ${FOES[next].name.toUpperCase()}</button>` : ""}
+    ${demoActs}
     <div class="acts2"><button class="again">FIGHT AGAIN</button><button class="circuit">CIRCUIT</button></div></div>`;
   $("msg").querySelector(".next")?.addEventListener("click", () => { audio(); pickFoe(next); startFight(); });
   $("msg").querySelector(".again").addEventListener("click", () => { audio(); startFight(); });

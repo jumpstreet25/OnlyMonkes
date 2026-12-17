@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MonkeGames · OnlyMonkes</title>
+<!-- MonkeGames landing (2026-12-17, owner): every game on onlymonkes.app without typing its link.
+     Each card: a 12 s gameplay clip (media.onlymonkes.app/games, filmed frame by frame from the
+     real games), the free demo in the browser, and how to get the full game (OnlyMonkes app, free
+     with a Saga Monke). Served at /games (public/games.html). -->
+<meta name="description" content="Four games starring Saga Monkes: MonkeCaves, Monke KO, MonkeKart and StuntMonke. Play the free demos in your browser; the full games come with a Saga Monke in the OnlyMonkes app.">
+<link rel="canonical" href="https://onlymonkes.app/games">
+<meta property="og:type" content="website">
+<meta property="og:title" content="MonkeGames · OnlyMonkes">
+<meta property="og:description" content="Four games starring Saga Monkes. Play the free demos right in your browser.">
+<meta property="og:url" content="https://onlymonkes.app/games">
+<meta property="og:image" content="https://media.onlymonkes.app/games/ko-v1.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#0f2747">
+<link rel="icon" href="/site/icon-512.png">
+<style>
+  @font-face { font-family: "Fredoka"; src: url("/viewer/fonts/Fredoka-Bold.ttf") format("truetype"); font-weight: 700; font-display: swap; }
+  :root { --blue: #6CB4EE; --navy: #0f2747; --ink: #071226; --btn: #1f5694; --banana: #FFD23F; --text: #eaf3fc; --muted: #a9c3dd; --fun: "Fredoka", system-ui, sans-serif; }
+  * { box-sizing: border-box; }
+  html { background: var(--ink); }
+  body { margin: 0; color: var(--text); font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: radial-gradient(1200px 600px at 50% -10%, #1d4f8f 0%, var(--navy) 45%, var(--ink) 100%) no-repeat, var(--ink); min-height: 100vh; }
+  a { color: var(--blue); }
+  .wrap { max-width: 1120px; margin: 0 auto; padding: 0 18px; }
+  header { position: sticky; top: 0; z-index: 5; background: rgba(7, 18, 38, 0.82); backdrop-filter: blur(8px); border-bottom: 2px solid rgba(108, 180, 238, 0.18); }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 60px; }
+  header img { display: block; height: 30px; width: auto; }
+  header nav { display: flex; gap: 8px; align-items: center; }
+  .btn { display: inline-block; font: 700 15px/1 var(--fun); letter-spacing: 0.3px; text-decoration: none; text-align: center; color: #fff; background: var(--btn); border: 3px solid var(--ink); border-radius: 14px; padding: 11px 16px 10px; box-shadow: 0 4px 0 var(--ink), inset 0 2px 0 rgba(255, 255, 255, 0.22); cursor: pointer; }
+  .btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+  .btn.primary { background: var(--blue); color: var(--ink); box-shadow: 0 4px 0 var(--ink), inset 0 2px 0 rgba(255, 255, 255, 0.55); }
+  .btn.banana { background: var(--banana); color: var(--ink); box-shadow: 0 4px 0 var(--ink), inset 0 2px 0 rgba(255, 255, 255, 0.55); }
+  .btn.sm { font-size: 13px; padding: 8px 12px 7px; border-radius: 12px; }
+  .hero { text-align: center; padding: 40px 0 18px; }
+  .hero h1 { display: inline-block; margin: 0 0 14px; font: 700 clamp(34px, 7vw, 56px)/1.05 var(--fun); color: var(--ink); background: var(--blue); padding: 10px 22px 8px; border: 4px solid var(--ink); border-radius: 20px; box-shadow: 0 5px 0 var(--ink); transform: rotate(-2deg); }
+  .hero p { max-width: 640px; margin: 8px auto 0; color: var(--muted); font-size: 17px; }
+  .hero p b { color: var(--text); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 22px; padding: 26px 0 10px; }
+  .game { background: linear-gradient(180deg, #17365f, #10294a); border: 3px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); overflow: hidden; display: flex; flex-direction: column; }
+  .clip { position: relative; aspect-ratio: 16 / 9; background: #000; border-bottom: 3px solid var(--ink); }
+  .clip video, .clip img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+  .clip .tag { position: absolute; left: 10px; top: 10px; font: 700 12px/1 var(--fun); background: var(--banana); color: var(--ink); padding: 6px 9px 5px; border-radius: 10px; border: 2px solid var(--ink); }
+  .clip button.playclip { position: absolute; inset: 0; margin: auto; width: 72px; height: 72px; border-radius: 50%; border: 3px solid var(--ink); background: var(--blue); color: var(--ink); font-size: 28px; cursor: pointer; box-shadow: 0 4px 0 var(--ink); }
+  .body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .head { display: flex; align-items: center; gap: 12px; }
+  .head img { width: 54px; height: 54px; border-radius: 14px; border: 3px solid var(--ink); flex: none; }
+  .head h2 { margin: 0; font: 700 26px/1.1 var(--fun); }
+  .head .kind { color: var(--muted); font-size: 13px; }
+  .body > p { margin: 0; color: var(--text); }
+  .rows { display: grid; gap: 6px; margin: 2px 0 4px; font-size: 14px; }
+  .rows div { display: flex; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 12px; background: rgba(7, 18, 38, 0.38); border: 2px solid rgba(7, 18, 38, 0.55); }
+  .rows b { font-family: var(--fun); min-width: 72px; color: var(--blue); }
+  .rows .full b { color: var(--banana); }
+  .acts { display: flex; gap: 10px; flex-wrap: wrap; margin-top: auto; padding-top: 4px; }
+  .acts .btn { flex: 1 1 160px; }
+  .how { margin: 34px 0 10px; padding: 22px; background: rgba(15, 39, 71, 0.75); border: 3px solid var(--ink); border-radius: 22px; box-shadow: 0 6px 0 var(--ink); }
+  .how h2 { margin: 0 0 6px; font: 700 26px/1.2 var(--fun); }
+  .how ol { margin: 8px 0 14px; padding-left: 22px; color: var(--text); }
+  .how li { margin: 6px 0; }
+  .how .acts { margin-top: 6px; }
+  .fine { color: var(--muted); font-size: 13px; text-align: center; margin: 22px 0 40px; }
+  footer { border-top: 2px solid rgba(108, 180, 238, 0.15); padding: 18px 0 28px; color: var(--muted); font-size: 13px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; }
+  footer nav { display: flex; gap: 14px; flex-wrap: wrap; }
+  @media (max-width: 520px) { header nav .hide-sm { display: none; } .hero { padding-top: 26px; } }
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <a href="/welcome" aria-label="OnlyMonkes home"><img src="/site/logo.png" alt="OnlyMonkes" width="146" height="34"></a>
+  <nav>
+    <a class="btn sm hide-sm" href="/">Web app</a>
+    <a class="btn sm primary" href="/get">Get the app</a>
+  </nav>
+</div></header>
+
+<main class="wrap">
+  <section class="hero">
+    <h1>MonkeGames</h1>
+    <p>Four games starring Saga Monkes. <b>Play the free demos right here</b>, no wallet needed. The full games come with a Saga Monke in the OnlyMonkes app.</p>
+  </section>
+
+  <section class="grid" aria-label="Games">
+    <article class="game">
+      <div class="clip"><video muted loop playsinline preload="none" poster="https://media.onlymonkes.app/games/caves-v1.jpg" data-src="https://media.onlymonkes.app/games/caves-v1.mp4" aria-label="MonkeCaves gameplay"></video><span class="tag">GAMEPLAY</span></div>
+      <div class="body">
+        <div class="head"><img src="/viewer/icons/monkecaves.png" alt=""><div><h2>MonkeCaves</h2><div class="kind">Retro cave shooter</div></div></div>
+        <p>Blast through the caves of the Walled Garden, find the secrets and beat the clock.</p>
+        <div class="rows"><div><b>Free demo</b><span>Cave 1, right in your browser</span></div><div class="full"><b>Full game</b><span>Every cave, the daily cave, weekly runs, Jungle Royale online and bananas</span></div></div>
+        <div class="acts"><a class="btn primary" href="/viewer/caves?mode=demo">▶ Play free demo</a></div>
+      </div>
+    </article>
+
+    <article class="game">
+      <div class="clip"><video muted loop playsinline preload="none" poster="https://media.onlymonkes.app/games/ko-v1.jpg" data-src="https://media.onlymonkes.app/games/ko-v1.mp4" aria-label="Monke KO gameplay"></video><span class="tag">GAMEPLAY</span></div>
+      <div class="body">
+        <div class="head"><img src="/viewer/icons/monkeko.png" alt=""><div><h2>Monke KO</h2><div class="kind">Cartoon boxing</div></div></div>
+        <p>Watch the glove, dodge, counter, then fill your banana and land the uppercut.</p>
+        <div class="rows"><div><b>Free demo</b><span>Fight Rookie Rugrat</span></div><div class="full"><b>Full game</b><span>The whole circuit of five fighters, boxing as your own monke</span></div></div>
+        <div class="acts"><a class="btn primary" href="/ko">▶ Play free demo</a></div>
+      </div>
+    </article>
+
+    <article class="game">
+      <div class="clip"><video muted loop playsinline preload="none" poster="https://media.onlymonkes.app/games/kart-v1.jpg" data-src="https://media.onlymonkes.app/games/kart-v1.mp4" aria-label="MonkeKart gameplay"></video><span class="tag">GAMEPLAY</span></div>
+      <div class="body">
+        <div class="head"><img src="/viewer/icons/monkekart.png" alt=""><div><h2>MonkeKart</h2><div class="kind">3D kart racing</div></div></div>
+        <p>Drift, boost and pull air tricks against rival karts on a new track every day.</p>
+        <div class="rows"><div><b>Free demo</b><span>A demo track against the rivals</span></div><div class="full"><b>Full game</b><span>The daily track, the Week Cup, medals, the garage and the boards</span></div></div>
+        <div class="acts"><a class="btn primary" href="/viewer/racer?mode=demo">▶ Play free demo</a></div>
+      </div>
+    </article>
+
+    <article class="game">
+      <div class="clip"><video muted loop playsinline preload="none" poster="https://media.onlymonkes.app/games/stunt-v1.jpg" data-src="https://media.onlymonkes.app/games/stunt-v1.mp4" aria-label="StuntMonke gameplay"></video><span class="tag">GAMEPLAY</span></div>
+      <div class="body">
+        <div class="head"><img src="/viewer/icons/stuntmonke.png" alt=""><div><h2>StuntMonke</h2><div class="kind">Bike stunts · designed by Ashman</div></div></div>
+        <p>Wheelies, stoppies, flips and ramps down an endless street. How far can you ride?</p>
+        <div class="rows"><div><b>Free</b><span>The whole game, in your browser</span></div><div class="full"><b>Rides</b><span>Earn Banana Cash for new rides and paint jobs</span></div></div>
+        <div class="acts"><a class="btn primary" href="/stunt">▶ Play now</a></div>
+      </div>
+    </article>
+  </section>
+
+  <section class="how" id="full">
+    <h2>Get the full games</h2>
+    <ol>
+      <li><b>Hold a Saga Monke.</b> It's your ticket in, and the games star your own monke.</li>
+      <li><b>Get OnlyMonkes</b> on Seeker or Saga from the Solana dApp Store, or sign in at onlymonkes.app.</li>
+      <li>Open the Banana Menu → <b>Games</b>. Every game is unlocked.</li>
+    </ol>
+    <div class="acts">
+      <a class="btn banana" href="https://www.tensor.trade/trade/sagamonkes" target="_blank" rel="noopener">Get a Saga Monke</a>
+      <a class="btn primary" href="/get">Get OnlyMonkes</a>
+      <a class="btn" href="/">Sign in on the web</a>
+    </div>
+  </section>
+
+  <p class="fine">Clips are real gameplay from the games. Demos play on phones and computers; sound on after your first tap.</p>
+</main>
+
+<footer><div class="wrap">
+  <span>OnlyMonkes · a community app for Saga Monkes holders</span>
+  <nav><a href="/welcome">Home</a><a href="/legal">Legal</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a></nav>
+</div></footer>
+
+<script>
+  // Clips load and play only while on screen (and never with reduced motion: a play button instead).
+  (() => {
+    const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const vids = [...document.querySelectorAll(".clip video")];
+    const load = (v) => { if (!v.src) v.src = v.dataset.src; };
+    if (calm || !("IntersectionObserver" in window)) {
+      for (const v of vids) {
+        const b = document.createElement("button"); b.className = "playclip"; b.type = "button"; b.textContent = "▶"; b.setAttribute("aria-label", "Play the clip");
+        b.onclick = () => { load(v); v.controls = true; v.play().catch(() => {}); b.remove(); };
+        v.parentElement.appendChild(b);
+      }
+      return;
+    }
+    const io = new IntersectionObserver((es) => {
+      for (const e of es) { const v = e.target; if (e.isIntersecting) { load(v); v.play().catch(() => {}); } else v.pause(); }
+    }, { threshold: 0.35 });
+    for (const v of vids) io.observe(v);
+  })();
+</script>
+</body>
+</html>

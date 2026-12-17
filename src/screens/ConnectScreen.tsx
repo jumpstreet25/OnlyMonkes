@@ -260,6 +260,17 @@ export default function ConnectScreen() {
           )}
         </View>
 
+        {/* MonkeGames landing (2026-12-17): the free demos for anyone visiting the website */}
+        {Platform.OS === "web" && !checkingSession && (
+          <Pressable
+            onPress={() => { if (typeof window !== "undefined") window.location.assign("/games"); }}
+            accessibilityRole="link"
+            accessibilityLabel={t("connect.games")}
+            style={({ pressed }) => [styles.gamesBtn, pressed && styles.btnPressed]}
+          >
+            <Text style={styles.gamesBtnText}>{t("connect.games")}</Text>
+          </Pressable>
+        )}
         {!checkingSession && (
           <Pressable onPress={() => setPassOpen(true)} accessibilityRole="button" accessibilityLabel="Sign in with a Founder Pass">
             <Text style={styles.passLink}>🐒 I have a Founder Pass</Text>
@@ -529,6 +540,17 @@ const styles = StyleSheet.create({
     color: "#ff7777",
     textAlign: "center",
   },
+  gamesBtn: {
+    alignSelf: "center",
+    marginTop: 14,
+    paddingVertical: 10,
+    paddingHorizontal: 18,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: "#6CB4EE",
+    backgroundColor: "rgba(108,180,238,0.12)",
+  },
+  gamesBtnText: { fontFamily: FONTS.bodyMed, fontSize: 15, color: "#6CB4EE" },
   passLink: {
     fontFamily: FONTS.bodyMed,
     fontSize: 13,
