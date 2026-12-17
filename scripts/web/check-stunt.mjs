@@ -61,8 +61,11 @@ const landed = (r) => r.mode !== "crashed" && r.x > 110;
 { const { moves } = ride(trainingTrack(), (t) => ({ gas: 1, brake: t < 2 ? 1 : 0 }), 3); ok(moves.includes("burnout"), "burnout"); }
 { const { moves } = ride(trainingTrack(), (t) => ({ gas: 1, fwd: t > 2 && t < 2.2 ? 1 : 0, pop: t > 2.1 && t < 2.2 ? 1 : 0 }), 4); ok(moves.includes("hop"), "bunny hop"); }
 { const { moves } = ride(lvl(KICK), (t, r) => ({ gas: 1, whip: r.air && r.air.t < 0.05 ? 1 : 0 }), 12); ok(moves.includes("tailwhip"), "tailwhip off a small kicker"); }
+{ const { r, moves } = ride(lvl(KICK), (t, r) => ({ gas: 1, bar: r.air && r.air.t < 0.05 ? 1 : 0 }), 12); ok(landed(r) && moves.includes("barspin"), "barspin off a small kicker lands"); }
+{ const { r, moves } = ride(lvl(KICK), (t, r) => ({ gas: 1, bar: r.air && r.air.t < 0.05 ? 1 : 0 }), 12, { ride: "scooter" }); ok(landed(r) && moves.includes("barspin"), "barspin on the scooter"); }
+{ const { moves } = ride(lvl(KICK), (t, r) => ({ gas: 1, bar: r.air && r.air.t < 0.05 ? 1 : 0 }), 12, { ride: "board" }); ok(!moves.includes("barspin"), "no barspin on the skateboard"); }
 { const { evs } = ride(trainingTrack(), (t, r) => ({ ...hold(0.95)(t, r), tricks: { wave: t > 4 && t < 5 ? 1 : 0, knee: t > 5 && t < 6 ? 1 : 0 }, ...(t > 6.5 ? { gas: 0, brake: 1 } : {}) }), 8);
   ok(evs.some((e) => e.type === "bank" && e.combo >= 1.5), "two tricks in one wheelie make a combo"); }
 ok(LESSONS.every((l) => l.title && l.tip && typeof l.check === "function"), `${LESSONS.length} training lessons`);
-for (const k of ["loop", "endo", "whip", "loopland", "noseland", "smash", "handsoff", "bail"]) ok(!!CRASH_TITLE[k] && pickLine(k, { speed: 10 }).text.length > 5, `crash "${k}" has a title and lines`);
+for (const k of ["loop", "endo", "whip", "bar", "kickflip", "loopland", "noseland", "smash", "handsoff", "bail"]) ok(!!CRASH_TITLE[k] && pickLine(k, { speed: 10 }).text.length > 5, `crash "${k}" has a title and lines`);
 if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); }

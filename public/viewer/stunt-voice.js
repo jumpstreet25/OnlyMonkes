@@ -54,6 +54,12 @@ const LINES = {
     cocky: ["You whipped the bike, the bike whipped you back.", "Tailwhip? More like tail-WHOOPS."],
     hilarious: ["The bike went round and round, and so did you. Mostly into the road.", "Monke landed. Bike was facing the wrong way. Bike is now a pretzel."],
   },
+  bar: {
+    chirpy: ["The bars were still spinning when you landed! Spin them right after takeoff!", "So close! Catch the bars before the ground shows up!"],
+    smart: ["A barspin takes about a third of a second. Press B early so your hands are back on before you land.", "Barspins fit on small jumps too, but only if you start them right away."],
+    cocky: ["You spun the bars. The bars spun you.", "Barspin? More like bar-SPLAT."],
+    hilarious: ["Monke reached for the handlebars. The handlebars were busy.", "Landed with no hands and a spinning steering wheel. Bold strategy."],
+  },
   kickflip: {
     chirpy: ["The board was still flipping when you landed! Press T right after takeoff!", "So close! Let the board finish flipping before your feet come down!"],
     smart: ["A kickflip takes half a second. Pop it early so the board is grip-side up when you land.", "Bigger air means more time for the board to spin all the way round."],
@@ -109,4 +115,4 @@ export function pickLine(kind, { speed = 0, lost = 0 } = {}) {
   return { mood, text };
 }
 
-export const CRASH_TITLE = { loop: "LOOPED OUT!", endo: "OVER THE BARS!", whip: "TAILWHIP FAIL!", kickflip: "KICKFLIP FAIL!", loopland: "OVER-ROTATED!", noseland: "NOSE DIVE!", smash: "SPLAT!", handsoff: "NO HANDS, NO LANDING!", bail: "BAIL!" };
+export const CRASH_TITLE = { loop: "LOOPED OUT!", endo: "OVER THE BARS!", whip: "TAILWHIP FAIL!", kickflip: "KICKFLIP FAIL!", bar: "BARSPIN FAIL!", loopland: "OVER-ROTATED!", noseland: "NOSE DIVE!", smash: "SPLAT!", handsoff: "NO HANDS, NO LANDING!", bail: "BAIL!" };

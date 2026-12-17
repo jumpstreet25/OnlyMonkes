@@ -50,7 +50,7 @@ let bike = buildRide(rideId); bike.g.position.x = -WB / 2; whip.add(bike.g);
 // middle, instead of a tailwhip round the up axis. Same move in the rules, board names on screen.
 const onBoard = () => bike.stand === "board";
 const boardName = (name) => (onBoard() ? String(name).replace("TAILWHIP", "KICKFLIP").replace("Tailwhip", "Kickflip") : name);
-function placeWhip() { whip.position.y = onBoard() ? 3.4 : 0; bike.g.position.y = -whip.position.y; $("tWhip").textContent = onBoard() ? "FLIP" : "WHIP"; }
+function placeWhip() { whip.position.y = onBoard() ? 3.4 : 0; bike.g.position.y = -whip.position.y; $("tWhip").textContent = onBoard() ? "FLIP" : "WHIP"; $("tBar").hidden = !bike.bars; }
 placeWhip();
 const SEAT = bike.seat.clone();      // where the rider's hips sit (each ride has its own)
 const rider = new THREE.Group(); rider.position.copy(SEAT); tilt.add(rider);
@@ -86,6 +86,7 @@ function trickPose(t, air) {
   if (tr.knee) { p.lLx = 2.3; p.lLz = -0.5; }  // knee up and out
   if (tr.wave) { p.aLx = -2.5 + Math.sin(t * 14) * 0.3; p.aLz = -0.4; p.eL = -0.5; } // the arm nearest the camera
   if (tr.nohands) { p.aLx = p.aRx = -1.25; p.aLz = -1.35; p.aRz = 1.35; p.eL = p.eR = 0; p.rot = 0.12; } // arms out like a plane
+  if (run.air && run.air.bar >= 0) { p.aLx = p.aRx = -2.6; p.aLz = -0.5; p.aRz = 0.5; p.eL = p.eR = -0.1; } // hands up off the spinning bars
   if (tr.tailgrab) { p.aLx = p.aRx = 0.55; p.aLz = -0.35; p.aRz = 0.35; p.eL = p.eR = -0.2; p.rot = 0.18; p.dy = 0.8; } // hands back on the seat, tail does the holding
   return p;
 }
@@ -225,8 +226,8 @@ function puff(x, y) { const p = puffs[puffAt++ % puffs.length]; p.life = 1; p.s.
 function stepPuffs(dt) { for (const p of puffs) { if (p.life <= 0) continue; p.life -= dt * 0.9; p.s.position.x += p.vx * dt; p.s.position.y += p.vy * dt; const k = 1 - p.life; p.s.scale.setScalar(6 + k * 26); p.s.material.opacity = Math.max(0, p.life) * 0.8; if (p.life <= 0) p.s.visible = false; } }
 
 // ── Input ──
-const keys = { gas: 0, brake: 0, back: 0, fwd: 0, pop: 0, whip: 0, tricks: {} };
-const KEYMAP = { ArrowRight: "gas", KeyD: "gas", ArrowLeft: "brake", KeyA: "brake", ArrowUp: "back", KeyW: "back", ArrowDown: "fwd", KeyS: "fwd", Space: "pop", KeyT: "whip" };
+const keys = { gas: 0, brake: 0, back: 0, fwd: 0, pop: 0, whip: 0, bar: 0, tricks: {} };
+const KEYMAP = { ArrowRight: "gas", KeyD: "gas", ArrowLeft: "brake", KeyA: "brake", ArrowUp: "back", KeyW: "back", ArrowDown: "fwd", KeyS: "fwd", Space: "pop", KeyT: "whip", KeyB: "bar" };
 addEventListener("keydown", (e) => {
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 1; e.preventDefault(); }
   if (TRICK_KEYS[e.code]) { keys.tricks[TRICK_KEYS[e.code]] = 1; e.preventDefault(); }
@@ -241,18 +242,31 @@ addEventListener("keyup", (e) => {
 });
 addEventListener("blur", () => { for (const k in keys) if (k !== "tricks") keys[k] = 0; keys.tricks = {}; });
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");
-function bindPad(b, on, off) {
-  const down = (e) => { e.preventDefault(); on(); b.classList.add("on"); };
-  const up = (e) => { e.preventDefault(); off(); b.classList.remove("on"); };
-  b.addEventListener("pointerdown", down); b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up); b.addEventListener("pointerleave", up);
-}
-for (const [id, k] of [["tGas", "gas"], ["tBrake", "brake"], ["tBack", "back"], ["tFwd", "fwd"], ["tPop", "pop"], ["tWhip", "whip"]]) bindPad($(id), () => (keys[k] = 1), () => (keys[k] = 0));
+// Phone buttons: every finger on the pad is tracked and each button is on while a finger is over it
+// (a little past its edge too), so a thumb can slide GAS → BRAKE or LEAN BACK → LEAN FWD.
 {
+  const padBtns = [];
+  for (const [id, k] of [["tGas", "gas"], ["tBrake", "brake"], ["tBack", "back"], ["tFwd", "fwd"], ["tPop", "pop"], ["tWhip", "whip"], ["tBar", "bar"]]) padBtns.push([$(id), (v) => (keys[k] = v)]);
   const row = $("tricks");
   for (const [id, t] of Object.entries(TRICKS)) {
     const b = document.createElement("button"); b.textContent = t.name.replace("Banana ", ""); b.dataset.tier = t.tier; row.appendChild(b);
-    bindPad(b, () => (keys.tricks[id] = 1), () => (keys.tricks[id] = 0));
+    padBtns.push([b, (v) => (keys.tricks[id] = v)]);
   }
+  const fingers = new Map(), SLOP = 10;
+  const sync = () => {
+    const pts = [...fingers.values()];
+    for (const [b, set] of padBtns) {
+      let on = false;
+      if (!b.hidden && pts.length) { const r = b.getBoundingClientRect(); on = pts.some((p) => p.x >= r.left - SLOP && p.x <= r.right + SLOP && p.y >= r.top - SLOP && p.y <= r.bottom + SLOP); }
+      if (on !== b.classList.contains("on")) { b.classList.toggle("on", on); set(on ? 1 : 0); }
+    }
+  };
+  addEventListener("pointerdown", (e) => { if (!e.target.closest?.("#pad button, #tricks button")) return; e.preventDefault(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); sync(); }, { passive: false });
+  addEventListener("pointermove", (e) => { if (!fingers.has(e.pointerId)) return; e.preventDefault(); fingers.set(e.pointerId, { x: e.clientX, y: e.clientY }); sync(); }, { passive: false });
+  const lift = (e) => { if (fingers.delete(e.pointerId)) sync(); };
+  addEventListener("pointerup", lift); addEventListener("pointercancel", lift);
+  addEventListener("blur", () => { fingers.clear(); sync(); });
+  for (const [b] of padBtns) b.addEventListener("contextmenu", (e) => e.preventDefault());
 }
 
 // ── Game state ──
@@ -316,7 +330,7 @@ function titleCard() {
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
       <li><kbd>Space</kbd> Pop a wheelie &nbsp; <kbd>↓</kbd>+<kbd>Space</kbd> Bunny hop</li>
       <li>Tricks (hold): <kbd>J</kbd> Wave <kbd>K</kbd> Knee <kbd>U</kbd> Sit-Back <kbd>I</kbd> Stand / Superman <kbd>L</kbd> No Hands <kbd>O</kbd> Tail Grab</li>
-      <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>P</kbd> Pause</li>
+      <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>B</kbd> Barspin &nbsp; <kbd>P</kbd> Pause</li>
     </ul></details>`);
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => start("level", b.dataset.map)));
   $("goTrain").onclick = () => start("training");
@@ -487,7 +501,7 @@ function startFall(e) {
     rider.getWorldQuaternion(q);
     ball.position.copy(mid); ball.rotation.set(0, 0, new THREE.Euler().setFromQuaternion(q).z);
     ball.add(rider); rider.position.set(0, -BALL_C, 0); rider.rotation.set(0, 0, 0);
-    const over = e.kind === "endo" || e.kind === "noseland" || e.kind === "smash" || e.kind === "whip";
+    const over = e.kind === "endo" || e.kind === "noseland" || e.kind === "smash" || e.kind === "whip" || e.kind === "bar";
     // faster crashes fling further and higher; going over the bars throws you forward
     fall.vel = over ? V(fwd * 1.05 + 45, 70 + fwd * 0.45, 0) : V(fwd * 0.75 + 15, 85 + fwd * 0.4, 0);
     fall.spin = -(fall.vel.x / BALL_R) * (over ? 1.4 : 0.8);
@@ -616,10 +630,11 @@ function frame(now) {
     tilt.position.set(-COM.x * S, -COM.y * S, 0); tilt.rotation.z = 0;
     const turn = A.whip >= 0 ? A.whip * Math.PI * 2 : 0;
     if (onBoard()) { whip.rotation.set(turn, 0, 0); } else whip.rotation.set(0, turn, 0);
+    if (bike.bars) bike.bars.rotation.y = A.bar >= 0 ? A.bar * Math.PI * 2 : 0;
   } else {
     const gx = run.x;
     rig.position.set(gx * S, heightAt(track, gx) * S, 0); rig.rotation.z = groundAngle(track, gx);
-    whip.rotation.set(0, 0, 0);
+    whip.rotation.set(0, 0, 0); if (bike.bars) bike.bars.rotation.y = 0;
     if (!fall || !fall.deadly) {
       const a = run.a;
       if (a >= 0) { tilt.position.set(0, 0, 0); tilt.rotation.z = a; }
@@ -636,7 +651,7 @@ function frame(now) {
   // rider: tricks + lean
   if (rider.parent === tilt) {
     const target = trickPose(now / 1000, run.mode === "air");
-    const k = Math.min(1, dt * 12);
+    const k = Math.min(1, dt * (run.air && run.air.bar >= 0 ? 30 : 12));   // hands snap off for a barspin
     for (const key in cur) cur[key] = lerp(cur[key], target[key], k);
     applyPose(monke, cur);
     lean += ((keys.back - keys.fwd) * 0.25 - lean) * Math.min(1, dt * 10);
@@ -655,8 +670,10 @@ function frame(now) {
   camY += (40 + lift - camY) * Math.min(1, dt * 3);
   const portrait = innerWidth < innerHeight;
   const dist = (portrait ? 175 : 150) + run.v * 3;
-  camera.position.set(camX, camY + run.v * 0.6, dist);
-  camera.lookAt(tmp.set(camX, camY - 6, 0));
+  // phones in landscape: frame the bike higher so the buttons along the bottom don't cover it
+  const padLift = document.body.classList.contains("touch") && !portrait && innerHeight < 560 ? 16 : 0;
+  camera.position.set(camX, camY + run.v * 0.6 - padLift, dist);
+  camera.lookAt(tmp.set(camX, camY - 6 - padLift, 0));
 
   scenery.update(camX, dt);
   const m25 = 25 * S;

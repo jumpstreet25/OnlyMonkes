@@ -1,7 +1,7 @@
 // StuntMonke (2026-12-16, designed by Ashman): the riding rules, with no drawing in it, so it can
 // be tested on its own. A side view: the Banana Bike rolls along x over the street and its ramps,
 // tips up on its back wheel (wheelie, a > 0) or onto its front wheel (stoppie, a < 0), and flies
-// off ramps (air: flips, tailwhips, air tricks).
+// off ramps (air: flips, tailwhips, barspins, air tricks).
 //
 // BananaPoints (Ashman, 2026-12-16: "a little harder to get points"): 3 a second in a wheelie, 5 a
 // second in a stoppie, 1 for every 5 seconds riding and 10 more for every minute riding. Tricks
@@ -59,6 +59,8 @@ export const MOVES = {
   backflip: { name: "Backflip", tier: 3, pts: 60 },
   frontflip: { name: "Frontflip", tier: 3, pts: 75 },
   tailwhip: { name: "Tailwhip", tier: 3, pts: 40 },
+  barspin: { name: "Barspin", tier: 2, pts: 25 },
+  whipbar: { name: "WHIP + BARSPIN", tier: 4, pts: 120 },
   bftw: { name: "BACKFLIP-TAILWHIP", tier: 4, pts: 250 },
 };
 const HOLD_TO_COUNT = 0.35;  // a trick counts in the combo once held this long
@@ -111,7 +113,7 @@ function bikeFor(u = {}) {
   const ride = RIDES[u.ride] || RIDES.banana, top = ride.mph * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
   const accel = BIKE.accel * pull * (1 + 0.12 * lv("motor")), k = BIKE.drag / accel;
   const settle = (-k + Math.sqrt(k * k + 4)) / 2;   // drag holds you at this share of vMax: aim so the real top speed is the shop's
-  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", brake: BIKE.brake * Math.max(1, pull), accel, vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
+  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp"), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
 }
 
 export function createRun(track, upgrades) {
@@ -124,8 +126,8 @@ export function createRun(track, upgrades) {
     held: {},                     // trick id → seconds held (this line)
     tricks: {},                   // trick id → 1 while its key is down
     best: { wheelie: 0, stoppie: 0, air: 0, combo: 1 },
-    crash: null, popReady: true, whipReady: true,
-    stats: { flips: 0, whips: 0, bftw: 0, endos: 0, hops: 0, jumps: 0, burnouts: 0, tricks: new Set() },
+    crash: null, popReady: true, whipReady: true, barReady: true,
+    stats: { flips: 0, whips: 0, bars: 0, bftw: 0, endos: 0, hops: 0, jumps: 0, burnouts: 0, tricks: new Set() },
     events: [],
   };
 }
@@ -169,7 +171,7 @@ function crash(r, kind, deadly) {
 // Wobble: two sines, so a trick shakes the balance the same way every time (fair, and testable).
 const wob = (t) => Math.sin(t * 5.3) * 0.6 + Math.sin(t * 8.9 + 1.3) * 0.4;
 
-/** keys: { gas, brake, back, fwd, pop, whip } (0/1) and keys.tricks: { wave: 1, … } */
+/** keys: { gas, brake, back, fwd, pop, whip, bar } (0/1) and keys.tricks: { wave: 1, … } */
 export function step(r, k) {
   r.events.length = 0;
   r.t += DT;
@@ -307,7 +309,7 @@ function takeoff(r, th, h, isHop) {
   r.air = {
     cx: r.x + COM.x * c - COM.y * s, cy: h + COM.x * s + COM.y * c,
     vx: r.v * Math.cos(th), vy: Math.min(MAX_LAUNCH_VY, r.v * Math.sin(th)),
-    p, w: r.w * 0.6, spin: 0, whip: -1, whips: 0, nb: 0, nf: 0, bftw: null, t: 0, hop: isHop,
+    p, w: r.w * 0.6, spin: 0, whip: -1, whips: 0, bar: -1, bars: 0, nb: 0, nf: 0, bftw: null, t: 0, hop: isHop,
   };
   if (r.line && (r.line.kind === "wheelie" || r.line.kind === "stoppie")) { r.line.kind = "air"; r.line.time = 0; }
   else openLine(r, "air");
@@ -337,6 +339,17 @@ function stepAir(r, k, back, fwd) {
       // a backflip past halfway (or done) + a tailwhip = the monke trick
       if (!A.bftw && A.spin > Math.PI) { A.bftw = "whip"; addMove(r, "bftw"); r.stats.bftw++; }
       else { addMove(r, "tailwhip"); r.stats.whips++; }
+    }
+  }
+  // barspin (bikes + scooter): the handlebars spin a full turn; the monke lets go, then grabs them back
+  if (k.bar && r.barReady && A.bar < 0 && r.bike.bars) { A.bar = 0; r.barReady = false; r.events.push({ type: "bar" }); }
+  if (!k.bar) r.barReady = true;
+  if (A.bar >= 0) {
+    A.bar += DT / 0.35;
+    if (A.bar >= 1) {
+      A.bar = -1; A.bars++; r.stats.bars++;
+      // a barspin while the bike is still whipping round = the double
+      addMove(r, A.whip >= 0 ? "whipbar" : "barspin");
     }
   }
   r.line.time = A.t;
@@ -369,6 +382,7 @@ function stepAir(r, k, back, fwd) {
   const handsOff = Object.keys(r.tricks).some((id) => TRICKS[id].noGas || TRICKS[id].handsOffLand);
   r.x = rx; r.v = Math.max(0, along);
   if (A.whip >= 0) return crash(r, "whip", r.v > 3), r;
+  if (A.bar >= 0) return crash(r, "bar", r.v > 3), r;
   if (Math.abs(rel) > r.bike.landTol) return crash(r, rel > 0 ? "loopland" : "noseland", r.v > 3 || impact > 6), r;
   if (impact > r.bike.impact) return crash(r, "smash", true), r;
   if (handsOff && !A.hop) return crash(r, "handsoff", r.v > 3), r;
