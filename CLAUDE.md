@@ -209,7 +209,7 @@ Every time code is written or modified, the following security checks MUST pass 
    - Never install packages that request unnecessary permissions
 
 7. **Wallet & transaction security** — for any code touching Solana transactions:
-   - NEVER sign transactions without user confirmation (MWA biometric in app, explicit DM approval for bot)
+   - NEVER sign transactions without user confirmation (MWA biometric in app; for the bot, the user's own tap on a MonkeTrades Buy/Sell button or a DM /buy /sell inside the no-YES rules — owner 2026-12-17, bot `lib/trading/quickTrade.ts`; everything else needs the YES)
    - NEVER expose private keys outside the encrypted vault (AutonoMonke `walletVault.ts`)
    - Validate all transaction amounts against user-configured limits before execution
    - Fee injection must be atomic (same transaction) — never separate transfers
