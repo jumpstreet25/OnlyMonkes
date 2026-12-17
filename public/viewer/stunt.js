@@ -698,8 +698,7 @@ function stepBall(f, dt) {
   }
   ball.rotation.z += f.spin * dt;
   tilt.rotation.x = Math.max(-Math.PI / 2, tilt.rotation.x - dt * 5);
-  const rolling = Math.abs(f.vel.x) > 12 || f.vel.y !== 0;
-  if (f.t > 1.6 && (!rolling || f.t > 4.5) && state === "play") deadCard();
+  if (f.t > 0.8 && state === "play") deadCard();   // Ashman: the card comes up right after the launch, no need to watch the whole roll
 }
 function stepFall(dt) {
   const f = fall; f.t += dt;
