@@ -8,9 +8,11 @@
  * The checks only stop impossible runs: the game version, points under a per-second ceiling, money
  * exactly half the points (what the game pays). KV is written only when a best
  * is beaten (writes are the free plan's limit), so there is no per-submit write.
- *   POST /api/stunt/run   { proof, v, pts, money, secs, dist, n? } → { ok, best, world, improved }
- *   GET  /api/stunt/board → { world }   (30 s edge cache)
- * KV (COMMUNITY_DATA): stunt:best:<id> { pts, money, n, at }, stunt:world { pts: Rec, money: Rec }
+ * Every map has its own bests (2026-12-17, Ashman). Boulevard keeps the original KV keys; the others add
+ * ":<map>". Inferno is for Storm Kong and Ultra Ape riders only, so its runs must say which ride.
+ *   POST /api/stunt/run   { proof, v, pts, money, secs, dist, n?, map?, ride? } → { ok, map, best, world, improved }
+ *   GET  /api/stunt/board?map=<map> → { map, world }   (30 s edge cache)
+ * KV (COMMUNITY_DATA): stunt:best:<id>[:<map>] { pts, money, n, at }, stunt:world[:<map>] { pts: Rec, money: Rec }
  */
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
@@ -23,6 +25,11 @@ export const STUNT_VERSION = 1;
 export const MAX_PTS_PER_SEC = 150;
 const MAX_SECS = 4 * 3600;
 const MAX_SPEED = 60; // m/s, over the fastest ride (Ultra Ape 110 mph + battery upgrades ≈ 56.5 m/s)
+/** stunt-maps.js MAPS (every map, holiday ones too) and the rides that may enter Inferno. */
+export const STUNT_MAPS = ["boulevard", "highway", "cliffs", "cyber", "inferno", "christmas", "newyear", "halloween", "thanksgiving", "july4", "easter"];
+export const INFERNO_RIDES = ["storm", "ultra"];
+const cleanMap = (m: unknown) => (typeof m === "string" && STUNT_MAPS.includes(m) ? m : m === undefined || m === null ? "boulevard" : null);
+const suffix = (map: string) => (map === "boulevard" ? "" : `:${map}`);
 /** stunt-sim.js moneyFor: the game pays half the BananaPoints (2,000 points = $1,000). */
 export const moneyFor = (pts: number) => Math.floor(pts / 2);
 
@@ -42,6 +49,9 @@ function json(body: unknown, status = 200, cache = "no-store"): Response {
 /** Why a run is refused, or null. */
 export function runProblem(r: Record<string, unknown>): string | null {
   if (r.v !== STUNT_VERSION) return "old game version";
+  const map = cleanMap(r.map);
+  if (!map) return "unknown map";
+  if (map === "inferno" && !INFERNO_RIDES.includes(r.ride as string)) return "Inferno is for Storm Kong and Ultra Ape";
   const pts = r.pts, money = r.money, secs = r.secs, dist = r.dist;
   if (![pts, money, secs, dist].every((x) => typeof x === "number" && Number.isFinite(x) && x >= 0)) return "bad run";
   if (!Number.isInteger(pts) || !Number.isInteger(money)) return "bad run";
@@ -72,8 +82,8 @@ const cleanN = (n: unknown) => (Number.isInteger(n) && (n as number) >= 1 && (n 
 const nameOf = (n: number | null) => (n ? `Monke #${n}` : "A Saga Monke holder");
 const shown = (r: Rec | null) => (r ? { v: r.v, n: r.n, name: r.name } : null);
 
-async function readWorld(env: Env): Promise<World> {
-  try { return { pts: null, money: null, ...(JSON.parse((await env.COMMUNITY_DATA.get("stunt:world")) ?? "{}") as Partial<World>) }; } catch { return { pts: null, money: null }; }
+async function readWorld(env: Env, map = "boulevard"): Promise<World> {
+  try { return { pts: null, money: null, ...(JSON.parse((await env.COMMUNITY_DATA.get(`stunt:world${suffix(map)}`)) ?? "{}") as Partial<World>) }; } catch { return { pts: null, money: null }; }
 }
 
 async function submit(env: Env, body: any, now = Date.now()): Promise<Response> {
@@ -82,8 +92,9 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const pts = body.pts as number, money = body.money as number;
   const id = await who(env, body.proof, pts, money);
   if ("error" in id) return json({ error: id.error }, id.status);
+  const map = cleanMap(body.map) as string;
   const holder = await idFor(id.wallet), n = cleanN(body.n), kv = env.COMMUNITY_DATA;
-  const bestKey = `stunt:best:${holder}`;
+  const bestKey = `stunt:best:${holder}${suffix(map)}`;
   let best = { pts: 0, money: 0 };
   try { best = { ...best, ...(JSON.parse((await kv.get(bestKey)) ?? "{}") as typeof best) }; } catch { /* first run */ }
   const improved = { pts: pts > best.pts, money: money > best.money };
@@ -91,20 +102,22 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
     best = { pts: Math.max(pts, best.pts), money: Math.max(money, best.money) };
     await kv.put(bestKey, JSON.stringify({ ...best, n, at: now }));
   }
-  const world = await readWorld(env);
+  const world = await readWorld(env, map);
   let worldChanged = false;
   const rec = (v: number): Rec => ({ v, n, name: nameOf(n), at: now });
   if (pts > (world.pts?.v ?? 0)) { world.pts = rec(pts); worldChanged = true; }
   if (money > (world.money?.v ?? 0)) { world.money = rec(money); worldChanged = true; }
-  if (worldChanged) await kv.put("stunt:world", JSON.stringify(world));
-  return json({ ok: true, best, improved, world: { pts: shown(world.pts), money: shown(world.money) } });
+  if (worldChanged) await kv.put(`stunt:world${suffix(map)}`, JSON.stringify(world));
+  return json({ ok: true, map, best, improved, world: { pts: shown(world.pts), money: shown(world.money) } });
 }
 
 export async function handleStunt(request: Request, env: Env, path: string): Promise<Response> {
   if (request.method === "OPTIONS") return new Response(null, { headers: { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "GET, POST, OPTIONS", "Access-Control-Allow-Headers": "Content-Type" } });
   if (path === "/api/stunt/board" && request.method === "GET") {
-    const w = await readWorld(env);
-    return json({ world: { pts: shown(w.pts), money: shown(w.money) } }, 200, "public, max-age=30");
+    const map = cleanMap(new URL(request.url).searchParams.get("map") ?? undefined);
+    if (!map) return json({ error: "unknown map" }, 400);
+    const w = await readWorld(env, map);
+    return json({ map, world: { pts: shown(w.pts), money: shown(w.money) } }, 200, "public, max-age=30");
   }
   if (path === "/api/stunt/run" && request.method === "POST") {
     let body: unknown;

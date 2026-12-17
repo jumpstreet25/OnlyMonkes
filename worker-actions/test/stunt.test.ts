@@ -59,3 +59,30 @@ test("GET board is public", async () => {
   expect(out.world.pts.v).toBe(321);
   expect(res.headers.get("Cache-Control")).toMatch(/max-age=30/);
 });
+
+test("every map has its own bests; boulevard keeps the original keys", async () => {
+  const k = kv(), env = { COMMUNITY_DATA: k } as any;
+  await __test.submit(env, run({ pts: 400 }));                                   // no map = boulevard
+  await __test.submit(env, run({ pts: 700, map: "highway" }));
+  await __test.submit(env, run({ pts: 900, map: "christmas" }));
+  expect(k.m.has("stunt:world")).toBe(true);
+  expect(k.m.has("stunt:world:highway")).toBe(true);
+  expect(JSON.parse(k.m.get("stunt:world")!).pts.v).toBe(400);
+  expect(JSON.parse(k.m.get("stunt:world:highway")!).pts.v).toBe(700);
+  const get = async (q: string) => (await (await handleStunt(new Request(`https://x/api/stunt/board${q}`), env, "/api/stunt/board")).json());
+  expect((await get("")).world.pts.v).toBe(400);
+  expect((await get("?map=highway")).world.pts.v).toBe(700);
+  expect((await get("?map=cyber")).world.pts).toBeNull();
+  expect((await handleStunt(new Request("https://x/api/stunt/board?map=nope"), env, "/api/stunt/board")).status).toBe(400);
+  expect((await __test.submit(env, run({ map: "nope" }))).status).toBe(400);
+});
+
+test("Inferno runs must come from a Storm Kong or Ultra Ape", async () => {
+  const env = { COMMUNITY_DATA: kv() } as any;
+  expect(runProblem(run({ map: "inferno" }))).toMatch(/Storm Kong/);
+  expect(runProblem(run({ map: "inferno", ride: "hopper" }))).toMatch(/Storm Kong/);
+  expect(runProblem(run({ map: "inferno", ride: "ultra" }))).toBeNull();
+  expect((await __test.submit(env, run({ map: "inferno", ride: "banana" }))).status).toBe(400);
+  const out = await (await __test.submit(env, run({ map: "inferno", ride: "storm", pts: 640 }))).json();
+  expect(out.map).toBe("inferno"); expect(out.world.pts.v).toBe(640);
+});
