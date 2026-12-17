@@ -137,7 +137,11 @@
   .card .shop button { min-width: 74px; padding: 8px 10px; border: 0; border-radius: 9px; background: var(--banana); color: #1a1200; font: 900 13px system-ui, sans-serif; cursor: pointer; }
   .card .shop button:disabled { background: rgba(255,255,255,0.12); color: var(--muted); cursor: default; }
   .card .maps { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; }
-  .card .maps.m3 { grid-template-columns: repeat(3, 1fr); } .card .maps.m3 .map b { font-size: 12px; } .card .maps.m3 .map span { font-size: 10px; }
+  .card .kinds { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 8px; }
+  .card .kind { padding: 7px 5px; border-radius: 12px; border: 3px solid var(--ink); background: var(--btn); color: #fff; text-align: left; cursor: pointer; box-shadow: 0 3px 0 var(--ink); font-family: var(--fun); }
+  .card .kind b { display: block; font-size: 12px; line-height: 1.15; } .card .kind span { display: block; font-size: 9.5px; opacity: 0.85; margin-top: 2px; line-height: 1.15; }
+  .card .kind.on { background: var(--blue); color: var(--ink); } .card .kind.on span { color: #1d3f73; }
+  @media (max-width: 460px) { .card .kinds { grid-template-columns: 1fr 1fr; } }
   .card .map { padding: 9px 8px; border-radius: 11px; border: 1px solid rgba(255,255,255,0.16); background: rgba(255,255,255,0.07); color: var(--text); text-align: left; cursor: pointer; }
   .card .map b { display: block; font: 800 13px/1.2 system-ui, sans-serif; } .card .map span { display: block; margin-top: 2px; font-size: 10px; color: var(--muted); }
   .card .map.on { border-color: var(--banana); } .card .map:hover { background: rgba(255,255,255,0.13); }

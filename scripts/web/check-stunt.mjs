@@ -106,5 +106,11 @@ for (const ride of ["storm", "ultra"]) for (const seed of [1, 2, 3]) { const { r
   const b = ride(makeTrack("police", 3), (t) => ({ gas: t < 8 ? 1 : 0 }), 60, { ride: "city" });
   ok(b.r.mode === "crashed" && b.r.crash?.kind === "busted", `lifting off the gas gets you busted (${b.r.crash?.kind})`);
   const c = ride(makeTrack("police", 3), () => ({ gas: 1 }), 90, { ride: "banana" }); ok(c.r.mode !== "crashed", "the starter bike can run from them too"); }
+// ── 8. Extra Speed at its maximum (+50 mph) ──
+for (const [map, ride] of [["inferno", "ultra"], ["inferno", "storm"], ["police", "ultra"], ["ramps", "ultra"]]) {
+  let worst = null; for (const seed of [1, 2, 3]) { const r = createRun(makeTrack(map, seed), { ride, speed: SPEED_MAX, battery: 3 }); for (let t = 0; t < 90 && r.mode !== "crashed"; t += DT) step(r, { gas: 1 }); if (r.mode === "crashed") worst = `${r.crash.kind} (seed ${seed})`; }
+  ok(!worst, `${ride} at +${SPEED_MAX} mph survives ${map} flat out${worst ? ": " + worst : ""}`);
+}
+ok(SPEED_MAX === 50, "Extra Speed goes up to 50");
 if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); 
 }

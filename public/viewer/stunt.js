@@ -9,7 +9,7 @@ import { COP, DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
 import { PAD_LEN } from "/viewer/stunt-sim.js";
 import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
-import { MAPS, MAIN_MAPS, HIGHWAY_MAPS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
+import { MAPS, MAIN_MAPS, KINDS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
 import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
@@ -151,16 +151,46 @@ async function loadMonke(num) {
 
 // ── The map's world (sky, street, backdrop, effects: stunt-maps.js) ──
 let mapId = store.get("map", "boulevard"), scenery = null;
+let kindId = store.get("kind", "classic"); if (!KINDS[kindId]) kindId = "classic";
 const holiday = MAPS[params.get("holiday")]?.holiday ? params.get("holiday") : holidayOn();   // ?holiday=halloween previews one
 const mapLocked = (id) => !!(MAPS[id]?.locked && !MAPS[id].locked.includes(rideId));   // Inferno: Storm Kong / Ultra Ape only
 if (!MAPS[mapId] || (MAPS[mapId].holiday && mapId !== holiday) || mapLocked(mapId)) mapId = "boulevard";
 function setWorld(id) { if (scenery && id === scenery.id) return; scenery?.dispose(); scenery = buildWorld(scene, id); scenery.id = id; }
 setWorld(mapId);
+// Spark Tail (Ashman, 2026-12-17, 12,000 Banana Cash): a short rod sticking out the back of the bike with a glowing tip;
+// while you ride it throws sparks (more on a wheelie or in the air, a burst on landings). Owned in "sparktail", worn when "sparktailOn".
+const SPARK_PRICE = 12000;
+const hasTail = () => !!store.get("sparktail", false), tailOn = () => hasTail() && store.get("sparktailOn", true);
+let tailTip = null;
+function placeTail() {
+  tailTip = null;
+  if (!tailOn() || !bike) return;
+  const y = bike.r * 2 + 1.5, g = new THREE.Group(), steel = lam(0x8a929e), hot = new THREE.MeshBasicMaterial({ color: 0xffb02e });
+  g.add(tube(V(-2, y, 0), V(-13, y + 2.5, 0), 0.55, steel));
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(1.3, 10, 8), hot); tip.position.set(-13.5, y + 2.7, 0); g.add(tip);
+  const core = new THREE.Mesh(new THREE.SphereGeometry(0.7, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfff2c0 })); core.position.copy(tip.position); g.add(core);
+  bike.g.add(g); tailTip = tip;
+}
+const tailV = new THREE.Vector3();
+function sparkTick(dt) {
+  if (!tailTip || state !== "play" || run.mode === "crashed") return;
+  const v = run.air ? Math.hypot(run.air.vx, run.air.vy) : run.v;
+  if (v < 1.5) return;
+  const rate = (18 + Math.min(70, v * 1.4)) * (run.mode === "wheelie" || run.mode === "air" ? 1.7 : 1);
+  let n = rate * dt; if (Math.random() < n % 1) n++;
+  tailTip.getWorldPosition(tailV);
+  for (let i = 0; i < Math.floor(n); i++) emit(tailV.x, tailV.y, tailV.z + (Math.random() - 0.5) * 3, { vx: -v * S * 0.12 - Math.random() * 90, vy: 20 + Math.random() * 150, life: 0.3 + Math.random() * 0.55, size: 3 + Math.random() * 4, color: [0xffe27a, 0xffb02e, 0xff6a1a, 0xffffff][(Math.random() * 4) | 0], grow: -0.5, g: 520 });
+}
+function sparkBurst(n) {
+  if (!tailTip) return;
+  tailTip.getWorldPosition(tailV);
+  for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 190; emit(tailV.x, tailV.y, tailV.z + (Math.random() - 0.5) * 6, { vx: Math.cos(a) * sp - 40, vy: Math.abs(Math.sin(a)) * sp + 30, life: 0.4 + Math.random() * 0.6, size: 3 + Math.random() * 5, color: [0xffe27a, 0xffb02e, 0xff6a1a, 0xffffff][(Math.random() * 4) | 0], grow: -0.5, g: 520 }); }
+}
 function setRide(id) {
   if (!RIDES[id]) return;
   rideId = id; store.set("ride", id);
   whip.remove(bike.g); bike.g.traverse((o) => o.geometry?.dispose());
-  bike = buildRide(id); bike.g.position.x = -WB / 2; whip.add(bike.g); placeWhip();
+  bike = buildRide(id); bike.g.position.x = -WB / 2; whip.add(bike.g); placeWhip(); placeTail();
   SEAT.copy(bike.seat); Object.assign(cur, basePose()); applyPose(monke, cur);
   if (monke) monke.root.rotation.y = bike.stand === "board" ? 0.3 : Math.PI / 2;
   if (rider.parent === tilt) rider.position.copy(SEAT);
@@ -261,10 +291,10 @@ function syncRamps(track) {
 const fireSpots = [];
 const fxTex = canvasTex(64, 64, (g) => { const gr = g.createRadialGradient(32, 32, 2, 32, 32, 32); gr.addColorStop(0, "rgba(255,255,255,1)"); gr.addColorStop(0.4, "rgba(255,255,255,0.55)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 64, 64); });
 const fxPool = [];
-for (let i = 0; i < 260; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); sp.visible = false; scene.add(sp); fxPool.push({ sp, life: 0 }); }
+for (let i = 0; i < 420; i++) { const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: fxTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false })); sp.visible = false; scene.add(sp); fxPool.push({ sp, life: 0 }); }
 let fxAt = 0;
 function emit(x, y, z, o) {
-  const p = fxPool[fxAt++ % fxPool.length]; p.life = p.max = o.life; p.vx = o.vx; p.vy = o.vy; p.size = o.size; p.grow = o.grow ?? -0.5;
+  const p = fxPool[fxAt++ % fxPool.length]; p.life = p.max = o.life; p.vx = o.vx; p.vy = o.vy; p.size = o.size; p.grow = o.grow ?? -0.5; p.g = o.g;
   p.sp.visible = true; p.sp.position.set(x, y, z); p.sp.material.color.setHex(o.color); p.sp.scale.setScalar(o.size);
 }
 function burst(x, y, color, n, speed = 120, size = 12) { for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, v = speed * (0.3 + Math.random() * 0.7); emit(x, y, (Math.random() - 0.5) * 30, { vx: Math.cos(a) * v, vy: Math.abs(Math.sin(a)) * v + 30, life: 0.5 + Math.random() * 0.5, size: size * (0.6 + Math.random()), color, grow: -0.6 }); } }
@@ -282,7 +312,7 @@ function stepFx(dt, cx) {
     if (p.life <= 0) continue;
     p.life -= dt; if (p.life <= 0) { p.sp.visible = false; continue; }
     const k = p.life / p.max;
-    p.sp.position.x += p.vx * dt; p.sp.position.y += p.vy * dt; p.vy -= (p.grow < 0 ? -8 : 0) * dt;
+    p.sp.position.x += p.vx * dt; p.sp.position.y += p.vy * dt; p.vy -= (p.g ?? (p.grow < 0 ? -8 : 0)) * dt;
     p.sp.scale.setScalar(Math.max(1, p.size * (1 + p.grow * (1 - k)))); p.sp.material.opacity = Math.min(1, k * 1.6);
   }
   const t = performance.now() / 1000;
@@ -448,10 +478,15 @@ let fall = null;             // the crash animation
 let wheelSpin = 0, camX = 0, camY = 40, lean = 0;
 
 // Every map has its own bests (boulevard keeps the old "level1" key).
-const bestKey = () => (mapId === "boulevard" ? "level1" : mapId);
-function bestOf(id = bestKey()) { return store.get("best:" + id, 0); }
+// One high score for every map and kind (Ashman, 2026-12-17), Inferno keeps its own. The old per-map scores count too.
+const bestKey = () => (mapId === "inferno" ? "inferno" : "level1");
+const boardKey = () => (mapId === "inferno" ? "inferno" : "boulevard");
+function bestOf(id = bestKey()) {
+  if (id !== "level1") return store.get("best:" + id, 0);
+  return Math.max(0, ...Object.keys(MAPS).filter((k) => k !== "inferno").map((k) => store.get("best:" + (k === "boulevard" ? "level1" : k), 0)), store.get("best:ramps", 0), store.get("best:police", 0));
+}
 function newTrack() {
-  return mode === "level" ? makeTrack(MAPS[mapId].ramps) : trainingTrack();
+  return mode === "level" ? makeTrack(mapId === "inferno" || kindId === "classic" ? MAPS[mapId].ramps : KINDS[kindId].gen) : trainingTrack();
 }
 function restart() {
   track = newTrack(); run = createRun(track, upgrades()); fall = null; paid = false;
@@ -523,8 +558,8 @@ function titleCard() {
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
     <div class="shopHead">PICK A MAP</div>
     <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}${mapBtn("inferno")}</div>
-    <div class="shopHead">🛣️ HIGHWAY</div>
-    <div class="maps m3">${HIGHWAY_MAPS.map(mapBtn).join("")}</div>
+    <div class="shopHead">🎯 KIND OF RIDE · then tap a map</div>
+    <div class="kinds">${Object.entries(KINDS).map(([id, k]) => `<button class="kind${id === kindId ? " on" : ""}" data-kind="${id}"><b>${k.emoji} ${esc(k.name)}</b><span>${esc(k.blurb)}</span></button>`).join("")}</div>
     <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div>${tiltBtnHtml()}
     <div class="note">Riding: <b>${esc(RIDES[rideId].name)}</b> · ${RIDES[rideId].mph} mph · ${fmt$(money())}${b1 ? ` · best 🍌 ${b1.toLocaleString()}` : ""}<br>The street never ends: ride until you crash.</div>
     <details><summary>Controls</summary><ul>
@@ -534,6 +569,7 @@ function titleCard() {
       <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>P</kbd> Pause</li>
     </ul></details>`);
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => enterMap(b.dataset.map)));
+  $("msg").querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { kindId = b.dataset.kind; store.set("kind", kindId); $("msg").querySelectorAll("[data-kind]").forEach((o) => o.classList.toggle("on", o === b)); }));
   $("goTrain").onclick = () => start("training");
   $("goShop").onclick = () => shopCard(); wireTiltBtn();
   drawBoard();
@@ -541,7 +577,7 @@ function titleCard() {
 
 // ── Banana Cash (pretend game money, kept in this browser only — never real money), shop, bests board ──
 let paid = false;
-const worlds = {}, worldNow = () => worlds[mapId] || null;
+const worlds = {}, worldNow = () => worlds[boardKey()] || null;
 const money = () => store.get("money", 0);
 const fmt$ = (v) => "💵 " + Math.round(v).toLocaleString();
 function payRun() {
@@ -553,7 +589,7 @@ function payRun() {
   if (mode === "level") {
     if (run.pts > bestOf()) { store.set("best:" + bestKey(), run.pts); out.bestPts = true; }
     if (earned > store.get("bestMoney", 0)) { store.set("bestMoney", earned); out.bestMoney = true; }
-    if (run.pts > 0) post({ event: "run", v: STUNT_VERSION, pts: run.pts, money: earned, secs: Math.round(run.t * 10) / 10, dist: Math.round(run.dist * 10) / 10, n, map: mapId, ride: rideId });
+    if (run.pts > 0) post({ event: "run", v: STUNT_VERSION, pts: run.pts, money: earned, secs: Math.round(run.t * 10) / 10, dist: Math.round(run.dist * 10) / 10, n, map: boardKey(), ride: rideId });
   }
   drawBoard();
   return out;
@@ -572,12 +608,12 @@ const onHost = (e) => { if (window.ReactNativeWebView || e.origin === location.o
 addEventListener("message", onHost);
 document.addEventListener("message", onHost); // Android WebView
 async function loadWorld() {
-  const map = mapId; try { const r = await fetch("/api/stunt/board?map=" + map); if (r.ok) onReply({ type: "stuntRun", map, world: (await r.json()).world }); } catch {}
+  const map = boardKey(); try { const r = await fetch("/api/stunt/board?map=" + map); if (r.ok) onReply({ type: "stuntRun", map, world: (await r.json()).world }); } catch {}
 }
 function drawBoard() {
   const el = $("board"); if (!el) return;
   const W = worldNow(), wp = W?.pts, wm = W?.money;
-  el.innerHTML = `<b>🏆 ${esc(MAPS[mapId].name)}</b>
+  el.innerHTML = `<b>🏆 ${mapId === "inferno" ? "Inferno" : "Best runs · all maps"}</b>
     <div><span>Your best run</span><i>🍌 ${bestOf().toLocaleString()}</i></div>
     <div><span>Your Banana Cash</span><i>${fmt$(money())}</i></div>
     <div><span>World best run</span><i>🍌 ${wp ? wp.v.toLocaleString() : "—"}</i></div>${wp ? `<small>${esc(wp.name)}</small>` : ""}
@@ -607,8 +643,10 @@ function shopCard(fromRun = shopFromRun) {
   }).join("");
   const sp = Math.min(SPEED_MAX, upg.speed | 0), spRow = `<div class="shop speed"><div><b>⚡ Extra Speed <em>+${sp} mph</em></b><span>+1 mph on every ride · ${sp}/${SPEED_MAX}</span></div>
       ${sp >= SPEED_MAX ? `<button disabled>MAX</button>` : `<button data-speed="1" ${money() < SPEED_PRICE ? "disabled" : ""}>${fmt$(SPEED_PRICE)}</button>`}</div>`;
+  const tail = hasTail(), tailRow = `<div class="shop speed"><div><b>✨ Spark Tail</b><span>A tail that sticks out the back and throws sparks everywhere</span></div>
+      ${!tail ? `<button data-tail="buy" ${money() < SPARK_PRICE ? "disabled" : ""}>${fmt$(SPARK_PRICE)}</button>` : `<button data-tail="toggle">${tailOn() ? "ON" : "OFF"}</button>`}</div>`;
   const tabs = [["rides", "🏍️ Rides"], ["upgrades", "⚡ Upgrades"], ["paint", "🎨 Paint"]];
-  const body = shopTab === "upgrades" ? `<div class="shopHead">UPGRADES · work on every ride</div>${spRow}${rows}` : shopTab === "paint" ? `<div class="paints">${paints}</div>` : rides;
+  const body = shopTab === "upgrades" ? `<div class="shopHead">UPGRADES · work on every ride</div>${spRow}${rows}` : shopTab === "paint" ? `${tailRow}<div class="paints">${paints}</div>` : rides;
   showCard(`<h1>Monke <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b> Banana Cash</div>
     <div class="tabs">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === shopTab ? "on" : ""}">${n}</button>`).join("")}</div>${body}
     ${fromRun ? `<button class="go" id="ride">▶ BACK TO RIDING</button>` : `<button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`}`);
@@ -619,6 +657,7 @@ function shopCard(fromRun = shopFromRun) {
   on("[data-ride]", (b) => { setRide(b.dataset.ride); shopCard(); });
   on("[data-up]", (b) => { const id = b.dataset.up, lv = upg[id] | 0, price = UPGRADES[id].prices[lv]; if (price == null || !spend(price)) return; store.set("upg", { ...upg, [id]: lv + 1 }); setRide(rideId); shopCard(); });
   on("[data-speed]", () => { const n = upg.speed | 0; if (n >= SPEED_MAX || !spend(SPEED_PRICE)) return; store.set("upg", { ...upg, speed: n + 1 }); setRide(rideId); shopCard(); });
+  on("[data-tail]", (b) => { if (b.dataset.tail === "buy") { if (hasTail() || !spend(SPARK_PRICE)) return; store.set("sparktail", true); store.set("sparktailOn", true); } else store.set("sparktailOn", !tailOn()); placeTail(); shopCard(); });
   on("[data-buy]", (b) => { const id = b.dataset.buy; if (!spend(PAINTS[id].price)) return; store.set("paints", [...paints0, id]); store.set("paint", id); setPaint(id); shopCard(); });
   on("[data-paint]", (b) => { store.set("paint", b.dataset.paint); setPaint(b.dataset.paint); shopCard(); });
   $("ride").onclick = () => { if (fromRun) { shopFromRun = false; $("msg").hidden = true; state = "play"; last = performance.now(); } else start(mode === "training" ? "level" : mode, mapId); };
@@ -683,6 +722,7 @@ function onEvents() {
     if (e.type === "move") feed(boardName(e.name), e.tier, e.pts);
     if (e.type === "bank") popText(`+${e.pts.toLocaleString()}`, bankLabel(e));
     if (e.type === "boost") { feed("BOOST +5%", 2); burst(rig.position.x + 10, rig.position.y + 6, 0xffd23f, 22, 160, 9); }
+    if (e.type === "land" && tailTip) sparkBurst(e.hard ? 45 : e.air ? 26 : 10);
     if (e.type === "escape") { popText("LOST THEM!", `+${e.pts} · they send a faster car`); feed("LOST THE POLICE", 3, e.pts); }
     if (e.type === "crash") startFall(e);
     if (e.type === "minute") feed(`${e.minutes} MINUTE${e.minutes > 1 ? "S" : ""} RIDING`, 1, e.pts);
@@ -870,7 +910,7 @@ function frame(now) {
   bike.rear.rotation.z = wheelSpin;
   if (!(run.mode === "stoppie" && keys.brake)) bike.front.rotation.z = burning ? bike.front.rotation.z : wheelSpin;
   if (burning && state === "play" && Math.random() < dt * 30) puff(rig.position.x - 2, rig.position.y + 3);
-  stepPuffs(dt); stepFx(dt, rig.position.x); updateCop(dt);
+  stepPuffs(dt); stepFx(dt, rig.position.x); updateCop(dt); sparkTick(dt);
   // rider: tricks + lean
   if (rider.parent === tilt) {
     const target = trickPose(now / 1000, run.mode === "air");
@@ -912,7 +952,7 @@ function frame(now) {
 
 window.__stunt = { ctl: () => { const c = controls(); return { back: +c.back.toFixed(2), fwd: +c.fwd.toFixed(2) }; }, get run() { return run; }, get scenery() { return scenery; }, scene, get state() { return state; }, get ready() { return ready; }, get lesson() { return lesson; }, keys, start, restart, n: () => n };
 loadMonke(n);
-syncRamps(track);
+syncRamps(track); placeTail();
 loadWorld();
 titleCard();
 requestAnimationFrame(frame);
