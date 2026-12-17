@@ -26,7 +26,7 @@ export const MAX_PTS_PER_SEC = 150;
 const MAX_SECS = 4 * 3600;
 const MAX_SPEED = 60; // m/s, over the fastest ride (Ultra Ape 110 mph + battery upgrades ≈ 56.5 m/s)
 /** stunt-maps.js MAPS (every map, holiday ones too) and the rides that may enter Inferno. */
-export const STUNT_MAPS = ["boulevard", "highway", "cliffs", "cyber", "inferno", "christmas", "newyear", "halloween", "thanksgiving", "july4", "easter"];
+export const STUNT_MAPS = ["boulevard", "highway", "cliffs", "cyber", "ramps", "police", "inferno", "christmas", "newyear", "halloween", "thanksgiving", "july4", "easter"];
 export const INFERNO_RIDES = ["storm", "ultra"];
 const cleanMap = (m: unknown) => (typeof m === "string" && STUNT_MAPS.includes(m) ? m : m === undefined || m === null ? "boulevard" : null);
 const suffix = (map: string) => (map === "boulevard" ? "" : `:${map}`);
