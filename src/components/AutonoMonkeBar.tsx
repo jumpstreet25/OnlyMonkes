@@ -5,6 +5,8 @@
  *   paused                → switch sends /autonomonke resume
  *   on                    → switch asks, then sends /autonomonke stop (open trades stay managed)
  * Long-press re-runs the walkthrough (change size / risk).
+ * Shows the hot wallet's SOL; when it's empty the line reads "Fund wallet · 0 SOL" and a
+ * Fund button opens the one-tap send (2026-12-17).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Text, Pressable, StyleSheet, Switch, Animated, Alert } from 'react-native';
@@ -17,6 +19,8 @@ import { useAppStore } from '@/store/appStore';
 import { sendBotCommand } from '@/lib/trading/botActions';
 import AutonoMonkeSetupWizard from '@/components/AutonoMonkeSetupWizard';
 import { automonkeView } from '@/lib/automonkeView';
+import { AutonoMonkeFundModal } from '@/components/AutonoMonkeFundModal';
+import { useHotWalletBalance, EMPTY_HOT_WALLET_SOL, fmtSol } from '@/hooks/useHotWalletBalance';
 
 export function AutonoMonkeBar({ highlight }: { highlight?: boolean }) {
   const { t } = useTranslation();
@@ -28,6 +32,10 @@ export function AutonoMonkeBar({ highlight }: { highlight?: boolean }) {
     AsyncStorage.getItem('automonke_enrolled').then(v => setLocalEnrolled(v === '1')).catch(() => {});
   }, [wizard]);
   const view = automonkeView(status, localEnrolled);
+  const [fundOpen, setFundOpen] = useState(false);
+  const hotWallet = status?.hotWallet;
+  const sol = useHotWalletBalance(hotWallet, view !== 'off');
+  const empty = view !== 'off' && !!hotWallet && sol !== null && sol < EMPTY_HOT_WALLET_SOL;
 
   // Gentle pulse until the user acts, when they arrived from a MonkeTrades button.
   const pulse = useRef(new Animated.Value(0)).current;
@@ -72,12 +80,14 @@ export function AutonoMonkeBar({ highlight }: { highlight?: boolean }) {
     ]);
   }, [view, send, t]);
 
-  const sub = {
-    off: t('autonoBar.off'),
-    pending: t('autonoBar.pending'),
-    paused: t('autonoBar.paused'),
-    on: t('autonoBar.on'),
-  }[view];
+  const sub = empty
+    ? t('autonoBar.fundEmpty', { amount: fmtSol(sol ?? 0) })
+    : {
+        off: t('autonoBar.off'),
+        pending: t('autonoBar.pending'),
+        paused: t('autonoBar.paused'),
+        on: t('autonoBar.on'),
+      }[view] + (view !== 'off' && sol !== null ? ` · ${fmtSol(sol)} SOL` : '');
 
   return (
     <>
@@ -91,10 +101,15 @@ export function AutonoMonkeBar({ highlight }: { highlight?: boolean }) {
           accessibilityHint={t('autonoBar.longPress')}
         >
           <Text style={styles.title}>🤖 AutonoMonke</Text>
-          <Text style={[styles.sub, view === 'on' && { color: MONKE_BLUE }, view === 'pending' && { color: THEME.warning }]} numberOfLines={1}>
-            {showHint ? t('autonoBar.hint') : sub}
+          <Text style={[styles.sub, view === 'on' && { color: MONKE_BLUE }, (view === 'pending' || empty) && { color: THEME.warning }]} numberOfLines={1}>
+            {showHint && !empty ? t('autonoBar.hint') : sub}
           </Text>
         </Pressable>
+        {empty ? (
+          <Pressable onPress={() => setFundOpen(true)} style={styles.fundBtn} accessibilityRole="button">
+            <Text style={styles.fundText}>{t('autonoBar.fund')}</Text>
+          </Pressable>
+        ) : null}
         <Switch
           value={view === 'on'}
           onValueChange={onToggle}
@@ -105,6 +120,7 @@ export function AutonoMonkeBar({ highlight }: { highlight?: boolean }) {
         />
       </Animated.View>
       {wizard ? <AutonoMonkeSetupWizard visible inBotDm onClose={() => setWizard(false)} /> : null}
+      {fundOpen ? <AutonoMonkeFundModal visible onClose={() => setFundOpen(false)} /> : null}
     </>
   );
 }
@@ -120,4 +136,6 @@ const styles = StyleSheet.create({
   left: { flex: 1, gap: 2 },
   title: { fontFamily: FONTS.display, fontSize: 15, color: THEME.text },
   sub: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted },
+  fundBtn: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 999, backgroundColor: THEME.gold },
+  fundText: { fontFamily: FONTS.display, fontSize: 13, color: THEME.bg },
 });

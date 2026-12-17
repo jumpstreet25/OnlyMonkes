@@ -5,8 +5,8 @@
  *   1 warn    risk warning, two boxes to tick → Continue
  *   ·  wallet  `/autonomonke wallet {mainWallet}` — the bot makes the hot wallet now and
  *              sends it back in AUTOMONKE_STATUS.hotWallet (trading stays off, setupPending)
- *   2 fund    copy the hot wallet (must confirm), live balance, or send SOL from the
- *              user's own wallet (wallet app signs). SOL only (SKR dropped 2026-12-08:
+ *   2 fund    AutonoMonkeFundPanel: one-tap send from the user's own wallet (wallet app
+ *              signs), any amount, or copy the address; live balance. SOL only (SKR dropped 2026-12-08:
  *              too few token/SKR pairs).
  *   3 size    SOL per trade
  *   4 brain   MonkeBrain recommended settings, or custom max hot-wallet balance
@@ -18,7 +18,7 @@
  */
 
 import React, { useCallback, useEffect, useState } from 'react';
-import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator, Platform } from 'react-native';
+import { View, Text, Pressable, StyleSheet, ScrollView, ActivityIndicator } from 'react-native';
 import Animated, { FadeInRight, FadeOutLeft } from 'react-native-reanimated';
 import Slider from '@react-native-community/slider';
 import * as Clipboard from 'expo-clipboard';
@@ -33,7 +33,8 @@ import { useAppStore } from '@/store/appStore';
 import { getXmtpClient } from '@/hooks/useXmtp';
 import { sendDmMessage } from '@/lib/xmtp';
 import { isInactiveMlsError, markBotDmBroken, postBotCommand, applyBotCommandResult } from '@/lib/botCommand';
-import { fundHotWallet, getSolBalance } from '@/lib/solana';
+import { getSolBalance } from '@/lib/solana';
+import { AutonoMonkeFundPanel } from '@/components/AutonoMonkeFundPanel';
 import { recommendedMaxSol, setupPayload, MAX_OPEN_TRADES, DAILY_LOSS_CAP_SOL, PER_TRADE_PRESETS } from '@/lib/automonkeSetup';
 import { useTradingPrefs } from '@/lib/trading/prefs';
 
@@ -41,7 +42,6 @@ const BOT_INBOX_ID = BOT_INBOX_IDS[0];
 const STORAGE_KEY = 'automonke_enrolled';
 const WALLET_WAIT_MS = 35_000;
 const BALANCE_POLL_MS = 6_000;
-const FUND_CHIPS = [0.25, 0.5, 1];
 
 type Step = 'warn' | 'wallet' | 'fund' | 'size' | 'brain' | 'review' | 'done';
 const DOTS: Step[] = ['warn', 'fund', 'size', 'brain', 'review'];
@@ -74,7 +74,6 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
   const [riskAck, setRiskAck] = useState(false);
   const [respAck, setRespAck] = useState(false);
   const [walletErr, setWalletErr] = useState<string | null>(null);
-  const [copiedAck, setCopiedAck] = useState(false);
   const base = 'SOL';
   const [perTrade, setPerTrade] = useState(0.1);
   const [mode, setMode] = useState<'recommended' | 'custom'>('recommended');
@@ -87,7 +86,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
     if (!visible) return;
     const st = useAppStore.getState().automonkeStatus;
     setStep(st?.setupPending && st.hotWallet ? 'fund' : 'warn');
-    setRiskAck(false); setRespAck(false); setCopiedAck(false); setWalletErr(null); setSubmitting(false);
+    setRiskAck(false); setRespAck(false); setWalletErr(null); setSubmitting(false);
   }, [visible]);
 
   // ── Hot wallet arrives from the bot ──
@@ -137,32 +136,12 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
     const id = setInterval(read, BALANCE_POLL_MS);
     return () => { alive = false; clearInterval(id); };
   }, [pollOn, hotWallet, t]);
-  const funded = (solBal ?? 0) > 0;
-  useEffect(() => { if (funded) setCopiedAck(true); }, [funded]);
 
   const copyAddress = useCallback(async () => {
     if (!hotWallet) return;
     await Clipboard.setStringAsync(hotWallet);
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     toast.success(t('autonoWalk.fund.copied'));
-    setCopiedAck(true);
   }, [hotWallet, t]);
-
-  const [funding, setFunding] = useState<number | null>(null);
-  const sendFromWallet = useCallback(async (sol: number) => {
-    if (!hotWallet || funding !== null) return;
-    setFunding(sol);
-    try {
-      await fundHotWallet(hotWallet, sol);
-      toast.success(t('autonoWalk.fund.sent', { amount: sol }));
-      setCopiedAck(true);
-    } catch (e) {
-      const msg = (e as Error)?.message ?? '';
-      if (!/cancel|declin|reject/i.test(msg)) toast.error(msg || t('autonoWalk.fund.sendFailed'));
-    } finally {
-      setFunding(null);
-    }
-  }, [hotWallet, funding, t]);
 
   // ── Activate ──
   const activate = useCallback(async () => {
@@ -282,27 +261,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
           {step === 'fund' && hotWallet && (
             <>
               <Text style={s.title}>{t('autonoWalk.fund.title')}</Text>
-              <Text style={s.hint}>{t('autonoWalk.fund.hint')}</Text>
-              <Pressable onPress={copyAddress} style={({ pressed }) => [s.addrBox, pressed && { opacity: 0.8 }]} accessibilityRole="button" accessibilityLabel={t('autonoWalk.fund.copy')}>
-                <Text style={s.addrLabel}>{t('autonoWalk.fund.addrLabel')}</Text>
-                <Text style={s.addr} selectable>{hotWallet}</Text>
-                <View style={[s.copyBtn, copiedAck && s.copyBtnDone]}>
-                  <Text style={[s.copyText, copiedAck && { color: THEME.bg }]}>{copiedAck ? t('autonoWalk.fund.copiedShort') : t('autonoWalk.fund.copy')}</Text>
-                </View>
-              </Pressable>
-              <BalanceLine sol={solBal} />
-              <Text style={s.tip}>{t('autonoWalk.fund.recSol')}</Text>
-              {Platform.OS === 'android' ? (
-                <View style={s.chipRow}>
-                  <Text style={s.chipLabel}>{t('autonoWalk.fund.sendFrom')}</Text>
-                  {FUND_CHIPS.map(v => (
-                    <Pressable key={v} onPress={() => sendFromWallet(v)} disabled={funding !== null} style={[s.chip, funding === v && s.chipOn]}>
-                      {funding === v ? <ActivityIndicator size="small" color={THEME.bg} /> : <Text style={s.chipText}>{v} SOL</Text>}
-                    </Pressable>
-                  ))}
-                </View>
-              ) : null}
-              <Check checked={copiedAck} onToggle={() => setCopiedAck(v => !v)} label={t('autonoWalk.fund.ack')} />
+              <AutonoMonkeFundPanel hotWallet={hotWallet} sol={solBal} />
               <Text style={s.fine}>{t('autonoWalk.fund.tracked')}</Text>
             </>
           )}
@@ -441,7 +400,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
         {step === 'fund' && (
           <>
             <Btn kind="ghost" label={t('autonoWalk.later')} onPress={close} />
-            <Btn kind="primary" label={t('autonoWalk.next')} disabled={!copiedAck} onPress={() => setStep('size')} />
+            <Btn kind="primary" label={t('autonoWalk.next')} onPress={() => setStep('size')} />
           </>
         )}
         {step === 'size' && (
@@ -533,23 +492,6 @@ function ReviewRow({ label, value, action, onAction }: { label: string; value: s
   );
 }
 
-function BalanceLine({ sol }: { sol: number | null }) {
-  const { t } = useTranslation();
-  const ok = (sol ?? 0) > 0;
-  return (
-    <View style={[s.balance, ok && s.balanceOk]}>
-      <View style={[s.balDot, { backgroundColor: ok ? THEME.success : THEME.warning }]} />
-      <Text style={[s.balText, ok && { color: THEME.success }]}>
-        {sol === null
-          ? t('autonoWalk.fund.checking')
-          : ok
-            ? t('autonoWalk.fund.balance', { amount: sol.toFixed(3), base: 'SOL' })
-            : t('autonoWalk.fund.waiting')}
-      </Text>
-    </View>
-  );
-}
-
 // ── Styles ──────────────────────────────────────────────────────────────────
 
 const s = StyleSheet.create({
@@ -591,20 +533,9 @@ const s = StyleSheet.create({
   checkLabel: { flex: 1, fontFamily: FONTS.body, fontSize: 13, color: THEME.text, lineHeight: 19 },
 
 
-  addrBox: { backgroundColor: THEME.surface, borderRadius: 14, borderWidth: 1.5, borderColor: MONKE_BLUE + '66', padding: 14, gap: 8 },
-  addrLabel: { fontFamily: FONTS.mono, fontSize: 9, color: MONKE_BLUE, letterSpacing: 1.4 },
-  addr: { fontFamily: FONTS.mono, fontSize: 14, color: THEME.text, lineHeight: 21 },
-  copyBtn: { alignSelf: 'flex-start', paddingVertical: 7, paddingHorizontal: 14, borderRadius: 999, borderWidth: 1, borderColor: MONKE_BLUE },
-  copyBtnDone: { backgroundColor: THEME.success, borderColor: THEME.success },
-  copyText: { fontFamily: FONTS.display, fontSize: 12, color: MONKE_BLUE, letterSpacing: 0.4 },
 
-  balance: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 9, paddingHorizontal: 12, borderRadius: 10, backgroundColor: THEME.warning + '14', borderWidth: 1, borderColor: THEME.warning + '44' },
-  balanceOk: { backgroundColor: THEME.success + '14', borderColor: THEME.success + '55' },
-  balDot: { width: 8, height: 8, borderRadius: 4 },
-  balText: { flex: 1, fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.warning },
 
   chipRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flexWrap: 'wrap' },
-  chipLabel: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.textMuted },
   chip: { minWidth: 64, paddingVertical: 8, paddingHorizontal: 12, borderRadius: 999, borderWidth: 1, borderColor: THEME.gold + '88', alignItems: 'center' },
   chipOn: { backgroundColor: THEME.gold, borderColor: THEME.gold },
   chipText: { fontFamily: FONTS.display, fontSize: 12, color: THEME.gold },

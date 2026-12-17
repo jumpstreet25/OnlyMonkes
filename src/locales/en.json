@@ -1376,7 +1376,10 @@
       "pendingSub": "Your hot wallet is made. Fund it and pick a size.",
       "finish": "Finish ›",
       "needSetup": "Bot buys use your AutonoMonke hot wallet. Set it up first.",
-      "webNote": "AutonoMonke is set up in the phone app."
+      "webNote": "AutonoMonke is set up in the phone app.",
+      "fundTitle": "Fund your hot wallet · {{amount}} SOL",
+      "fundSub": "AutonoMonke can't trade until SOL arrives. One tap sends it from your wallet.",
+      "fund": "Fund ›"
     },
     "paper": {
       "badge": "PAPER",
@@ -1483,7 +1486,9 @@
     "pauseBody": "No new trades. Bags already open keep their stops and targets until they close.",
     "keep": "Keep trading",
     "pause": "Pause",
-    "failed": "Couldn't reach the bot. Try again."
+    "failed": "Couldn't reach the bot. Try again.",
+    "fundEmpty": "Fund wallet · {{amount}} SOL",
+    "fund": "Fund"
   },
   "autonoWalk": {
     "stepOf": "Step {{n}} of {{total}}",
@@ -1537,7 +1542,15 @@
       "sent": "Sent {{amount}} SOL. It shows up in a few seconds.",
       "sendFailed": "The transfer didn't go through.",
       "ack": "I've copied my hot wallet address",
-      "tracked": "Lost it later? Send /autonomonke status in this DM and the bot shows it again."
+      "tracked": "Lost it later? Send /autonomonke status in this DM and the bot shows it again.",
+      "sendMain": "Send {{amount}} SOL from my wallet",
+      "other": "Other",
+      "sendOther": "Send",
+      "badAmount": "Enter an amount between 0 and {{max}} SOL.",
+      "walletApp": "Your wallet app opens to approve it. Nothing to copy or paste.",
+      "newWalletNote": "A brand-new wallet shows as empty or 'not found' on Jupiter and explorers until the first SOL arrives. That's normal.",
+      "orCopy": "Or copy the address and send from anywhere (an exchange, another wallet):",
+      "done": "Done"
     },
     "size": {
       "title": "How much per trade?",

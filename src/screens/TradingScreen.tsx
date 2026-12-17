@@ -39,6 +39,8 @@ import type { ClosedTrade } from "@/lib/positions";
 import type { ParsedPortfolioPosition } from "@/lib/xmtp";
 import { liveBag, useLivePrices, type LiveBag } from "@/lib/trading/livePrices";
 import { quickTrade } from "@/lib/trading/quickTrade";
+import { useHotWalletBalance, EMPTY_HOT_WALLET_SOL, fmtSol } from "@/hooks/useHotWalletBalance";
+import { AutonoMonkeFundModal } from "@/components/AutonoMonkeFundModal";
 
 const REFRESH_MS = 60_000;
 // BOT_DM_OK (automonkeView.ts): false on 3.1 until switch day — Bot buy, sells, My bags and AutonoMonke stay hidden.
@@ -67,6 +69,9 @@ export default function TradingScreen() {
     AsyncStorage.getItem("automonke_enrolled").then((v) => setEnrolledLocal(v === "1")).catch(() => {});
   }, []));
   const autoView = automonkeView(automonkeStatus, enrolledLocal);
+  const hotSol = useHotWalletBalance(automonkeStatus?.hotWallet, BOT_DM_OK && autoView !== "off");
+  const hotEmpty = (autoView === "on" || autoView === "paused") && !!automonkeStatus?.hotWallet && hotSol !== null && hotSol < EMPTY_HOT_WALLET_SOL;
+  const [fundOpen, setFundOpen] = useState(false);
   // 2026-12-08: every AutonoMonke button → bot DM, where the switch opens the walkthrough.
   const openAutonoMonke = useCallback(() => {
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
@@ -179,9 +184,20 @@ export default function TradingScreen() {
               onToggle={() => prefs.set({ recordWindow: prefs.recordWindow === "d7" ? "d30" : "d7" })}
             />
             {BOT_DM_OK ? (
-              autoView === "on" ? (
+              hotEmpty ? (
+                <Pressable onPress={() => setFundOpen(true)} style={({ pressed }) => [styles.autoCard, pressed && { opacity: 0.85 }]} accessibilityRole="button">
+                  <Text style={styles.autoCardEmoji}>🪫</Text>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.autoCardTitle}>{t("trading.auto.fundTitle", { amount: fmtSol(hotSol ?? 0) })}</Text>
+                    <Text style={styles.autoCardSub} numberOfLines={2}>{t("trading.auto.fundSub")}</Text>
+                  </View>
+                  <View style={styles.autoCardBtn}>
+                    <Text style={styles.autoCardBtnText}>{t("trading.auto.fund")}</Text>
+                  </View>
+                </Pressable>
+              ) : autoView === "on" ? (
                 <Pressable onPress={openAutonoMonke} style={[styles.autoPill, styles.autoPillOn]} accessibilityRole="button">
-                  <Text style={[styles.autoText, { color: MONKE_BLUE }]}>✓ AutonoMonke · {t("trading.auto.on")}</Text>
+                  <Text style={[styles.autoText, { color: MONKE_BLUE }]}>✓ AutonoMonke · {t("trading.auto.on")}{hotSol !== null ? ` · ${fmtSol(hotSol)} SOL` : ""}</Text>
                   <Text style={styles.autoHint}>{t("trading.auto.manage")}</Text>
                 </Pressable>
               ) : (
@@ -270,6 +286,7 @@ export default function TradingScreen() {
       <TradeSheet signal={buying} onClose={() => setBuying(null)} />
       <TradingSettingsSheet visible={settings} onClose={() => setSettings(false)} />
       <ChartModal visible={!!chart} symbol={chart} onClose={() => setChart("")} />
+      {fundOpen ? <AutonoMonkeFundModal visible onClose={() => setFundOpen(false)} /> : null}
     </WorldScreenShell>
   );
 }
