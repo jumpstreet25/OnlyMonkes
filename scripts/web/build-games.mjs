@@ -30,6 +30,9 @@ const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../.
 const OUT = path.resolve(ROOT, process.argv[2] || "dist-web");
 const THREE = { version: "0.185.1", integrity: "sha512-5aojFCXKwnjBRZvUnt3WFfEcvUJgkN5LlijRFN95hMy8WVkG4I0QNcJE+OuWvuJ0bOdStrbfXn0pkd6/QyiAlg==" };
 const GAMES = { caves: "public/viewer/caves.js", racer: "public/viewer/racer.js", box: "public/viewer/box.js", stunt: "public/viewer/stunt.js" };
+// Loaded on demand by a game (no page of its own): built first, and the game gets its hashed URL
+// through a define (so the game's own hash changes with it). box3d = Monke KO's cartoon 3D ring.
+const LAZY = { box3d: { src: "public/viewer/box3d.js", define: "__BOX3D_URL__" } };
 
 async function threeModule() {
   const dir = path.join(ROOT, "node_modules/.cache/games-three", THREE.version);
@@ -62,7 +65,7 @@ fs.rmSync(outdir, { recursive: true, force: true });
 const common = { absWorkingDir: ROOT, bundle: true, format: "esm", minify: true, target: "es2020", legalComments: "eof", logLevel: "warning" };
 
 // 1. Which three exports the games use: every file that imports "three" must use `import * as THREE`.
-const scan = await build({ ...common, entryPoints: GAMES, write: false, outdir, external: ["three"], plugins: [viewerPaths], metafile: true });
+const scan = await build({ ...common, entryPoints: { ...GAMES, ...Object.fromEntries(Object.entries(LAZY).map(([k, v]) => [k, v.src])) }, write: false, outdir, external: ["three"], plugins: [viewerPaths], metafile: true });
 const names = new Set();
 for (const [file, meta] of Object.entries(scan.metafile.inputs)) {
   if (!meta.imports.some((i) => i.path === "three")) continue;
@@ -84,14 +87,23 @@ if (names.size) {
   console.log(`build-games: three (${names.size} exports) → ${threeUrl} (${(fs.statSync(path.join(ROOT, out)).size / 1024).toFixed(0)} KB)`);
 }
 
-// 3. The games, importing three by that URL.
+// 3. The on-demand modules, then the games (which learn their URLs through a define).
+const threePlugin = { name: "three-url", setup(b) { b.onResolve({ filter: /^three$/ }, () => ({ path: threeUrl, external: true })); } };
+const define = {};
+for (const [name, { src, define: d }] of Object.entries(LAZY)) {
+  const l = await build({ ...common, entryPoints: { [name]: src }, splitting: false, entryNames: "[name]-[hash]", outdir, plugins: [viewerPaths, threePlugin], metafile: true });
+  const out = Object.keys(l.metafile.outputs).find((f) => f.endsWith(".js"));
+  define[d] = JSON.stringify("/" + path.relative(OUT, path.join(ROOT, out)).split(path.sep).join("/"));
+  console.log(`build-games: ${name} (on demand) → ${JSON.parse(define[d])} (${(fs.statSync(path.join(ROOT, out)).size / 1024).toFixed(0)} KB)`);
+}
 const r = await build({
   ...common,
+  define,
   entryPoints: GAMES,
   splitting: false,
   entryNames: "[name]-[hash]",
   outdir,
-  plugins: [viewerPaths, { name: "three-url", setup(b) { b.onResolve({ filter: /^three$/ }, () => ({ path: threeUrl, external: true })); } }],
+  plugins: [viewerPaths, threePlugin],
   metafile: true,
 });
 
