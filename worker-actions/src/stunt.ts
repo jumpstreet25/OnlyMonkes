@@ -22,9 +22,9 @@ import { sha256Hex } from "./cryptoVerify";
 /** stunt-sim.js STUNT_VERSION. Bump both together when scoring or money changes. */
 export const STUNT_VERSION = 1;
 /** Highest average BananaPoints per second a run can plausibly hold (tricks + combos + flips). */
-export const MAX_PTS_PER_SEC = 150;
+export const MAX_PTS_PER_SEC = 400;
 const MAX_SECS = 4 * 3600;
-const MAX_SPEED = 60; // m/s, over the fastest ride (Ultra Ape 110 mph + battery upgrades ≈ 56.5 m/s)
+const MAX_SPEED = 100; // m/s, over the fastest ride: Ultra Ape 110 mph + 3 battery levels + up to 50 mph of Extra Speed ≈ 82 m/s
 /** stunt-maps.js MAPS (every map, holiday ones too) and the rides that may enter Inferno. */
 export const STUNT_MAPS = ["boulevard", "highway", "cliffs", "cyber", "ramps", "police", "inferno", "christmas", "newyear", "halloween", "thanksgiving", "july4", "easter"];
 export const INFERNO_RIDES = ["storm", "ultra"];
