@@ -448,7 +448,7 @@ function drawBoard() {
 $("board").onclick = () => $("board").classList.toggle("min");
 // The Monke Shop: rides (each one faster), upgrades and paint. Opened from the 🛍 button during a
 // run it pauses the run; a ride or paint you pick goes on straight away.
-let shopFromRun = false;
+let shopFromRun = false, shopTab = "rides";
 const RIDE_ICON = { bike: "🏍️", scooter: "🛴", board: "🛹" };
 function shopCard(fromRun = shopFromRun) {
   shopFromRun = fromRun; state = "shop";
@@ -467,12 +467,14 @@ function shopCard(fromRun = shopFromRun) {
     const have = paints0.includes(id), sw = `<i style="background:#${p.frame.toString(16).padStart(6, "0")};border-color:#${p.accent.toString(16).padStart(6, "0")}"></i>`;
     return `<div class="shop"><div><b>${sw}${p.name}</b></div>${id === paintOn ? `<button disabled>ON</button>` : have ? `<button data-paint="${id}">USE</button>` : `<button data-buy="${id}" ${money() < p.price ? "disabled" : ""}>${fmt$(p.price)}</button>`}</div>`;
   }).join("");
+  const tabs = [["rides", "🏍️ Rides"], ["upgrades", "⚡ Upgrades"], ["paint", "🎨 Paint"]];
+  const body = shopTab === "upgrades" ? `<div class="shopHead">UPGRADES · work on every ride</div>${rows}` : shopTab === "paint" ? `<div class="paints">${paints}</div>` : rides;
   showCard(`<h1>Monke <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b> Banana Cash</div>
-    <div class="shopHead">RIDES</div>${rides}
-    <div class="shopHead">UPGRADES · work on every ride</div>${rows}<div class="shopHead">PAINT</div><div class="paints">${paints}</div>
+    <div class="tabs">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === shopTab ? "on" : ""}">${n}</button>`).join("")}</div>${body}
     ${fromRun ? `<button class="go" id="ride">▶ BACK TO RIDING</button>` : `<button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`}`);
   const on = (sel, fn) => $("msg").querySelectorAll(sel).forEach((b) => (b.onclick = () => fn(b)));
   const spend = (price) => { if (money() < price) return false; store.set("money", money() - price); drawBoard(); return true; };
+  on("[data-tab]", (b) => { shopTab = b.dataset.tab; shopCard(); });
   on("[data-buyride]", (b) => { const id = b.dataset.buyride; if (!spend(RIDES[id].price)) return; store.set("rides", [...store.get("rides", []), id]); setRide(id); shopCard(); });
   on("[data-ride]", (b) => { setRide(b.dataset.ride); shopCard(); });
   on("[data-up]", (b) => { const id = b.dataset.up, lv = upg[id] | 0, price = UPGRADES[id].prices[lv]; if (price == null || !spend(price)) return; store.set("upg", { ...upg, [id]: lv + 1 }); setRide(rideId); shopCard(); });
@@ -656,7 +658,7 @@ function drawGauge() {
   g.strokeStyle = run.mode === "air" ? "rgba(255,255,255,0.35)" : "#fff"; g.lineWidth = 7; g.lineCap = "round";
   g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(t) * (r - 6), cy - Math.sin(t) * (r - 6)); g.stroke();
   g.fillStyle = "#fff"; g.beginPath(); g.arc(cx, cy, 12, 0, Math.PI * 2); g.fill();
-  g.font = "800 22px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,0.8)"; g.textAlign = "center";
+  g.font = "700 22px Fredoka, system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,0.8)"; g.textAlign = "center";
   g.fillText("WHEELIE", 70, 240); g.fillText("STOPPIE", 370, 240);
 }
 function updateHud() {
