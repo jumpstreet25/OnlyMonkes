@@ -5,6 +5,7 @@
 // stunt-maps.js; Monke's crash lines in stunt-voice.js; the training lessons in stunt-train.js.
 import * as THREE from "three";
 import { createMusic } from "/viewer/stunt-music.js";
+import { HATS, HAT_PRICE, buildHat } from "/viewer/stunt-hats.js";
 import { COP, DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_MAX, MPH, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
 import { PAD_LEN } from "/viewer/stunt-sim.js";
@@ -146,7 +147,7 @@ async function loadMonke(num) {
   try { m = await buildToonFor(num, { lod: 0.7 }); } catch (e) { console.warn("[stunt] toon", e); }
   if (!m) m = fallbackMonke();
   try { fixLasers(m); } catch (e) { console.warn("[stunt] lasers", e); }
-  monke = m; Object.assign(cur, basePose()); applyPose(m, cur); placeMonke(m); ready = true;
+  monke = m; Object.assign(cur, basePose()); applyPose(m, cur); placeMonke(m); applyHat(); ready = true;
 }
 
 // ── The map's world (sky, street, backdrop, effects: stunt-maps.js) ──
@@ -159,6 +160,14 @@ function setWorld(id) { if (scenery && id === scenery.id) return; scenery?.dispo
 setWorld(mapId);
 // Spark Tail (Ashman, 2026-12-17, 12,000 Banana Cash): a short rod sticking out the back of the bike with a glowing tip;
 // while you ride it throws sparks (more on a wheelie or in the air, a burst on landings). Owned in "sparktail", worn when "sparktailOn".
+// Hats (Ashman, 2026-12-17): owned in "hats", worn in "hat".
+let hatObj = null;
+function applyHat() {
+  if (hatObj) { hatObj.parent?.remove(hatObj); hatObj = null; }
+  const id = store.get("hat", ""), owned = store.get("hats", []);
+  if (!monke?.head || !id || !owned.includes(id)) return;
+  hatObj = buildHat(id); if (hatObj) monke.head.add(hatObj);
+}
 const SPARK_PRICE = 12000;
 const hasTail = () => !!store.get("sparktail", false), tailOn = () => hasTail() && store.get("sparktailOn", true);
 let tailTip = null;
@@ -544,7 +553,7 @@ function enterMap(id) {
   const M = MAPS[id];
   if (M.locked && !M.locked.includes(rideId)) {
     const mine = [...M.locked].reverse().find((r) => owned(r));
-    if (!mine) { toast("🔒 Inferno needs a Storm Kong or Ultra Ape"); shopTab = "rides"; shopCard(false); return; }
+    if (!mine) { toast("🔒 Inferno needs a Storm Kong, Ultra Ape or Big Banana"); shopTab = "rides"; shopCard(false); return; }
     setRide(mine); toast(`🔥 Riding the ${RIDES[mine].name}`);
   }
   start("level", id);
@@ -553,7 +562,7 @@ function showCard(html) { const m = $("msg"); m.innerHTML = `<div class="card">$
 function titleCard() {
   state = "title"; shopFromRun = false;
   const trained = store.get("trained", false), b1 = bestOf();
-  const mapBtn = (id) => `<button class="map${MAPS[id].holiday ? " holi" : ""}${MAPS[id].locked ? " hot" : ""}${id === mapId ? " on" : ""}" data-map="${id}"><b>${MAPS[id].emoji} ${esc(MAPS[id].name)}${MAPS[id].locked && mapLocked(id) ? " 🔒" : ""}</b><span>${MAPS[id].holiday ? `Holiday map · ${esc(MAPS[id].holiday)}!` : MAPS[id].locked ? `${esc(MAPS[id].blurb)} · ${MAPS[id].locked.map((r) => RIDES[r].name).join(" or ")} only` : esc(MAPS[id].blurb)}</span></button>`;
+  const mapBtn = (id) => `<button class="map${MAPS[id].holiday ? " holi" : ""}${MAPS[id].locked ? " hot" : ""}${id === mapId ? " on" : ""}" data-map="${id}"><b>${MAPS[id].emoji} ${esc(MAPS[id].name)}${MAPS[id].locked && mapLocked(id) ? " 🔒" : ""}</b><span>${MAPS[id].holiday ? `Holiday map · ${esc(MAPS[id].holiday)}!` : MAPS[id].locked ? `${esc(MAPS[id].blurb)} · ${MAPS[id].locked.map((r) => RIDES[r].name).join(", ")} only` : esc(MAPS[id].blurb)}</span></button>`;
   showCard(`<h1>Stunt<em>Monke</em></h1>
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
     <div class="shopHead">PICK A MAP</div>
@@ -629,7 +638,7 @@ function shopCard(fromRun = shopFromRun) {
   const upg = store.get("upg", {}), paints0 = store.get("paints", ["banana"]), paintOn = store.get("paint", "banana");
   const rides = Object.entries(RIDES).sort((a, b) => a[1].price - b[1].price).map(([id, r]) => {
     const have = owned(id);
-    return `<div class="shop ride${id === rideId ? " on" : ""}"><div><b>${RIDE_ICON[r.kind]} ${esc(r.name)} <em>${r.mph} mph</em></b><span>${esc(r.what)}</span></div>
+    return `<div class="shop ride${id === rideId ? " on" : ""}"><div><b>${id === "bigbanana" ? "🍌" : RIDE_ICON[r.kind]} ${esc(r.name)} <em>${r.mph} mph</em></b><span>${esc(r.what)}</span></div>
       ${id === rideId ? `<button disabled>RIDING</button>` : have ? (fromRun && MAPS[mapId].locked && !MAPS[mapId].locked.includes(id) ? `<button disabled>🔥 NO</button>` : `<button data-ride="${id}">USE</button>`) : `<button data-buyride="${id}" ${money() < r.price ? "disabled" : ""}>${fmt$(r.price)}</button>`}</div>`;
   }).join("");
   const rows = Object.entries(UPGRADES).map(([id, u]) => {
@@ -645,8 +654,10 @@ function shopCard(fromRun = shopFromRun) {
       ${sp >= SPEED_MAX ? `<button disabled>MAX</button>` : `<button data-speed="1" ${money() < SPEED_PRICE ? "disabled" : ""}>${fmt$(SPEED_PRICE)}</button>`}</div>`;
   const tail = hasTail(), tailRow = `<div class="shop speed"><div><b>✨ Spark Tail</b><span>A tail that sticks out the back and throws sparks everywhere</span></div>
       ${!tail ? `<button data-tail="buy" ${money() < SPARK_PRICE ? "disabled" : ""}>${fmt$(SPARK_PRICE)}</button>` : `<button data-tail="toggle">${tailOn() ? "ON" : "OFF"}</button>`}</div>`;
-  const tabs = [["rides", "🏍️ Rides"], ["upgrades", "⚡ Upgrades"], ["paint", "🎨 Paint"]];
-  const body = shopTab === "upgrades" ? `<div class="shopHead">UPGRADES · work on every ride</div>${spRow}${rows}` : shopTab === "paint" ? `${tailRow}<div class="paints">${paints}</div>` : rides;
+  const tabs = [["rides", "🏍️ Rides"], ["upgrades", "⚡ Upgrades"], ["paint", "🎨 Paint"], ["hats", "🎩 Hats"]];
+  const hatsOwned = store.get("hats", []), hatOn = store.get("hat", "");
+  const hatRows = Object.entries(HATS).map(([id, h]) => `<div class="shop"><div><b>${h.emoji} ${esc(h.name)}</b></div>${hatsOwned.includes(id) ? (id === hatOn ? `<button data-hat="${id}">TAKE OFF</button>` : `<button data-hat="${id}">WEAR</button>`) : `<button data-hatbuy="${id}" ${money() < HAT_PRICE ? "disabled" : ""}>${fmt$(HAT_PRICE)}</button>`}</div>`).join("");
+  const body = shopTab === "hats" ? `<div class="shopHead">HATS · ${fmt$(HAT_PRICE)} each</div>${hatRows}` : shopTab === "upgrades" ? `<div class="shopHead">UPGRADES · work on every ride</div>${spRow}${rows}` : shopTab === "paint" ? `${tailRow}<div class="paints">${paints}</div>` : rides;
   showCard(`<h1>Monke <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b> Banana Cash</div>
     <div class="tabs">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === shopTab ? "on" : ""}">${n}</button>`).join("")}</div>${body}
     ${fromRun ? `<button class="go" id="ride">▶ BACK TO RIDING</button>` : `<button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`}`);
@@ -657,6 +668,8 @@ function shopCard(fromRun = shopFromRun) {
   on("[data-ride]", (b) => { setRide(b.dataset.ride); shopCard(); });
   on("[data-up]", (b) => { const id = b.dataset.up, lv = upg[id] | 0, price = UPGRADES[id].prices[lv]; if (price == null || !spend(price)) return; store.set("upg", { ...upg, [id]: lv + 1 }); setRide(rideId); shopCard(); });
   on("[data-speed]", () => { const n = upg.speed | 0; if (n >= SPEED_MAX || !spend(SPEED_PRICE)) return; store.set("upg", { ...upg, speed: n + 1 }); setRide(rideId); shopCard(); });
+  on("[data-hatbuy]", (b) => { const id = b.dataset.hatbuy; if (!HATS[id] || hatsOwned.includes(id) || !spend(HAT_PRICE)) return; store.set("hats", [...hatsOwned, id]); store.set("hat", id); applyHat(); shopCard(); });
+  on("[data-hat]", (b) => { const id = b.dataset.hat; store.set("hat", id === hatOn ? "" : id); applyHat(); shopCard(); });
   on("[data-tail]", (b) => { if (b.dataset.tail === "buy") { if (hasTail() || !spend(SPARK_PRICE)) return; store.set("sparktail", true); store.set("sparktailOn", true); } else store.set("sparktailOn", !tailOn()); placeTail(); shopCard(); });
   on("[data-buy]", (b) => { const id = b.dataset.buy; if (!spend(PAINTS[id].price)) return; store.set("paints", [...paints0, id]); store.set("paint", id); setPaint(id); shopCard(); });
   on("[data-paint]", (b) => { store.set("paint", b.dataset.paint); setPaint(b.dataset.paint); shopCard(); });

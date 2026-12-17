@@ -18,7 +18,7 @@ export const MAPS = {
   july4: { name: "Fourth of July", emoji: "🎇", ramps: "ramps", holiday: "the 4th of July" },
   easter: { name: "Easter Meadow", emoji: "🐣", ramps: "boulevard", holiday: "Easter" },
   // Inferno (2026-12-17, Ashman): endless flaming ramps over toxic waste, only for Storm Kong and Ultra Ape.
-  inferno: { name: "Inferno", emoji: "🔥", ramps: "inferno", blurb: "Flaming ramps over toxic waste", locked: ["storm", "ultra"] },
+  inferno: { name: "Inferno", emoji: "🔥", ramps: "inferno", blurb: "Flaming ramps over toxic waste", locked: ["storm", "ultra", "bigbanana"] },
 };
 export const MAIN_MAPS = ["boulevard", "highway", "cliffs", "cyber"];
 /** The kind of ride, picked separately from the map (Ashman, 2026-12-17: "Police Chase on Cyber City"). gen = a MAP_RAMPS key;
