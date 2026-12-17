@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const load = (f) => import(pathToFileURL(path.join(ROOT, "public/viewer", f)).href);
-const { createRun, step, DT, level1, trainingTrack, moneyFor, RATE, RIDES, MPH } = await load("stunt-sim.js");
+const { createRun, step, DT, level1, trainingTrack, moneyFor, RATE, RIDES, MPH, makeTrack, extendTrack, MAP_RAMPS, PAD_BOOST, INFERNO } = await load("stunt-sim.js");
 const { LESSONS } = await load("stunt-train.js");
 const { pickLine, CRASH_TITLE } = await load("stunt-voice.js");
 
@@ -67,5 +67,28 @@ const landed = (r) => r.mode !== "crashed" && r.x > 110;
 { const { evs } = ride(trainingTrack(), (t, r) => ({ ...hold(0.95)(t, r), tricks: { wave: t > 4 && t < 5 ? 1 : 0, knee: t > 5 && t < 6 ? 1 : 0 }, ...(t > 6.5 ? { gas: 0, brake: 1 } : {}) }), 8);
   ok(evs.some((e) => e.type === "bank" && e.combo >= 1.5), "two tricks in one wheelie make a combo"); }
 ok(LESSONS.every((l) => l.title && l.tip && typeof l.check === "function"), `${LESSONS.length} training lessons`);
-for (const k of ["loop", "endo", "whip", "bar", "kickflip", "loopland", "noseland", "smash", "handsoff", "bail"]) ok(!!CRASH_TITLE[k] && pickLine(k, { speed: 10 }).text.length > 5, `crash "${k}" has a title and lines`);
+for (const k of ["loop", "endo", "whip", "bar", "kickflip", "loopland", "noseland", "smash", "handsoff", "bail", "toxic"]) ok(!!CRASH_TITLE[k] && pickLine(k, { speed: 10 }).text.length > 5, `crash "${k}" has a title and lines`);
+
+// ── 6. Boost strips and the Inferno level (Storm Kong / Ultra Ape only, endless, launch cap 13) ──
+{ const pad = { x: 100, len: 8 }, tr = { id: "t", finish: Infinity, ramps: [], pads: [pad], dirty: true };
+  const r = createRun(tr, { ride: "city" }); let before = 0, after = 0, got = false;
+  for (let i = 0; i < 20 / DT; i++) { before = r.v; step(r, { gas: 1 }); if (r.events.some((e) => e.type === "boost")) { got = true; after = r.v; break; } }
+  ok(got && Math.abs(after / before - PAD_BOOST) < 0.01, `a boost strip gives +5% once (${(after / before).toFixed(3)}x)`);
+  let n = 0; for (let i = 0; i < 4 / DT; i++) { step(r, { gas: 1 }); n += r.events.filter((e) => e.type === "boost").length; } ok(n === 0, "and not again on the same strip"); }
+for (const m of ["boulevard", "highway", "cliffs", "cyber"]) { const t = makeTrack(m, 7), pads = new Map(), kicks = []; for (let x = 0; x <= 4000; x += 100) { extendTrack(t, x); for (const p of t.pads) pads.set(p.x, p); for (const q of t.ramps) if (q.kind === "kick") kicks.push(q.x); }
+  ok(pads.size > 0 && [...pads.keys()].every((px) => kicks.some((kx) => kx - px >= 2 && kx - px <= 12)), `${m}: boost strips sit in front of jumps (${pads.size} in 4 km)`); }
+function inferno(ride, seed, o = {}) {
+  const track = makeTrack("inferno", seed), r = createRun(track, { ride, ...(o.up || {}) }); let flights = [], from = 0;
+  for (let i = 0; i < 300 / DT; i++) {
+    const was = !!r.air; step(r, { gas: o.gas ? o.gas(r) : 1 });
+    if (r.air && !was) from = r.air.cx; if (!r.air && was) flights.push(r.x - from);
+    if (r.mode === "crashed" || r.x > (o.to || 3500)) break;
+  }
+  return { r, flights, track };
+}
+ok(MAP_RAMPS.inferno.launchVy === 13 && makeTrack("boulevard").launchVy === undefined, "Inferno launch cap is 13 and only there");
+for (const ride of ["storm", "ultra"]) for (const seed of [1, 2, 3]) { const { r, flights } = inferno(ride, seed); ok(r.mode !== "crashed" && flights.length >= 10, `${RIDES[ride].name} rides Inferno seed ${seed} to ${Math.round(r.x)} m (${flights.length} jumps, ${Math.round(Math.min(...flights))}–${Math.round(Math.max(...flights))} m)`); }
+{ const { flights } = inferno("storm", 9); ok(Math.min(...flights) >= INFERNO.pitMax + 15, `Storm Kong's shortest flight (${Math.round(Math.min(...flights))} m) clears the widest pit (${INFERNO.pitMax} m) by 15 m+`); }
+{ const { r } = inferno("storm", 4, { gas: (r) => (r.x > 300 ? 0 : 1) }); ok(r.mode === "crashed" && r.crash.kind === "toxic" || r.mode !== "crashed" && false, "lifting off the gas before the ramp drops you in the toxic waste"); }
+{ const { r } = inferno("hopper", 4, { to: 4000 }); ok(r.mode === "crashed", `the Jungle Hopper is too slow for Inferno (${r.crash.kind} at ${Math.round(r.x)} m)`); }
 if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); }
