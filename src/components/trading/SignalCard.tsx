@@ -16,13 +16,16 @@ interface Props {
   onChart: (s: Signal) => void;
   /** false on web: the website can't DM the bot (different chat network until the phones move). */
   showBotBuy?: boolean;
+  /** The user has an AutonoMonke hot wallet: Buy trades from it in one tap, the second button buys in the own wallet. */
+  hotWallet?: boolean;
+  onOwnBuy?: (s: Signal) => void;
 }
 
 const bandColor = (s: Signal) =>
   s.band === "legendary" ? T.gold : s.band === "high_quality" ? T.up : s.kind === "bounce" ? BANANA : MONKE_BLUE;
 const NOTE_COLOR = { under: T.up, near: T.up, over: "#F59E0B", chasing: T.down } as const;
 
-function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showBotBuy = true }: Props) {
+function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showBotBuy = true, hotWallet = false, onOwnBuy }: Props) {
   const { t } = useTranslation();
   const ref = useRef<React.ComponentRef<typeof View>>(null);
   const [sharing, setSharing] = useState(false);
@@ -100,9 +103,13 @@ function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showB
       {open ? (
         <View style={styles.actions}>
           <Pressable onPress={buy} style={({ pressed }) => [styles.btn, styles.buy, note?.kind === "chasing" && styles.buyWarn, pressed && styles.pressed]} accessibilityRole="button">
-            <Text style={styles.buyText}>{t("trading.card.buy", { sol: buySol })}</Text>
+            <Text style={styles.buyText}>{t(hotWallet ? "trading.card.buyHot" : "trading.card.buy", { sol: buySol })}</Text>
           </Pressable>
-          {showBotBuy ? (
+          {hotWallet && onOwnBuy ? (
+            <Pressable onPress={() => onOwnBuy(s)} style={({ pressed }) => [styles.btn, styles.ghost, pressed && styles.pressed]} accessibilityRole="button">
+              <Text style={styles.ghostText}>{t("trading.card.ownWallet")}</Text>
+            </Pressable>
+          ) : showBotBuy ? (
             <Pressable onPress={() => onBotBuy(s)} style={({ pressed }) => [styles.btn, styles.ghost, pressed && styles.pressed]} accessibilityRole="button">
               <Text style={styles.ghostText}>{t("trading.card.botBuy")}</Text>
             </Pressable>

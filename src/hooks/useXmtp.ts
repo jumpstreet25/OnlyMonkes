@@ -2286,6 +2286,15 @@ export function useXmtp() {
                 return;
               }
 
+              // QUICK_TRADE_RESULT: a one-tap MonkeTrades buy/sell finished (lib/trading/quickTrade.ts).
+              if (inner.startsWith('QUICK_TRADE_RESULT:')) {
+                const { BOT_INBOX_IDS } = await import('@/lib/constants');
+                if (!BOT_INBOX_IDS.includes(senderInboxId)) return;
+                const { handleQuickTradeResult } = await import('@/lib/trading/quickTrade');
+                handleQuickTradeResult(inner);
+                return;
+              }
+
               // PORTFOLIO_RESPONSE: single composite payload from /portfolio.
               // This branch handles the case where the user is NOT on the
               // bot's DM screen when the response arrives (per-DM stream in
@@ -2482,6 +2491,7 @@ export function useXmtp() {
                   displayBody.startsWith("TRADE_OPENED:") ||
                   displayBody.startsWith("AUTOMONKE_STATUS:") ||
                   displayBody.startsWith("COPY_TRADE_STATUS:") ||
+                  displayBody.startsWith("QUICK_TRADE") ||
                   displayBody.startsWith("IMAGE_CAPTION_")
                 ) {
                   return;
