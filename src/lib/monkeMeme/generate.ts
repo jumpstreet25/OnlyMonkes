@@ -9,6 +9,8 @@
 import { generateOnSpace, generateOnWorker, SpaceError, type SpaceImage } from "./spaceClient";
 import type { MonkeMemeConfig } from "./config";
 
+const msg = (e: unknown) => String((e as Error)?.message ?? e).slice(0, 160);
+
 export type MemeProvider = "space" | "worker";
 
 export async function generateMeme(
@@ -21,12 +23,16 @@ export async function generateMeme(
   } catch (e) {
     spaceErr = e;
   }
-  if (!cfg.fallbackUrl || !args.wallet) throw spaceErr;
+  if (!cfg.fallbackUrl || !args.wallet) {
+    if (spaceErr instanceof SpaceError) spaceErr.detail = `space: ${msg(spaceErr)} | worker: skipped (${args.wallet ? "no url" : "no wallet"})`;
+    throw spaceErr;
+  }
   try {
     return { uri: await generateOnWorker({ fallbackUrl: cfg.fallbackUrl, prompt: args.prompt, images: args.images, wallet: args.wallet }), provider: "worker" };
   } catch (e) {
     // Report the more useful of the two errors: a quota hit beats a generic failure.
-    if (e instanceof SpaceError && e.kind === "quota") throw e;
-    throw spaceErr instanceof SpaceError ? spaceErr : e;
+    const out = e instanceof SpaceError && e.kind === "quota" ? e : spaceErr instanceof SpaceError ? spaceErr : e;
+    if (out instanceof SpaceError) out.detail = `space: ${msg(spaceErr)} | worker: ${msg(e)}`;
+    throw out;
   }
 }

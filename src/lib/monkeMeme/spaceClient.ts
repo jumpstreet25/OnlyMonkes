@@ -25,6 +25,8 @@ export interface SpaceImage {
 }
 
 export class SpaceError extends Error {
+  /** What each provider said, for the error report (no wallet, no prompt). */
+  detail?: string;
   constructor(message: string, readonly kind: "quota" | "busy" | "failed") {
     super(message);
   }
