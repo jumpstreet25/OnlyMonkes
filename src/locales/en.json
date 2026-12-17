@@ -1378,7 +1378,7 @@
       "needSetup": "Bot buys use your AutonoMonke hot wallet. Set it up first.",
       "webNote": "AutonoMonke is set up in the phone app.",
       "fundTitle": "Fund your hot wallet · {{amount}} SOL",
-      "fundSub": "AutonoMonke can't trade until SOL arrives. One tap sends it from your wallet.",
+      "fundSub": "One trade needs about {{min}} SOL. One tap sends it from your wallet.",
       "fund": "Fund ›"
     },
     "paper": {

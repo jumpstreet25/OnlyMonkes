@@ -5,7 +5,7 @@
  *   paused                → switch sends /autonomonke resume
  *   on                    → switch asks, then sends /autonomonke stop (open trades stay managed)
  * Long-press re-runs the walkthrough (change size / risk).
- * Shows the hot wallet's SOL; when it's empty the line reads "Fund wallet · 0 SOL" and a
+ * Shows the hot wallet's SOL; when it can't pay for one trade the line reads "Fund wallet · 0 SOL" and a
  * Fund button opens the one-tap send (2026-12-17).
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react';
@@ -20,7 +20,7 @@ import { sendBotCommand } from '@/lib/trading/botActions';
 import AutonoMonkeSetupWizard from '@/components/AutonoMonkeSetupWizard';
 import { automonkeView } from '@/lib/automonkeView';
 import { AutonoMonkeFundModal } from '@/components/AutonoMonkeFundModal';
-import { useHotWalletBalance, EMPTY_HOT_WALLET_SOL, fmtSol } from '@/hooks/useHotWalletBalance';
+import { useHotWalletBalance, needsFunding, fmtSol } from '@/hooks/useHotWalletBalance';
 
 export function AutonoMonkeBar({ highlight }: { highlight?: boolean }) {
   const { t } = useTranslation();
@@ -35,7 +35,7 @@ export function AutonoMonkeBar({ highlight }: { highlight?: boolean }) {
   const [fundOpen, setFundOpen] = useState(false);
   const hotWallet = status?.hotWallet;
   const sol = useHotWalletBalance(hotWallet, view !== 'off');
-  const empty = view !== 'off' && !!hotWallet && sol !== null && sol < EMPTY_HOT_WALLET_SOL;
+  const empty = view !== 'off' && !!hotWallet && needsFunding(sol, status?.perTradeSOL);
 
   // Gentle pulse until the user acts, when they arrived from a MonkeTrades button.
   const pulse = useRef(new Animated.Value(0)).current;

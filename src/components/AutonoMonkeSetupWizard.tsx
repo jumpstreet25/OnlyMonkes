@@ -173,6 +173,7 @@ export default function AutonoMonkeSetupWizard({ visible, onClose, inBotDm }: Pr
       useAppStore.getState().setAutomonkeStatus({
         enrolled: true, active: true, limitOrdersEnabled: st?.limitOrdersEnabled ?? false,
         ...(st?.hotWallet ? { hotWallet: st.hotWallet } : {}),
+        perTradeSOL: perTrade,
       });
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
       setStep('done');

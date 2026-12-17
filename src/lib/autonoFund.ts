@@ -3,8 +3,19 @@
 /** Same cap as fundHotWallet in solana.ts. */
 export const MAX_FUND_SOL = 10;
 
-/** Under this a wallet can't pay for even one trade plus fees: treat as empty. */
-export const EMPTY_HOT_WALLET_SOL = 0.01;
+/** Kept for fees on top of one buy. */
+export const FEE_RESERVE_SOL = 0.01;
+export const DEFAULT_PER_TRADE_SOL = 0.1;
+
+/** SOL the hot wallet needs before the bot can make one buy (same rule as the bot's minTradeSol). */
+export function minTradeSol(perTradeSOL: number | undefined): number {
+  return (perTradeSOL && perTradeSOL > 0 ? perTradeSOL : DEFAULT_PER_TRADE_SOL) + FEE_RESERVE_SOL;
+}
+
+/** 2026-12-17: was "under 0.01 SOL"; WickedMonke then sent exactly 0.01 and still couldn't trade. */
+export function needsFunding(sol: number | null, perTradeSOL: number | undefined): boolean {
+  return sol !== null && sol < minTradeSol(perTradeSOL) - 1e-9;
+}
 
 export function parseFundAmount(raw: string): number | null {
   const n = Number(raw.replace(',', '.').trim());
