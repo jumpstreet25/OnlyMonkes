@@ -4,7 +4,7 @@
 // The riding rules are in stunt-sim.js; the rides' 3D models in stunt-rides.js; the maps in
 // stunt-maps.js; Monke's crash lines in stunt-voice.js; the training lessons in stunt-train.js.
 import * as THREE from "three";
-import { DT, BIKE, ZONES, TRICKS, TRICK_KEYS, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
+import { DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
 import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
 import { MAPS, MAIN_MAPS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
@@ -227,13 +227,16 @@ function stepPuffs(dt) { for (const p of puffs) { if (p.life <= 0) continue; p.l
 
 // ── Input ──
 const keys = { gas: 0, brake: 0, back: 0, fwd: 0, pop: 0, whip: 0, bar: 0, tricks: {} };
-const KEYMAP = { ArrowRight: "gas", KeyD: "gas", ArrowLeft: "brake", KeyA: "brake", ArrowUp: "back", KeyW: "back", ArrowDown: "fwd", KeyS: "fwd", Space: "pop", KeyT: "whip", KeyB: "bar" };
+// Arrows drive; the left hand (A S D W Z X C E) does the tricks, so WASD no longer drives.
+const KEYMAP = { ArrowRight: "gas", ArrowLeft: "brake", ArrowUp: "back", ArrowDown: "fwd", Space: "pop", KeyT: "whip", KeyW: "whip", KeyB: "bar" };
+const TRICK_CODES = new Set(Object.values(TRICK_BINDS).flat(2)), down = new Set(), kbTrick = {};
+function syncTricks() { for (const id in TRICK_BINDS) { const on = trickOn(id, down) ? 1 : 0; if (on !== (kbTrick[id] || 0)) { kbTrick[id] = on; keys.tricks[id] = on; } } }
 addEventListener("keydown", (e) => {
   // a button clicked with the mouse keeps focus, and Enter/Space would press it as well (pausing the
   // new run right after Enter restarted it): the keyboard drives the game, never a focused button
   if ((e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space") && document.activeElement?.tagName === "BUTTON") { e.preventDefault(); document.activeElement.blur(); }
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 1; e.preventDefault(); }
-  if (TRICK_KEYS[e.code]) { keys.tricks[TRICK_KEYS[e.code]] = 1; e.preventDefault(); }
+  if (TRICK_CODES.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) { down.add(e.code); syncTricks(); e.preventDefault(); }
   if (e.repeat) return;
   if (e.code === "KeyP" || e.code === "Escape") togglePause();
   if (e.code === "KeyN" && state === "play" && mode === "training") nextLesson(true);
@@ -249,9 +252,9 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => {
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 0; e.preventDefault(); }
-  if (TRICK_KEYS[e.code]) { keys.tricks[TRICK_KEYS[e.code]] = 0; e.preventDefault(); }
+  if (TRICK_CODES.has(e.code)) { down.delete(e.code); syncTricks(); e.preventDefault(); }
 });
-addEventListener("blur", () => { for (const k in keys) if (k !== "tricks") keys[k] = 0; keys.tricks = {}; });
+addEventListener("blur", () => { down.clear(); for (const id in kbTrick) kbTrick[id] = 0; for (const k in keys) if (k !== "tricks") keys[k] = 0; keys.tricks = {}; });
 if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");
 // Phone buttons: every finger on the pad is tracked and each button is on while a finger is over it
 // (a little past its edge too), so a thumb can slide GAS → BRAKE or LEAN BACK → LEAN FWD.
@@ -386,8 +389,9 @@ function titleCard() {
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
       <li><kbd>Space</kbd> Pop a wheelie &nbsp; <kbd>↓</kbd>+<kbd>Space</kbd> Bunny hop</li>
-      <li>Tricks (hold): <kbd>J</kbd> Wave <kbd>K</kbd> Knee <kbd>U</kbd> Sit-Back <kbd>I</kbd> Stand / Superman <kbd>L</kbd> No Hands <kbd>O</kbd> Tail Grab</li>
-      <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>B</kbd> Barspin &nbsp; <kbd>P</kbd> Pause</li>
+      <li>Tricks (hold): <kbd>Z</kbd> Wave <kbd>X</kbd> Knee <kbd>C</kbd> Sit-Back <kbd>E</kbd> Stand / Superman</li>
+      <li>Big tricks (hold two keys): <kbd>A</kbd>+<kbd>S</kbd> No Hands &nbsp; <kbd>D</kbd>+<kbd>S</kbd> Tail Grab</li>
+      <li><kbd>W</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>B</kbd> Barspin &nbsp; <kbd>P</kbd> Pause</li>
     </ul></details>`);
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => start("level", b.dataset.map)));
   $("goTrain").onclick = () => start("training");
@@ -702,8 +706,11 @@ function frame(now) {
     whip.rotation.set(0, 0, 0); if (bike.bars) bike.bars.rotation.y = 0;
     if (!fall || !fall.deadly) {
       const a = run.a;
-      if (a >= 0) { tilt.position.set(0, 0, 0); tilt.rotation.z = a; }
-      else { tilt.rotation.z = a; tilt.position.set(WB - WB * Math.cos(a), -WB * Math.sin(a), 0); }
+      // Pivot round the axle of the wheel that stays down (not its ground point), so that tyre never sinks.
+      const r = bike.r, ca = Math.cos(a), sa = Math.sin(a);
+      tilt.rotation.z = a;
+      if (a >= 0) tilt.position.set(r * sa, r - r * ca, 0);
+      else tilt.position.set(WB - WB * ca + r * sa, r - WB * sa - r * ca, 0);
     }
   }
   const burning = run.line?.kind === "burnout";
