@@ -4,7 +4,7 @@
 // The riding rules are in stunt-sim.js; the rides' 3D models in stunt-rides.js; the maps in
 // stunt-maps.js; Monke's crash lines in stunt-voice.js; the training lessons in stunt-train.js.
 import * as THREE from "three";
-import { DT, BIKE, ZONES, TRICKS, TRICK_KEYS, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
+import { DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
 import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
 import { MAPS, MAIN_MAPS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
@@ -227,13 +227,16 @@ function stepPuffs(dt) { for (const p of puffs) { if (p.life <= 0) continue; p.l
 
 // ── Input ──
 const keys = { gas: 0, brake: 0, back: 0, fwd: 0, pop: 0, whip: 0, bar: 0, tricks: {} };
-const KEYMAP = { ArrowRight: "gas", KeyD: "gas", ArrowLeft: "brake", KeyA: "brake", ArrowUp: "back", KeyW: "back", ArrowDown: "fwd", KeyS: "fwd", Space: "pop", KeyT: "whip", KeyB: "bar" };
+// Arrows drive; the left hand (A S D W Z X C E) does the tricks, so WASD no longer drives.
+const KEYMAP = { ArrowRight: "gas", ArrowLeft: "brake", ArrowUp: "back", ArrowDown: "fwd", Space: "pop", KeyT: "whip", KeyW: "whip", KeyB: "bar" };
+const TRICK_CODES = new Set(Object.values(TRICK_BINDS).flat(2)), down = new Set(), kbTrick = {};
+function syncTricks() { for (const id in TRICK_BINDS) { const on = trickOn(id, down) ? 1 : 0; if (on !== (kbTrick[id] || 0)) { kbTrick[id] = on; keys.tricks[id] = on; } } }
 addEventListener("keydown", (e) => {
   // a button clicked with the mouse keeps focus, and Enter/Space would press it as well (pausing the
   // new run right after Enter restarted it): the keyboard drives the game, never a focused button
   if ((e.code === "Enter" || e.code === "NumpadEnter" || e.code === "Space") && document.activeElement?.tagName === "BUTTON") { e.preventDefault(); document.activeElement.blur(); }
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 1; e.preventDefault(); }
-  if (TRICK_KEYS[e.code]) { keys.tricks[TRICK_KEYS[e.code]] = 1; e.preventDefault(); }
+  if (TRICK_CODES.has(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey) { down.add(e.code); syncTricks(); e.preventDefault(); }
   if (e.repeat) return;
   if (e.code === "KeyP" || e.code === "Escape") togglePause();
   if (e.code === "KeyN" && state === "play" && mode === "training") nextLesson(true);
@@ -249,10 +252,13 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => {
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 0; e.preventDefault(); }
-  if (TRICK_KEYS[e.code]) { keys.tricks[TRICK_KEYS[e.code]] = 0; e.preventDefault(); }
+  if (TRICK_CODES.has(e.code)) { down.delete(e.code); syncTricks(); e.preventDefault(); }
 });
-addEventListener("blur", () => { for (const k in keys) if (k !== "tricks") keys[k] = 0; keys.tricks = {}; });
-if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");
+addEventListener("blur", () => { down.clear(); for (const id in kbTrick) kbTrick[id] = 0; for (const k in keys) if (k !== "tricks") keys[k] = 0; keys.tricks = {}; });
+// Phones, the Seeker and tablets get the on-screen pad. "coarse" covers most; a browser that reports a mouse but
+// has a touch screen gets it on the first touch.
+if (matchMedia("(pointer: coarse)").matches || matchMedia("(any-pointer: coarse)").matches && !matchMedia("(hover: hover)").matches) document.body.classList.add("touch");
+else addEventListener("touchstart", () => document.body.classList.add("touch"), { once: true, passive: true });
 // Phone buttons: every finger on the pad is tracked and each button is on while a finger is over it
 // (a little past its edge too), so a thumb can slide GAS → BRAKE or LEAN BACK → LEAN FWD.
 {
@@ -386,8 +392,9 @@ function titleCard() {
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
       <li><kbd>Space</kbd> Pop a wheelie &nbsp; <kbd>↓</kbd>+<kbd>Space</kbd> Bunny hop</li>
-      <li>Tricks (hold): <kbd>J</kbd> Wave <kbd>K</kbd> Knee <kbd>U</kbd> Sit-Back <kbd>I</kbd> Stand / Superman <kbd>L</kbd> No Hands <kbd>O</kbd> Tail Grab</li>
-      <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>B</kbd> Barspin &nbsp; <kbd>P</kbd> Pause</li>
+      <li>Tricks (hold): <kbd>Z</kbd> Wave <kbd>X</kbd> Knee <kbd>C</kbd> Sit-Back <kbd>E</kbd> Stand / Superman</li>
+      <li>Big tricks (hold two keys): <kbd>A</kbd>+<kbd>S</kbd> No Hands &nbsp; <kbd>D</kbd>+<kbd>S</kbd> Tail Grab</li>
+      <li><kbd>W</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>B</kbd> Barspin &nbsp; <kbd>P</kbd> Pause</li>
     </ul></details>`);
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => start("level", b.dataset.map)));
   $("goTrain").onclick = () => start("training");
@@ -441,7 +448,7 @@ function drawBoard() {
 $("board").onclick = () => $("board").classList.toggle("min");
 // The Monke Shop: rides (each one faster), upgrades and paint. Opened from the 🛍 button during a
 // run it pauses the run; a ride or paint you pick goes on straight away.
-let shopFromRun = false;
+let shopFromRun = false, shopTab = "rides";
 const RIDE_ICON = { bike: "🏍️", scooter: "🛴", board: "🛹" };
 function shopCard(fromRun = shopFromRun) {
   shopFromRun = fromRun; state = "shop";
@@ -460,12 +467,14 @@ function shopCard(fromRun = shopFromRun) {
     const have = paints0.includes(id), sw = `<i style="background:#${p.frame.toString(16).padStart(6, "0")};border-color:#${p.accent.toString(16).padStart(6, "0")}"></i>`;
     return `<div class="shop"><div><b>${sw}${p.name}</b></div>${id === paintOn ? `<button disabled>ON</button>` : have ? `<button data-paint="${id}">USE</button>` : `<button data-buy="${id}" ${money() < p.price ? "disabled" : ""}>${fmt$(p.price)}</button>`}</div>`;
   }).join("");
+  const tabs = [["rides", "🏍️ Rides"], ["upgrades", "⚡ Upgrades"], ["paint", "🎨 Paint"]];
+  const body = shopTab === "upgrades" ? `<div class="shopHead">UPGRADES · work on every ride</div>${rows}` : shopTab === "paint" ? `<div class="paints">${paints}</div>` : rides;
   showCard(`<h1>Monke <em>Shop</em></h1><div class="sub">You have <b class="cash">${fmt$(money())}</b> Banana Cash</div>
-    <div class="shopHead">RIDES</div>${rides}
-    <div class="shopHead">UPGRADES · work on every ride</div>${rows}<div class="shopHead">PAINT</div><div class="paints">${paints}</div>
+    <div class="tabs">${tabs.map(([id, n]) => `<button data-tab="${id}" class="${id === shopTab ? "on" : ""}">${n}</button>`).join("")}</div>${body}
     ${fromRun ? `<button class="go" id="ride">▶ BACK TO RIDING</button>` : `<button class="go" id="ride">🏁 RIDE</button><div class="acts"><button id="home">Home</button></div>`}`);
   const on = (sel, fn) => $("msg").querySelectorAll(sel).forEach((b) => (b.onclick = () => fn(b)));
   const spend = (price) => { if (money() < price) return false; store.set("money", money() - price); drawBoard(); return true; };
+  on("[data-tab]", (b) => { shopTab = b.dataset.tab; shopCard(); });
   on("[data-buyride]", (b) => { const id = b.dataset.buyride; if (!spend(RIDES[id].price)) return; store.set("rides", [...store.get("rides", []), id]); setRide(id); shopCard(); });
   on("[data-ride]", (b) => { setRide(b.dataset.ride); shopCard(); });
   on("[data-up]", (b) => { const id = b.dataset.up, lv = upg[id] | 0, price = UPGRADES[id].prices[lv]; if (price == null || !spend(price)) return; store.set("upg", { ...upg, [id]: lv + 1 }); setRide(rideId); shopCard(); });
@@ -649,7 +658,7 @@ function drawGauge() {
   g.strokeStyle = run.mode === "air" ? "rgba(255,255,255,0.35)" : "#fff"; g.lineWidth = 7; g.lineCap = "round";
   g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(t) * (r - 6), cy - Math.sin(t) * (r - 6)); g.stroke();
   g.fillStyle = "#fff"; g.beginPath(); g.arc(cx, cy, 12, 0, Math.PI * 2); g.fill();
-  g.font = "800 22px system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,0.8)"; g.textAlign = "center";
+  g.font = "700 22px Fredoka, system-ui, sans-serif"; g.fillStyle = "rgba(255,255,255,0.8)"; g.textAlign = "center";
   g.fillText("WHEELIE", 70, 240); g.fillText("STOPPIE", 370, 240);
 }
 function updateHud() {
@@ -702,8 +711,11 @@ function frame(now) {
     whip.rotation.set(0, 0, 0); if (bike.bars) bike.bars.rotation.y = 0;
     if (!fall || !fall.deadly) {
       const a = run.a;
-      if (a >= 0) { tilt.position.set(0, 0, 0); tilt.rotation.z = a; }
-      else { tilt.rotation.z = a; tilt.position.set(WB - WB * Math.cos(a), -WB * Math.sin(a), 0); }
+      // Pivot round the axle of the wheel that stays down (not its ground point), so that tyre never sinks.
+      const r = bike.r, ca = Math.cos(a), sa = Math.sin(a);
+      tilt.rotation.z = a;
+      if (a >= 0) tilt.position.set(r * sa, r - r * ca, 0);
+      else tilt.position.set(WB - WB * ca + r * sa, r - WB * sa - r * ca, 0);
     }
   }
   const burning = run.line?.kind === "burnout";

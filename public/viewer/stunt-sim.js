@@ -43,14 +43,20 @@ export const zoneOf = (a) => { let z = null; for (const q of ZONES) if (a >= q.f
 // noGas: both hands off the bars (the throttle is on the bars); handsOffLand: landing with it
 // still held is a crash.
 export const TRICKS = {
-  wave:     { key: "KeyJ", label: "J", name: "One-Hand Wave",   air: "One-Hander", tier: 1, mult: 1.5, airPts: 6, ctrl: 0.9, wobble: 0.25 },
-  knee:     { key: "KeyK", label: "K", name: "Knee Tap",        air: "Can-Can",    tier: 1, mult: 1.8, airPts: 8, ctrl: 0.8, wobble: 0.45 },
-  sitback:  { key: "KeyU", label: "U", name: "Banana Sit-Back", air: "Seat Grab",  tier: 2, mult: 2.0, airPts: 10, ctrl: 0.9, wobble: 0.3, tipBack: 2.2 },
-  stand:    { key: "KeyI", label: "I", name: "Seat Stand",      air: "Superman",   tier: 2, mult: 2.5, airPts: 18, ctrl: 0.65, wobble: 0.9, handsOffLand: true },
-  nohands:  { key: "KeyL", label: "L", name: "No Hands",        air: "No-Hander",  tier: 3, mult: 3.0, airPts: 16, ctrl: 0.35, wobble: 1.2, noGas: true },
-  tailgrab: { key: "KeyO", label: "O", name: "Tail Grab",       air: "Tail Grab",  tier: 3, mult: 3.2, airPts: 20, ctrl: 0.45, wobble: 1.0, noGas: true },
+  wave:     { key: "KeyZ", label: "Z", name: "One-Hand Wave",   air: "One-Hander", tier: 1, mult: 1.5, airPts: 6, ctrl: 0.9, wobble: 0.25 },
+  knee:     { key: "KeyX", label: "X", name: "Knee Tap",        air: "Can-Can",    tier: 1, mult: 1.8, airPts: 8, ctrl: 0.8, wobble: 0.45 },
+  sitback:  { key: "KeyC", label: "C", name: "Banana Sit-Back", air: "Seat Grab",  tier: 2, mult: 2.0, airPts: 10, ctrl: 0.9, wobble: 0.3, tipBack: 2.2 },
+  stand:    { key: "KeyE", label: "E", name: "Seat Stand",      air: "Superman",   tier: 2, mult: 2.5, airPts: 18, ctrl: 0.65, wobble: 0.9, handsOffLand: true },
+  nohands:  { key: "KeyA+KeyS", label: "A+S", name: "No Hands",        air: "No-Hander",  tier: 3, mult: 3.0, airPts: 16, ctrl: 0.35, wobble: 1.2, noGas: true },
+  tailgrab: { key: "KeyD+KeyS", label: "D+S", name: "Tail Grab",       air: "Tail Grab",  tier: 3, mult: 3.2, airPts: 20, ctrl: 0.45, wobble: 1.0, noGas: true },
 };
-export const TRICK_KEYS = Object.fromEntries(Object.entries(TRICKS).map(([id, t]) => [t.key, id]));
+// Keyboard (Ashman, 2026-12-17): tricks live on the left hand — Z X C E singles, and A+S / D+S held together
+// for the two hands-off tricks. The old J K U I L O keys still work. A bind is a key or an array of keys that must all be down.
+export const TRICK_BINDS = {
+  wave: ["KeyZ", "KeyJ"], knee: ["KeyX", "KeyK"], sitback: ["KeyC", "KeyU"], stand: ["KeyE", "KeyI"],
+  nohands: [["KeyA", "KeyS"], "KeyL"], tailgrab: [["KeyD", "KeyS"], "KeyO"],
+};
+export const trickOn = (id, down) => TRICK_BINDS[id].some((b) => (Array.isArray(b) ? b.every((c) => down.has(c)) : down.has(b)));
 // The big moves: fixed points
 export const MOVES = {
   endo: { name: "Endo", tier: 2, pts: 10 },
@@ -93,17 +99,17 @@ export const UPGRADES = {
   susp: { name: "Suspension", what: "Survive harder landings", prices: [200, 500, 1100] },
   gyro: { name: "Gyro", what: "Steadier wheelies and stoppies", prices: [250, 600, 1300] },
 };
-// Rides (Ashman, 2026-12-16): top speed in mph and price in Banana Cash. The starter is the
+// Rides (Ashman, 2026-12-16; bikes and the board +8% on 2026-12-17, scooter unchanged): top speed in mph and price in Banana Cash. The starter is the
 // slowest so every buy is faster. Faster rides also pull harder (accel grows with top speed).
 // stand: ridden standing up (scooter, board). Looks are in stunt-rides.js.
 export const MPH = 0.44704;
 export const RIDES = {
-  banana:  { name: "Banana Bike",   kind: "bike",    mph: 25,  price: 0,     what: "Your first e-moto" },
-  board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard · T = kickflip", stand: true },
-  city:    { name: "City Monke",    kind: "bike",    mph: 30,  price: 300,   what: "Step-through e-moped" },
+  banana:  { name: "Banana Bike",   kind: "bike",    mph: 30,  price: 0,     what: "Your first e-moto" },
+  board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard · W = kickflip", stand: true },
+  city:    { name: "City Monke",    kind: "bike",    mph: 40,  price: 300,   what: "Step-through e-moped" },
   scooter: { name: "Kong Kick",     kind: "scooter", mph: 55,  price: 500,   what: "Dual-motor e-scooter", stand: true },
-  hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 50,  price: 1000,  what: "Light electric dirt bike" },
-  storm:   { name: "Storm Kong",    kind: "bike",    mph: 90,  price: 5000,  what: "Big electric MX bike" },
+  hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 55,  price: 1000,  what: "Light electric dirt bike" },
+  storm:   { name: "Storm Kong",    kind: "bike",    mph: 90,   price: 5000,  what: "Big electric MX bike" },
   ultra:   { name: "Ultra Ape",     kind: "bike",    mph: 110, price: 10000, what: "Electric supermoto rocket" },
 };
 /** A ramp can't throw you higher than this (m/s up), so fast rides fly far, not into space. */
