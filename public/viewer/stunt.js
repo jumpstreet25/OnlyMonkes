@@ -255,7 +255,10 @@ addEventListener("keyup", (e) => {
   if (TRICK_CODES.has(e.code)) { down.delete(e.code); syncTricks(); e.preventDefault(); }
 });
 addEventListener("blur", () => { down.clear(); for (const id in kbTrick) kbTrick[id] = 0; for (const k in keys) if (k !== "tricks") keys[k] = 0; keys.tricks = {}; });
-if (matchMedia("(pointer: coarse)").matches) document.body.classList.add("touch");
+// Phones, the Seeker and tablets get the on-screen pad. "coarse" covers most; a browser that reports a mouse but
+// has a touch screen gets it on the first touch.
+if (matchMedia("(pointer: coarse)").matches || matchMedia("(any-pointer: coarse)").matches && !matchMedia("(hover: hover)").matches) document.body.classList.add("touch");
+else addEventListener("touchstart", () => document.body.classList.add("touch"), { once: true, passive: true });
 // Phone buttons: every finger on the pad is tracked and each button is on while a finger is over it
 // (a little past its edge too), so a thumb can slide GAS → BRAKE or LEAN BACK → LEAN FWD.
 {
