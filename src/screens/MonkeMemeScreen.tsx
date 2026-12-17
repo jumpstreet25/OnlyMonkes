@@ -56,14 +56,24 @@ import {
 import { getMonkeMemeConfig, monkeMemeVisible, type MonkeMemeConfig } from "@/lib/monkeMeme/config";
 import { SpaceError, type SpaceImage } from "@/lib/monkeMeme/spaceClient";
 import { generateMeme } from "@/lib/monkeMeme/generate";
+import { captureError } from "@/lib/sentry";
+import * as FileSystem from "expo-file-system/legacy";
 import { getUsedToday, recordGeneration } from "@/lib/monkeMeme/usage";
 import { isWave2, monkeImageForNumber, parseMonkeNumber, traitsForNumber, wave2Description } from "@/lib/monkeMeme/monkeNumbers";
 
 const getViewShot = () => import("react-native-view-shot");
 
+/** The Monke3D snapshot (a data:image/png URI, 512px) as a cache file the upload can send. */
+async function snapToFile(png: string, n: number): Promise<string> {
+  const b64 = png.slice(png.indexOf(",") + 1);
+  if (!png.startsWith("data:image/png;base64,") || b64.length < 100) throw new Error("bad snapshot");
+  const path = `${FileSystem.cacheDirectory}monkememe-${n}.png`;
+  await FileSystem.writeAsStringAsync(path, b64, { encoding: FileSystem.EncodingType.Base64 });
+  return path;
+}
+
 // The klein Space rejects reference images larger than 512px (silently —
 // /call returns a null error), so captures are pinned to exactly 512.
-const CAPTURE_SIZE = 512;
 
 function uniqueMonkes(all: OwnedNFT[], verified: OwnedNFT | null): OwnedNFT[] {
   const out: OwnedNFT[] = [];
@@ -132,13 +142,11 @@ export default function MonkeMemeScreen() {
   const [resultLoaded, setResultLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The monke rendered in Monke3D (data: PNG). Phone: drawn off-screen and
-  // captured to a 512px file (pfpReady once that image loaded); web: uploaded as is.
+  // written to a file and uploaded (phone); web: uploaded as is.
   const [snap, setSnap] = useState<{ n: number; png: string } | null>(null);
   const [snapFailed, setSnapFailed] = useState(false);
-  const [pfpReady, setPfpReady] = useState(false);
   const [sharing, setSharing] = useState(false);
 
-  const pfpRef = useRef<React.ComponentRef<typeof View>>(null);
   const memeRef = useRef<React.ComponentRef<typeof View>>(null);
 
   const allowed = verified && integrity !== "hardware_failed";
@@ -215,27 +223,32 @@ export default function MonkeMemeScreen() {
     if (!c.ok) return setError(t("monkeMeme.err.blocked"));
     if (selected.number === null) return setError(t("monkeMeme.err.no3d"));
     if (snapFailed) return setError(t("monkeMeme.err.snapFailed"));
-    if (!snap || snap.n !== selected.number || (Platform.OS !== "web" && !pfpReady)) return setError(t("monkeMeme.err.pfpLoading"));
+    if (!snap || snap.n !== selected.number) return setError(t("monkeMeme.err.pfpLoading"));
 
     setBusy(true);
     setResultUrl(null);
     setResultLoaded(false);
+    let step = "image";
     try {
       // Image 1 is always the monke in Monke3D; no style reference — the 3D
       // render is the style (a 2D reference pulled results back to flat art).
-      const source = Platform.OS === "web" ? snap.png : await capture(pfpRef, CAPTURE_SIZE);
+      // Phone: the snapshot PNG itself, written to a file (2026-12-17 — the old off-screen
+      // view-shot capture of it failed on phones, before any request went out).
+      const source = Platform.OS === "web" ? snap.png : await snapToFile(snap.png, snap.n);
       const images: SpaceImage[] = [{ uri: source, name: "monke3d.png" }];
       const prompt = buildMemePrompt({ traits, scene: s.scene, description: wave2Description(selected.number) });
+      step = "generate";
       const { uri } = await generateMeme(cfg, { prompt, images, wallet: walletAddress });
       setResultUrl(uri);
       setUsed(await recordGeneration());
     } catch (e) {
       const kind = e instanceof SpaceError ? e.kind : "failed";
       setError(t(`monkeMeme.err.${kind}`));
+      if (kind === "failed") captureError(e, { area: "monkememe", step, detail: e instanceof SpaceError ? e.detail : undefined });
     } finally {
       setBusy(false);
     }
-  }, [cfg, selected, busy, left, scene, caption, snap, snapFailed, pfpReady, traits, capture, walletAddress, t]);
+  }, [cfg, selected, busy, left, scene, caption, snap, snapFailed, traits, walletAddress, t]);
 
   const shareText = useMemo(() => {
     const line = caption.trim() || scene.trim();
@@ -444,7 +457,10 @@ export default function MonkeMemeScreen() {
                 source={{ uri: resultUrl }}
                 style={StyleSheet.absoluteFill}
                 onLoad={() => setResultLoaded(true)}
-                onError={() => setError(t("monkeMeme.err.failed"))}
+                onError={(ev) => {
+                  setError(t("monkeMeme.err.failed"));
+                  captureError(new Error("MonkeMeme result image didn't load"), { area: "monkememe", step: "show", host: resultUrl.split("/")[2], why: String(ev?.nativeEvent?.error ?? "").slice(0, 200) });
+                }}
               />
               {caption.trim() ? (
                 <Text style={[styles.memeCaption, { fontSize: Math.max(18, memeSize / 14) }]}>{caption.trim().toUpperCase()}</Text>
@@ -471,22 +487,12 @@ export default function MonkeMemeScreen() {
       {selected?.number != null && !(snap && snap.n === selected.number) && !snapFailed ? (
         <Monke3DSnap
           number={selected.number}
-          onSnap={(png) => { setPfpReady(false); setSnap({ n: selected.number!, png }); }}
+          onSnap={(png) => setSnap({ n: selected.number!, png })}
           onFail={(reason) => {
             if (__DEV__) console.warn("[MonkeMeme] 3D snapshot failed:", reason);
             setSnapFailed(true);
           }}
         />
-      ) : null}
-      {Platform.OS !== "web" && snap && snap.n === selected?.number ? (
-        <View key={snap.n} ref={pfpRef} collapsable={false} style={styles.offscreen}>
-          <Image
-            source={{ uri: snap.png }}
-            style={styles.offscreenImg}
-            onLoad={() => setPfpReady(true)}
-            onError={() => setError(t("monkeMeme.err.pfpFailed"))}
-          />
-        </View>
       ) : null}
     </WorldScreenShell>
   );
@@ -583,6 +589,4 @@ const styles = StyleSheet.create({
   activeImg: { width: 44, height: 44, borderRadius: 8 },
   activeName: { color: THEME.text, fontFamily: FONTS.bodySemi, fontSize: 14, flexShrink: 1 },
   artNote: { color: THEME.textMuted, fontFamily: FONTS.body, fontSize: 13, marginTop: 14, lineHeight: 19 },
-  offscreen: { position: "absolute", left: -4000, top: 0, width: CAPTURE_SIZE, height: CAPTURE_SIZE },
-  offscreenImg: { width: CAPTURE_SIZE, height: CAPTURE_SIZE },
 });
