@@ -1145,6 +1145,8 @@ export interface ParsedAutomonkeStatus {
   hotWallet?: string;
   /** Hot wallet made, `/autonomonke setup` not sent yet: trading is off until the walkthrough finishes. */
   setupPending?: boolean;
+  /** SOL per AutonoMonke buy (bot 2026-12-17): the Fund button shows while the hot wallet can't pay for one. */
+  perTradeSOL?: number;
 }
 
 /**
@@ -1169,6 +1171,7 @@ export function parseAutomonkeStatus(raw: string): ParsedAutomonkeStatus | null 
     limitOrdersEnabled: data.limitOrdersEnabled === true,
     ...(hot ? { hotWallet: hot } : {}),
     ...(data.setupPending === true ? { setupPending: true } : {}),
+    ...(typeof data.perTradeSOL === "number" && data.perTradeSOL > 0 && data.perTradeSOL <= 10 ? { perTradeSOL: data.perTradeSOL } : {}),
   };
 }
 

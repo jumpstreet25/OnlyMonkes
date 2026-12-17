@@ -1378,7 +1378,7 @@
       "needSetup": "Las compras del bot usan tu hot wallet de AutonoMonke. Configúrala primero.",
       "webNote": "AutonoMonke se configura en la app del teléfono.",
       "fundTitle": "Fondea tu hot wallet · {{amount}} SOL",
-      "fundSub": "AutonoMonke no puede operar hasta que llegue SOL. Un toque lo envía desde tu wallet.",
+      "fundSub": "Una operación necesita unos {{min}} SOL. Un toque lo envía desde tu wallet.",
       "fund": "Fondear ›"
     },
     "paper": {

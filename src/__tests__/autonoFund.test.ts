@@ -1,4 +1,4 @@
-import { parseFundAmount, fmtSol } from '@/lib/autonoFund';
+import { parseFundAmount, fmtSol, needsFunding, minTradeSol } from '@/lib/autonoFund';
 
 describe('AutonoMonke fund amounts', () => {
   it('accepts normal amounts, comma decimals', () => {
@@ -13,5 +13,13 @@ describe('AutonoMonke fund amounts', () => {
     expect(fmtSol(0)).toBe('0');
     expect(fmtSol(0.0004)).toBe('<0.001');
     expect(fmtSol(0.4213)).toBe('0.421');
+  });
+  it('needs one trade plus fees, not just a few lamports', () => {
+    expect(minTradeSol(undefined)).toBeCloseTo(0.11);
+    expect(minTradeSol(0.25)).toBeCloseTo(0.26);
+    expect(needsFunding(0.01, undefined)).toBe(true);
+    expect(needsFunding(0.11, undefined)).toBe(false);
+    expect(needsFunding(0.2, 0.25)).toBe(true);
+    expect(needsFunding(null, undefined)).toBe(false);
   });
 });

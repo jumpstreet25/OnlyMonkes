@@ -5,7 +5,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import { getSolBalance } from '@/lib/solana';
-export { EMPTY_HOT_WALLET_SOL, fmtSol } from '@/lib/autonoFund';
+export { needsFunding, minTradeSol, fmtSol } from '@/lib/autonoFund';
 
 const cache = new Map<string, { sol: number; at: number }>();
 const listeners = new Set<() => void>();

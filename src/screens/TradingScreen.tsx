@@ -39,7 +39,7 @@ import type { ClosedTrade } from "@/lib/positions";
 import type { ParsedPortfolioPosition } from "@/lib/xmtp";
 import { liveBag, useLivePrices, type LiveBag } from "@/lib/trading/livePrices";
 import { quickTrade } from "@/lib/trading/quickTrade";
-import { useHotWalletBalance, EMPTY_HOT_WALLET_SOL, fmtSol } from "@/hooks/useHotWalletBalance";
+import { useHotWalletBalance, needsFunding, minTradeSol, fmtSol } from "@/hooks/useHotWalletBalance";
 import { AutonoMonkeFundModal } from "@/components/AutonoMonkeFundModal";
 
 const REFRESH_MS = 60_000;
@@ -70,7 +70,7 @@ export default function TradingScreen() {
   }, []));
   const autoView = automonkeView(automonkeStatus, enrolledLocal);
   const hotSol = useHotWalletBalance(automonkeStatus?.hotWallet, BOT_DM_OK && autoView !== "off");
-  const hotEmpty = (autoView === "on" || autoView === "paused") && !!automonkeStatus?.hotWallet && hotSol !== null && hotSol < EMPTY_HOT_WALLET_SOL;
+  const hotEmpty = (autoView === "on" || autoView === "paused") && !!automonkeStatus?.hotWallet && needsFunding(hotSol, automonkeStatus?.perTradeSOL);
   const [fundOpen, setFundOpen] = useState(false);
   // 2026-12-08: every AutonoMonke button → bot DM, where the switch opens the walkthrough.
   const openAutonoMonke = useCallback(() => {
@@ -189,7 +189,7 @@ export default function TradingScreen() {
                   <Text style={styles.autoCardEmoji}>🪫</Text>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.autoCardTitle}>{t("trading.auto.fundTitle", { amount: fmtSol(hotSol ?? 0) })}</Text>
-                    <Text style={styles.autoCardSub} numberOfLines={2}>{t("trading.auto.fundSub")}</Text>
+                    <Text style={styles.autoCardSub} numberOfLines={2}>{t("trading.auto.fundSub", { min: minTradeSol(automonkeStatus?.perTradeSOL).toFixed(2) })}</Text>
                   </View>
                   <View style={styles.autoCardBtn}>
                     <Text style={styles.autoCardBtnText}>{t("trading.auto.fund")}</Text>
