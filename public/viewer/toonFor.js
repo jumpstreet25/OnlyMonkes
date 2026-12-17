@@ -23,6 +23,46 @@ export async function buildToonFor(n, { lod = 1 } = {}) {
   return buildToonMonke({ fur: Fur, furTone: lk.fur, furDark: lk.furDark, skin: lk.skin, px: g.px, lod }, traits);
 }
 
+const matKey = (x) => [x.userData.key ?? "", x.type, x.color?.getHex(), x.vertexColors, x.map?.uuid, x.side, x.transparent, x.opacity, x.emissive?.getHex(), x.blending, x.depthWrite, x.gradientMap?.uuid ?? ""].join("|");
+const ATTRS = ["position", "normal", "uv", "color", "ppos", "ppart"];
+/**
+ * Merges a monke's parts that share a look into one mesh each (~140 parts would be ~140 draw calls
+ * a monke). skip: a group to leave alone (merged on its own). A part with userData.keep stays as it
+ * is (eyes that blink).
+ */
+export function bake(root, skip) {
+  root.updateMatrixWorld(true);
+  const inv = root.matrixWorld.clone().invert(), groups = new Map(), parts = [], hidden = new Set();
+  (function walk(o) {
+    for (const c of [...o.children]) {
+      if (c === skip || c.userData.keep) continue;
+      if (c.isMesh && !c.isSkinnedMesh && !Array.isArray(c.material)) {
+        parts.push(c);
+        if (c.visible) { const k = matKey(c.material); if (!groups.has(k)) groups.set(k, { mat: c.material, list: [] }); groups.get(k).list.push(c); }
+        else { hidden.add(c); continue; } // hidden (the tail, eyes under a visor): drop it and everything on it
+      }
+      walk(c);
+    }
+  })(root);
+  const keep = new Set(parts);
+  for (const { mat, list } of groups.values()) {
+    const geos = list.map((o) => { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); g.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, o.matrixWorld)); return g; });
+    const merged = new THREE.BufferGeometry();
+    for (const name of ATTRS) {
+      if (!geos.every((g) => g.attributes[name])) continue;
+      const size = geos[0].attributes[name].itemSize, arr = new Float32Array(geos.reduce((t, g) => t + g.attributes[name].count * size, 0));
+      let off = 0; for (const g of geos) { const a = g.attributes[name]; for (let i = 0; i < a.count; i++) for (let j = 0; j < size; j++) arr[off++] = a.getComponent(i, j); }
+      merged.setAttribute(name, new THREE.BufferAttribute(arr, size));
+    }
+    geos.forEach((g) => g.dispose());
+    root.add(new THREE.Mesh(merged, mat));
+  }
+  // anything that isn't a merged mesh (sprites, lines) moves onto the root before its holder goes
+  // (not from a hidden part: its ink outline used to be kept, so every kart had a tail outline on the seat)
+  for (const o of parts) if (!hidden.has(o)) for (const c of [...o.children]) if (!keep.has(c) && c !== skip) root.attach(c);
+  for (const o of parts) o.parent?.remove(o);
+}
+
 const clamp01 = (x) => Math.max(0, Math.min(1, Number(x) || 0));
 const DEG = Math.PI / 180;
 
@@ -58,4 +98,47 @@ export function driveToon(m, face, dt, idle, rate = 14) {
   const h = m.head.rotation;
   h.x += (rx - h.x) * k; h.y += (ry - h.y) * k; h.z += (rz - h.z) * k;
   return !!face || idle || Math.abs(rx - h.x) + Math.abs(ry - h.y) + Math.abs(rz - h.z) + Math.abs(jaw - d.jaw) > 0.002;
+}
+
+// ── Avatar Rooms: head and shoulders (owner 2026-12-15) ──
+const BUST_CUT = 8.6;   // the cartoon's chest line (it stands ~25 tall, feet at 0)
+const BUST_H = 18;      // on screen: fills a room cell (21 tall) above the name label
+
+/**
+ * The cartoon monke as a talking bust for an Avatar Room: { root, head, eyes, toon, clip, cut }.
+ * root is centred on the bust (place and scale it like the block monke); everything under the chest
+ * is clipped by clip (a world-space plane: call clipBust after moving or scaling root, and turn on
+ * renderer.localClippingEnabled). null when this monke has no cartoon.
+ */
+export async function buildToonBust(n, { lod = 0.6 } = {}) {
+  const m = await buildToonFor(n, { lod });
+  if (!m) return null;
+  m.legs.forEach((o) => { o.visible = false; }); m.feet.forEach((o) => { o.visible = false; });
+  m.tail.visible = false; m.tip.visible = false;
+  for (const e of m.eyes) { e.eye.userData.keep = true; e.glint.userData.keep = true; }
+  bake(m.head); bake(m.root, m.head);
+  driveToon(m, null, 0, false); // makes the mouth before anything moves
+  const box = new THREE.Box3().setFromObject(m.root), top = box.max.y;
+  const s = BUST_H / (top - BUST_CUT);
+  const clip = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  m.root.traverse((o) => {
+    if (!o.isMesh) return;
+    const x = o.material, c = x.clone();
+    // clone() leaves out shader hooks (the 1/1s' chart fur is one)
+    if (x.onBeforeCompile) { c.onBeforeCompile = x.onBeforeCompile; c.customProgramCacheKey = x.customProgramCacheKey; }
+    c.clippingPlanes = [clip];
+    o.material = c;
+  });
+  m.root.scale.setScalar(s);
+  m.root.position.y = -((BUST_CUT + top) / 2) * s;
+  const holder = new THREE.Group(); holder.add(m.root);
+  return { ...m, root: holder, toon: true, clip, cutY: BUST_CUT };
+}
+
+const _v = new THREE.Vector3();
+/** Moves the clip plane to the bust's chest line where it stands now. */
+export function clipBust(b) {
+  b.root.updateMatrixWorld(true);
+  _v.set(0, b.cutY, 0).applyMatrix4(b.root.children[0].matrixWorld);
+  b.clip.constant = -_v.y;
 }
