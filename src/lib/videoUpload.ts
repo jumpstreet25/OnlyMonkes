@@ -2,7 +2,7 @@ import * as VideoThumbnails from 'expo-video-thumbnails';
 import * as FileSystem from 'expo-file-system/legacy';
 import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
 import { Buffer } from 'buffer';
-import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
+import { postMultipart } from '@/lib/multipartPost';
 import { holderGameProof } from '@/lib/royaleProof';
 
 // Our own storage (worker-actions/src/webMedia.ts → R2, served from media.onlymonkes.app).
@@ -40,10 +40,8 @@ async function uploadToMedia(uri: string, name: string, type: string, timeoutMs:
   const proof = await holderGameProof((nonce) => `OnlyMonkes Upload\nnonce:${nonce}`);
   const form = new FormData();
   form.append('file', { uri, type, name } as any);
-  const res = await fetchWithTimeout(UPLOAD_URL, {
-    method: 'POST',
+  const res = await postMultipart(UPLOAD_URL, form, {
     headers: { 'X-OM-Proof': Buffer.from(JSON.stringify(proof), 'utf8').toString('base64') },
-    body: form,
     timeoutMs,
   });
   const data = (await res.json().catch(() => ({}))) as { url?: string; error?: string };

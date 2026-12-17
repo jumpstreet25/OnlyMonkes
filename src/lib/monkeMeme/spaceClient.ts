@@ -18,6 +18,8 @@
  * done, so reading the whole body and parsing it afterwards is enough.
  */
 
+import { postMultipart } from "@/lib/multipartPost";
+
 export interface SpaceImage {
   /** Phone: local file URI (file://…) from view-shot's captureRef. Web: a data: URI. */
   uri: string;
@@ -58,7 +60,7 @@ async function filePart(form: FormData, field: string, img: SpaceImage): Promise
 async function upload(api: string, img: SpaceImage): Promise<string> {
   const form = new FormData();
   await filePart(form, "files", img);
-  const res = await fetchT(`${api}/upload`, { method: "POST", body: form }, UPLOAD_TIMEOUT_MS);
+  const res = await postMultipart(`${api}/upload`, form, { timeoutMs: UPLOAD_TIMEOUT_MS });
   if (!res.ok) throw new SpaceError(`upload ${res.status}`, res.status === 429 ? "busy" : "failed");
   const paths = (await res.json()) as unknown;
   if (!Array.isArray(paths) || typeof paths[0] !== "string") throw new SpaceError("upload: bad response", "failed");
@@ -146,10 +148,10 @@ export async function generateOnWorker({ fallbackUrl, prompt, images, wallet }: 
   form.append("prompt", prompt);
   form.append("wallet", wallet);
   for (const [i, img] of images.slice(0, 2).entries()) await filePart(form, `image_${i}`, img);
-  const res = await fetchT(`${fallbackUrl}/api/monkememe/generate`, { method: "POST", body: form }, RESULT_TIMEOUT_MS);
+  const res = await postMultipart(`${fallbackUrl}/api/monkememe/generate`, form, { timeoutMs: RESULT_TIMEOUT_MS });
   let body: { image?: unknown; kind?: unknown; error?: unknown } = {};
   try {
-    body = await res.json();
+    body = (await res.json()) as typeof body;
   } catch {
     // fall through to status handling
   }
