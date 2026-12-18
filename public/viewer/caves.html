@@ -15,6 +15,9 @@
   :root { --bg: #07070b; --text: #EDEDF3; --muted: #9a9ab0; --accent: #E91671; --banana: #FFD23F; }
   html, body { margin: 0; height: 100%; background: linear-gradient(var(--bg) 55%, #15111d); color: var(--text); font: 13px/1.3 ui-monospace, Menlo, Consolas, monospace; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; }
   #wrap { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  #view3d { position: fixed; display: none; pointer-events: none; z-index: 1; }
+  body.toon #view3d { display: block; }
+  body.toon #view { background: transparent; position: relative; z-index: 2; image-rendering: auto; }
   #view { image-rendering: pixelated; image-rendering: crisp-edges; display: block; background: #000; }
   #hud { display: flex; align-items: center; gap: 14px; padding: 6px 10px; background: #15121c; border-top: 2px solid #2a2436; box-sizing: border-box; }
   #face { width: 64px; height: 64px; image-rendering: pixelated; background: #2a2436; border: 2px solid #3a3150; }
@@ -142,6 +145,7 @@
 </head>
 <body>
 <div id="wrap">
+  <canvas id="view3d"></canvas>
   <canvas id="view" width="320" height="200"></canvas>
   <div id="hud">
     <canvas id="face" width="16" height="16"></canvas>
@@ -176,10 +180,11 @@
   <button id="m-tilt">Tilt to aim: off</button>
   <button id="m-motion">Screen motion: on</button>
   <button id="m-sharp">Sharp graphics: on</button>
+  <button id="m-toon">Look: Cartoon 3D</button>
   <button id="m-gpu">Graphics chip (beta): off</button>
 </div></div>
 <script type="importmap">
-{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.185.1/build/three.module.min.js" } }
+{ "imports": { "three": "/viewer/vendor/three.module.min.js" } }
 </script>
 <script type="module" src="/viewer/caves.js"></script>
 </body>
