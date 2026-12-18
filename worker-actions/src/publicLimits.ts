@@ -24,6 +24,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/monkememe\/generate$/, "meme"],
   [/^\/api\/community\/events\/[^/]+\/rsvps$/, "rsvps"], // KV list
   [/^\/api\/referral\/leaderboard$/, "refboard"], // KV list + N gets
+  [/^\/api\/stunt\/(guest|leaderboard)$/, "stuntboard"], // KV read/write, no sign-in
   [/^\/api\/racer\/cup$/, "racercup"], // KV reads: cup board GET, cup submit
   [/^\/api\/racer\/week$/, "racerweek"], // KV reads: week cup standings + six track podiums
   [/^\/api\/caves\/replay$/, "cavesreplay"], // KV get of a replay (top list + up to ~200 KB)
