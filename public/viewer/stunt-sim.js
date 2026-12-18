@@ -70,6 +70,7 @@ const HOLD_TO_COUNT = 0.35;  // a trick counts in the combo once held this long
 // track.ramps: { x, len, h, kind: "kick" (a wedge with a drop at the end) | "hill" (up a quarter
 // of the way, then down: the landing side of a big jump) | "land" (Inferno: starts at h, slopes down to the ground) }.
 export function heightAt(track, x) {
+  if (track.pipe) return pipeProfile(pipeView(x).x);
   let h = 0;
   for (const r of track.ramps) {
     if (x < r.x || x > r.x + r.len) continue;
@@ -102,6 +103,8 @@ export const SPEED_PRICE = 10000, SPEED_MAX = 50;
 // slowest so every buy is faster. Faster rides also pull harder (accel grows with top speed).
 // stand: ridden standing up (scooter, board). Looks are in stunt-rides.js.
 export const MPH = 0.44704;
+/** The rides that may enter the Inferno levels (Inferno, Cloud Breaker, Red Sky Pipe); the worker's INFERNO_RIDES is the same list. */
+export const INFERNO_RIDES = ["storm", "ultra", "bigbanana", "infboard", "infkick"];
 export const RIDES = {
   banana:  { name: "Banana Bike",   kind: "bike",    mph: 30,  price: 0,     what: "Your first e-moto" },
   board:   { name: "Banana Board",  kind: "board",   mph: 30,  price: 110,   what: "Electric skateboard · T = kickflip", stand: true },
@@ -111,6 +114,9 @@ export const RIDES = {
   storm:   { name: "Storm Kong",    kind: "bike",    mph: 90,   price: 5000,  what: "Big electric MX bike" },
   ultra:   { name: "Ultra Ape",     kind: "bike",    mph: 110, price: 10000, what: "Electric supermoto rocket" },
   bigbanana: { name: "Big Banana",  kind: "bike",    mph: 200, price: 50000, what: "A banana. With wheels. The fastest thing in the shop." },
+  // Inferno levels (Ashman, 2026-12-17): the top skateboard and the top scooter, built for the Inferno maps
+  infboard: { name: "Magma Deck",    kind: "board",   mph: 105, price: 9000,  what: "Rocket-powered board · the top skateboard · T = kickflip", stand: true },
+  infkick:  { name: "Hellfire Kick", kind: "scooter", mph: 100, price: 8000,  what: "Twin-rocket e-scooter · the top scooter", stand: true },
 };
 /** A ramp can't throw you higher than this (m/s up), so fast rides fly far, not into space. */
 export const MAX_LAUNCH_VY = 9.5;
@@ -127,10 +133,11 @@ function bikeFor(u = {}) {
 
 export function createRun(track, upgrades) {
   const bike = bikeFor(upgrades);
+  if (track.pipe) { const k = Math.min(1, PIPE.top / bike.topMs); bike.vMax *= k; bike.topMs *= k; }   // the half pipe is the same speed for every ride: it's about the air
   track.pace = bike.topMs;   // Inferno spaces its hazards by how far this rider flies (about 2.9 × top speed)
   if (track.gen) extendTrack(track, 0);
   return {
-    track, bike, t: 0, x: 0, v: 0, a: 0, w: 0, rideT: 0, dist: 0,
+    track, bike, t: 0, x: track.pipe ? track.pipe.W / 2 : 0, v: 0, a: 0, w: 0, rideT: 0, dist: 0,
     mode: "ride",                 // ride | wheelie | stoppie | air | crashed
     air: null,                    // { cx, cy, vx, vy, p, w, spin, whip, whips, t, hop }
     pts: 0, line: null,           // line: the open points line
@@ -328,6 +335,12 @@ export function step(r, k) {
   // off the end of a kicker: fly
   const k0 = kickAt(T, xBefore);
   if (k0 && r.x >= k0.x + k0.len) { takeoff(r, Math.atan2(k0.h, k0.len), k0.h, false); return r; }
+  // half pipe: the lip (every W metres of the unfolded ride) throws you up; a stalled climb gets a nudge over so nobody sticks to the wall
+  if (T.pipe) {
+    const W = T.pipe.W;
+    if (Math.floor(r.x / W) > Math.floor(xBefore / W)) { takeoff(r, T.pipe.alpha, T.pipe.H, false); return r; }
+    if (r.v < 1.5 && th > 0.35) r.v = 1.5;
+  }
   // no ground: the back wheel (or a front wheel that isn't up in a wheelie) in a toxic pit
   if (T.pits && (pitAt(T, r.x) || (r.mode !== "wheelie" && !kickAt(T, r.x) && pitAt(T, r.x + WB * Math.cos(th))))) return crash(r, "toxic", true), r;
 
@@ -369,7 +382,15 @@ function stepAir(r, k, back, fwd) {
   // lean spins the bike: ↑ backflip, ↓ frontflip
   A.w += (back - fwd) * 15 * DT;
   // hands off the lean, the rider levels the bike out for the landing (to the nearest full turn)
-  if (!back && !fwd) { const off = Math.atan2(Math.sin(A.p), Math.cos(A.p)); A.w -= (off * 10 + A.w * 6) * DT; }
+  if (!back && !fwd) {
+    let tgt = 0;   // Inferno levels with an assist (Sky ramps, half pipe): hands off, the bike levels out to the slope it will land on
+    if (T.gen?.assist) {
+      if (T.pipe && A.vy > 0.5) tgt = T.pipe.alpha;
+      else { const c0 = Math.cos(A.p), s0 = Math.sin(A.p), x0 = A.cx - COM.x * c0 + COM.y * s0, lim = T.pipe ? 1.5 : 0.6; tgt = Math.max(-lim, Math.min(T.pipe ? lim : 0.25, groundAngle(T, x0))); }
+    }
+    let off = Math.atan2(Math.sin(A.p - tgt), Math.cos(A.p - tgt)); if (T.gen?.assist && Math.abs(off) > 2.6) off = Math.abs(off);   // almost upside down to the landing: always roll nose-down, never stall halfway
+    A.w -= (off * 10 + A.w * 6) * DT;
+  }
   A.w = Math.max(-11, Math.min(11, A.w)) * Math.exp(-0.6 * DT);
   A.p += A.w * DT; A.spin += A.w * DT;
   // tailwhip: the bike spins round under the monke
@@ -460,12 +481,34 @@ export const MAP_RAMPS = {
   cliffs: { gap: 1, big: 0.14, mid: 0.14, bump: 0.3, pad: 0.6 },
   cyber: { gap: 0.75, big: 0.16, mid: 0.26, bump: 0, pad: 0.6 },
   inferno: { inferno: true, launchVy: 13, impactBonus: 4, gap: 1 },
+  // Cloud Breaker (Ashman, 2026-12-17): steep kickers (≈40°) that throw you 20+ m up and far, onto a long landing slope sized to the ride
+  clouds: { sky: true, assist: true, launchVy: 24, impactBonus: 20, gap: 1 },
+  // Red Sky Pipe: one big half pipe, ridden back and forth (the ride runs on an unfolded, repeating profile; the page folds it back into the pipe)
+  redpipe: { pipe: true, assist: true, launchVy: 15, impactBonus: 8, gap: 1 },
 };
+const PDEG = Math.PI / 180;
+/** The half pipe (metres). R = wall radius, alpha = how far up the wall goes (85° ≈ vertical), B = half the flat bottom, top = the pipe's top speed (m/s). */
+export const PIPE = (() => {
+  const R = 10.5, alpha = 85 * PDEG, B = 7, E = R * Math.sin(alpha);
+  return { R, alpha, B, E, H: R * (1 - Math.cos(alpha)), W: 2 * E + 2 * B, top: 19 };
+})();
+/** Pipe height at a view position v (0 … W, the two lips are at 0 and W). */
+export function pipeProfile(v) {
+  const { R, E, W, H } = PIPE;
+  if (v <= 0 || v >= W) return H;
+  if (v < E) { const d = E - v; return R - Math.sqrt(R * R - d * d); }
+  if (v > W - E) { const d = v - (W - E); return R - Math.sqrt(R * R - d * d); }
+  return 0;
+}
+/** The ride runs on an unfolded line (always forward); the pipe folds it: x = where you are in the pipe, dir = which way you face. */
+export function pipeView(u) { const W = PIPE.W, m = ((u % (2 * W)) + 2 * W) % (2 * W); return m <= W ? { x: m, dir: 1 } : { x: 2 * W - m, dir: -1 }; }
+/** Cloud Breaker kickers and landing slopes. */
+export const SKY = { runUp: 380, kickLen: 12, kicks: [9, 10, 11], slopeMax: 0.6 };
 /** Inferno pit widths: Storm Kong's worst full-throttle flight at launch cap 13 is the limit (checked in check-stunt.mjs). */
 export const INFERNO = { runUp: 350, kickLen: 9, kickH: 4, landLen: 100, landH: 3, pitMin: 48, pitStep: 7, pitMax: 76 };
 export function makeTrack(map = "boulevard", seed = (Date.now() % 1e9) | 0) {
   const gen = MAP_RAMPS[map] || MAP_RAMPS.boulevard;
-  return { id: map, finish: Infinity, gen, seed, genX: gen.inferno ? INFERNO.runUp : 60, n: 0, ramps: [], pads: [], pits: [], launchVy: gen.launchVy, impactBonus: gen.impactBonus || 0, dirty: true };
+  return { id: map, finish: Infinity, gen, seed, genX: gen.inferno ? INFERNO.runUp : gen.sky ? SKY.runUp : 60, n: 0, ramps: [], pads: [], pits: [], launchVy: gen.launchVy, impactBonus: gen.impactBonus || 0, pipe: gen.pipe ? PIPE : undefined, dirty: true };
 }
 export const level1 = (seed) => makeTrack("boulevard", seed);
 function rng(track) { track.seed = (track.seed * 1664525 + 1013904223) >>> 0; return track.seed / 4294967296; }
@@ -474,6 +517,8 @@ export function extendTrack(track, x) {
   let changed = false;
   const P = typeof track.gen === "object" ? track.gen : MAP_RAMPS.boulevard;
   if (P.inferno) return extendInferno(track, x);
+  if (P.sky) return extendSky(track, x);
+  if (P.pipe) { track.genX = x + 400; return; }
   if (P.none) { track.genX = x + 400; return; }
   while (track.genX < x + 300) {
     const at = track.genX, roll = rng(track), early = at < 300, gap = () => (60 + rng(track) * 60) * P.gap * (P.chase ? Math.max(1, (track.pace || 0) / 35) : 1);   // Police Chase: ramps stay about as far apart in seconds at any speed
@@ -527,6 +572,24 @@ function extendInferno(track, x) {
       end = Math.max(end + PAD_LEN + 12 + 40 + 80 + rng(track) * 60, end + FL);
     }
     track.genX = end; changed = true;
+  }
+  trimTrack(track, x, changed);
+}
+/** Cloud Breaker: boost strip → steep kicker → a long gap in the sky → a big landing slope. The slope is worked out from how far this
+ *  ride flies at full throttle (the same flight maths as the rules above), so it starts under the top of the flight and runs 20% past where it comes down. */
+function extendSky(track, x) {
+  let changed = false;
+  while (track.genX < x + 800) {
+    const at = track.genX, n = track.n++, kh = SKY.kicks[n % SKY.kicks.length], kl = SKY.kickLen;
+    const v = (track.pace || 40) * PAD_BOOST, th0 = Math.atan2(kh, kl), vx = v * Math.cos(th0), vy = Math.min(track.launchVy, v * Math.sin(th0));
+    const D = vx * (vy + Math.sqrt(vy * vy + 2 * G * kh)) / G;       // from the kicker's end to the ground
+    const xa = D * 0.42, ya = kh + (vy / vx) * xa - (G * xa * xa) / (2 * vx * vx);   // the slope's top sits under the flight, early enough that a rider a bit under full speed still clears it
+    const ha = Math.max(8, ya - 3), len = Math.max(D * 1.2 - xa, ha / SKY.slopeMax);
+    track.pads.push({ x: at, len: PAD_LEN });
+    const kx = at + PAD_LEN + 4, ke = kx + kl;
+    track.ramps.push({ x: kx, len: kl, h: kh, kind: "kick" }, { x: ke + xa, len, h: ha, kind: "land" });
+    track.genX = Math.max(ke + xa + len + 110 + rng(track) * 90, at + 2.9 * (track.pace || 40) + 60);
+    changed = true;
   }
   trimTrack(track, x, changed);
 }

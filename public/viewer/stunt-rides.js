@@ -274,7 +274,45 @@ function bigbanana() {
   return { g, rear, front, r: R, seat: V(7.6, 14.4) };
 }
 
-export const BUILDERS = { banana, city, hopper, storm, ultra, bigbanana, scooter, board };
+// ── Inferno rides (Ashman, 2026-12-17): the top skateboard and scooter for the Inferno levels. Fixed hot paint (the shop paints never touch them) ──
+const HOT = {
+  frame: std(0x17090a, 0.5, 0.35), accent: std(0xff5a1a, 0.3, 0.3), core: new THREE.MeshBasicMaterial({ color: 0xffc93c }), flame: new THREE.MeshBasicMaterial({ color: 0xff7a1a }),
+  hot: new THREE.MeshBasicMaterial({ color: 0xff3b1a }), nozzle: std(0x3a3a42, 0.9, 0.25),
+};
+function retheme(g) {
+  g.traverse((o) => { if (!o.isMesh) return; if (o.material === MAT.frame) o.material = HOT.frame; else if (o.material === MAT.accent) o.material = HOT.accent; else if (o.material === MAT.glow) o.material = HOT.core; });
+}
+/** A flame tongue pointing back (−x), as a flat shape seen from the side. */
+function flameTongue(x, y, len, h, z, mat = HOT.flame) {
+  return slab([[x, y], [x - len * 0.35, y + h * 0.7], [x - len * 0.55, y + h * 0.35], [x - len, y + h * 0.1], [x - len * 0.6, y - h * 0.1], [x - len * 0.4, y - h * 0.45], [x, y - h * 0.3]], 0.25, mat, 0);
+}
+function rocketNozzle(g, x, y, r, z) {
+  const n = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.35, 3.4, 14), HOT.nozzle); n.rotation.z = Math.PI / 2; n.position.set(x, y, z); g.add(n);
+  const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 1.3, 0.18, 8, 16), HOT.core); ring.rotation.y = Math.PI / 2; ring.position.set(x - 1.7, y, z); g.add(ring);
+  const cone = new THREE.Mesh(new THREE.ConeGeometry(r * 1.1, r * 5, 14), HOT.flame); cone.rotation.z = Math.PI / 2; cone.position.set(x - 1.7 - r * 2.5, y, z); g.add(cone);
+  const hot = new THREE.Mesh(new THREE.ConeGeometry(r * 0.55, r * 3, 12), HOT.core); hot.rotation.z = Math.PI / 2; hot.position.set(x - 1.7 - r * 1.5, y, z); g.add(hot);
+}
+// Magma Deck: the Banana Board in black and molten orange — a flame down each side of the deck, a rocket under the tail, glowing underbody
+function infboard() {
+  const b = board(), g = b.g;
+  retheme(g);
+  for (const z of [-3.2, 3.2]) { g.add(flameTongue(19.6, 4.2, 15, 1.7, z)); g.add(flameTongue(15, 4.1, 8, 0.9, z, HOT.core)); }
+  rocketNozzle(g, -0.4, 4.1, 0.75, 0);
+  g.add(slab([[3.4, 2.2], [16.6, 2.2], [16.6, 2.5], [3.4, 2.5]], 5, HOT.hot));        // underglow
+  for (const x of [0, WB]) g.add(box(1.5, 0.35, 7.6, HOT.accent).translateX(x).translateY(1.55));   // glowing trucks
+  return b;
+}
+// Hellfire Kick: the Kong Kick with twin rockets out the back, a flame-orange deck and stem
+function infkick() {
+  const b = scooter(), g = b.g;
+  retheme(g);
+  for (const z of [-2.1, 2.1]) rocketNozzle(g, -2.6, 8.4, 0.85, z);
+  for (const z of [-3.3, 3.3]) { g.add(flameTongue(17, 5, 14, 1.7, z)); g.add(flameTongue(13, 4.9, 7, 0.9, z, HOT.core)); }
+  g.add(slab([[2.6, 3.6], [16.6, 3.6], [16.6, 4], [2.6, 4]], 5.6, HOT.hot));          // underglow
+  return b;
+}
+
+export const BUILDERS = { banana, city, hopper, storm, ultra, bigbanana, scooter, board, infboard, infkick };
 export function buildRide(id) {
   const b = (BUILDERS[id] || banana)(), bars = b.g.getObjectByName("bars");
   if (bars) { const x = bars.userData.x; for (const o of bars.children) o.position.x -= x; bars.position.x = x; b.bars = bars; }  // pivot on the steering axis

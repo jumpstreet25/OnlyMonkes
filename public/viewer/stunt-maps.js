@@ -4,6 +4,7 @@
 // leaves, petals, fireworks). The ramp layout of each map is in stunt-sim.js MAP_RAMPS.
 // buildWorld(scene, id) → { update(camX, dt), dispose() }.
 import * as THREE from "three";
+import { INFERNO_RIDES } from "/viewer/stunt-sim.js";
 import { V, lam, tube, box, rand, gradientTex, canvasTex, basic, slab } from "/viewer/stunt-parts.js";
 
 export const MAPS = {
@@ -18,9 +19,13 @@ export const MAPS = {
   july4: { name: "Fourth of July", emoji: "🎇", ramps: "ramps", holiday: "the 4th of July" },
   easter: { name: "Easter Meadow", emoji: "🐣", ramps: "boulevard", holiday: "Easter" },
   // Inferno (2026-12-17, Ashman): endless flaming ramps over toxic waste, only for Storm Kong and Ultra Ape.
-  inferno: { name: "Inferno", emoji: "🔥", ramps: "inferno", blurb: "Flaming ramps over toxic waste", locked: ["storm", "ultra", "bigbanana"] },
+  inferno: { name: "Inferno", emoji: "🔥", ramps: "inferno", blurb: "Flaming ramps over toxic waste", locked: INFERNO_RIDES },
+  // Inferno levels (2026-12-17, Ashman): Cloud Breaker (steep ramps up into the clouds) and Red Sky Pipe (a huge half pipe)
+  clouds: { name: "Cloud Breaker", emoji: "☁️", ramps: "clouds", blurb: "Steep ramps · fly into the clouds", locked: INFERNO_RIDES },
+  redpipe: { name: "Red Sky Pipe", emoji: "🛹", ramps: "redpipe", blurb: "A huge half pipe · back and forth", locked: INFERNO_RIDES },
 };
 export const MAIN_MAPS = ["boulevard", "highway", "cliffs", "cyber"];
+export const INFERNO_MAPS = ["inferno", "clouds", "redpipe"];
 /** The kind of ride, picked separately from the map (Ashman, 2026-12-17: "Police Chase on Cyber City"). gen = a MAP_RAMPS key;
  *  Classic keeps the map's own ramps. Inferno ignores it. */
 export const KINDS = {
@@ -66,6 +71,12 @@ const T = {
     road: 0x1d1a20, walk: 0x3a2a2a, curb: 0x5a3a2a, glowLines: [0xff7a1a, 0xffc93c], back: "city", night: true, lit: 0xff7a1a,
     palette: [0x2a1a1a, 0x32201c, 0x241a20, 0x3a2418], bh: [60, 70], lamp: "spooky", far: ["stack", "barrel", "stack", "none"], near: ["barrel", "none"],
     skyline: ["blocks", "#3a0f10"], disc: [0xff5a1a, 130, 95], fx: "embers" },
+  clouds: { sky: [[0, "#123a9c"], [0.3, "#3d86f0"], [0.62, "#9fd0ff"], [0.85, "#ffe0bd"], [1, "#fff1dc"]], fog: 0xcfe2fb, fogNear: 700, fogFar: 2000, hemi: [0xeaf4ff, 0x6a7a96, 1.5], sun: [0xffffff, 2.2],
+    road: 0x2a2f45, walk: 0x8a93b0, curb: 0x5a6280, glowLines: [0x6ff3ff, 0xffffff], back: "city", palette: [0xb8c4de, 0xc9d3ea, 0xa7b4d3, 0xd4dcf0], bh: [40, 70],
+    lamp: "street", far: ["none"], near: ["none"], skyline: ["blocks", "#9fb3d9"], disc: [0xfff3c4, 150, 60], fx: "clouds" },
+  redpipe: { sky: [[0, "#3d0505"], [0.4, "#a8130f"], [0.75, "#ff4a2a"], [1, "#ff9a5a"]], fog: 0xe0705a, fogNear: 800, fogFar: 2000, hemi: [0xffc8b0, 0x5a3a3a, 1.5], sun: [0xffd8b0, 1.9], sunDir: [-0.7, 0.6, 0.6],
+    road: 0x3a3a44, walk: 0xc9c2b8, curb: 0x9a948c, back: "city", palette: [0xe07a5f, 0xf2cc8f, 0x81b29a, 0x6d8fd6, 0xc77dff, 0xef476f, 0xffd166, 0x9aa5b1, 0xd4a373],
+    lamp: "street", far: ["tree", "none"], near: ["hydrant", "none"], skyline: ["blocks", "#8a3a44"], disc: [0xff3a22, 140, 85] },
   christmas: { sky: [[0, "#1d2b53"], [0.6, "#5d4c8e"], [1, "#f0b8b8"]], fog: 0xd9cde3, hemi: [0xdfe8ff, 0x8a8aa0, 1.5], sun: [0xffe6d0, 1.6],
     road: 0x4a4a58, walk: 0xf4f7fb, curb: 0xdde3ea, back: "city", palette: [0xb23a48, 0x2f6b4f, 0xf2e8cf, 0x8c5e3c, 0x386fa4, 0xd9a441], night: true, lit: 0xffd98a,
     lamp: "candy", far: ["xmastree", "gifts", "snowman"], near: ["gifts", "none"], skyline: ["blocks", "#5a5f8c"], decor: "xmas", fx: "snow" },
@@ -300,6 +311,31 @@ function fireworks(root, colors) {
     }
   };
 }
+/** Cloud Breaker: soft cloud puffs at every height from 15 to 40 m, some behind the rider and some in front of him, plus a fog that
+ *  thickens as he climbs into the cloud band and clears again above it (the bike and monke vanish into the white, then come out on top). */
+function cloudSky(root, scene) {
+  const puff = canvasTex(128, 128, (g) => {
+    for (let i = 0; i < 9; i++) { const x = 30 + Math.random() * 68, y = 50 + Math.random() * 30, r = 22 + Math.random() * 20, gr = g.createRadialGradient(x, y, 2, x, y, r); gr.addColorStop(0, "rgba(255,255,255,0.95)"); gr.addColorStop(0.6, "rgba(255,255,255,0.45)"); gr.addColorStop(1, "rgba(255,255,255,0)"); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); }
+  });
+  const list = [];
+  const make = (n, y0, y1, zs, w0, w1, op, tint) => {
+    for (let i = 0; i < n; i++) {
+      const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: puff, transparent: true, depthWrite: false, fog: false, opacity: op * (0.65 + Math.random() * 0.35), color: tint }));
+      const w = w0 + Math.random() * (w1 - w0); sp.scale.set(w, w * 0.5, 1);
+      sp.position.set((Math.random() - 0.5) * 2600, y0 + Math.random() * (y1 - y0), zs[Math.floor(Math.random() * zs.length)] + (Math.random() - 0.5) * 30);
+      root.add(sp); list.push({ sp, sp0: 3 + Math.random() * 7 });
+    }
+  };
+  make(46, 220, 640, [-260, -150, -70], 260, 560, 0.85, 0xffffff);      // behind the rider
+  make(22, 200, 620, [34, 60, 90], 200, 420, 0.6, 0xf2f7ff);            // in front of him: he rides through these
+  make(34, 60, 170, [-400, -300], 500, 900, 0.95, 0xe6eefb);            // the cloud floor far below
+  const base = new THREE.Color(scene.fog.color), white = new THREE.Color(0xf4f8ff), ease = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  return (camX, dt, alt = 0) => {
+    for (const c of list) { c.sp.position.x += c.sp0 * dt; if (c.sp.position.x > camX + 1500) c.sp.position.x -= 3000; else if (c.sp.position.x < camX - 1500) c.sp.position.x += 3000; }
+    const band = ease(190, 300, alt) * (1 - ease(560, 680, alt));
+    scene.fog.near = 700 - 640 * band; scene.fog.far = 2000 - 1250 * band; scene.fog.color.copy(base).lerp(white, band);
+  };
+}
 function bats(root) {
   const list = [], mat = basic(0x120a18, { side: THREE.DoubleSide });
   for (let i = 0; i < 10; i++) {
@@ -342,15 +378,16 @@ export function buildWorld(scene, id) {
     : th.fx === "petals" ? snowLike(root, [0xffb7d5, 0xffffff, 0xffd6e8], 260, 3.2, 18, 30)
     : th.fx === "fireworks" ? fireworks(root, th.fireworks)
     : th.fx === "embers" ? snowLike(root, [0xff7a1a, 0xffc93c, 0xff3b1a], 320, 3, -22, 14)
-    : th.fx === "bats" ? bats(root) : null;
+    : th.fx === "bats" ? bats(root)
+    : th.fx === "clouds" ? cloudSky(root, scene) : null;
   return {
-    update(camX, dt) {
+    update(camX, dt, alt) {
       for (const c of chunks) if (c.position.x + CHUNK < camX - 500) c.position.x += CHUNK * NCHUNK;
       for (const c of chunks) if (c.position.x > camX + CHUNK * (NCHUNK - 2)) c.position.x -= CHUNK * NCHUNK;
       skyline.position.x = camX * 0.92;
       if (disc) disc.position.x = camX * 0.97 - 200;
       if (ocean) ocean.position.x = camX * 0.95;
-      if (fx) fx(camX, dt);
+      if (fx) fx(camX, dt, alt);
     },
     dispose() {
       scene.remove(root);

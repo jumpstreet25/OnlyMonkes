@@ -118,5 +118,38 @@ for (const map of ["boulevard", "cliffs", "cyber", "ramps", "police", "inferno"]
   ok(!worst, `Big Banana rides ${map} flat out${worst ? ": " + worst : ""}`);
 }
 ok(RIDES.bigbanana.mph === 200 && RIDES.bigbanana.price === 50000 && Object.values(RIDES).every((R) => R === RIDES.bigbanana || R.mph < 200 && R.price < 50000), "Big Banana: 200 mph, $50,000, the best ride");
+// ── 10. Inferno levels (2026-12-17): Cloud Breaker, Red Sky Pipe, the top board and scooter ──
+const { PIPE, pipeView, pipeProfile, INFERNO_RIDES } = await load("stunt-sim.js");
+ok(["inferno", "clouds", "redpipe"].every((m) => MAP_RAMPS[m]), "Inferno has three levels: Inferno, Cloud Breaker and Red Sky Pipe");
+ok(RIDES.infboard.kind === "board" && RIDES.infkick.kind === "scooter" && RIDES.infboard.mph > RIDES.board.mph && RIDES.infkick.mph > RIDES.scooter.mph && INFERNO_RIDES.includes("infboard") && INFERNO_RIDES.includes("infkick"), "the top skateboard and scooter are Inferno rides");
+ok(Object.values(RIDES).filter((R) => R.kind === "board").every((R) => R.mph <= RIDES.infboard.mph) && Object.values(RIDES).filter((R) => R.kind === "scooter").every((R) => R.mph <= RIDES.infkick.mph), "Magma Deck / Hellfire Kick are the fastest of their kind");
+for (const ride of INFERNO_RIDES) for (const seed of [1, 2, 3]) {
+  const t = makeTrack("clouds", seed), r = createRun(t, { ride }); let top = 0, jumps = 0, far = 0, from = 0;
+  for (let i = 0; i < 100 / DT && r.mode !== "crashed"; i++) {
+    step(r, { gas: 1 });
+    for (const e of r.events) if (e.type === "takeoff") { jumps++; from = r.air.cx; }
+    if (r.air) { top = Math.max(top, r.air.cy); far = Math.max(far, r.air.cx - from); }
+  }
+  ok(r.mode !== "crashed" && jumps >= 5 && top >= 25 && far >= 90, `${RIDES[ride].name} flies Cloud Breaker seed ${seed} flat out (${jumps} jumps, up to ${top.toFixed(0)} m, ${far.toFixed(0)} m long, ${r.x.toFixed(0)} m)${r.crash ? " crashed: " + r.crash.kind : ""}`);
+}
+{ const t = makeTrack("clouds", 1); extendTrack(t, 0); const k = t.ramps.find((q) => q.kind === "kick"); ok(Math.atan2(k.h, k.len) > 35 * Math.PI / 180, `Cloud Breaker kickers are steep (${(Math.atan2(k.h, k.len) * 180 / Math.PI).toFixed(0)}°)`); }
+{ let worst = null;
+  for (const ride of INFERNO_RIDES) for (const seed of [1, 2]) {
+    const r = createRun(makeTrack("clouds", seed), { ride, speed: SPEED_MAX, battery: 3 }); for (let t = 0; t < 90 && r.mode !== "crashed"; t += DT) step(r, { gas: 1 });
+    if (r.mode === "crashed") worst = worst || `${ride}: ${r.crash.kind} at ${r.x.toFixed(0)} m`; }
+  ok(!worst, `Cloud Breaker with +${SPEED_MAX} mph and battery 3${worst ? ": " + worst : ""}`); }
+// the pipe: folded line, symmetric, lips at 0 and W
+ok(Math.abs(pipeProfile(0) - PIPE.H) < 1e-6 && Math.abs(pipeProfile(PIPE.W) - PIPE.H) < 1e-6 && pipeProfile(PIPE.W / 2) === 0 && Math.abs(pipeProfile(3) - pipeProfile(PIPE.W - 3)) < 1e-9, `the half pipe is ${PIPE.W.toFixed(0)} m wide and ${PIPE.H.toFixed(1)} m tall, with a flat bottom and matching walls`);
+ok(pipeView(PIPE.W * 1.25).dir === -1 && Math.abs(pipeView(PIPE.W * 1.25).x - PIPE.W * 0.75) < 1e-9 && pipeView(PIPE.W / 2).dir === 1, "the ride unfolds: past a lip you face the other way");
+for (const ride of INFERNO_RIDES) {
+  const t = makeTrack("redpipe", 1), r = createRun(t, { ride }); let lips = 0, hi = 0, dirs = new Set();
+  for (let i = 0; i < 90 / DT && r.mode !== "crashed"; i++) { step(r, { gas: 1 }); for (const e of r.events) if (e.type === "takeoff") lips++; if (r.air) hi = Math.max(hi, r.air.cy - PIPE.H); dirs.add(pipeView(r.air ? r.air.cx : r.x).dir); }
+  ok(r.mode !== "crashed" && lips >= 8 && hi >= 5 && dirs.size === 2, `${RIDES[ride].name} rides the half pipe back and forth (${lips} airs, up to ${hi.toFixed(1)} m over the lip)${r.crash ? " crashed: " + r.crash.kind : ""}`);
+}
+{ const top = (ride) => { const r = createRun(makeTrack("redpipe", 1), { ride }); return r.bike.topMs; }; ok(Math.abs(top("storm") - top("infboard")) < 1e-9 && top("bigbanana") === PIPE.top, `every ride has the same speed in the pipe (${(PIPE.top * 2.237).toFixed(0)} mph)`); }
+{ // a backflip in the pipe: lean back through the air, let go, land on the wall
+  const r = createRun(makeTrack("redpipe", 1), { ride: "ultra" }); let flips = 0, let_go = false;
+  for (let i = 0; i < 60 / DT && r.mode !== "crashed"; i++) { if (!r.air) let_go = false; else if (r.air.spin > 5.8) let_go = true; step(r, { gas: 1, back: r.air && !let_go ? 1 : 0 }); flips = Math.max(flips, r.stats.flips); }
+  ok(r.mode !== "crashed" && flips >= 1, `a backflip over the lip lands (${flips} flips, ${r.crash ? r.crash.kind : "ok"})`); }
 if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); 
 }
