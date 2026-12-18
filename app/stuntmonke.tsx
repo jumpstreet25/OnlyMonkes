@@ -28,7 +28,7 @@ export default function StuntMonkeRoute() {
   const allNfts = useAppStore((s) => s.allNfts);
   const monkeN = useMemo(() => parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null) ?? null, [verifiedNft, allNfts]);
   const uri = monkeN ? `${GAME_URL}?n=${monkeN}&h=1` : GAME_URL;   // h=1: a holder, so the page skips the tester name and the app posts the run
-  const web = useRef<WebView>(null);
+  const web = useRef<WebView<{}>>(null);
   // Landscape mode (Ashman, 2026-12-17): the app is locked to portrait (native setting, OTA can't change it), so this turns the
   // game view a quarter turn and hides the header: hold the phone sideways. Phones only; browsers rotate by themselves.
   const [landscape, setLandscape] = useState(false);
