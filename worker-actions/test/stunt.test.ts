@@ -86,3 +86,30 @@ test("Inferno runs must come from a Storm Kong or Ultra Ape", async () => {
   const out = await (await __test.submit(env, run({ map: "inferno", ride: "storm", pts: 640 }))).json();
   expect(out.map).toBe("inferno"); expect(out.world.pts.v).toBe(640);
 });
+
+const guest = (over: Record<string, unknown> = {}) => { const pts = (over.pts as number) ?? 500; return { gid: "abcdef-123456-xyz", name: "Speedy", v: STUNT_VERSION, pts, money: moneyFor(pts), secs: 120, dist: 1200, ...over }; };
+
+test("leaderboards: holders and testers are separate and never expire", async () => {
+  const k = kv(), env = { COMMUNITY_DATA: k } as any;
+  await __test.submit(env, run({ pts: 800 }));
+  let res = await __test.guestSubmit(env, guest({ pts: 600 }));
+  expect((await res.json()).rank).toBe(1);
+  await __test.guestSubmit(env, guest({ gid: "other-guest-0000001", name: "Zippy", pts: 900 }));
+  await __test.guestSubmit(env, guest({ pts: 300 }));                          // worse run: no change for Speedy
+  const out = await (await handleStunt(new Request("https://x/api/stunt/leaderboard"), env, "/api/stunt/leaderboard")).json();
+  expect(out.holders).toEqual([{ rank: 1, name: "Monke #8982", n: 8982, pts: 800 }]);
+  expect(out.testers.map((r: any) => [r.name, r.pts])).toEqual([["Zippy", 900], ["Speedy", 600]]);
+  expect(JSON.stringify(out)).not.toMatch(/"id"/);
+  for (const key of ["stunt:top", "stunt:toptest"]) expect(k.m.has(key)).toBe(true);
+});
+
+test("testers: names are clean, unique, and renameable", async () => {
+  const env = { COMMUNITY_DATA: kv() } as any;
+  for (const bad of ["a", "x".repeat(17), "Monke #123", "Saga Monke", "<b>hi</b>", "fuck you", "Admin"]) expect((await __test.guestSubmit(env, guest({ name: bad }))).status).toBe(400);
+  expect((await __test.guestSubmit(env, guest({ gid: "short" }))).status).toBe(400);
+  expect((await __test.guestSubmit(env, guest())).status).toBe(200);
+  expect((await __test.guestSubmit(env, guest({ gid: "other-guest-0000001", name: "speedy" }))).status).toBe(409);
+  expect((await __test.guestSubmit(env, guest({ name: "Speedy2", pts: 0 }))).status).toBe(200);   // a 0 run renames
+  const out = await (await handleStunt(new Request("https://x/api/stunt/leaderboard"), env, "/api/stunt/leaderboard")).json();
+  expect(out.testers).toEqual([{ rank: 1, name: "Speedy2", n: null, pts: 500 }]);
+});
