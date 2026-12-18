@@ -214,6 +214,11 @@
   #feed { right: max(64px, calc(env(safe-area-inset-right) + 64px)) !important; }
   #board > b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   /* Sticker tabs (the Monke Shop) */
+  .nameIn { width: 100%; box-sizing: border-box; margin: 8px 0 12px; padding: 12px; border: 3px solid var(--ink); border-radius: 14px; background: #fff; color: var(--ink); font: 700 20px/1 var(--font, system-ui), sans-serif; text-align: center; }
+  .lb { margin: 6px 0 10px; max-height: 42vh; overflow: auto; }
+  .lb > div { display: flex; align-items: center; gap: 10px; padding: 7px 10px; margin: 4px 0; border: 3px solid var(--ink); border-radius: 12px; background: rgba(255,255,255,0.08); text-align: left; }
+  .lb > div.me { background: var(--banana, #ffd23f); color: var(--ink); }
+  .lb b { min-width: 38px; } .lb span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .lb i { font-style: normal; font-weight: 800; }
   .tabs { display: flex; gap: 6px; margin: 10px 0 8px; } .tabs button { flex: 1; padding: 9px 4px 8px; border: 3px solid var(--ink); border-radius: 14px; background: var(--btn); color: #fff; font: 700 13px/1 var(--fun); letter-spacing: 0.5px; box-shadow: 0 3px 0 var(--ink), inset 0 2px 0 rgba(255,255,255,0.2); cursor: pointer; }
   .tabs button.on { background: var(--blue); color: var(--ink); transform: rotate(-1.5deg) translateY(-2px); box-shadow: 0 5px 0 var(--ink), inset 0 2px 0 rgba(255,255,255,0.55); }
   /* Phone buttons */

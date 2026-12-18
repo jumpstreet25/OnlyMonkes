@@ -550,6 +550,7 @@ function toast(text) {
 }
 // Inferno is for Storm Kong and Ultra Ape riders: switch to one you own (Ultra first), or send you to the shop.
 function enterMap(id) {
+  if (needName()) return nameCard(() => enterMap(id));
   const M = MAPS[id];
   if (M.locked && !M.locked.includes(rideId)) {
     const mine = [...M.locked].reverse().find((r) => owned(r));
@@ -569,7 +570,7 @@ function titleCard() {
     <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}${mapBtn("inferno")}</div>
     <div class="shopHead">🎯 KIND OF RIDE · then tap a map</div>
     <div class="kinds">${Object.entries(KINDS).map(([id, k]) => `<button class="kind${id === kindId ? " on" : ""}" data-kind="${id}"><b>${k.emoji} ${esc(k.name)}</b><span>${esc(k.blurb)}</span></button>`).join("")}</div>
-    <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div>${tiltBtnHtml()}
+    <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div><div class="acts"><button id="goBoard">🏆 Leaderboard</button></div>${tiltBtnHtml()}
     <div class="note">Riding: <b>${esc(RIDES[rideId].name)}</b> · ${RIDES[rideId].mph} mph · ${fmt$(money())}${b1 ? ` · best 🍌 ${b1.toLocaleString()}` : ""}<br>The street never ends: ride until you crash.</div>
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
@@ -580,12 +581,13 @@ function titleCard() {
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => enterMap(b.dataset.map)));
   $("msg").querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { kindId = b.dataset.kind; store.set("kind", kindId); $("msg").querySelectorAll("[data-kind]").forEach((o) => o.classList.toggle("on", o === b)); }));
   $("goTrain").onclick = () => start("training");
-  $("goShop").onclick = () => shopCard(); wireTiltBtn();
+  $("goShop").onclick = () => shopCard(); $("goBoard").onclick = () => leaderboardCard(); wireTiltBtn();
   drawBoard();
 }
 
 // ── Banana Cash (pretend game money, kept in this browser only — never real money), shop, bests board ──
 let paid = false;
+let hostReplied = false;
 const worlds = {}, worldNow = () => worlds[boardKey()] || null;
 const money = () => store.get("money", 0);
 const fmt$ = (v) => "💵 " + Math.round(v).toLocaleString();
@@ -599,9 +601,67 @@ function payRun() {
     if (run.pts > bestOf()) { store.set("best:" + bestKey(), run.pts); out.bestPts = true; }
     if (earned > store.get("bestMoney", 0)) { store.set("bestMoney", earned); out.bestMoney = true; }
     if (run.pts > 0) post({ event: "run", v: STUNT_VERSION, pts: run.pts, money: earned, secs: Math.round(run.t * 10) / 10, dist: Math.round(run.dist * 10) / 10, n, map: boardKey(), ride: rideId });
+    if (run.pts > 0) guestPost(run.pts, earned, run.t, run.dist);
   }
   drawBoard();
   return out;
+}
+// ── Leaderboards (Ashman, 2026-12-17): HOLDERS (Saga Monke holders, signed in by the app or website) and TESTERS
+// (everyone else, under a name they choose, asked before their first ride). Records never reset. ──
+const inFrame = () => !!window.ReactNativeWebView || parent !== window;
+const isHolder = () => params.get("h") === "1" || store.get("holder", false);
+const myName = () => store.get("tname", "");
+const needName = () => !isHolder() && !myName();
+function gid() { let g = store.get("gid", ""); if (!g) { g = (crypto.randomUUID?.() ?? String(Math.random()).slice(2) + Date.now().toString(36) + "xxxxxxxx"); store.set("gid", g); } return g; }
+async function sendGuest(pts, cash, secs, dist) {
+  const r = await fetch("/api/stunt/guest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gid: gid(), name: myName(), v: STUNT_VERSION, pts, money: cash, secs: Math.round(secs * 10) / 10, dist: Math.round(dist * 10) / 10, map: boardKey(), ride: rideId }) });
+  return { status: r.status, body: await r.json().catch(() => ({})) };
+}
+// A holder's run is answered by the app/website within a moment; with no answer the run goes up as a tester's.
+function guestPost(pts, cash, secs, dist) {
+  if (params.get("h") === "1") return;   // the app says this player is a holder: its own sign-in posts the run
+  const go = async () => {
+    if (hostReplied || store.get("holder", false) || !myName()) return;
+    try {
+      const { status, body } = await sendGuest(pts, cash, secs, dist);
+      if (status === 409) { toast("That name is taken, pick another"); store.set("tname", ""); nameCard(() => titleCard()); return; }
+      if (body.ok && body.world) onReply({ type: "stuntRun", map: boardKey(), world: body.world, guest: true });
+      if (body.ok && body.rank) toast(`🏆 Tester board: #${body.rank}`);
+    } catch {}
+  };
+  hostReplied = false;
+  if (inFrame()) setTimeout(go, 4000); else go();
+}
+function nameCard(then, msg = "") {
+  state = "title";
+  showCard(`<h1>Pick a <em>name</em></h1>
+    <p class="sub">You're not a Saga Monke holder, so you ride the <b>Testers</b> leaderboard. Pick the name that shows there. 2 to 16 letters or numbers.${msg ? `<br><b>${esc(msg)}</b>` : ""}</p>
+    <input id="nameIn" class="nameIn" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name" value="${esc(myName())}">
+    <button class="go" id="nameGo">✅ That's me</button>`);
+  const inp = $("nameIn"), go = () => {
+    const v = inp.value.replace(/\s+/g, " ").trim();
+    if (v.length < 2 || v.length > 16 || !/^[\p{L}\p{N} _.\-]+$/u.test(v) || /monke\s*#?\s*\d/i.test(v)) { nameCard(then, "Use 2 to 16 letters or numbers, and no Monke numbers."); return; }
+    const old = myName(); store.set("tname", v);
+    if (old && old !== v) sendGuest(0, 0, 0, 0).then(({ status }) => { if (status === 409) { store.set("tname", old); toast("That name is taken"); } }).catch(() => {});
+    then();
+  };
+  $("nameGo").onclick = go; inp.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") go(); }; setTimeout(() => inp.focus(), 50);
+}
+let lbTab = "holders";
+async function leaderboardCard(tab = lbTab) {
+  lbTab = tab; state = "title";
+  const board = boardKey();
+  showCard(`<h1>🏆 <em>Leaderboard</em></h1><div class="tabs"><button data-lb="holders" class="${tab === "holders" ? "on" : ""}">🐵 Holders</button><button data-lb="testers" class="${tab === "testers" ? "on" : ""}">🧪 Testers</button></div>
+    <div class="shopHead">${board === "inferno" ? "INFERNO" : "ALL MAPS"} · best run per player · never resets</div><div id="lbList" class="lb"><p class="sub">Loading…</p></div>
+    <div class="acts">${tab === "testers" && !isHolder() ? `<button id="lbName">✏️ Change name</button>` : ""}<button id="lbBack">← Back</button></div>`);
+  $("msg").querySelectorAll("[data-lb]").forEach((b) => (b.onclick = () => leaderboardCard(b.dataset.lb)));
+  $("lbBack").onclick = () => titleCard();
+  if ($("lbName")) $("lbName").onclick = () => nameCard(() => leaderboardCard("testers"));
+  try {
+    const d = await (await fetch("/api/stunt/leaderboard?map=" + board)).json(), rows = d[tab] || [], el = $("lbList"); if (!el) return;
+    const mine = (r) => (tab === "testers" ? !isHolder() && r.name === myName() : isHolder() && r.n && r.n === n);
+    el.innerHTML = rows.length ? rows.map((r) => `<div class="${mine(r) ? "me" : ""}"><b>${r.rank <= 3 ? ["🥇", "🥈", "🥉"][r.rank - 1] : "#" + r.rank}</b><span>${esc(r.name)}</span><i>🍌 ${r.pts.toLocaleString()}</i></div>`).join("") : `<p class="sub">${tab === "holders" ? "No holder has posted a run yet. Be the first!" : "No testers yet. Be the first!"}</p>`;
+  } catch { const el = $("lbList"); if (el) el.innerHTML = `<p class="sub">Couldn't load the leaderboard. Try again in a moment.</p>`; }
 }
 function post(m) {
   const s = JSON.stringify({ type: "stunt", ...m });
@@ -611,7 +671,7 @@ function post(m) {
 function onReply(raw) {
   let d; try { d = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
   const rec = (r) => (r && Number.isFinite(r.v) && typeof r.name === "string" ? { v: r.v, name: r.name.slice(0, 40) } : null);
-  if (d?.type === "stuntRun" && d.world) { worlds[typeof d.map === "string" ? d.map : "boulevard"] = { pts: rec(d.world.pts), money: rec(d.world.money) }; drawBoard(); }
+  if (d?.type === "stuntRun" && d.world) { hostReplied = true; store.set("holder", true); worlds[typeof d.map === "string" ? d.map : "boulevard"] = { pts: rec(d.world.pts), money: rec(d.world.money) }; drawBoard(); }
 }
 const onHost = (e) => { if (window.ReactNativeWebView || e.origin === location.origin) onReply(e.data); };
 addEventListener("message", onHost);
