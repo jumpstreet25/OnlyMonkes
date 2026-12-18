@@ -9,7 +9,8 @@
  *  - Workers AI free plan: 10,000 neurons/day; one 1024² meme with two 512²
  *    references is ~125 neurons. The same daily allocation also backs the
  *    bot's Cloudflare chat fallback hop, so memes are capped well below it.
- *  - GLOBAL_DAILY_CAP and PER_IP_DAILY_CAP via single-key KV get/put
+ *  - A global daily cap (80, or env MONKEMEME_DAILY_CAP once pay-per-use is on; monkeMemeCaps.ts) and
+ *    PER_IP_DAILY_CAP via single-key KV get/put
  *    (never list() — KV list has its own daily cap, see index.ts history).
  *  - Holder check via fetchOwnedMonke (same chain as /api/verify: MonkeLedger
  *    fast path, then live Helius/holder index/QuickNode/Alchemy) — MonkeLedger
@@ -19,10 +20,9 @@
  */
 import type { Env } from "./index";
 import { CORS_HEADERS, fetchOwnedMonke } from "./index";
+import { globalDailyCap, nextUtcMidnightMs, PER_IP_DAILY_CAP, refundFailedDraw } from "./monkeMemeCaps";
 
 const MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
-const GLOBAL_DAILY_CAP = 60;
-const PER_IP_DAILY_CAP = 6;
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_PROMPT_CHARS = 2000;
 const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -92,18 +92,17 @@ export async function handleMonkeMemeGenerate(request: Request, env: Env): Promi
   const globalKey = `monkememe:global:${day}`;
   // Read-only cap check first: a capped day costs no holder check (Helius) and no
   // KV write. The counters only move for a holder, below.
+  const globalCap = globalDailyCap(env.MONKEMEME_DAILY_CAP);
+  const resetAt = nextUtcMidnightMs();
+  const quota = (error: string) => json({ error, kind: "quota", resetAt }, 429);
   const [ipUsed, globalUsed] = await Promise.all([kv.get(ipKey), kv.get(globalKey)]);
-  if ((Number(ipUsed) || 0) >= PER_IP_DAILY_CAP) return json({ error: "daily limit", kind: "quota" }, 429);
-  if ((Number(globalUsed) || 0) >= GLOBAL_DAILY_CAP) return json({ error: "generator busy for today", kind: "quota" }, 429);
+  if ((Number(ipUsed) || 0) >= PER_IP_DAILY_CAP) return quota("daily limit");
+  if ((Number(globalUsed) || 0) >= globalCap) return quota("generator busy for today");
 
   if (!(await isHolder(env, wallet))) return json({ error: "holders only" }, 403);
 
-  if (!(await bump(kv, ipKey, PER_IP_DAILY_CAP))) {
-    return json({ error: "daily limit", kind: "quota" }, 429);
-  }
-  if (!(await bump(kv, globalKey, GLOBAL_DAILY_CAP))) {
-    return json({ error: "generator busy for today", kind: "quota" }, 429);
-  }
+  if (!(await bump(kv, ipKey, PER_IP_DAILY_CAP))) return quota("daily limit");
+  if (!(await bump(kv, globalKey, globalCap))) return quota("generator busy for today");
 
   const aiForm = new FormData();
   aiForm.append("prompt", prompt);
@@ -116,12 +115,16 @@ export async function handleMonkeMemeGenerate(request: Request, env: Env): Promi
     const out = (await env.AI.run(MODEL, {
       multipart: { body: encoded.body, contentType: encoded.headers.get("content-type") ?? "multipart/form-data" },
     })) as { image?: string };
-    if (!out?.image) return json({ error: "no image" }, 502);
+    if (!out?.image) {
+      await refundFailedDraw(kv, ipKey, globalKey, "no image");
+      return json({ error: "no image" }, 502);
+    }
     return json({ image: out.image });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
+    await refundFailedDraw(kv, ipKey, globalKey, msg);
     // Free-plan neuron exhaustion surfaces as an error, never a bill.
-    const quota = /neuron|quota|limit|4006|429/i.test(msg);
-    return json({ error: quota ? "generator busy for today" : "generation failed", kind: quota ? "quota" : "failed" }, quota ? 429 : 502);
+    const isQuota = /neuron|quota|limit|4006|429/i.test(msg);
+    return isQuota ? quota("generator busy for today") : json({ error: "generation failed", kind: "failed" }, 502);
   }
 }
