@@ -41,6 +41,7 @@ import {
   loadSession,
   saveSession,
   loadVerifiedNft,
+  saveVerifiedNft,
   loadGenesisFlag,
 } from "@/lib/session";
 import { prefetchXmtpClient, bindXmtpToWallet, prepareWalletBoundXmtp } from "@/lib/xmtp";
@@ -51,7 +52,8 @@ import { THEME, FONTS } from "@/lib/constants";
 import { MonkeGlass } from "@/components/MonkeGlass";
 import { OnboardingCarousel, ONBOARDING_KEY } from "@/components/OnboardingCarousel";
 import { FounderPassModal } from "@/components/FounderPassModal";
-import type { FounderPass } from "@/lib/founderPass";
+import { loadPass, type FounderPass } from "@/lib/founderPass";
+import { verifyNFTOwnership } from "@/lib/nftVerification";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { toast } from "sonner-native";
 import { useTranslation } from "react-i18next";
@@ -132,7 +134,13 @@ export default function ConnectScreen() {
           toast.error("Chat needs a signature to unlock — you'll be prompted again shortly.");
         }
         void loadCachedInboxLinks(wallet.address); // best-effort, no live signing on this path
-        const nft = await loadVerifiedNft();
+        let nft = await loadVerifiedNft();
+        // Founder Pass with a saved entry that has no picture (from before the owner gave the pass a Monke):
+        // ask the worker once so the Monke it now returns replaces it.
+        if (nft && !nft.image && (await loadPass())?.address === wallet.address) {
+          const fresh = await verifyNFTOwnership(wallet.address).catch(() => null);
+          if (fresh?.verified && fresh.nft?.image) { nft = fresh.nft; saveVerifiedNft(nft).catch(() => {}); }
+        }
         const genesisKind = await loadGenesisFlag(wallet.address);
         if (genesisKind) setIsGenesisHolder(true, genesisKind);
         if (nft) {
