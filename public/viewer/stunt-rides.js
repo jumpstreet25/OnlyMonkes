@@ -255,7 +255,26 @@ function board() {
   return { g, rear, front, r, seat: V(10, 4.8 + 4.6), stand: "board" };
 }
 
-export const BUILDERS = { banana, city, hopper, storm, ultra, scooter, board };
+// ── Big Banana (Ashman, 2026-12-17): a real banana with wheels and handlebars, the fastest ride in the shop ──
+function bigbanana() {
+  const g = new THREE.Group(), { rear, front } = wheels(g, { spokes: "cast6", tyre: 1.4 });
+  const peel = lam(0xffd23f), ridge = lam(0xf0b81c), stemM = lam(0x5b4a1c), tipM = lam(0x2a1d0f);
+  const spine = [V(-5.5, 18.6), V(-1.5, 15.4), V(4, 13.4), V(10, 13), V(16, 14.4), V(20.6, 17.4), V(22.6, 20.8)];
+  g.add(curveTube(spine, 3.1, peel, 56));
+  g.add(curveTube(spine.map((p) => V(p.x, p.y + 0.9)), 2.1, ridge, 40));                       // the ridge down the back
+  g.add(tube(V(-5.5, 18.6), V(-7.8, 20.6), 1.1, stemM)); g.add(box(1.8, 1.4, 2, stemM).translateX(-8.4).translateY(21.2));   // stem
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(1.5, 12, 10), tipM); tip.position.set(22.9, 21.2, 0); g.add(tip);          // the dark tip
+  for (const z of [-2.4, 2.4]) g.add(tube(V(8, 12, z), V(0, R, z), 0.7, MAT.dark));            // swing arm
+  g.add(tube(V(3.4, 15.6, 0), V(2, 9, 0), 0.8, MAT.accent));                                   // rear shock
+  for (const z of [-1.8, 1.8]) g.add(tube(V(17, 17.6, z), V(WB, R, z), 0.8, MAT.metal));       // fork
+  g.add(box(2, 1.1, 5.2, MAT.dark).translateX(17).translateY(17.6));
+  mxBars(g, 1.2);
+  const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.1, 12, 10), MAT.light); lamp.position.set(21.4, 18.4, 0); g.add(lamp);
+  const tl = box(0.5, 0.9, 2, MAT.tail); tl.position.set(-4.6, 17, 0); g.add(tl);
+  return { g, rear, front, r: R, seat: V(7.6, 14.4) };
+}
+
+export const BUILDERS = { banana, city, hopper, storm, ultra, bigbanana, scooter, board };
 export function buildRide(id) {
   const b = (BUILDERS[id] || banana)(), bars = b.g.getObjectByName("bars");
   if (bars) { const x = bars.userData.x; for (const o of bars.children) o.position.x -= x; bars.position.x = x; b.bars = bars; }  // pivot on the steering axis

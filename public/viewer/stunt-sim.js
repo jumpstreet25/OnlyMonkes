@@ -110,6 +110,7 @@ export const RIDES = {
   hopper:  { name: "Jungle Hopper", kind: "bike",    mph: 55,  price: 1000,  what: "Light electric dirt bike" },
   storm:   { name: "Storm Kong",    kind: "bike",    mph: 90,   price: 5000,  what: "Big electric MX bike" },
   ultra:   { name: "Ultra Ape",     kind: "bike",    mph: 110, price: 10000, what: "Electric supermoto rocket" },
+  bigbanana: { name: "Big Banana",  kind: "bike",    mph: 200, price: 50000, what: "A banana. With wheels. The fastest thing in the shop." },
 };
 /** A ramp can't throw you higher than this (m/s up), so fast rides fly far, not into space. */
 export const MAX_LAUNCH_VY = 9.5;
@@ -121,7 +122,7 @@ function bikeFor(u = {}) {
   const ride = RIDES[u.ride] || RIDES.banana, top = (ride.mph + Math.max(0, Math.min(SPEED_MAX, u.speed | 0))) * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
   const accel = BIKE.accel * pull * (1 + 0.12 * lv("motor")), k = BIKE.drag / accel;
   const settle = (-k + Math.sqrt(k * k + 4)) / 2;   // drag holds you at this share of vMax: aim so the real top speed is the shop's
-  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, topMs: top * (1 + 0.05 * lv("battery")), vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp") + 0.15 * Math.max(0, Math.min(SPEED_MAX, u.speed | 0)), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
+  return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, topMs: top * (1 + 0.05 * lv("battery")), vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp") + 0.15 * Math.max(0, Math.min(SPEED_MAX, u.speed | 0)) + 0.09 * Math.max(0, ride.mph - 110), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
 }
 
 export function createRun(track, upgrades) {
@@ -145,7 +146,7 @@ export function createRun(track, upgrades) {
 // Police chase (Ashman, 2026-12-17): a patrol car wakes up 40 m into the run, 70 m behind you, and drives at a share of
 // your ride's top speed (80% at first, +5% each time you shake it). Lose speed (brake, a crash recovery, a ramp face) and it
 // closes in; under 3 m behind you is BUSTED. Get 220 m ahead and you "lose them" for bonus points, then a faster one picks you up.
-export const COP = { wake: 40, start: 70, busted: 3, escape: 220, base: 0.8, step: 0.05, maxLevel: 4, accel: 7 };
+export const COP = { wake: 40, start: 70, busted: 3, escape: 220, base: 0.8, step: 0.05, maxLevel: 2, accel: 7 };
 function copStep(r) {
   const px = r.air ? r.air.cx : r.x;
   let C = r.cop;
@@ -475,7 +476,7 @@ export function extendTrack(track, x) {
   if (P.inferno) return extendInferno(track, x);
   if (P.none) { track.genX = x + 400; return; }
   while (track.genX < x + 300) {
-    const at = track.genX, roll = rng(track), early = at < 300, gap = () => (60 + rng(track) * 60) * P.gap;
+    const at = track.genX, roll = rng(track), early = at < 300, gap = () => (60 + rng(track) * 60) * P.gap * (P.chase ? Math.max(1, (track.pace || 0) / 35) : 1);   // Police Chase: ramps stay about as far apart in seconds at any speed
     if (!early && !P.small && (roll < P.big || at - (track.lastBig ?? 0) > 450)) {
       track.lastBig = at;
       if (rng(track) < P.pad) track.pads.push({ x: at - 10, len: PAD_LEN });

@@ -112,5 +112,11 @@ for (const [map, ride] of [["inferno", "ultra"], ["inferno", "storm"], ["police"
   ok(!worst, `${ride} at +${SPEED_MAX} mph survives ${map} flat out${worst ? ": " + worst : ""}`);
 }
 ok(SPEED_MAX === 50, "Extra Speed goes up to 50");
+// ── 9. Big Banana (200 mph) ──
+for (const map of ["boulevard", "cliffs", "cyber", "ramps", "police", "inferno"]) {
+  let worst = null; for (const seed of [1, 2, 3]) for (const speed of [0, SPEED_MAX]) { const r = createRun(makeTrack(map, seed), { ride: "bigbanana", speed, battery: speed ? 3 : 0 }); for (let t = 0; t < 60 && r.mode !== "crashed"; t += DT) step(r, { gas: 1 }); if (r.mode === "crashed") worst = `${r.crash.kind} (seed ${seed}, +${speed})`; }
+  ok(!worst, `Big Banana rides ${map} flat out${worst ? ": " + worst : ""}`);
+}
+ok(RIDES.bigbanana.mph === 200 && RIDES.bigbanana.price === 50000 && Object.values(RIDES).every((R) => R === RIDES.bigbanana || R.mph < 200 && R.price < 50000), "Big Banana: 200 mph, $50,000, the best ride");
 if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); 
 }
