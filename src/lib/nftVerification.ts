@@ -984,13 +984,16 @@ export function shortenAddress(address: string, chars = 4): string {
 async function verifyFounderPass(walletAddress: string): Promise<NFTVerificationResult> {
   try {
     const res = await fetchWithAbort(`https://onlymonkes.app/api/verify?wallet=${encodeURIComponent(walletAddress)}`, { method: "GET" });
-    const data = res.ok ? ((await res.json()) as { owned?: boolean; uncertain?: boolean; mint?: string; name?: string }) : null;
+    const data = res.ok ? ((await res.json()) as { owned?: boolean; uncertain?: boolean; mint?: string; name?: string; image?: string | null }) : null;
     if (data?.owned && data.mint) {
-      const nft: OwnedNFT = (await getCachedVerifiedNft(walletAddress)) ?? {
+      // A cached entry wins only when it carries an image (one the holder picked); an imageless one from
+      // before the owner gave the pass a Monke must not hide the Monke the worker now returns.
+      const cached = await getCachedVerifiedNft(walletAddress);
+      const nft: OwnedNFT = cached?.image ? cached : {
         mint: data.mint,
         name: data.name ?? "Founder Pass",
         symbol: "PASS",
-        image: null,
+        image: data.image ?? null,
         collectionMint: NFT_COLLECTION_ADDRESS,
       };
       return { verified: true, nft, allNfts: [nft] };
