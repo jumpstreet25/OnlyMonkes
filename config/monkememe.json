@@ -1,6 +1,6 @@
 {
   "enabled": true,
-  "testersOnly": true,
+  "testersOnly": false,
   "spaceUrl": "https://black-forest-labs-flux-2-klein-4b.hf.space",
   "styleRefUrl": "https://onlymonkes.app/svc/config/monkememe/style-ref-1.png",
   "fallbackUrl": "https://onlymonkes.app",

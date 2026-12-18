@@ -232,6 +232,8 @@ export interface Env {
   // Workers AI — MonkeMeme fallback generator (monkeMeme.ts). Free plan only;
   // exhausting the daily neurons errors, it never bills.
   AI?: { run: (model: string, inputs: unknown) => Promise<unknown> };
+  /** MonkeMeme global daily draw cap (default 80; raise only once Workers AI is on pay-per-use). */
+  MONKEMEME_DAILY_CAP?: string;
   // Admin config publish (see adminConfig.ts) — replaces the old app-side
   // classic-PAT-in-SecureStore flow. ADMIN_WALLET_PUBKEY is the admin's
   // Solana wallet base58 address (not the XMTP inboxId); ADMIN_GITHUB_PAT
