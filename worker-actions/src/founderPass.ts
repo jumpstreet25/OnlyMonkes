@@ -10,6 +10,7 @@
  *   GET  /api/pass/check    (bot)  ?address=                       → { active, id?, label? }
  *   GET  /api/pass/list     (bot)                                  → { passes }
  *   POST /api/pass/revoke   (bot)  { id }                          → { ok, address }
+ *   POST /api/pass/monke    (bot)  { id, wallet | null }           → { ok }  (owner gives a pass that wallet's Monke)
  *   POST /api/pass/link/start      { mode:"r", pub } | { mode:"s", box, address, signature } → { id }
  *   POST /api/pass/link/complete   { id, box, address, signature } (mode r only)
  *   GET  /api/pass/link/<id>                                       → { box } once, or { pending: true }
@@ -44,6 +45,8 @@ export interface PassRecord {
   createdAt: number;
   redeemedAt: number;
   revokedAt?: number;
+  /** Owner-assigned wallet whose Saga Monke this pass shows (PFP, 3D character); ownership is read live. */
+  monkeWallet?: string;
 }
 type ListEntry = { id: string; label: string; address: string | null; createdAt: number; redeemedAt?: number; revokedAt?: number };
 
@@ -200,6 +203,21 @@ export async function handleFounderPass(path: string, request: Request, env: Pas
     }
     await kv.put(LIST_KEY, JSON.stringify(list));
     return json({ ok: true, id, address: entry.address }, 200, cors);
+  }
+
+  if (path === "/api/pass/monke" && method === "POST") {
+    if (!bot()) return json({ error: "unauthorized" }, 401, cors);
+    const body = await readBody(request);
+    const id = typeof body?.id === "string" ? body.id.trim().toLowerCase() : "";
+    const wallet = body?.wallet;
+    if (wallet !== null && !validAddress(wallet)) return json({ error: "wallet must be a Solana address or null" }, 400, cors);
+    const entry = (await readList(kv)).find((e) => e.id === id);
+    const raw = entry?.address ? await kv.get(addrKey(entry.address)) : null;
+    if (!entry?.address || !raw) return json({ error: "no redeemed pass with that id" }, 404, cors);
+    const rec = JSON.parse(raw) as PassRecord;
+    if (wallet) rec.monkeWallet = wallet; else delete rec.monkeWallet;
+    await kv.put(addrKey(entry.address), JSON.stringify(rec));
+    return json({ ok: true, id }, 200, cors);
   }
 
   if (path === "/api/pass/link/start" && method === "POST") {

@@ -93,6 +93,18 @@ describe("issue and redeem", () => {
     expect(list.body.passes[0]).toMatchObject({ id, address: k.address });
     expect(list.body.passes[0].revokedAt).toBeGreaterThan(0);
   });
+  it("monke assignment: bot only, valid wallet, stored on the pass, can be cleared", async () => {
+    const e = env();
+    const { id, k } = await issued(e);
+    const wallet = key().address;
+    expect((await call(e, "/api/pass/monke", "POST", { id, wallet })).status).toBe(401);
+    expect((await call(e, "/api/pass/monke", "POST", { id, wallet: "nope" }, true)).status).toBe(400);
+    expect((await call(e, "/api/pass/monke", "POST", { id: "zzzzzz", wallet }, true)).status).toBe(404);
+    expect((await call(e, "/api/pass/monke", "POST", { id, wallet }, true)).body).toEqual({ ok: true, id });
+    expect((await activePass(e.DEVICE_INTEGRITY, k.address))?.monkeWallet).toBe(wallet);
+    await call(e, "/api/pass/monke", "POST", { id, wallet: null }, true);
+    expect((await activePass(e.DEVICE_INTEGRITY, k.address))?.monkeWallet).toBeUndefined();
+  });
   it("activePass ignores junk", async () => {
     expect(await activePass(memKV(), "not-an-address")).toBeNull();
   });
