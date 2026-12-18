@@ -604,6 +604,7 @@ function loadLevel(keepStats = false) {
     skyCell[i] = pano && lv.ceil?.[y]?.[x] === "o" ? 1 : 0;
   }
   buildLight(lv, theme);
+  toonStale = true;
 }
 // What the secrets you missed look like (v14): a hint for next time, never where they are.
 function missedSecrets() {
@@ -763,6 +764,8 @@ const settings = {
   music: store.get("music") !== "0",
   // Graphics chip (2026-12-11, beta, off by default): floors, ceilings, walls and sky drawn by the GPU
   // (caves-gl.js). ?gl=1 / ?gl=0 overrides it for one visit.
+  // Cartoon 3D (2026-12-18, owner: default on). Cave 1 first; the other caves stay Classic until they are built (toonOn).
+  toon: new URLSearchParams(location.search).get("toon") === "1" || (new URLSearchParams(location.search).get("toon") !== "0" && store.get("toon") !== "0"),
   gpu: new URLSearchParams(location.search).get("gl") === "1" || (new URLSearchParams(location.search).get("gl") !== "0" && store.get("gpu") === "1"),
 };
 // A computer gets a 3× step (960×600) for a big window or full screen (fit() caps a small one at 2×).
@@ -1540,6 +1543,7 @@ function render() {
   } else { feel.vz = 0; camZ += (fz - camZ) * 0.22; }
   const eye = camZ + 0.5 + (mo ? feel.bobZ - feel.dip : 0);
   updateLight(now);
+  if (toonDraw(p, now, half, eye, mo)) return;
   GLF = !!GL && settings.gpu && GL.ok && !showMap && !window.__forceCPU;
   if (GLF) {
     buf.fill(0); GL.resize(W, H); GL.setLight(LR, LG, LB, MW, MH);
@@ -1831,6 +1835,9 @@ function render() {
     ctx.drawImage(GL.canvas, 0, 0);
   } else ctx.putImageData(frame, mo ? Math.round(feel.sx * SC) : 0, 0);
 
+  hudSync();
+}
+function hudSync() {
   $("hp").textContent = Math.max(0, Math.round(player.hp));
   $("ammo").textContent = player.ammo;
   if (ROYALE && royale) {
@@ -1843,6 +1850,114 @@ function render() {
     if (clockLabel.textContent !== label) clockLabel.textContent = label;
   }
   drawFace();
+}
+
+
+// ── Cartoon 3D (caves-3d.js): drawing only, behind the pause-menu "Look" switch ──
+// The rules, replays and boards never see it. It takes over the picture for cave 1 (the slice);
+// everything else, and any phone without WebGL 2, stays on the classic renderer above.
+let T3 = null, T3loading = false, T3failed = false, T3level = -1, T3canvas = null, T3rect = "";
+const T3skin = (() => { const q = new URLSearchParams(location.search); const f = q.get("skin") || store.get("skin") || "classic"; const t = q.get("tracer") || store.get("tracer") || ""; return { finish: f, tracer: /^#[0-9a-f]{6}$/i.test(t) ? [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)) : null }; })();
+function toonWanted() {
+  return settings.toon && !T3failed && !ROYALE && !AUTO && !showMap && !window.__forceCPU && levelIx === 0 && !daily && state !== "title-x";
+}
+function toonStart() {
+  if (T3 || T3loading || T3failed) return;
+  T3loading = true;
+  import("/viewer/caves-3d.js").then((m) => {
+    T3canvas = document.getElementById("view3d");
+    T3 = m.createToon(T3canvas);
+    if (!T3) { T3failed = true; document.body.classList.remove("toon"); }
+  }).catch(() => { T3failed = true; document.body.classList.remove("toon"); }).finally(() => { T3loading = false; });
+}
+function toonLevel() {
+  const lv = currentLevel(), special = [];
+  for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if ("SUOo".includes(map[y][x])) special.push(y * MW + x);
+  const out = [0, 0, 0];
+  T3.load({
+    MW, MH, map, fh, roofH, skyCell, blockH, isBlock, looks, doors, theme: lv.theme, special,
+    floorKind: (i) => lv.floor?.[(i / MW) | 0]?.[i % MW] || "s",
+    light: (x, y) => { lightAt(x, y, 1.0); out[0] = lr; out[1] = lg; out[2] = lb; return out; },
+  });
+  T3level = levelIx;
+}
+function toonSync() {
+  if (!T3canvas) return;
+  const r = view.getBoundingClientRect(), k = `${r.left | 0},${r.top | 0},${r.width | 0},${r.height | 0}`;
+  if (k === T3rect) return;
+  T3rect = k; Object.assign(T3canvas.style, { left: `${r.left}px`, top: `${r.top}px`, width: `${r.width}px`, height: `${r.height}px` });
+}
+function toonDraw(p, now, half, eye, mo) {
+  const want = toonWanted();
+  document.body.classList.toggle("toon", want && !!T3);
+  if (!want) return false;
+  if (!T3) { toonStart(); return false; }
+  if (T3level !== levelIx || toonStale) { try { toonLevel(); } catch (e) { console.warn("3D load failed", e); T3failed = true; document.body.classList.remove("toon"); return false; } toonStale = false; }
+  toonSync();
+  { // a phone that can't hold ~30 fps in 3D drops to Classic by itself (and remembers)
+    const g = T3last ? now - T3last : 0; T3last = now;
+    if (state === "play" && !paused && g > 0 && g < 500) { T3slow = g > 36 ? T3slow + 1 : Math.max(0, T3slow - 2); if (T3slow > 150) { settings.toon = false; store.set("toon", "0"); const el = document.getElementById("m-toon"); if (el) el.textContent = "Look: Classic (3D was slow here)"; return false; } }
+  }
+  const r = view.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2);
+  const fov = 56, focal = (H / 2) / Math.tan(fov * Math.PI / 360), pitch = Math.atan(((half - (H >> 1))) / focal);
+  for (const s of shots) s.c = shotColour((s.w || WEAPON).shot.color, now);
+  const sc = shotColour(WEAPON.shot.color, now);
+  try {
+  T3.draw({
+    p, now, simMs, eye, pitch, fov, dpr, w: Math.max(2, Math.round(r.width)), h: Math.max(2, Math.round(r.height)),
+    things, shots, spits, isFoe, floorH, weapon: WEAPON, weaponKey: WEAPON?.name || "", skin: T3skin, tracer: T3skin.tracer, shotColour: sc,
+    flash: player.flash, kick: player.kick, bob: mo ? feel.bobZ : 0, fx: GFX,
+    badgeColor: (b) => BADGES[b]?.c || [255, 210, 63], powerColor: (k) => POWERUPS[k]?.c || [255, 210, 63],
+  });
+  } catch (e) { console.warn("3D failed, back to Classic", e); T3failed = true; document.body.classList.remove("toon"); return false; }
+  // the automap: what was near you counts as seen
+  for (let dy = -3; dy <= 3; dy++) for (let dx = -3; dx <= 3; dx++) { const x = Math.floor(p.x) + dx, y = Math.floor(p.y) + dy; if (x >= 0 && y >= 0 && x < MW && y < MH) seen[y * MW + x] = 1; }
+  toonOverlay(now);
+  hudSync();
+  return true;
+}
+let toonStale = false, T3last = 0, T3slow = 0;
+// Screen effects on the see-through 2D canvas over the 3D picture (vector, not per pixel).
+function toonOverlay(now) {
+  ctx.clearRect(0, 0, W, H);
+  const edge = (r, g, b, k, depth) => {
+    ctx.save(); ctx.globalCompositeOperation = "lighter";
+    for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [[0, 0, 0, depth, 0, 0, W, depth], [0, H, 0, H - depth, 0, H - depth, W, depth], [0, 0, depth, 0, 0, 0, depth, H], [W, 0, W - depth, 0, W - depth, 0, depth, H]]) {
+      const gr = ctx.createLinearGradient(x0, y0, x1, y1); gr.addColorStop(0, `rgba(${r},${g},${b},${k})`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`); ctx.fillStyle = gr; ctx.fillRect(rx, ry, rw, rh);
+    }
+    ctx.restore();
+  };
+  if (state === "play") {
+    const c = shotColour(WEAPON.shot.color, now), cx = W >> 1, cy = H >> 1, d = Math.max(1, Math.round(SC)) * 1.2;
+    ctx.strokeStyle = `rgba(${c[0]},${c[1]},${c[2]},0.85)`; ctx.lineWidth = d;
+    ctx.beginPath(); for (const [ax, ay] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(cx + ax * 2.5 * d, cy + ay * 2.5 * d); ctx.lineTo(cx + ax * 6 * d, cy + ay * 6 * d); } ctx.stroke();
+    if (feel.mark && now - feel.mark.t < (feel.mark.kill ? 220 : 120)) {
+      ctx.strokeStyle = feel.mark.kill ? "#ff4646" : "#ffffff"; ctx.lineWidth = d * 1.3; ctx.beginPath();
+      for (const [ax, ay] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) { ctx.moveTo(cx + ax * 5 * d, cy + ay * 5 * d); ctx.lineTo(cx + ax * 9 * d, cy + ay * 9 * d); } ctx.stroke();
+    }
+  }
+  if (state === "play" && feel.hurtDir && now - feel.hurtDir.t < 700) {
+    const a = feel.hurtDir.ang, k = (1 - (now - feel.hurtDir.t) / 700) * (feel.hurtDir.big ? 0.9 : 0.6);
+    const m = Math.abs(a) < 0.7 ? 0 : Math.abs(a) > 2.4 ? 2 : a > 0 ? 1 : 3;
+    ctx.save(); ctx.globalCompositeOperation = "lighter"; const dep = 40 * SC;
+    const gr = m === 0 ? ctx.createLinearGradient(0, 0, 0, dep) : m === 2 ? ctx.createLinearGradient(0, H, 0, H - dep) : m === 1 ? ctx.createLinearGradient(W, 0, W - dep, 0) : ctx.createLinearGradient(0, 0, dep, 0);
+    gr.addColorStop(0, `rgba(255,30,20,${k})`); gr.addColorStop(1, "rgba(255,30,20,0)"); ctx.fillStyle = gr; ctx.fillRect(0, 0, W, H); ctx.restore();
+  }
+  if (player.hurt > 0) { ctx.fillStyle = `rgba(220,20,20,${Math.min(0.35, player.hurt * 0.5)})`; ctx.fillRect(0, 0, W, H); }
+  if (state === "play" && feel.flash && now - feel.flash.t < 220) { const k = 0.35 * (1 - (now - feel.flash.t) / 220), [r, g, b] = feel.flash.c; edge(r, g, b, k, 24 * SC); if (now - feel.flash.t < 120) { ctx.fillStyle = `rgba(${r},${g},${b},${0.14 * (1 - (now - feel.flash.t) / 120)})`; ctx.fillRect(0, 0, W, H); } }
+  if (state === "play" && player.pu) { const P = POWERUPS[player.pu], left = Math.max(0, player.puUntil - simMs); if (left > 2000 || Math.floor(now / 150) % 2) edge(P.c[0], P.c[1], P.c[2], 0.16 + 0.06 * Math.sin(now / 160), 26 * SC); }
+  if (state === "play" && player.hp > 0 && player.hp < 30) edge(255, 0, 0, 0.35 + 0.25 * Math.sin(now / 180), 30 * SC);
+  if (player.slime > 0) { ctx.fillStyle = `rgba(40,220,5,${Math.min(1, player.slime) * 0.35})`; ctx.fillRect(0, 0, W, H); }
+  if (boss && boss.hp > 0 && boss.seen) {
+    const bw = Math.floor(W * 0.6), bx = (W - bw) >> 1, y0 = Math.round(6 * SC), hh = Math.round(5 * SC);
+    ctx.fillStyle = "#14101c"; ctx.fillRect(bx - 2, y0 - 2, bw + 4, hh + 4); ctx.fillStyle = "#eb3c50"; ctx.fillRect(bx, y0, Math.floor(bw * boss.hp / boss.max), hh);
+  }
+  if (player.popup > 0) {
+    const bw = Math.floor(W * 0.55), bh = Math.floor(H * 0.42), bx = Math.floor((W - bw) * player.popupX), by = Math.floor(H * 0.18);
+    ctx.fillStyle = "#14101c"; ctx.fillRect(bx, by, bw, bh); ctx.fillStyle = "#f5f5fa"; ctx.fillRect(bx + SC, by + SC, bw - 2 * SC, bh - 2 * SC);
+    ctx.fillStyle = "#2c60d2"; ctx.fillRect(bx + SC, by + SC, bw - 2 * SC, 10 * SC); ctx.fillStyle = "#e1323c"; ctx.fillRect(bx + bw - 11 * SC, by + SC, 10 * SC, 10 * SC);
+    ctx.fillStyle = "#ffd23f"; ctx.fillRect(bx + SC, by + bh * 0.35, bw - 2 * SC, bh * 0.25);
+  }
 }
 
 // ── Layout: the view fills the width (landscape: the height), crisp pixels ──
@@ -1864,6 +1979,7 @@ function fit() {
   document.getElementById("wrap").style.justifyContent = controls ? "flex-start" : "center";
   view.style.width = `${Math.floor(W * s)}px`; view.style.height = `${Math.floor(H * s)}px`;
   hud.style.width = view.style.width;
+  T3rect = "";
 }
 addEventListener("resize", fit);
 fit();
@@ -2414,6 +2530,7 @@ toggle("m-music", "music", "Music");
 // The GPU path starts the first time it's wanted; no WebGL 2 = the setting turns itself back off.
 function startGL() { if (!GL && settings.gpu) { GL = createGL(); if (!GL) { settings.gpu = false; store.set("gpu", "0"); const el = document.getElementById("m-gpu"); if (el) el.textContent = "Graphics chip: not on this device"; } } }
 toggle("m-gpu", "gpu", "Graphics chip (beta)");
+{ const el = document.getElementById("m-toon"), show = () => { el.textContent = `Look: ${settings.toon ? "Cartoon 3D" : "Classic"}`; }; show(); el.addEventListener("click", () => { settings.toon = !settings.toon; store.set("toon", settings.toon ? "1" : "0"); show(); }); }
 document.getElementById("m-gpu").addEventListener("click", startGL);
 startGL();
 document.getElementById("m-sharp").addEventListener("click", () => {
@@ -2433,7 +2550,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
+if (params.has("debug")) window.__caves = { start(i = 0) { levelIx = i; startCave(); }, setPos(x, y, a) { player.x = x; player.y = y; player.dx = Math.cos(a); player.dy = Math.sin(a); player.px = -Math.sin(a) * 0.66; player.py = Math.cos(a) * 0.66; }, get t3() { return T3; }, get t3failed() { return T3failed; }, addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;

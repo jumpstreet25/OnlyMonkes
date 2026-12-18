@@ -58,7 +58,7 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
 
 // ── MonkeCaves ──
 {
-  const { page, errors } = await open("/viewer/caves.html?debug=1&n=8982");
+  const { page, errors } = await open("/viewer/caves.html?debug=1&n=8982&toon=0");
   if (!(await until(page, () => !!window.__caves, 15000))) fail("caves: debug hook never appeared");
   await page.waitForTimeout(1500);
   // A slow runner can still be loading the title: press again until the cave runs.
@@ -67,6 +67,20 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   const rate = await fps(page, 3000);
   (rate >= 15 ? ok : fail)(`caves: ${rate.toFixed(1)} fps (floor 15)`);
   await page.close();
+  // Cartoon 3D (caves-3d.js, 2026-12-18): the default look in cave 1. Software GL is slow, so this only
+  // checks that it loads, draws real geometry and throws nothing; the rules tests above/below use ?toon=0.
+  {
+    const t = await open("/viewer/caves.html?debug=1&n=8982&toon=1");
+    await until(t.page, () => !!window.__caves, 15000);
+    // Software GL draws a few frames a second, so hold the key down long enough for a frame to see it.
+    for (let k = 0; k < 8 && (await t.page.evaluate(() => window.__caves.state)) !== "play"; k++) { await t.page.keyboard.down("Space"); await t.page.waitForTimeout(1200); await t.page.keyboard.up("Space"); await t.page.waitForTimeout(500); }
+    const drew = await until(t.page, () => { const c = window.__caves; return !!c.t3 && document.body.classList.contains("toon") && c.t3.info().calls > 5; }, 60000);
+    const info = await t.page.evaluate(() => window.__caves.t3?.info?.() ?? null);
+    const seen = await t.page.evaluate(() => ({ st: window.__caves.state, cls: document.body.className, failed: window.__caves.t3failed }));
+    (drew ? ok : fail)(`caves 3d: cartoon cave 1 draws (${info ? `${info.calls} draw calls, ${info.tris} triangles` : "no renderer"}; state ${seen.st}, body "${seen.cls}"${seen.failed ? ", FAILED to start" : ""})`);
+    if (t.errors.length) fail("caves 3d errors: " + t.errors.slice(0, 3).join(" | ")); else ok("caves 3d: no page errors");
+    await t.page.close();
+  }
   // The autopilot (caves-auto.js) clears every cave, fast-forwarded: the frame loop is held and
   // the rules are stepped directly (same 60 Hz ticks, same input path, just not in real time).
   // Each recorded run is then replayed the same way in a fresh page and must reach the exit
@@ -103,7 +117,7 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   if (errors.length) fail("caves errors: " + errors.slice(0, 3).join(" | ")); else ok("caves: no page errors while playing");
 
   for (const [cave, rec] of Object.entries(runs)) {
-    const r2 = await open("/viewer/caves.html?debug=1&n=8982", true);
+    const r2 = await open("/viewer/caves.html?debug=1&n=8982&toon=0", true);
     await until(r2.page, () => !!window.__caves, 15000);
     await r2.page.waitForTimeout(800);
     if (!rec || !(await r2.page.evaluate((rec) => window.__caves.playReplay(rec), rec))) { fail(`caves: cave ${cave} replay refused`); await r2.page.close(); continue; }
@@ -115,7 +129,7 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
     await r2.page.close();
   }
   {
-    const r2 = await open("/viewer/caves.html?debug=1&n=8982");
+    const r2 = await open("/viewer/caves.html?debug=1&n=8982&toon=0");
     await until(r2.page, () => !!window.__caves, 15000);
     // Each weapon type draws and fires once.
     const types = await r2.page.evaluate(async () => {
@@ -126,7 +140,7 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
     if (r2.errors.length) fail("caves errors: " + r2.errors.slice(0, 3).join(" | "));
     await r2.page.close();
     for (const [t, n] of Object.entries(types || {})) {
-      const w = await open(`/viewer/caves.html?debug=1&n=${n}`);
+      const w = await open(`/viewer/caves.html?debug=1&n=${n}&toon=0`);
       await until(w.page, () => !!window.__caves, 15000);
       await w.page.waitForTimeout(800);
       // Stepped directly with the frame loop held (as the cave clears are): Space starts the cave,
