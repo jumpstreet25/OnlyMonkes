@@ -6,6 +6,7 @@
  * (localStorage). onlymonkes.app/stunt opens the game page directly. A finished run
  * ({ type: "stunt", event: "run" }) goes to the world bests (src/lib/stunt/run.ts); the reply comes
  * back to the page as { type: "stuntRun", ... }.
+ */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
