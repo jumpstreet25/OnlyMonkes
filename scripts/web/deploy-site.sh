@@ -54,4 +54,5 @@ rm -f dist-web/viewer/zz-*.html
 rm -f dist-web/xmtp/worker/xmtp_sdk.wasm
 [ -f dist-web/xmtp/worker/xmtp_sdk.wasm.br ] || { echo "deploy-site: dist-web/xmtp/worker/xmtp_sdk.wasm.br missing" >&2; exit 1; }
 if find dist-web -type f -size +25M | grep -q .; then echo "deploy-site: a file over 25 MiB would be rejected:" >&2; find dist-web -type f -size +25M >&2; exit 1; fi
+[ -n "${SITE_DRY_RUN:-}" ] && { echo "deploy-site: built (SITE_DRY_RUN, not deployed)" >&2; exit 0; }
 npx wrangler deploy --config scripts/web/wrangler.toml
