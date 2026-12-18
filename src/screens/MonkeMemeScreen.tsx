@@ -61,6 +61,7 @@ import {
 import { getMonkeMemeConfig, monkeMemeVisible, type MonkeMemeConfig } from "@/lib/monkeMeme/config";
 import { SpaceError, type SpaceImage } from "@/lib/monkeMeme/spaceClient";
 import { generateMeme } from "@/lib/monkeMeme/generate";
+import { formatResetTime, nextLocalMidnight } from "@/lib/monkeMeme/quota";
 import { captureError } from "@/lib/sentry";
 import * as FileSystem from "expo-file-system/legacy";
 import { getUsedToday, recordGeneration } from "@/lib/monkeMeme/usage";
@@ -223,7 +224,7 @@ export default function MonkeMemeScreen() {
   const generate = useCallback(async () => {
     if (!cfg || !selected || busy) return;
     setError(null);
-    if (left <= 0) return setError(t("monkeMeme.limitReached"));
+    if (left <= 0) return setError(t("monkeMeme.limitReachedAt", { time: formatResetTime(nextLocalMidnight()) }));
     const s = checkScene(scene);
     if (!s.ok) return setError(t(`monkeMeme.err.${s.reason}`));
     const c = checkCaption(caption);
@@ -250,7 +251,8 @@ export default function MonkeMemeScreen() {
       setUsed(await recordGeneration());
     } catch (e) {
       const kind = e instanceof SpaceError ? e.kind : "failed";
-      setError(t(`monkeMeme.err.${kind}`));
+      const resetAt = e instanceof SpaceError ? e.resetAt : undefined;
+      setError(kind === "quota" && resetAt ? t("monkeMeme.err.quotaUntil", { time: formatResetTime(resetAt) }) : t(`monkeMeme.err.${kind}`));
       if (kind === "failed") captureError(e, { area: "monkememe", step, detail: e instanceof SpaceError ? e.detail : undefined });
     } finally {
       setBusy(false);

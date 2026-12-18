@@ -19,6 +19,7 @@
  */
 
 import { postMultipart } from "@/lib/multipartPost";
+import { sanitizeResetAt } from "@/lib/monkeMeme/quota";
 
 export interface SpaceImage {
   /** Phone: local file URI (file://…) from view-shot's captureRef. Web: a data: URI. */
@@ -29,6 +30,8 @@ export interface SpaceImage {
 export class SpaceError extends Error {
   /** What each provider said, for the error report (no wallet, no prompt). */
   detail?: string;
+  /** Quota errors from our worker: when the day's counters start over (epoch ms). */
+  resetAt?: number;
   constructor(message: string, readonly kind: "quota" | "busy" | "failed") {
     super(message);
   }
@@ -149,7 +152,7 @@ export async function generateOnWorker({ fallbackUrl, prompt, images, wallet }: 
   form.append("wallet", wallet);
   for (const [i, img] of images.slice(0, 2).entries()) await filePart(form, `image_${i}`, img);
   const res = await postMultipart(`${fallbackUrl}/api/monkememe/generate`, form, { timeoutMs: RESULT_TIMEOUT_MS });
-  let body: { image?: unknown; kind?: unknown; error?: unknown } = {};
+  let body: { image?: unknown; kind?: unknown; error?: unknown; resetAt?: unknown } = {};
   try {
     body = (await res.json()) as typeof body;
   } catch {
@@ -158,6 +161,10 @@ export async function generateOnWorker({ fallbackUrl, prompt, images, wallet }: 
   if (res.ok && typeof body.image === "string" && body.image.length > 100) {
     return `data:image/jpeg;base64,${body.image}`;
   }
-  if (res.status === 429 || body.kind === "quota") throw new SpaceError("fallback quota", "quota");
+  if (res.status === 429 || body.kind === "quota") {
+    const e = new SpaceError("fallback quota", "quota");
+    e.resetAt = sanitizeResetAt(body.resetAt);
+    throw e;
+  }
   throw new SpaceError(typeof body.error === "string" ? body.error : `fallback ${res.status}`, "failed");
 }

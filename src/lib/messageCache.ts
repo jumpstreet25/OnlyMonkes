@@ -4,7 +4,7 @@
  * AsyncStorage-backed persistence for chat messages across app restarts.
  * - Main chat: caches last 50 messages (7-day TTL)
  * - Bot channels (bets/trades/sales/predictions): 24-hour TTL, max 200
- * - Media (IMAGE/GIF/VIDEO) and URL messages are kept indefinitely for Shared tabs
+ * - Media (IMAGE/VIDEO) and URL messages are kept indefinitely for Shared tabs; GIFs are not (2026-12-18)
  *
  * 2026-07-22: IMAGE: messages' embedded base64 payloads are rewritten to
  * real cache files (mediaCache.ts) before being persisted here — see
@@ -93,7 +93,6 @@ function deserialize(s: SerializedMessage): ChatMessage {
 function isPreservable(content: string): boolean {
   return (
     content.startsWith("IMAGE:") ||
-    content.startsWith("GIF:") ||
     content.startsWith("VIDEO:") ||
     URL_REGEX.test(content)
   );
