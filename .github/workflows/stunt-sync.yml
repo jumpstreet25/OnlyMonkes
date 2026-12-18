@@ -1,0 +1,84 @@
+# Auto-ship Ashton's StuntMonke repo (jumpstreet25/StuntMonke, main) to onlymonkes.app, without the owner's PC.
+# The deploy key and Cloudflare token live only in THIS repo's secrets; his repo never sees them. Only stunt*.js / stunt*.html /
+# check-stunt.mjs are copied in, the change must pass .github/stunt-sync/gate.py (no storage/cookie/new-host code) and the game
+# checks, then it deploys with scripts/web/deploy-site.sh and commits the files + scripts/web/stunt-sync.sha to web-app.
+# A held change fails the run (the owner gets GitHub's failure email) and is not retried. "deploy: false" builds and checks only.
+name: stunt-sync
+on:
+  schedule: [{ cron: "7,37 * * * *" }]
+  workflow_dispatch:
+    inputs:
+      deploy: { description: "Deploy to Cloudflare (false = build and check only)", type: boolean, default: true }
+concurrency: { group: stunt-sync, cancel-in-progress: false }
+permissions: { contents: write }
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: ci }
+      - name: His repo (read-only deploy key)
+        env: { KEY: "${{ secrets.STUNT_DEPLOY_KEY }}" }
+        run: |
+          mkdir -p ~/.ssh && printf '%s\n' "$KEY" > ~/.ssh/stunt && chmod 600 ~/.ssh/stunt && ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/stunt -o IdentitiesOnly=yes" git clone -q --depth 1 git@github.com:jumpstreet25/StuntMonke.git stunt
+          echo "NEW=$(git -C stunt rev-parse HEAD)" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with: { ref: web-app, path: site, fetch-depth: 0 }
+      - name: Anything new for the site?
+        id: chg
+        working-directory: site
+        run: |
+          git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          LAST=$(cat scripts/web/stunt-sync.sha 2>/dev/null || true)
+          if [ "$LAST" = "$NEW" ]; then echo "go=false" >> "$GITHUB_OUTPUT"; echo "nothing new"; exit 0; fi
+          for f in ../stunt/public/viewer/stunt*.js ../stunt/public/viewer/stunt.html; do [ -f "$f" ] && cp "$f" public/viewer/; done
+          cp ../stunt/scripts/web/check-stunt.mjs scripts/web/check-stunt.mjs
+          git add -N public/viewer scripts/web
+          if git diff --quiet; then
+            echo "$NEW" > scripts/web/stunt-sync.sha; git add scripts/web/stunt-sync.sha; git commit -qm "chore(stunt): StuntMonke ${NEW:0:7} has nothing new for the site"
+            [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.deploy }}" != "false" ] && git push -q origin web-app
+            echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+      - name: Safety gate
+        if: steps.chg.outputs.go == 'true'
+        run: |
+          cd site
+          if ! python3 ../ci/.github/stunt-sync/gate.py . ; then
+            git checkout -q -- . ; git clean -fdq public/viewer scripts/web/check-stunt.mjs
+            echo "$NEW" > scripts/web/stunt-sync.sha; git add scripts/web/stunt-sync.sha; git commit -qm "chore(stunt): held StuntMonke ${NEW:0:7} for the owner to review"
+            [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.deploy }}" != "false" ] && git push -q origin web-app
+            exit 1
+          fi
+      - uses: actions/setup-node@v4
+        if: steps.chg.outputs.go == 'true'
+        with: { node-version: 24, cache: npm, cache-dependency-path: site/package-lock.json }
+      - name: Game checks
+        if: steps.chg.outputs.go == 'true'
+        working-directory: site
+        run: |
+          node scripts/web/check-stunt.mjs | tee /tmp/check.txt
+          ! grep -q '^FAIL' /tmp/check.txt
+      - name: Install
+        if: steps.chg.outputs.go == 'true'
+        working-directory: site
+        run: npm ci --ignore-scripts
+      - name: Build and deploy
+        if: steps.chg.outputs.go == 'true'
+        working-directory: site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          LIVEKIT_URL: ${{ vars.LIVEKIT_URL }}
+          SITE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == false && '1' || '' }}
+        run: bash scripts/web/deploy-site.sh
+      - name: Record it on web-app
+        if: steps.chg.outputs.go == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.deploy == false)
+        working-directory: site
+        run: |
+          echo "$NEW" > scripts/web/stunt-sync.sha
+          git add public/viewer scripts/web/check-stunt.mjs scripts/web/stunt-sync.sha
+          git commit -qm "feat(stunt): Ashton's StuntMonke update (${NEW:0:7}), auto-shipped after the gate and game checks"
+          git pull -q --rebase origin web-app && git push -q origin web-app
