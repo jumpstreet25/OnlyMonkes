@@ -82,6 +82,8 @@ test("Inferno runs must come from a Storm Kong or Ultra Ape", async () => {
   expect(runProblem(run({ map: "inferno" }))).toMatch(/Storm Kong/);
   expect(runProblem(run({ map: "inferno", ride: "hopper" }))).toMatch(/Storm Kong/);
   expect(runProblem(run({ map: "inferno", ride: "ultra" }))).toBeNull();
+  expect(runProblem(run({ map: "inferno", ride: "infboard" }))).toBeNull();   // Magma Deck, the top skateboard
+  expect(runProblem(run({ map: "inferno", ride: "infkick" }))).toBeNull();    // Hellfire Kick, the top scooter
   expect((await __test.submit(env, run({ map: "inferno", ride: "banana" }))).status).toBe(400);
   const out = await (await __test.submit(env, run({ map: "inferno", ride: "storm", pts: 640 }))).json();
   expect(out.map).toBe("inferno"); expect(out.world.pts.v).toBe(640);
