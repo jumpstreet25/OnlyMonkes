@@ -6,7 +6,7 @@
  *   💬 Messages       — active users to DM
  *   🤖 AI Agent Alerts — alerts from AI Agent #9385
  *   🗓️  Events         — community calendar + add event
- *   🖼️  Shared Images  — images/GIFs/Videos sent in chat
+ *   🖼️  Shared Images  — photos taken in the app and MonkeMemes (IMAGE: messages; no GIFs, no videos)
  *   🔗  Shared Links   — URLs shared in chat
  *   ⚙️  App Settings   — notification toggles, push token
  *   🔧  Monke Tools    — ecosystem links
@@ -221,11 +221,7 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
   }, [messages]);
 
   const sharedMedia = useMemo(() =>
-    messages.filter((m) =>
-      m.content.startsWith("IMAGE:") ||
-      m.content.startsWith("GIF:") ||
-      m.content.startsWith("VIDEO:")
-    ), [messages]);
+    messages.filter((m) => m.content.startsWith("IMAGE:")), [messages]);
 
   const agentAlerts = useMemo(() =>
     messages.filter((m) => isBotSender(m.senderAddress)),
@@ -943,10 +939,7 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                 <Text style={styles.emptyText}>{t("menuDrawer.noMediaYet")}</Text>
               ) : (
                 [...sharedMedia].reverse().map((msg) => {
-                  const isVideo = msg.content.startsWith("VIDEO:");
-                  const parts = msg.content.replace(/^(IMAGE:|GIF:|VIDEO:)/, "").split("|");
-                  const thumbUri = isVideo ? parts[1] ?? parts[0] : parts[0];
-                  const displayUri = thumbUri;
+                  const displayUri = msg.content.slice("IMAGE:".length);
                   return (
                     <View key={msg.id} style={styles.mediaRow}>
                       <Image

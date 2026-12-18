@@ -387,7 +387,7 @@
     "noUpcomingSolanaEvents": "No upcoming Solana events. Pulled from Lu.ma every 6h.",
     "viaLuma": "via Lu.ma · tap to open",
     "sharedMediaCount": "Shared Media · {{count}}",
-    "noMediaYet": "No images, GIFs or videos shared yet.",
+    "noMediaYet": "No photos or MonkeMemes shared yet.",
     "sharedLinksCount": "Shared Links · {{count}}",
     "noLinksYet": "No links shared in chat yet.",
     "notifications": "Notifications",
@@ -1106,12 +1106,14 @@
       "pfpFailed": "Couldn't load that monke's art. Try again.",
       "no3d": "This monke can't be shown in 3D yet. Pick it by number above.",
       "snapFailed": "Couldn't build your 3D monke. Check your connection and reopen MonkeMeme.",
-      "postFailed": "Couldn't post it to Main Chat. Try again."
+      "postFailed": "Couldn't post it to Main Chat. Try again.",
+      "quotaUntil": "The free draws are used up for today. They come back at {{time}}."
     },
     "numberPlaceholder": "Any Monke # (e.g. 8930)",
     "loadNumber": "Load",
     "wave2": "Wave 2 1/1",
-    "artOnly": "This monke is drawn straight from its own art — no trait board needed."
+    "artOnly": "This monke is drawn straight from its own art — no trait board needed.",
+    "limitReachedAt": "You've used today's MonkeMemes. More at {{time}}."
   },
   "invite": {
     "liveTitle": "🎙️ MONKE LIVE INVITE",
