@@ -6,11 +6,12 @@
 import * as THREE from "three";
 import { createMusic } from "/viewer/stunt-music.js";
 import { HATS, HAT_PRICE, buildHat } from "/viewer/stunt-hats.js";
-import { COP, DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_MAX, MPH, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES } from "/viewer/stunt-sim.js";
+import { COP, DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_MAX, MPH, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES, PIPE, pipeView, pipeProfile } from "/viewer/stunt-sim.js";
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
 import { PAD_LEN } from "/viewer/stunt-sim.js";
 import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
-import { MAPS, MAIN_MAPS, KINDS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
+import { MAPS, MAIN_MAPS, INFERNO_MAPS, KINDS, holidayOn, buildWorld } from "/viewer/stunt-maps.js";
+import { buildPipe } from "/viewer/stunt-pipe.js";
 import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
@@ -159,7 +160,7 @@ if (!MAPS[mapId] || (MAPS[mapId].holiday && mapId !== holiday) || mapLocked(mapI
 function setWorld(id) { if (scenery && id === scenery.id) return; scenery?.dispose(); scenery = buildWorld(scene, id); scenery.id = id; }
 setWorld(mapId);
 // Spark Tail (Ashman, 2026-12-17, 12,000 Banana Cash): a short rod sticking out the back of the bike with a glowing tip;
-// while you ride it throws sparks (more on a wheelie or in the air, a burst on landings). Owned in "sparktail", worn when "sparktailOn".
+// it throws sparks only while the tip scrapes the ground (big wheelies, landings on the tail), and only at that spot. Owned in "sparktail", worn when "sparktailOn".
 // Hats (Ashman, 2026-12-17): owned in "hats", worn in "hat".
 let hatObj = null;
 function applyHat() {
@@ -170,6 +171,8 @@ function applyHat() {
 }
 const SPARK_PRICE = 12000;
 const hasTail = () => !!store.get("sparktail", false), tailOn = () => hasTail() && store.get("sparktailOn", true);
+/** Ground height at a spot in the scene (metres): the half pipe is drawn folded, so it reads the pipe's own curve. */
+const groundY = (xv) => (track.pipe ? pipeProfile(xv) : heightAt(track, xv));
 let tailTip = null;
 function placeTail() {
   tailTip = null;
@@ -181,19 +184,26 @@ function placeTail() {
   bike.g.add(g); tailTip = tip;
 }
 const tailV = new THREE.Vector3();
+function tailGround() {
+  if (!tailTip || run.air) return null;
+  tailTip.getWorldPosition(tailV);
+  const gy = groundY(tailV.x / S) * S;
+  return tailV.y <= gy + 1.6 ? gy : null;
+}
 function sparkTick(dt) {
   if (!tailTip || state !== "play" || run.mode === "crashed") return;
-  const v = run.air ? Math.hypot(run.air.vx, run.air.vy) : run.v;
+  const v = run.v;
   if (v < 1.5) return;
-  const rate = (18 + Math.min(70, v * 1.4)) * (run.mode === "wheelie" || run.mode === "air" ? 1.7 : 1);
+  const gy = tailGround();
+  if (gy === null) return;
+  const rate = 40 + Math.min(70, v * 1.4);
   let n = rate * dt; if (Math.random() < n % 1) n++;
-  tailTip.getWorldPosition(tailV);
-  for (let i = 0; i < Math.floor(n); i++) emit(tailV.x, tailV.y, tailV.z + (Math.random() - 0.5) * 3, { vx: -v * S * 0.12 - Math.random() * 90, vy: 20 + Math.random() * 150, life: 0.3 + Math.random() * 0.55, size: 3 + Math.random() * 4, color: [0xffe27a, 0xffb02e, 0xff6a1a, 0xffffff][(Math.random() * 4) | 0], grow: -0.5, g: 520 });
+  for (let i = 0; i < Math.floor(n); i++) emit(tailV.x + (Math.random() - 0.5) * 3, gy + 0.5, tailV.z + (Math.random() - 0.5) * 3, { vx: -v * S * 0.12 - Math.random() * 90, vy: 20 + Math.random() * 120, life: 0.25 + Math.random() * 0.4, size: 3 + Math.random() * 4, color: [0xffe27a, 0xffb02e, 0xff6a1a, 0xffffff][(Math.random() * 4) | 0], grow: -0.5, g: 520 });
 }
 function sparkBurst(n) {
-  if (!tailTip) return;
-  tailTip.getWorldPosition(tailV);
-  for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 190; emit(tailV.x, tailV.y, tailV.z + (Math.random() - 0.5) * 6, { vx: Math.cos(a) * sp - 40, vy: Math.abs(Math.sin(a)) * sp + 30, life: 0.4 + Math.random() * 0.6, size: 3 + Math.random() * 5, color: [0xffe27a, 0xffb02e, 0xff6a1a, 0xffffff][(Math.random() * 4) | 0], grow: -0.5, g: 520 }); }
+  const gy = tailGround();
+  if (gy === null) return;
+  for (let i = 0; i < n; i++) { const a = Math.random() * Math.PI * 2, sp = 60 + Math.random() * 190; emit(tailV.x, gy + 0.5, tailV.z + (Math.random() - 0.5) * 6, { vx: Math.cos(a) * sp - 40, vy: Math.abs(Math.sin(a)) * sp * 0.6 + 30, life: 0.3 + Math.random() * 0.5, size: 3 + Math.random() * 5, color: [0xffe27a, 0xffb02e, 0xff6a1a, 0xffffff][(Math.random() * 4) | 0], grow: -0.5, g: 520 }); }
 }
 function setRide(id) {
   if (!RIDES[id]) return;
@@ -239,7 +249,20 @@ const HOT_TOP = new THREE.MeshBasicMaterial({ map: canvasTex(128, 128, (g) => {
   for (let i = 0; i < 26; i++) { g.strokeStyle = i % 3 ? "#ff5a1a" : "#ffb02e"; g.lineWidth = 1 + (i % 3); g.beginPath(); let x = Math.random() * 128, y = Math.random() * 128; g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += (Math.random() - 0.4) * 40; y += (Math.random() - 0.5) * 30; g.lineTo(x, y); } g.stroke(); }
 }, true) });
 const HOT_SIDE = lam(0x2a1814, { emissive: 0x4a1400 }), HOT_LIP = new THREE.MeshBasicMaterial({ color: 0xff7a1a }), LAND_TOP = lam(0x2e2426), LAND_SIDE = lam(0x1c1416);
-function rampMesh(r, inf) {
+// Cloud Breaker ramps: dark blue steel with cyan grid lines and a glowing cyan lip; the landing slopes are frosted
+const SKY_TOP = new THREE.MeshBasicMaterial({ map: canvasTex(128, 128, (g) => {
+  g.fillStyle = "#101a3a"; g.fillRect(0, 0, 128, 128); g.strokeStyle = "#35d8ff"; g.lineWidth = 2;
+  for (let i = 0; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); g.beginPath(); g.moveTo(0, i); g.lineTo(128, i); g.stroke(); }
+  g.strokeStyle = "rgba(255,255,255,0.5)"; g.lineWidth = 1; for (let i = 16; i < 128; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i, 128); g.stroke(); }
+}, true) });
+const SKY_CHEEK = canvasTex(128, 128, (g) => {
+  g.fillStyle = "#16224a"; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = "#1f3a8a"; for (let i = -128; i < 256; i += 32) { g.beginPath(); g.moveTo(i, 128); g.lineTo(i + 16, 128); g.lineTo(i + 144, 0); g.lineTo(i + 128, 0); g.fill(); }
+  g.fillStyle = "#6ff3ff"; for (let x = 8; x < 128; x += 32) for (let y = 8; y < 128; y += 32) g.fillRect(x, y, 3, 3);
+  g.strokeStyle = "#35d8ff"; g.lineWidth = 3; g.strokeRect(1.5, 1.5, 125, 125);
+}, true);
+const SKY_SIDE = lam(0xffffff, { map: SKY_CHEEK, emissive: 0x0a1a4a }), SKY_LIP = new THREE.MeshBasicMaterial({ color: 0x6ff3ff }), SKYLAND_TOP = lam(0xc9dcff, { emissive: 0x3a5a9a }), SKYLAND_SIDE = lam(0x7f98d0, { emissive: 0x20346a });
+function rampMesh(r, inf, sky) {
   const L = r.len * S, H = r.h * S, sh = new THREE.Shape();
   if (r.kind === "kick") { sh.moveTo(0, 0); sh.lineTo(L, H); sh.lineTo(L, 0); }
   else if (r.kind === "land") { sh.moveTo(0, 0); sh.lineTo(0, H); sh.lineTo(L, 0); }
@@ -248,8 +271,8 @@ function rampMesh(r, inf) {
   const geo = new THREE.ExtrudeGeometry(sh, { depth: DEPTH, bevelEnabled: false });
   const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / 30, uv.getY(i) / 30);
   const g = new THREE.Group();
-  const m = new THREE.Mesh(geo, inf ? (r.kind === "kick" ? [HOT_SIDE, HOT_TOP] : [LAND_SIDE, LAND_TOP]) : [SIDE, WOOD]); g.add(m);
-  if (r.kind === "kick") { const lip = box(1.6, 1, DEPTH, inf ? HOT_LIP : LIP); lip.position.set(L - 0.6, H + 0.2, DEPTH / 2); lip.rotation.z = Math.atan2(H, L); g.add(lip); }
+  const m = new THREE.Mesh(geo, sky ? (r.kind === "kick" ? [SKY_SIDE, SKY_TOP] : [SKYLAND_SIDE, SKYLAND_TOP]) : inf ? (r.kind === "kick" ? [HOT_SIDE, HOT_TOP] : [LAND_SIDE, LAND_TOP]) : [SIDE, WOOD]); g.add(m);
+  if (r.kind === "kick") { const lip = box(1.6, 1, DEPTH, sky ? SKY_LIP : inf ? HOT_LIP : LIP); lip.position.set(L - 0.6, H + 0.2, DEPTH / 2); lip.rotation.z = Math.atan2(H, L); g.add(lip); }
   g.position.set(r.x * S, 0.02, -DEPTH / 2);
   return g;
 }
@@ -285,11 +308,13 @@ function syncRamps(track) {
   track.dirty = false;
   rampGroup.traverse((o) => o.geometry?.dispose());
   rampGroup.clear();
-  const inf = track.id === "inferno";
-  for (const r of track.ramps) rampGroup.add(rampMesh(r, inf));
+  const inf = track.id === "inferno", sky = track.id === "clouds";
+  if (track.pipe) rampGroup.add(buildPipe());
+  else for (const r of track.ramps) rampGroup.add(rampMesh(r, inf, sky));
   for (const p of track.pads || []) rampGroup.add(padMesh(p));
   for (const p of track.pits || []) rampGroup.add(pitMesh(p));
   fireSpots.length = 0;
+  if (sky) for (const r of track.ramps) if (r.kind === "kick") fireSpots.push({ x0: r.x * S, y0: 0, x1: (r.x + r.len) * S, y1: r.h * S, rate: 10, color: 0x6ff3ff });
   if (inf) {
     for (const r of track.ramps) if (r.kind === "kick") fireSpots.push({ x0: r.x * S, y0: 0, x1: (r.x + r.len) * S, y1: r.h * S, rate: 14, color: 0xff8a1a });
     for (const p of track.pits || []) { fireSpots.push({ x0: p.x * S, y0: 6, x1: p.x * S, y1: 14, rate: 6, color: 0xff6a1a }, { x0: (p.x + p.len) * S, y0: 6, x1: (p.x + p.len) * S, y1: 14, rate: 6, color: 0xff6a1a }, { x0: p.x * S, y0: 2, x1: (p.x + p.len) * S, y1: 2, rate: Math.min(18, p.len * 0.3), color: 0x7dff3a, bubble: true }); }
@@ -488,14 +513,15 @@ let wheelSpin = 0, camX = 0, camY = 40, lean = 0;
 
 // Every map has its own bests (boulevard keeps the old "level1" key).
 // One high score for every map and kind (Ashman, 2026-12-17), Inferno keeps its own. The old per-map scores count too.
-const bestKey = () => (mapId === "inferno" ? "inferno" : "level1");
-const boardKey = () => (mapId === "inferno" ? "inferno" : "boulevard");
+const isInferno = () => !!MAPS[mapId]?.locked;   // Inferno, Cloud Breaker and Red Sky Pipe share one best and one board
+const bestKey = () => (isInferno() ? "inferno" : "level1");
+const boardKey = () => (isInferno() ? "inferno" : "boulevard");
 function bestOf(id = bestKey()) {
   if (id !== "level1") return store.get("best:" + id, 0);
   return Math.max(0, ...Object.keys(MAPS).filter((k) => k !== "inferno").map((k) => store.get("best:" + (k === "boulevard" ? "level1" : k), 0)), store.get("best:ramps", 0), store.get("best:police", 0));
 }
 function newTrack() {
-  return mode === "level" ? makeTrack(mapId === "inferno" || kindId === "classic" ? MAPS[mapId].ramps : KINDS[kindId].gen) : trainingTrack();
+  return mode === "level" ? makeTrack(MAPS[mapId].locked || kindId === "classic" ? MAPS[mapId].ramps : KINDS[kindId].gen) : trainingTrack();
 }
 function restart() {
   track = newTrack(); run = createRun(track, upgrades()); fall = null; paid = false;
@@ -504,7 +530,7 @@ function restart() {
   if (rider.parent !== tilt) tilt.add(rider);
   rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
   Object.assign(cur, basePose()); applyPose(monke, cur);
-  $("msg").hidden = true; state = "play"; camX = 0; camY = 40; recenterTilt();
+  $("msg").hidden = true; state = "play"; camX = track.pipe ? (PIPE.W * S) / 2 : 0; camY = track.pipe ? 85 : 40; faceYaw = 0; recenterTilt();
   if (mode === "training") showLesson(); else $("lesson").hidden = true;
   $("progress").hidden = true;
   updateHud(); drawBoard();
@@ -554,7 +580,7 @@ function enterMap(id) {
   const M = MAPS[id];
   if (M.locked && !M.locked.includes(rideId)) {
     const mine = [...M.locked].reverse().find((r) => owned(r));
-    if (!mine) { toast("🔒 Inferno needs a Storm Kong, Ultra Ape or Big Banana"); shopTab = "rides"; shopCard(false); return; }
+    if (!mine) { toast("🔒 Inferno levels need a Storm Kong, Ultra Ape, Big Banana, Magma Deck or Hellfire Kick"); shopTab = "rides"; shopCard(false); return; }
     setRide(mine); toast(`🔥 Riding the ${RIDES[mine].name}`);
   }
   start("level", id);
@@ -563,11 +589,13 @@ function showCard(html) { const m = $("msg"); m.innerHTML = `<div class="card">$
 function titleCard() {
   state = "title"; shopFromRun = false;
   const trained = store.get("trained", false), b1 = bestOf();
-  const mapBtn = (id) => `<button class="map${MAPS[id].holiday ? " holi" : ""}${MAPS[id].locked ? " hot" : ""}${id === mapId ? " on" : ""}" data-map="${id}"><b>${MAPS[id].emoji} ${esc(MAPS[id].name)}${MAPS[id].locked && mapLocked(id) ? " 🔒" : ""}</b><span>${MAPS[id].holiday ? `Holiday map · ${esc(MAPS[id].holiday)}!` : MAPS[id].locked ? `${esc(MAPS[id].blurb)} · ${MAPS[id].locked.map((r) => RIDES[r].name).join(", ")} only` : esc(MAPS[id].blurb)}</span></button>`;
+  const mapBtn = (id) => `<button class="map${MAPS[id].holiday ? " holi" : ""}${MAPS[id].locked ? " hot " + id : ""}${id === mapId ? " on" : ""}" data-map="${id}"><b>${MAPS[id].emoji} ${esc(MAPS[id].name)}${MAPS[id].locked && mapLocked(id) ? " 🔒" : ""}</b><span>${MAPS[id].holiday ? `Holiday map · ${esc(MAPS[id].holiday)}!` : MAPS[id].locked ? `${esc(MAPS[id].blurb)} · 🔥 Inferno rides only` : esc(MAPS[id].blurb)}</span></button>`;
   showCard(`<h1>Stunt<em>Monke</em></h1>
     <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
     <div class="shopHead">PICK A MAP</div>
-    <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}${mapBtn("inferno")}</div>
+    <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}</div>
+    <div class="shopHead">🔥 INFERNO LEVELS · Storm Kong, Ultra Ape, Big Banana, Magma Deck, Hellfire Kick</div>
+    <div class="maps">${INFERNO_MAPS.map(mapBtn).join("")}</div>
     <div class="shopHead">🎯 KIND OF RIDE · then tap a map</div>
     <div class="kinds">${Object.entries(KINDS).map(([id, k]) => `<button class="kind${id === kindId ? " on" : ""}" data-kind="${id}"><b>${k.emoji} ${esc(k.name)}</b><span>${esc(k.blurb)}</span></button>`).join("")}</div>
     <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div><div class="acts"><button id="goBoard">🏆 Leaderboard</button></div>${tiltBtnHtml()}
@@ -652,7 +680,7 @@ async function leaderboardCard(tab = lbTab) {
   lbTab = tab; state = "title";
   const board = boardKey();
   showCard(`<h1>🏆 <em>Leaderboard</em></h1><div class="tabs"><button data-lb="holders" class="${tab === "holders" ? "on" : ""}">🐵 Holders</button><button data-lb="testers" class="${tab === "testers" ? "on" : ""}">🧪 Testers</button></div>
-    <div class="shopHead">${board === "inferno" ? "INFERNO" : "ALL MAPS"} · best run per player · never resets</div><div id="lbList" class="lb"><p class="sub">Loading…</p></div>
+    <div class="shopHead">${board === "inferno" ? "INFERNO LEVELS" : "ALL MAPS"} · best run per player · never resets</div><div id="lbList" class="lb"><p class="sub">Loading…</p></div>
     <div class="acts">${tab === "testers" && !isHolder() ? `<button id="lbName">✏️ Change name</button>` : ""}<button id="lbBack">← Back</button></div>`);
   $("msg").querySelectorAll("[data-lb]").forEach((b) => (b.onclick = () => leaderboardCard(b.dataset.lb)));
   $("lbBack").onclick = () => titleCard();
@@ -682,7 +710,7 @@ async function loadWorld() {
 function drawBoard() {
   const el = $("board"); if (!el) return;
   const W = worldNow(), wp = W?.pts, wm = W?.money;
-  el.innerHTML = `<b>🏆 ${mapId === "inferno" ? "Inferno" : "Best runs · all maps"}</b>
+  el.innerHTML = `<b>🏆 ${isInferno() ? "Inferno levels" : "Best runs · all maps"}</b>
     <div><span>Your best run</span><i>🍌 ${bestOf().toLocaleString()}</i></div>
     <div><span>Your Banana Cash</span><i>${fmt$(money())}</i></div>
     <div><span>World best run</span><i>🍌 ${wp ? wp.v.toLocaleString() : "—"}</i></div>${wp ? `<small>${esc(wp.name)}</small>` : ""}
@@ -795,7 +823,7 @@ function onEvents() {
     if (e.type === "move") feed(boardName(e.name), e.tier, e.pts);
     if (e.type === "bank") popText(`+${e.pts.toLocaleString()}`, bankLabel(e));
     if (e.type === "boost") { feed("BOOST +5%", 2); burst(rig.position.x + 10, rig.position.y + 6, 0xffd23f, 22, 160, 9); }
-    if (e.type === "land" && tailTip) sparkBurst(e.hard ? 45 : e.air ? 26 : 10);
+    if (e.type === "land" && tailTip) sparkBurst(e.hard ? 30 : 14);
     if (e.type === "escape") { popText("LOST THEM!", `+${e.pts} · they send a faster car`); feed("LOST THE POLICE", 3, e.pts); }
     if (e.type === "crash") startFall(e);
     if (e.type === "minute") feed(`${e.minutes} MINUTE${e.minutes > 1 ? "S" : ""} RIDING`, 1, e.pts);
@@ -827,6 +855,7 @@ function startFall(e) {
     const over = e.kind === "endo" || e.kind === "noseland" || e.kind === "smash" || e.kind === "whip" || e.kind === "bar";
     // faster crashes fling further and higher; going over the bars throws you forward
     fall.vel = over ? V(fwd * 1.05 + 45, 70 + fwd * 0.45, 0) : V(fwd * 0.75 + 15, 85 + fwd * 0.4, 0);
+    if (track.pipe && faceYaw > 1.5) fall.vel.x *= -1;   // facing the other way in the pipe
     fall.spin = -(fall.vel.x / BALL_R) * (over ? 1.4 : 0.8);
     fall.bounces = 0;
   } else {
@@ -842,7 +871,7 @@ function stepBall(f, dt) {
   f.vel.y -= 520 * dt;
   ball.position.addScaledVector(f.vel, dt);
   const sunk = f.kind === "toxic" && pitAt(track, ball.position.x / S);
-  const g = sunk ? -BALL_R * 2.6 : heightAt(track, ball.position.x / S) * S;
+  const g = sunk ? -BALL_R * 2.6 : groundY(ball.position.x / S) * S;
   if (sunk && f.vel.y < 0 && ball.position.y < 4 && !f.splashed) { f.splashed = true; burst(ball.position.x, 6, 0x7dff3a, 40, 140, 14); }
   if (ball.position.y - BALL_R < g) {
     ball.position.y = g + BALL_R;
@@ -861,7 +890,7 @@ function stepFall(dt) {
   // a bail: hop off, then back on and ride on from here, points kept
   f.vel.y -= 520 * dt;
   rider.position.addScaledVector(f.vel, dt);
-  const floor = heightAt(track, rider.position.x / S) * S + HIP_Y;
+  const floor = groundY(rider.position.x / S) * S + HIP_Y;
   if (rider.position.y < floor) { rider.position.y = floor; f.vel.set(0, 0, 0); rider.rotation.z = 0; }
   if (f.t > 1.4) {
     const keep = { x: run.x, pts: run.pts, best: run.best, stats: run.stats, t: run.t, dist: run.dist, rideT: run.rideT };
@@ -940,6 +969,14 @@ function updateHud() {
 
 // ── Frame ──
 const tmp = new THREE.Vector3();
+// The half pipe is ridden on an unfolded line and drawn folded: at each lip the rider turns round (a quick spin, not a pop)
+let faceYaw = 0;
+function faceDir(dir, dt) {
+  const want = dir < 0 ? Math.PI : 0;
+  faceYaw += (want - faceYaw) * Math.min(1, dt * 18);
+  if (Math.abs(want - faceYaw) < 0.01) faceYaw = want;
+  rig.rotation.y = faceYaw;
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
@@ -959,14 +996,15 @@ function frame(now) {
   // bike pose
   if (run.air) {
     const A = run.air;
-    rig.position.set(A.cx * S, A.cy * S, 0); rig.rotation.z = A.p;
+    const pv = track.pipe ? pipeView(A.cx) : null;
+    rig.position.set((pv ? pv.x : A.cx) * S, A.cy * S, 0); rig.rotation.z = A.p; faceDir(pv ? pv.dir : 1, dt);
     tilt.position.set(-COM.x * S, -COM.y * S, 0); tilt.rotation.z = 0;
     const turn = A.whip >= 0 ? A.whip * Math.PI * 2 : 0;
     if (onBoard()) { whip.rotation.set(turn, 0, 0); } else whip.rotation.set(0, turn, 0);
     if (bike.bars) bike.bars.rotation.y = A.bar >= 0 ? A.bar * Math.PI * 2 : 0;
   } else {
-    const gx = run.x;
-    rig.position.set(gx * S, heightAt(track, gx) * S, 0); rig.rotation.z = groundAngle(track, gx);
+    const gx = run.x, pv = track.pipe ? pipeView(gx) : null;
+    rig.position.set((pv ? pv.x : gx) * S, heightAt(track, gx) * S, 0); rig.rotation.z = groundAngle(track, gx); faceDir(pv ? pv.dir : 1, dt);
     whip.rotation.set(0, 0, 0); if (bike.bars) bike.bars.rotation.y = 0;
     if (!fall || !fall.deadly) {
       const a = run.a;
@@ -995,28 +1033,29 @@ function frame(now) {
     rider.position.set(SEAT.x + cur.dx, SEAT.y + cur.dy + hop, 0);
     rider.rotation.z = lean + cur.rot - Math.max(0, run.a) * 0.2;
   }
-  const gx = run.air ? run.air.cx : run.x;
-  shadow.position.set(gx * S + (run.air ? 0 : WB / 2), heightAt(track, gx) * S + 0.2, 0);
+  const gx = run.air ? run.air.cx : run.x, gv = track.pipe ? pipeView(gx) : null;
+  shadow.position.set((gv ? gv.x : gx) * S + (run.air ? 0 : (WB / 2) * (gv ? gv.dir : 1)), heightAt(track, gx) * S + 0.2, 0);
   shadow.rotation.y = 0;
 
   // camera: a little ahead of the bike, pulls back with speed, rises with jumps
-  const follow = fall?.deadly && rider.parent === ball ? ball.position.x + 20 : rig.position.x + 30 + run.v * 3;
+  const mid = (PIPE.W * S) / 2, high = !!track.gen?.sky, deep = !!track.pipe;   // Cloud Breaker climbs 40 m, the pipe is ridden across: both pull the camera back
+  const follow = fall?.deadly && rider.parent === ball ? ball.position.x + 20 : deep ? mid + (rig.position.x - mid) * 0.8 : rig.position.x + 30 + run.v * 3;
   camX += (follow - camX) * Math.min(1, dt * 4);
-  const lift = (run.air ? run.air.cy * S : rig.position.y) * 0.8;
-  camY += (40 + lift - camY) * Math.min(1, dt * 3);
+  const lift = (run.air ? run.air.cy * S : rig.position.y) * (high ? 0.92 : 0.8);
+  camY += ((deep ? 85 : 40) + lift - camY) * Math.min(1, dt * (high ? 6 : 3));
   const portrait = innerWidth < innerHeight;
-  const dist = (portrait ? 175 : 150) + run.v * 3;
+  const dist = (portrait ? 175 : 150) + run.v * 3 + (high ? Math.max(0, lift - 100) * 0.35 : 0) + (deep ? 170 : 0);
   // phones in landscape: frame the bike higher so the buttons along the bottom don't cover it
   const padLift = document.body.classList.contains("touch") && !portrait && innerHeight < 560 ? 16 : 0;
   camera.position.set(camX, camY + run.v * 0.6 - padLift, dist);
   camera.lookAt(tmp.set(camX, camY - 6 - padLift, 0));
 
-  scenery.update(camX, dt);
+  scenery.update(camX, dt, rig.position.y);
   const m25 = 25 * S;
   marks.forEach((k, i) => {
     const want = Math.floor((camX - 300) / m25) + i;
     if (want * 25 !== k.at && want >= 1) paintMark(k, want * 25);
-    k.m.position.x = want * m25; k.m.visible = want >= 1;
+    k.m.position.x = want * m25; k.m.visible = want >= 1 && !track.pipe;
   });
 
   if (state === "play" || state === "dead") updateHud();
