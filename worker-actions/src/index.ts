@@ -2413,7 +2413,12 @@ export async function fetchOwnedMonke(
   // Founder Pass: an owner-issued key with no wallet (founderPass.ts) counts as a holder everywhere.
   // Checked after MonkeLedger so real holders never pay the extra KV read.
   const pass = await activePass(env.DEVICE_INTEGRITY, wallet);
-  if (pass) return { monke: { mint: `pass-${pass.id}`, name: pass.label, image: null, traits: [] }, uncertain: false, reasons: ["founder-pass"] };
+  if (pass) {
+    // The owner may assign a real wallet's Monke to the pass (PFP + 3D character); read live, so a sold Monke drops off.
+    const assigned = pass.monkeWallet ? await fetchOwnedMonkeFromMonkeLedger(pass.monkeWallet, env) : null;
+    if (assigned) return { monke: assigned, uncertain: false, reasons: ["founder-pass", "pass-monke"] };
+    return { monke: { mint: `pass-${pass.id}`, name: pass.label, image: null, traits: [] }, uncertain: false, reasons: ["founder-pass"] };
+  }
 
   // searchAssets(owner + collection) is one RPC vs paging getAssetsByOwner
   // (whales with 1000+ assets used to miss their Monke past page 5).
