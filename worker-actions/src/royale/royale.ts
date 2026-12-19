@@ -22,7 +22,7 @@
 import type { Env } from "../index";
 import { holderFromToken } from "../webAuth";
 import { cavesPlayerFromToken } from "../cavesAuth";
-import { accessFor, readEntitlements } from "../cavesShop";
+import { accessFor, clipLevel, readEntitlements } from "../cavesShop";
 import { walletFromDeviceProof } from "../livekitAuth";
 import { Hall, type Sock } from "./hall";
 import { BANANAS, ROYALE_VERSION } from "./match.js";
@@ -59,7 +59,7 @@ const bananaKey = async (wallet: string) => `b:${(await sha256Hex(enc.encode(`om
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 type Ledger = { owed: number; day: string; today: number };
 /** Per-socket state that survives hibernation (serializeAttachment). */
-type Att = { state: "hello" | "checking" | "in"; wallet?: string; n?: number };
+type Att = { state: "hello" | "checking" | "in"; wallet?: string; n?: number; clip?: number };
 
 /** POST /api/royale/collect: the phone collects the bananas its holder earned. */
 export async function handleRoyaleCollect(request: Request, env: Env): Promise<Response> {
@@ -78,13 +78,14 @@ export async function handleRoyaleCollect(request: Request, env: Env): Promise<R
 }
 
 /** Holder wallet + tier from a hello proof, or why not. */
-async function holderFromProof(env: Env, proof: any): Promise<{ wallet: string; caves?: true } | { error: string }> {
+async function holderFromProof(env: Env, proof: any): Promise<{ wallet: string; caves?: true; clip?: number } | { error: string }> {
   // MonkeCaves dApp: any wallet with Royale access (a holder, or the $3 Royale unlock).
   if (proof?.kind === "caves") {
     const p = await cavesPlayerFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
     if (!p) return { error: "sign in again" };
-    if (!accessFor(p.tier, await readEntitlements(env.DEVICE_INTEGRITY, p.wallet)).royale) return { error: "Jungle Royale needs the Royale unlock", locked: "royale" } as any;
-    return { wallet: p.wallet, caves: true };
+    const ent = await readEntitlements(env.DEVICE_INTEGRITY, p.wallet);
+    if (!accessFor(p.tier, ent).royale) return { error: "Jungle Royale needs the Royale unlock", locked: "royale" } as any;
+    return { wallet: p.wallet, caves: true, clip: clipLevel(ent) };
   }
   if (proof?.kind === "holder") {
     const h = await holderFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
@@ -144,7 +145,7 @@ export class RoyaleHall {
     // out of any match. A socket that never finished its hello can't be here (see fetch).
     for (const ws of ctx.getWebSockets()) {
       const a = ws.deserializeAttachment() as Att | null;
-      if (a?.state === "in" && a.wallet && a.n) this.hall.adopt(this.sockFor(ws), a.wallet, a.n);
+      if (a?.state === "in" && a.wallet && a.n) this.hall.adopt(this.sockFor(ws), a.wallet, a.n, a.clip ?? 0);
       else this.sockFor(ws).close(4002, "no hello");
     }
   }
@@ -209,9 +210,9 @@ export class RoyaleHall {
       if (n == null) { sock.send(JSON.stringify({ t: "err", msg: "No Saga Monke found in this wallet" })); sock.close(4005, "no monke"); return; }
       this.clearHello(ws);
       // Kept server-side by Cloudflare with the socket; never sent to any client.
-      ws.serializeAttachment({ state: "in", wallet: who.wallet, n } satisfies Att);
+      ws.serializeAttachment({ state: "in", wallet: who.wallet, n, clip: who.clip ?? 0 } satisfies Att);
       sock.send(JSON.stringify({ t: "welcome", n }));
-      this.hall.join(sock, who.wallet, n);
+      this.hall.join(sock, who.wallet, n, who.clip ?? 0);
       this.run();
       return;
     }

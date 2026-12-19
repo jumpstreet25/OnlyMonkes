@@ -2,7 +2,7 @@
  * MonkeCaves shop: purchases and entitlements (2026-12-19).
  *
  *   GET  /api/caves/shop/me       Bearer caves token → { tier, access:{full,royale}, owned:[sku], catalog }
- *   POST /api/caves/shop/quote    { sku, currency }  → what to pay, where, and the memo to put in the payment
+ *   POST /api/caves/shop/quote    { sku, currency }  → what to pay, the memo, and the unsigned payment transaction (base64) for the wallet to sign and send
  *   POST /api/caves/shop/confirm  { sku, currency, amount, nonce, signature } → verifies the payment on chain, grants the item
  *
  * Pay-then-confirm. The player pays the treasury from their own wallet (one transfer + one memo carrying the
@@ -84,6 +84,11 @@ export async function readEntitlements(kv: KV, wallet: string): Promise<Entitlem
   return { v: 1, items: {} };
 }
 
+/** Banana Clips: the highest clip owned (0-3). Each tier is its own purchase and the best one counts. */
+export function clipLevel(ent: Entitlements): number {
+  return ent.items.clip_3 ? 3 : ent.items.clip_2 ? 2 : ent.items.clip_1 ? 1 : 0;
+}
+
 /** What this player may use. Holders (live tier) get the unlocks free; everyone else needs the purchase. */
 export function accessFor(tier: CavesTier, ent: Entitlements): { full: boolean; royale: boolean } {
   const holder = tier === "monke";
@@ -107,7 +112,7 @@ export function checkPayment(tx: ParsedTx | null, p: { wallet: string; nonce: st
   const buyer = keys.find((k) => k.pubkey === p.wallet);
   // Legacy string keys carry no signer flag; the fee payer (index 0) always signs.
   if (!buyer || !(buyer.signer || keys[0]?.pubkey === p.wallet)) return "payment was not signed by your wallet";
-  const memo = (msg.instructions ?? []).some((i) => (i.program === "spl-memo" || i.programId === "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcxrKGd") && i.parsed === p.nonce);
+  const memo = (msg.instructions ?? []).some((i) => (i.program === "spl-memo" || i.programId === "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo") && i.parsed === p.nonce);
   if (!memo) return "payment is missing the order memo";
   let received = 0;
   if (p.currency === "sol") {
@@ -129,6 +134,8 @@ export interface ShopEnv extends WebAuthEnv { DEVICE_INTEGRITY: KV }
 export interface ShopDeps {
   /** USD per whole SOL / SKR, or null if unknown. */
   usdPrice(currency: "sol" | "skr"): Promise<number | null>;
+  /** The unsigned payment transaction (base64) for this quote, or null if the network is busy. */
+  buildTx(p: { wallet: string; currency: Currency; amount: number; memo: string }): Promise<string | null>;
   /** Parsed chain transaction for a signature (confirmed), or null. */
   getTx(signature: string): Promise<ParsedTx | null>;
 }
@@ -156,7 +163,7 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   const ent = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
 
   if (path === "/api/caves/shop/me") {
-    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), catalog: publicCatalog(), treasury: TREASURY }, 200, origin);
+    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), catalog: publicCatalog(), treasury: TREASURY }, 200, origin);
   }
 
   const text = await request.text();
@@ -174,7 +181,9 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
     const amount = price ? amountFor(sku.priceUsdCents, currency, price) : null;
     if (!amount) return reply({ error: "price unavailable, try again shortly" }, 503, origin);
     const { nonce, exp } = await mintNonce(env.XMTP_JWT_PRIVATE_KEY, PURPOSE, QUOTE_TTL_S, bindFor(player.wallet, sku.id, currency, amount), nowMs);
-    return reply({ sku: sku.id, currency, amount, decimals: CURRENCIES[currency].decimals, mint: CURRENCIES[currency].mint, treasury: TREASURY, memo: nonce, expiresAt: exp }, 200, origin);
+    const transaction = await deps.buildTx({ wallet: player.wallet, currency, amount, memo: nonce });
+    if (!transaction) return reply({ error: "network busy, try again shortly" }, 503, origin);
+    return reply({ sku: sku.id, currency, amount, decimals: CURRENCIES[currency].decimals, mint: CURRENCIES[currency].mint, treasury: TREASURY, memo: nonce, expiresAt: exp, transaction }, 200, origin);
   }
 
   // confirm
@@ -188,5 +197,5 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   const fresh = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
   fresh.items[sku.id] = { at: Math.floor(nowMs / 1000), sig: signature, currency, amount, mint: "pending" };
   await env.DEVICE_INTEGRITY.put(await walletKey(player.wallet), JSON.stringify(fresh));
-  return reply({ ok: true, sku: sku.id, owned: Object.keys(fresh.items), access: accessFor(player.tier, fresh) }, 200, origin);
+  return reply({ ok: true, sku: sku.id, owned: Object.keys(fresh.items), clip: clipLevel(fresh), access: accessFor(player.tier, fresh) }, 200, origin);
 }

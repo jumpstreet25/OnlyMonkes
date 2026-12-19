@@ -26,7 +26,7 @@ describe("Jungle Royale hall hibernation", () => {
     ws2.serializeAttachment({ state: "hello" });
     await h1.webSocketMessage(ws2, JSON.stringify({ t: "hello", v: ROYALE_VERSION, n: 8982, proof: { kind: "holder", token: "good" } }));
     expect(ws2.sent[0]).toEqual({ t: "welcome", n: 8982 });
-    expect(ws2.deserializeAttachment()).toEqual({ state: "in", wallet: "walletA", n: 8982 });
+    expect(ws2.deserializeAttachment()).toEqual({ state: "in", wallet: "walletA", n: 8982, clip: 0 });
     h1.gone = () => {}; // the old instance is discarded, not closed
 
     // Woken: a new instance rebuilt from the sockets Cloudflare kept open.

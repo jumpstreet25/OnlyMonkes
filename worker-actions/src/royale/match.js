@@ -10,6 +10,8 @@ export const ROYALE_VERSION = 3;
 export const VS = {
   HP: 100, DMG: 12, COOL: 0.32, SHOT_SPEED: 9, SHOT_LIFE: 1.4, HIT_R: 0.42,
   MOVE: 3.2, R: 0.22, AMMO_START: 50, AMMO_MAX: 150,
+  // Banana Clips (MonkeCaves dApp shop): more ammo you can carry, same damage. Index = clip level 0-3.
+  CLIP_BONUS: [0, 30, 60, 100],
   RESPAWN: 2.5, SHIELD: 1.5, PICKUP_BACK: 20, KILLS_TO_WIN: 10, TIME: 300, SEATS: 4,
 };
 
@@ -110,7 +112,7 @@ export function createMatch(arena, { seed = 1 } = {}) {
   }
 
   m.addFighter = (opts) => {
-    const f = { id: opts.id, n: opts.n, name: opts.name ?? `#${opts.n}`, bot: !!opts.bot, skill: opts.skill ?? 0.6, kills: 0, deaths: 0, joinedAt: m.time, brain: opts.bot ? newBrain() : null, budget: 0 };
+    const f = { id: opts.id, n: opts.n, name: opts.name ?? `#${opts.n}`, bot: !!opts.bot, skill: opts.skill ?? 0.6, kills: 0, deaths: 0, joinedAt: m.time, brain: opts.bot ? newBrain() : null, budget: 0, clip: opts.bot ? 0 : Math.max(0, Math.min(3, opts.clip | 0)) };
     place(f);
     m.fighters.push(f);
     return f;
@@ -278,7 +280,7 @@ export function createMatch(arena, { seed = 1 } = {}) {
       for (const p of pickups) {
         if (p.back > 0 || Math.hypot(p.x - f.x, p.y - f.y) > 0.5) continue;
         if (p.kind === "health") { if (f.hp >= VS.HP) continue; f.hp = Math.min(VS.HP, f.hp + (p.big ? 50 : 25)); }
-        else { if (f.ammo >= VS.AMMO_MAX) continue; f.ammo = Math.min(VS.AMMO_MAX, f.ammo + (p.big ? 40 : 15)); }
+        else { const cap = VS.AMMO_MAX + VS.CLIP_BONUS[f.clip | 0]; if (f.ammo >= cap) continue; f.ammo = Math.min(cap, f.ammo + (p.big ? 40 : 15)); }
         p.back = VS.PICKUP_BACK;
         m.events.push({ t: "pickup", id: f.id, kind: p.kind });
       }

@@ -98,6 +98,7 @@ import {
   fetchSkrUsdPrice,
 } from "./treasury";
 import { handleCavesShop, isCavesShopPath } from "./cavesShop";
+import { buildPaymentTx } from "./cavesPay";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import {
   handleGetLocations,
@@ -3784,6 +3785,13 @@ export default {
     if (isCavesShopPath(path)) {
       return handleCavesShop(path, request, env, {
         usdPrice: (c) => (c === "sol" ? fetchSolUsdPrice(env) : fetchSkrUsdPrice(env)),
+        buildTx: async (p) => {
+          try {
+            const r = await fetchWithTimeout(rpcUrl(env), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestBlockhash", params: [{ commitment: "confirmed" }] }) }, 8_000);
+            const blockhash = r.ok ? ((await r.json()) as { result?: { value?: { blockhash?: string } } }).result?.value?.blockhash : null;
+            return blockhash ? buildPaymentTx({ ...p, blockhash }) : null;
+          } catch { return null; }
+        },
         getTx: async (signature) => {
           try {
             const r = await fetchWithTimeout(rpcUrl(env), {

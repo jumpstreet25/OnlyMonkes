@@ -1,5 +1,5 @@
 import { generateKeyPairSync, webcrypto } from "crypto";
-import { handleCavesShop, amountFor, checkPayment, accessFor, readEntitlements, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
+import { handleCavesShop, amountFor, checkPayment, accessFor, clipLevel, readEntitlements, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
 import { issueToken } from "../src/webAuth";
 import { CAVES_AUDIENCE } from "../src/cavesAuth";
 
@@ -12,12 +12,14 @@ function kv() {
 const jwt = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
 const store = kv();
 const env = { DEVICE_INTEGRITY: store, XMTP_JWT_PRIVATE_KEY: jwt, BOT_HTTP_SECRET: "b", WEB_APP_ORIGINS: "https://onlymonkes.app" } as any;
-const BUYER = "7tLrBuyerBuyerBuyerBuyerBuyerBuyerBuyer1";
+const W = () => "W" + Math.random().toString(36).slice(2, 10);
+const BUYER = W();
 const SIG = "5".repeat(88);
 
 const tokenFor = async (wallet: string, tier: string) => (await issueToken(env, wallet, tier, CAVES_AUDIENCE, "caves:play", 3600)).token;
 let tx: ParsedTx | null = null;
-const deps = { usdPrice: async (c: "sol" | "skr") => (c === "sol" ? 150 : 0.025), getTx: async () => tx };
+let buildFail = false;
+const deps = { buildTx: async (p: any) => (buildFail ? null : Buffer.from(JSON.stringify(p)).toString("base64")), usdPrice: async (c: "sol" | "skr") => (c === "sol" ? 150 : 0.025), getTx: async () => tx };
 const call = async (path: string, token: string | null, body?: unknown, method = body === undefined ? "GET" : "POST") =>
   handleCavesShop(path, new Request("https://x" + path, {
     method, headers: { Origin: "https://onlymonkes.app", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -88,6 +90,7 @@ describe("shop flow", () => {
     const q = await (await call("/api/caves/shop/quote", token, { sku: "unlock_full", currency: "sol" })).json() as any;
     expect(q).toMatchObject({ amount: 20_000_000, treasury: TREASURY, decimals: 9, mint: null });
     expect(q.memo).toMatch(/^[0-9a-f]{56}$/);
+    expect(JSON.parse(Buffer.from(q.transaction, "base64").toString())).toEqual({ wallet: BUYER, currency: "sol", amount: 20_000_000, memo: q.memo });
     const writes = store.m.size;
 
     tx = payTx(q.memo, q.amount);
@@ -104,45 +107,53 @@ describe("shop flow", () => {
   });
 
   it("a quote cannot be used for another item, amount or wallet", async () => {
-    const token = await tokenFor("OtherWalletOtherWalletOtherWalletOtherWal", "free");
+    const token = await tokenFor(W(), "free");
     const q = await (await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "usdc" })).json() as any;
     expect(q.amount).toBe(990_000);
     tx = payTx(q.memo, q.amount);
     const go = (over: object, tk = token) => call("/api/caves/shop/confirm", tk, { sku: "clip_1", currency: "usdc", amount: q.amount, nonce: q.memo, signature: SIG, ...over });
     expect((await go({ sku: "clip_3" })).status).toBe(410);
     expect((await go({ amount: 1 })).status).toBe(410);
-    expect((await go({}, await tokenFor("ThirdWalletThirdWalletThirdWalletThirdWa", "free"))).status).toBe(410);
+    expect((await go({}, await tokenFor(W(), "free"))).status).toBe(410);
   });
 
   it("an unconfirmed transaction can be retried", async () => {
-    const token = await tokenFor("RetryWalletRetryWalletRetryWalletRetryWal", "free");
+    const rw = W();
+    const token = await tokenFor(rw, "free");
     const q = await (await call("/api/caves/shop/quote", token, { sku: "unlock_royale", currency: "sol" })).json() as any;
     tx = null;
     const body = { sku: "unlock_royale", currency: "sol", amount: q.amount, nonce: q.memo, signature: SIG };
     expect((await call("/api/caves/shop/confirm", token, body)).status).toBe(202);
-    const t = payTx(q.memo, q.amount); t.transaction!.message!.accountKeys![0] = { pubkey: "RetryWalletRetryWalletRetryWalletRetryWal", signer: true };
+    const t = payTx(q.memo, q.amount); t.transaction!.message!.accountKeys![0] = { pubkey: rw, signer: true };
     tx = t;
     expect((await call("/api/caves/shop/confirm", token, body)).status).toBe(200);
   });
 
   it("holders get the unlocks free and can't buy them; clips are still sold to them", async () => {
-    const token = await tokenFor("HolderWalletHolderWalletHolderWalletHolder", "monke");
+    const token = await tokenFor(W(), "monke");
     expect((await (await call("/api/caves/shop/me", token)).json() as any).access).toEqual({ full: true, royale: true });
     expect((await call("/api/caves/shop/quote", token, { sku: "unlock_full", currency: "sol" })).status).toBe(409);
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_2", currency: "skr" })).status).toBe(200);
   });
 
   it("unpriced cosmetics and unknown items are refused", async () => {
-    const token = await tokenFor("CosmWalletCosmWalletCosmWalletCosmWalletC", "free");
+    const token = await tokenFor(W(), "free");
     expect((await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "sol" })).status).toBe(409);
     expect((await call("/api/caves/shop/quote", token, { sku: "nope", currency: "sol" })).status).toBe(400);
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "btc" })).status).toBe(400);
   });
 
+  it("reports a busy network when the transaction can't be built", async () => {
+    const token = await tokenFor(W(), "free");
+    buildFail = true;
+    expect((await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "usdc" })).status).toBe(503);
+    buildFail = false;
+  });
+
   it("refuses a foreign origin and reports a missing price", async () => {
     const r = await handleCavesShop("/api/caves/shop/me", new Request("https://x", { headers: { Origin: "https://evil.example" } }), env, deps);
     expect(r.status).toBe(403);
-    const token = await tokenFor("PriceWalletPriceWalletPriceWalletPriceWal", "free");
+    const token = await tokenFor(W(), "free");
     const res = await handleCavesShop("/api/caves/shop/quote", new Request("https://x", { method: "POST", headers: { Origin: "https://onlymonkes.app", Authorization: `Bearer ${token}` }, body: JSON.stringify({ sku: "clip_1", currency: "sol" }) }), env, { ...deps, usdPrice: async () => null });
     expect(res.status).toBe(503);
   });
@@ -153,5 +164,15 @@ describe("accessFor", () => {
     expect(accessFor("free", { v: 1, items: {} })).toEqual({ full: false, royale: false });
     expect(accessFor("monke", { v: 1, items: {} })).toEqual({ full: true, royale: true });
     expect(accessFor("free", { v: 1, items: { unlock_royale: { at: 1, sig: "s", currency: "sol", amount: 1, mint: "pending" } } })).toEqual({ full: false, royale: true });
+  });
+});
+
+describe("clipLevel", () => {
+  const own = (...ids: string[]) => ({ v: 1 as const, items: Object.fromEntries(ids.map((i) => [i, { at: 1, sig: "s", currency: "sol" as const, amount: 1, mint: "pending" }])) });
+  it("the best tier owned counts", () => {
+    expect(clipLevel(own())).toBe(0);
+    expect(clipLevel(own("clip_1"))).toBe(1);
+    expect(clipLevel(own("clip_1", "clip_3"))).toBe(3);
+    expect(clipLevel(own("unlock_full"))).toBe(0);
   });
 });

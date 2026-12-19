@@ -7,14 +7,14 @@ export const BANANAS: { WIN: number; KILL: number; BOTS_ONLY: number; DAILY_MAX:
 export interface Fighter {
   id: string; n: number; name: string; bot: boolean; skill: number;
   x: number; y: number; a: number; hp: number; ammo: number; dead: number; shield: number;
-  kills: number; deaths: number; fix?: boolean;
+  kills: number; deaths: number; clip: number; fix?: boolean;
 }
 export interface MatchEvent { t: string; id?: string; by?: string; winner?: string | null; [k: string]: unknown }
 export interface Match {
   fighters: Fighter[]; time: number; over: boolean; winner: string | null;
-  addFighter(opts: { id: string; n: number; name?: string; bot?: boolean; skill?: number }): Fighter;
+  addFighter(opts: { id: string; n: number; name?: string; bot?: boolean; skill?: number; clip?: number }): Fighter;
   fillBots(seats?: number): void;
-  replaceBot(opts: { id: string; n: number; name?: string }): Fighter | null;
+  replaceBot(opts: { id: string; n: number; name?: string; clip?: number }): Fighter | null;
   botify(id: string): void;
   step(dt: number, human?: Record<string, { x: number; y: number; a: number; aim?: number; fire?: boolean }>): MatchEvent[];
   snapshot(): { tm: number; f: unknown[]; s: unknown[]; p: string };

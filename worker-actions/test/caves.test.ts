@@ -148,6 +148,13 @@ describe("submit", () => {
     // a holder in the dApp has the full game without buying
     expect((await __test.submit(env, run({ proof: { kind: "caves", token: "dapp-monke" }, cave: 7, timeMs: 80_000 }), T)).status).toBe(200);
     expect((await __test.submit(env, run({ proof: { kind: "caves", token: "nope" } }), T)).status).toBe(401);
+    // clips: claimed level must be owned (the dApp player above owns none)
+    expect((await __test.submit(env, free({ cave: 1, timeMs: 60_000, clip: 1 }), T + 60_000)).status).toBe(403);
+    expect((await __test.submit(env, run({ cave: 1, timeMs: 60_000, clip: 1 }), T + 60_000)).status).toBe(403); // a phone/web holder has no clips
+    expect((await __test.submit(env, free({ cave: 1, timeMs: 60_000, clip: 9 }), T + 60_000)).status).toBe(400);
+    dkv.m.set("caves:ent:" + createHash("sha256").update("om-caves-ent:" + OTHER).digest("hex"), JSON.stringify({ v: 1, items: { unlock_full: { at: 1, sig: "s", currency: "sol", amount: 1, mint: "pending" }, clip_2: { at: 1, sig: "s", currency: "sol", amount: 1, mint: "pending" } } }));
+    expect((await __test.submit(env, free({ cave: 1, timeMs: 59_000, clip: 2 }), T + 80_000)).status).toBe(200);
+    expect((await __test.submit(env, free({ cave: 1, timeMs: 58_000, clip: 3 }), T + 100_000)).status).toBe(403);
   });
   test("keeps the best time, rate-limits, ranks the board", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };

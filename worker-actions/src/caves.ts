@@ -48,7 +48,7 @@ import { noteBeaten, passedBy } from "./gameAlerts";
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
 import { cavesPlayerFromToken } from "./cavesAuth";
-import { accessFor, readEntitlements } from "./cavesShop";
+import { accessFor, clipLevel, readEntitlements } from "./cavesShop";
 import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
@@ -163,7 +163,7 @@ async function progress(env: Env, body: any, now = Date.now()): Promise<Response
   const holder = await holderId(id), kv = env.COMMUNITY_DATA;
   const { max } = await readMax(kv, holder);
   const day = JSON.parse((await kv.get(`caves:day:${holder}:${utcDay(now)}`)) ?? "null") as { total: number } | null;
-  return json({ max, today: day?.total ?? 0, cap: DAILY_BANANAS, ...("access" in id && id.access ? { access: id.access, freeCaves: FREE_CAVES } : {}) });
+  return json({ max, today: day?.total ?? 0, cap: DAILY_BANANAS, ...("access" in id && id.access ? { access: id.access, freeCaves: FREE_CAVES, clip: id.clip ?? 0 } : {}) });
 }
 
 async function collect(env: Env, body: any, now = Date.now()): Promise<Response> {
@@ -200,7 +200,7 @@ const enc = new TextEncoder();
 const idFor = async (wallet: string) => (await sha256Hex(enc.encode(`om-caves:${wallet}`))).slice(0, 40);
 const walletHash = async (wallet: string) => sha256Hex(enc.encode(wallet));
 /** `access` is set only for MonkeCaves dApp players (proof kind "caves"): holders and phone/web proofs always have the full game. */
-type Who = { wallet: string; access?: { full: boolean; royale: boolean } } | Tester;
+type Who = { wallet: string; access?: { full: boolean; royale: boolean }; clip?: number } | Tester;
 /** Caves 1–5 are free for everyone; 6 and up need the full game (holder or the $3 unlock). */
 export const FREE_CAVES = 5;
 const holderId = async (id: Who) => ("tester" in id ? id.tester : idFor(id.wallet));
@@ -241,7 +241,8 @@ async function who(env: Env, proof: any, action: string): Promise<Who | { error:
   if (proof?.kind === "caves") {
     const p = await cavesPlayerFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
     if (!p) return { error: "sign in again", status: 401 };
-    return { wallet: p.wallet, access: accessFor(p.tier, await readEntitlements(env.DEVICE_INTEGRITY, p.wallet)) };
+    const ent = await readEntitlements(env.DEVICE_INTEGRITY, p.wallet);
+    return { wallet: p.wallet, access: accessFor(p.tier, ent), clip: clipLevel(ent) };
   }
   if (proof?.kind === "device") {
     const r = await walletFromDeviceProof(env, proof, (nonce) => cavesProofMessage(action, nonce));
@@ -391,6 +392,10 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   if ("error" in id) return json({ error: id.error }, id.status);
   const tester = "tester" in id, book: Book = tester ? "t" : "";
   if (!tester && id.access && !id.access.full && (body.cave as number) > FREE_CAVES) return json({ error: "unlock the full game to play this cave", locked: "full" }, 403);
+  // Banana Clips (more ammo carried): only a dApp player who owns that tier may claim it; every other proof plays without.
+  const claimedClip = body.clip === undefined ? 0 : body.clip;
+  if (!Number.isInteger(claimedClip) || claimedClip < 0 || claimedClip > 3) return json({ error: "bad clip" }, 400);
+  if (claimedClip > 0 && (tester || claimedClip > (id.clip ?? 0))) return json({ error: "you don't own that clip", locked: "clip" }, 403);
   if (mode !== "on") {
     const testers = (env.CAVES_TESTERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
     if (mode !== "testers" || tester || !testers.includes(await walletHash(id.wallet))) return json({ error: "not released" }, 404);
