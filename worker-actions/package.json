@@ -25,5 +25,13 @@
     "bs58": "^6.0.0",
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2"
+  },
+  "overrides": {
+    "ethjs-unit": {
+      "bn.js": "4.12.5"
+    },
+    "number-to-bn": {
+      "bn.js": "4.12.5"
+    }
   }
 }
