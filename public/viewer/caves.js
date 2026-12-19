@@ -1859,7 +1859,7 @@ function hudSync() {
 let T3 = null, T3loading = false, T3failed = false, T3level = -1, T3canvas = null, T3rect = "";
 const T3skin = (() => { const q = new URLSearchParams(location.search); const f = q.get("skin") || store.get("skin") || "classic"; const t = q.get("tracer") || store.get("tracer") || ""; return { finish: f, tracer: /^#[0-9a-f]{6}$/i.test(t) ? [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)) : null }; })();
 function toonWanted() {
-  return settings.toon && !T3failed && !ROYALE && !AUTO && !showMap && !window.__forceCPU && levelIx === 0 && !daily && state !== "title-x";
+  return settings.toon && !T3failed && !ROYALE && !AUTO && !showMap && !window.__forceCPU && levelIx <= 1 && !daily && state !== "title-x";
 }
 function toonStart() {
   if (T3 || T3loading || T3failed) return;
