@@ -3,7 +3,7 @@
   <string name="expo_splash_screen_resize_mode" translatable="false">contain</string>
   <string name="expo_splash_screen_status_bar_translucent" translatable="false">false</string>
   <string name="expo_runtime_version">3.5</string>
-  <string name="om_bags_description">Your bags: % gain or loss from your average buy price</string>
+  <string name="om_bags_description">My Bags (% from your average buy price), Signals and Paper trades — flip pages with the arrows</string>
   <string name="om_bags_empty">Open My Bags in the app to load your bags</string>
   <string name="om_widget_empty">Nothing new</string>
   <string name="om_widget_description">Main Chat, DMs and MonkeTrades at a glance</string>

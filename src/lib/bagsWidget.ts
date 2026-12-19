@@ -5,18 +5,20 @@
  */
 import { NativeModules, Platform } from "react-native";
 import { bagsWidgetSnapshot } from "@/lib/bagsWidgetSnapshot";
+import type { Feed } from "@/lib/trading/feed";
 import { useTradesStore } from "@/store/tradesStore";
 import { useAppLock } from "@/lib/appLock";
 
 const Widget: { updateBags?(json: string): void } | undefined = Platform.OS === "android" ? NativeModules.OmWidget : undefined;
 const PUSH_GAP_MS = 3_000;
 
+let _feed: Feed | null = null;
 let _timer: ReturnType<typeof setTimeout> | null = null;
 
 function push(): void {
   _timer = null;
   try {
-    Widget?.updateBags?.(JSON.stringify(bagsWidgetSnapshot(useTradesStore.getState().portfolioResponse, useAppLock.getState().enabled)));
+    Widget?.updateBags?.(JSON.stringify(bagsWidgetSnapshot(useTradesStore.getState().portfolioResponse, useAppLock.getState().enabled, Date.now(), _feed)));
   } catch { /* widget not placed / module missing */ }
 }
 
@@ -30,5 +32,10 @@ export function startBagsWidget(): void {
   if (typeof Widget?.updateBags !== "function") return;
   useTradesStore.subscribe((s, prev) => { if (s.portfolioResponse !== prev.portfolioResponse) refreshBagsWidget(); });
   useAppLock.subscribe(refreshBagsWidget);
+  // Loaded lazily: the feed module pulls in wallet/attestation code the widget feed shouldn't drag along.
+  import("@/lib/trading/feed").then(({ cachedFeed, onFeedFresh }) => {
+    onFeedFresh((f) => { _feed = f; refreshBagsWidget(); });
+    return cachedFeed().then((f) => { if (f && !_feed) { _feed = f; refreshBagsWidget(); } });
+  }).catch(() => {});
   refreshBagsWidget();
 }

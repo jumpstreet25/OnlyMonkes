@@ -6,6 +6,7 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import org.json.JSONArray
 import android.net.Uri
 import android.view.View
 import android.widget.RemoteViews
@@ -33,6 +34,18 @@ class BagsWidgetProvider : AppWidgetProvider() {
         render(context, manager, ids)
     }
 
+    override fun onReceive(context: Context, intent: Intent) {
+        val step = when (intent.action) { ACTION_NEXT -> 1; ACTION_PREV -> -1; else -> 0 }
+        if (step != 0) {
+            val prefs = context.getSharedPreferences(ChatWidgetProvider.PREFS, Context.MODE_PRIVATE)
+            val page = ((prefs.getInt(PAGE_KEY, 0) + step) % PAGES + PAGES) % PAGES
+            prefs.edit().putInt(PAGE_KEY, page).apply()
+            refreshAll(context)
+            return
+        }
+        super.onReceive(context, intent)
+    }
+
     override fun onEnabled(context: Context) {
         val request = PeriodicWorkRequestBuilder<BagsPriceWorker>(15, TimeUnit.MINUTES)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
@@ -47,6 +60,12 @@ class BagsWidgetProvider : AppWidgetProvider() {
 
     companion object {
         const val KEY = "bags"
+        private const val PAGE_KEY = "bags_page"
+        private const val PAGES = 3
+        private const val ACTION_NEXT = "com.onlymonkes.app.BAGS_PAGE_NEXT"
+        private const val ACTION_PREV = "com.onlymonkes.app.BAGS_PAGE_PREV"
+        private val TITLES = listOf("My Bags", "Signals", "Paper")
+        private val EMPTY = listOf("No open bags", "No signals yet", "No paper trades yet")
         private val ROWS = listOf(
             Triple(R.id.bag0_row, R.id.bag0_sym, R.id.bag0_pct),
             Triple(R.id.bag1_row, R.id.bag1_sym, R.id.bag1_pct),
@@ -65,6 +84,13 @@ class BagsWidgetProvider : AppWidgetProvider() {
             JSONObject(context.getSharedPreferences(ChatWidgetProvider.PREFS, Context.MODE_PRIVATE).getString(KEY, "{}") ?: "{}")
         } catch (_: Throwable) { JSONObject() }
 
+        private fun pager(context: Context, action: String, code: Int): PendingIntent =
+            PendingIntent.getBroadcast(
+                context, code,
+                Intent(context, BagsWidgetProvider::class.java).setAction(action),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
         private fun pctText(p: Double): String = String.format(Locale.US, "%s%.1f%%", if (p > 0) "+" else "", p)
 
         private fun pill(p: Double): Int = when {
@@ -75,46 +101,85 @@ class BagsWidgetProvider : AppWidgetProvider() {
 
         private fun render(context: Context, manager: AppWidgetManager, ids: IntArray) {
             val snap = readSnapshot(context)
-            val bags = snap.optJSONArray("bags")
+            val prefs = context.getSharedPreferences(ChatWidgetProvider.PREFS, Context.MODE_PRIVATE)
+            val page = prefs.getInt(PAGE_KEY, 0).coerceIn(0, PAGES - 1)
             val locked = snap.optBoolean("locked", false)
             val views = RemoteViews(context.packageName, R.layout.om_bags_widget)
 
-            ROWS.forEachIndexed { i, (row, sym, pct) ->
-                val b = if (!locked) bags?.optJSONObject(i) else null
-                if (b == null) {
-                    views.setViewVisibility(row, View.GONE)
+            // Rows for this page: (left text, pill text, pill drawable).
+            val rows = ArrayList<Triple<String, String, Int>>()
+            var head = ""
+            var head2 = 0
+            var at = 0L
+            var known = false
+            if (!locked) {
+                if (page == 0) {
+                    val bags = snap.optJSONArray("bags")
+                    known = snap.has("bags")
+                    at = snap.optLong("updatedAt", 0L)
+                    for (i in 0 until minOf(ROWS.size, bags?.length() ?: 0)) {
+                        val b = bags!!.getJSONObject(i)
+                        val p = b.optDouble("pct", 0.0)
+                        rows.add(Triple("$" + b.optString("sym"), pctText(p), pill(p)))
+                    }
+                    if (rows.isNotEmpty() && snap.has("avgPct")) {
+                        val avg = snap.optDouble("avgPct", 0.0)
+                        head = "avg " + pctText(avg); head2 = pill(avg)
+                    }
                 } else {
-                    val p = b.optDouble("pct", 0.0)
-                    views.setViewVisibility(row, View.VISIBLE)
-                    views.setTextViewText(sym, "$" + b.optString("sym"))
-                    views.setTextViewText(pct, pctText(p))
-                    views.setInt(pct, "setBackgroundResource", pill(p))
+                    val pg = snap.optJSONObject(if (page == 1) "signals" else "paper")
+                    known = pg != null
+                    at = pg?.optLong("updatedAt", 0L) ?: 0L
+                    val arr: JSONArray? = pg?.optJSONArray("rows")
+                    for (i in 0 until minOf(ROWS.size, arr?.length() ?: 0)) {
+                        val r = arr!!.getJSONObject(i)
+                        val d = when (r.optString("tone")) { "up" -> R.drawable.om_bags_pill_up; "down" -> R.drawable.om_bags_pill_down; else -> R.drawable.om_bags_pill_flat }
+                        rows.add(Triple(r.optString("sym"), r.optString("label"), d))
+                    }
+                    val h = pg?.optString("head").orEmpty()
+                    if (h.isNotEmpty() && rows.isNotEmpty()) { head = h; head2 = R.drawable.om_bags_pill_flat }
                 }
             }
 
-            val hasBags = !locked && (bags?.length() ?: 0) > 0
-            if (hasBags && snap.has("avgPct")) {
-                val avg = snap.optDouble("avgPct", 0.0)
-                views.setTextViewText(R.id.bags_avg, "avg " + pctText(avg))
-                views.setInt(R.id.bags_avg, "setBackgroundResource", pill(avg))
+            ROWS.forEachIndexed { i, (row, sym, pct) ->
+                val r = rows.getOrNull(i)
+                if (r == null) {
+                    views.setViewVisibility(row, View.GONE)
+                } else {
+                    views.setViewVisibility(row, View.VISIBLE)
+                    views.setTextViewText(sym, r.first)
+                    views.setTextViewText(pct, r.second)
+                    views.setInt(pct, "setBackgroundResource", r.third)
+                }
+            }
+
+            views.setTextViewText(R.id.bags_title, TITLES[page])
+            if (head.isNotEmpty()) {
+                views.setTextViewText(R.id.bags_avg, head)
+                views.setInt(R.id.bags_avg, "setBackgroundResource", head2)
                 views.setViewVisibility(R.id.bags_avg, View.VISIBLE)
             } else {
                 views.setViewVisibility(R.id.bags_avg, View.GONE)
             }
-            views.setViewVisibility(R.id.bags_empty, if (hasBags) View.GONE else View.VISIBLE)
+            val has = rows.isNotEmpty()
+            views.setViewVisibility(R.id.bags_empty, if (has) View.GONE else View.VISIBLE)
             views.setTextViewText(
                 R.id.bags_empty,
                 when {
-                    locked -> "🔒 Unlock OnlyMonkes to see your bags"
-                    snap.has("bags") -> "No open bags"
-                    else -> context.getString(R.string.om_bags_empty)
+                    locked -> "🔒 Unlock OnlyMonkes to see this"
+                    known -> EMPTY[page]
+                    page == 0 -> context.getString(R.string.om_bags_empty)
+                    else -> "Open MonkeTrades in the app to load this"
                 },
             )
-            val at = snap.optLong("updatedAt", 0L)
+            val dots = (0 until PAGES).joinToString(" ") { if (it == page) "●" else "○" }
             views.setTextViewText(
                 R.id.bags_updated,
-                if (hasBags && at > 0) "% vs avg buy · " + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)) else "",
+                dots + if (has && at > 0) "   " + (if (page == 0) "% vs avg buy · " else "") + DateFormat.getTimeInstance(DateFormat.SHORT).format(Date(at)) else "",
             )
+
+            views.setOnClickPendingIntent(R.id.bags_prev, pager(context, ACTION_PREV, 9_205))
+            views.setOnClickPendingIntent(R.id.bags_next, pager(context, ACTION_NEXT, 9_206))
 
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse("onlymonkes://trading"))
                 .setPackage(context.packageName)

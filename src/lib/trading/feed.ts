@@ -190,6 +190,13 @@ export async function clearTradingSession(): Promise<void> {
 }
 
 /** Fetch the live feed. canPrompt: a user tap may ask the wallet to re-verify the phone. */
+const feedListeners = new Set<(f: Feed) => void>();
+/** Called with every fresh feed (the home-screen widget follows it). Returns an unsubscribe. */
+export function onFeedFresh(cb: (f: Feed) => void): () => void {
+  feedListeners.add(cb);
+  return () => { feedListeners.delete(cb); };
+}
+
 export async function fetchFeed(opts: { canPrompt?: boolean } = {}, retried = false): Promise<Feed | FeedError> {
   const token = await tradingBearer(opts.canPrompt ?? false);
   if (isFeedError(token)) return token;
@@ -204,6 +211,7 @@ export async function fetchFeed(opts: { canPrompt?: boolean } = {}, retried = fa
     if (res.status === 403) return { error: "MonkeTrades is for Saga Monke holders.", reason: "not_holder" };
     if (!res.ok || !Array.isArray(body.signals)) return { error: body.error || "MonkeTrades is unavailable right now.", reason: "server" };
     AsyncStorage.setItem(CACHE_KEY, JSON.stringify(body)).catch(() => {});
+    for (const cb of feedListeners) { try { cb(body); } catch { /* a listener must never break the feed */ } }
     return body;
   } catch {
     return { error: "No connection. Showing the last update.", reason: "network" };
