@@ -13,8 +13,10 @@ import { WAVE2 } from "/viewer/monkeToonWave2.js";
 export function hasToon(n) { return !!(imageFor(n) && (WAVE2[n] || monkeTraits(n))); }
 
 /** opts.lod (0–1): fewer segments for small on-screen monkes. */
-export async function buildToonFor(n, { lod = 1 } = {}) {
-  const w2 = WAVE2[n], t = monkeTraits(n);
+export async function buildToonFor(n, { lod = 1, only } = {}) {
+  const w2 = WAVE2[n], t0 = monkeTraits(n);
+  // only: keep just these trait types (plus Fur), e.g. ["Eyes"] for a bare monke
+  const t = only && t0 ? Object.fromEntries(Object.entries(t0).filter(([k]) => k === "Fur" || only.includes(k))) : t0;
   if ((!t && !w2) || !imageFor(n)) return null;
   if (w2) return buildToonMonke({ fur: "Wave2", furTone: w2.fur || [90, 90, 90], furDark: w2.furDark || [70, 70, 70], skin: w2.skin, wave2: w2, lod });
   const g = readGrid(await loadImage(imageFor(n)));
