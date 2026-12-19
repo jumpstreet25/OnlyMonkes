@@ -416,7 +416,7 @@ addEventListener("keydown", (e) => {
     else if (state === "shop") $("ride")?.click();
     else if (state === "title") $("msg").querySelector(".map.on")?.click();
   }
-  // secret (Ashman): the minus key gives 500 Banana Cash, every time. Pretend money in this browser only.
+  // secret (Ashman): the minus key gives 100,000 Banana Cash, every time. Pretend money in this browser only.
   if (e.code === "Minus" || e.code === "NumpadSubtract") secretCash();
 });
 addEventListener("keyup", (e) => {
@@ -848,10 +848,15 @@ function clearDebris() { while (debris.length) { const d = debris.pop(); scene.r
 function explodeBike(e) {
   const pos = new THREE.Vector3(); rig.updateMatrixWorld(true); bike.g.getWorldPosition(pos);
   const px = pos.x, py = Math.max(pos.y + 6, 6), power = 1 + Math.min(1.2, (e.speed || 10) / 40);
-  for (const [color, n, sp, sz] of [[0xfff2a0, 26, 150, 18], [0xff9a2e, 44, 230, 20], [0xff3d1e, 30, 300, 14]]) burst(px, py, color, Math.round(n * power), sp * power, sz);
+  for (const [color, n, sp, sz] of [[0xfff2a0, 40, 170, 26], [0xff9a2e, 70, 260, 28], [0xff3d1e, 50, 340, 20]]) burst(px, py, color, Math.round(n * power), sp * power, sz);
   for (let i = 0; i < 20; i++) emit(px, py, (Math.random() - 0.5) * 20, { vx: (Math.random() - 0.5) * 70, vy: 20 + Math.random() * 50, life: 0.9 + Math.random() * 0.7, size: 22 + Math.random() * 18, color: 0x8a6a4a, grow: 0.8, g: -10 });
   const addPiece = (o, big) => { scene.add(o); debris.push({ o, vel: V((Math.random() - 0.3) * 190 * power, 120 + Math.random() * 150 * power, (Math.random() - 0.5) * 40), spin: V((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16), r: big ? 7 : 2.2, bounces: 0 }); };
   for (const w of [bike.front, bike.rear]) { if (!w) continue; w.updateWorldMatrix(true, false); const c = w.clone(); w.matrixWorld.decompose(c.position, c.quaternion, c.scale); addPiece(c, true); }
+  // bigger blast: a flat shockwave ring, hot sparks that fall, and a quick white flash on the screen
+  for (let i = 0; i < 36; i++) { const a = (i / 36) * Math.PI * 2; emit(px, py, 0, { vx: Math.cos(a) * 340 * power, vy: Math.sin(a) * 340 * power, life: 0.45, size: 16, color: 0xffe9a8, grow: -0.4, g: 0 }); }
+  for (let i = 0; i < 40; i++) { const a = Math.random() * Math.PI * 2, v = 120 + Math.random() * 260 * power; emit(px, py, (Math.random() - 0.5) * 30, { vx: Math.cos(a) * v, vy: Math.abs(Math.sin(a)) * v + 60, life: 0.7 + Math.random() * 0.8, size: 4 + Math.random() * 5, color: 0xffd23f, grow: -0.3, g: 420 }); }
+  const fl = document.createElement("div"); fl.style.cssText = "position:fixed;inset:0;background:#fff;opacity:.75;pointer-events:none;z-index:5;transition:opacity .35s ease-out"; document.body.appendChild(fl);
+  requestAnimationFrame(() => requestAnimationFrame(() => { fl.style.opacity = "0"; })); setTimeout(() => fl.remove(), 600);
   const cols = [0xffd23f, 0x2b2b2b, 0xff7a1a, 0x9aa0a6];
   for (let i = 0; i < 9; i++) {
     const m = new THREE.Mesh(chunkGeo, new THREE.MeshBasicMaterial({ color: cols[i % cols.length] })), sz = 2 + Math.random() * 3.5;
@@ -930,9 +935,9 @@ function stepFall(dt) {
   }
 }
 function secretCash() {
-  store.set("money", money() + 500); drawBoard();
+  store.set("money", money() + 100000); drawBoard();
   document.querySelectorAll(".toast").forEach((o) => o.remove());
-  const t = document.createElement("div"); t.className = "toast"; t.textContent = `🤫 Secret! +💵500 · you have ${fmt$(money())}`;
+  const t = document.createElement("div"); t.className = "toast"; t.textContent = `🤫 Secret! +💵100,000 · you have ${fmt$(money())}`;
   document.body.appendChild(t); setTimeout(() => t.remove(), 1600);
   if (state === "shop") shopCard();
   else $("msg").querySelectorAll(".cash-have").forEach((el) => (el.textContent = fmt$(money())));
