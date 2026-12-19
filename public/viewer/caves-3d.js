@@ -303,13 +303,15 @@ function mkGem(c) {
 }
 function mkTree() {
   const g = new THREE.Group();
-  g.add(part(G.cyl, tm([128, 86, 52]), { pos: [0, 0.7, 0], scale: [0.16, 0.7, 0.16] }));
+  // G.cyl is 1 tall: scale.y is the whole height, so a trunk from the floor to 1.4 is scale 1.4 centred at 0.7.
+  g.add(part(G.cyl, tm([128, 86, 52]), { pos: [0, 0.7, 0], scale: [0.16, 1.4, 0.16] }));
+  g.add(part(G.cyl, tm([112, 74, 44]), { pos: [0, 0.07, 0], scale: [0.25, 0.14, 0.25] }));
   for (const [y, r, c] of [[1.45, 0.46, [60, 160, 62]], [1.9, 0.36, [78, 184, 70]], [2.28, 0.26, [100, 204, 84]]]) g.add(sph(r, c, { pos: [0, y, 0] }));
   return g;
 }
 function mkTorch() {
   const g = new THREE.Group();
-  g.add(part(G.cyl, tm([110, 74, 46]), { pos: [0, 0.4, 0], scale: [0.05, 0.4, 0.05] }));
+  g.add(part(G.cyl, tm([110, 74, 46]), { pos: [0, 0.4, 0], scale: [0.05, 0.8, 0.05] }));
   g.add(part(G.cyl, tm([70, 66, 84]), { pos: [0, 0.82, 0], scale: [0.09, 0.07, 0.09] }));
   const fl = part(G.cone, glow([255, 170, 40]), { out: false, pos: [0, 0.98, 0], scale: [0.09, 0.2, 0.09] });
   const core = part(G.cone, glow([255, 235, 140]), { out: false, pos: [0, 0.95, 0], scale: [0.05, 0.12, 0.05] });
@@ -319,7 +321,7 @@ function mkTorch() {
 }
 function mkMushroom() {
   const g = new THREE.Group();
-  g.add(part(G.cyl, tm([240, 230, 205]), { pos: [0, 0.1, 0], scale: [0.06, 0.1, 0.06] }));
+  g.add(part(G.cyl, tm([240, 230, 205]), { pos: [0, 0.1, 0], scale: [0.06, 0.2, 0.06] }));
   g.add(part(G.sph, tm([228, 62, 70]), { pos: [0, 0.22, 0], scale: [0.16, 0.1, 0.16] }));
   for (const [x, z] of [[0.07, 0.05], [-0.06, 0.08], [0.0, -0.09]]) g.add(sph(0.025, [255, 255, 255], { out: false, pos: [x, 0.3, z] }));
   return g;
@@ -410,8 +412,11 @@ export function createToon(canvas) {
   const scene = new THREE.Scene();
   const cam = new THREE.PerspectiveCamera(56, 1.6, 0.04, 70);
   scene.add(cam);
-  scene.add(new THREE.AmbientLight(0xffffff, Math.PI * 0.95));
+  const amb = new THREE.AmbientLight(0xffffff, Math.PI * 0.95); scene.add(amb);
   const sun = new THREE.DirectionalLight(0xfff2d8, Math.PI * 0.3); sun.position.set(-0.4, 1, 0.5); scene.add(sun);
+  // The held gun lives on layer 1 and is drawn in a second pass over a cleared depth buffer, so it never
+  // pokes through a wall you stand against. The lights serve both layers.
+  amb.layers.enable(1); sun.layers.enable(1);
   const flashLight = new THREE.PointLight(0xffffff, 0, 7, 1.4); cam.add(flashLight); flashLight.position.set(0, 0, -0.6);
   scene.fog = new THREE.Fog(0x162426, 4, 26);
   const sky = new THREE.Mesh(new THREE.SphereGeometry(45, 24, 14), new THREE.MeshBasicMaterial({ map: skyTexture(), side: THREE.BackSide, fog: false, depthWrite: false }));
@@ -595,16 +600,21 @@ export function createToon(canvas) {
       if (state.gun) cam.remove(state.gun);
       state.gun = gunModel(F.weapon, F.skin); cam.add(state.gun); state.gunKey = gk;
       state.muzzleGlow = glowSprite([255, 240, 160], 0.5, 1); state.gun.userData.muzzle.add(state.muzzleGlow);
+      state.gun.traverse((o) => o.layers.set(1));
     }
     const gu = state.gun, bob = F.bob || 0, kick = F.kick || 0, ak = Math.min(1.5, cam.aspect / 1.6);
-    gu.scale.setScalar(0.56);
-    gu.position.set(0.2 * ak + 0.05, -0.2 + bob * 0.6 - kick * 0.01, -0.45 + kick * 0.04);
-    gu.rotation.set(kick * 0.1, -0.06, 0);
+    // Held low and close at the bottom right, turned a touch inward so the muzzle points at the crosshair.
+    gu.scale.setScalar(0.5);
+    gu.position.set(0.15 * ak, -0.17 + bob * 0.6 - kick * 0.01, -0.4 + kick * 0.04);
+    gu.rotation.set(kick * 0.1 + 0.03, 0.04, 0);
     if (F.fx?.swing) gu.rotation.set(0.1 - kick * 0.7, -0.06 - kick * 0.5, -kick * 0.4);
     if (gu.userData.holo) gu.userData.holo.color.setHSL((now / 2500) % 1, 0.85, 0.62);
     state.muzzleGlow.visible = F.flash > 0;
     if (F.flash > 0 && F.shotColour) { state.muzzleGlow.material.color.setRGB(F.shotColour[0] / 255, F.shotColour[1] / 255, F.shotColour[2] / 255); state.muzzleGlow.scale.setScalar(0.35 + F.flash * 3); }
-    renderer.render(scene, cam);
+    renderer.info.autoReset = false; renderer.info.reset(); // draw-call stats cover both passes
+    cam.layers.set(0); renderer.render(scene, cam);
+    renderer.autoClear = false; renderer.clearDepth(); cam.layers.set(1); renderer.render(scene, cam); renderer.autoClear = true;
+    cam.layers.set(0);
   }
   return { ok: true, canvas, load, draw, rebuild, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures }), dispose() { renderer.dispose(); } };
 }
