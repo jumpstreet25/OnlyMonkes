@@ -63,11 +63,11 @@ function bananaClipModel(level) {
   if (level === 1) g.add(bananaMag(1, 1));
   if (level === 2) {
     for (const [dx, rz] of [[-0.3, 0.1], [0.3, -0.1]]) { const m = bananaMag(1.05, 2); m.position.x = dx; m.rotation.z = rz; g.add(m); }
-    band(-0.12, mcMat("chrome"), 0.95);
+    band(-0.12, mcMat("silver"), 0.62);
   }
   if (level === 3) {
     for (const [dx, rz, dz] of [[-0.5, 0.18, -0.04], [0, 0, 0.0], [0.5, -0.18, -0.04]]) { const m = bananaMag(1.12, 3); m.position.set(dx, 0, dz); m.rotation.z = rz; g.add(m); }
-    band(-0.14, mcMat("gold"), 1.35);
+    band(-0.14, mcMat("gold"), 1.0);
     g.add(part(G.sph, new THREE.MeshBasicMaterial({ color: col([255, 90, 120]) }), { out: false, pos: [0, -0.14, 0.26], scale: [0.09, 0.09, 0.09] }));
   }
   return g;
@@ -95,6 +95,8 @@ function crownModel() {
 const matcapTex = (stops) => { const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"); const r = g.createRadialGradient(95, 80, 8, 128, 128, 128); stops.forEach(([o, k]) => r.addColorStop(o, k)); g.fillStyle = r; g.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; };
 const MC = {
   gold: matcapTex([[0, "#fffdf0"], [0.18, "#ffe27a"], [0.5, "#e8a21c"], [0.78, "#8a4f08"], [0.92, "#c98a1e"], [1, "#fbd35a"]]),
+  bronze: matcapTex([[0, "#ffe9cf"], [0.2, "#e9a566"], [0.5, "#b8692c"], [0.8, "#5c2e10"], [0.93, "#a3591f"], [1, "#d98c4a"]]),
+  silver: matcapTex([[0, "#ffffff"], [0.2, "#eef1f6"], [0.5, "#b4bcca"], [0.8, "#58627a"], [0.93, "#9aa5ba"], [1, "#dde3ee"]]),
   chrome: matcapTex([[0, "#ffffff"], [0.2, "#dfe7f5"], [0.5, "#7d8eae"], [0.8, "#2a3350"], [1, "#a9bde0"]]),
 };
 const mcMat = (k) => new THREE.MeshMatcapMaterial({ matcap: MC[k] });
@@ -108,21 +110,28 @@ function rbox(w, h, d, r = 0.06, bevel = 0.025) {
 const CYL = new THREE.CylinderGeometry(1, 1, 1, 24);
 const cylX = (r, len) => { const g = new THREE.CylinderGeometry(r, r, len, 24); g.rotateZ(Math.PI / 2); return g; };
 function bananaTube(pts, r = 0.17) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 28, r, 14, false); }
+const TIER = { 1: "bronze", 2: "silver", 3: "gold" };
 function bananaMag(h = 1, level = 1) {
-  const g = new THREE.Group(), peel = level === 3 ? mcMat("gold") : tm(YEL);
-  const body = part(bananaTube([[0.02, 0.5 * h, 0], [-0.1, 0.25 * h, 0], [-0.19, -0.02 * h, 0], [-0.17, -0.3 * h, 0], [-0.03, -0.52 * h, 0]], 0.17), peel);
-  g.add(body);
-  g.add(part(G.sph, tm([108, 70, 18]), { pos: [0.03, 0.54 * h, 0], scale: [0.09, 0.07, 0.09] }));
-  const cap = level === 3 ? mcMat("gold") : level === 2 ? mcMat("chrome") : tm([176, 108, 48]);
-  g.add(part(rbox(0.5, 0.14, 0.4, 0.05), cap, { pos: [-0.03, -0.56 * h, 0], rot: [0, 0, 0.16] }));
-  // brass rounds peeking from the top
-  for (const dz of [-0.07, 0.07]) g.add(part(G.cyl, tm([232, 178, 60]), { pos: [0.05, 0.6 * h, dz], scale: [0.045, 0.1, 0.045] }));
-  // stripes
-  for (const y of [0.3, 0.06, -0.18]) g.add(part(rbox(0.1, 0.045, 0.06, 0.02, 0.01), tm([255, 246, 160]), { out: false, pos: [-0.12 - Math.abs(y) * 0.06, y * h, 0.158], rot: [0, 0, 0.1] }));
+  // A metal magazine in the shape of a banana: the tier sets the metal (I bronze, II silver, III gold), a yellow
+  // banana-peel band wraps the middle, the foot ends in a little brown stem. Top (y = +0.5h) is the part that
+  // slots into a gun; the curve bends forward (+x) as it goes down.
+  const g = new THREE.Group(), metal = mcMat(TIER[level] || "bronze"), dark = tm([40, 34, 58]);
+  const pts = [[0, 0.5], [0.02, 0.25], [0.08, 0], [0.18, -0.25], [0.32, -0.5]].map(([x, y]) => new THREE.Vector3(x * h, y * h, 0));
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const tubeAt = (t0, t1, r, mat, out = true) => { const sub = []; for (let k = 0; k <= 14; k++) sub.push(curve.getPoint(t0 + (t1 - t0) * k / 14)); const m = part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sub), 16, r, 14, false), mat, { out }); m.scale.z = 0.82; g.add(m); return m; };
+  tubeAt(0.04, 0.97, 0.17, metal);
+  tubeAt(0.4, 0.66, 0.188, tm(YEL));                                              // banana-peel band
+  tubeAt(0.405, 0.435, 0.192, tm([255, 244, 150]), false); tubeAt(0.625, 0.655, 0.192, tm([255, 244, 150]), false);
+  const top = curve.getPoint(0.02), bot = curve.getPoint(1.0);
+  g.add(part(rbox(0.33, 0.06, 0.26, 0.03, 0.015), metal, { pos: [top.x, top.y + 0.01, 0] }));   // feed lip
+  for (const dz of [-0.06, 0.06]) g.add(part(G.cyl, tm([232, 178, 60]), { pos: [top.x + 0.02, top.y + 0.1, dz], scale: [0.04, 0.09, 0.04] }));
+  const tg = curve.getTangent(1), ang = Math.atan2(tg.y, tg.x) + Math.PI / 2;   // end cap squared to the curve
+  g.add(part(rbox(0.38, 0.09, 0.3, 0.035, 0.015), metal, { pos: [bot.x + tg.x * 0.02, bot.y + tg.y * 0.02, 0], rot: [0, 0, ang] }));
+  g.add(part(G.sph, tm([110, 72, 20]), { pos: [bot.x + tg.x * 0.1, bot.y + tg.y * 0.1, 0], scale: [0.06, 0.06, 0.05] }));   // banana stem tip
   return g;
 }
 function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
-  const bodyM = mcMat(fin), dark = tm([40, 34, 58]), wood = tm([128, 78, 38]), g = new THREE.Group();
+  const bodyM = mcMat(fin), dark = tm([40, 34, 58]), wood = bodyM, g = new THREE.Group();
   const add = (geo, mat, pos, rot, out = true) => { const m = part(geo, mat, { pos, rot, out }); g.add(m); return m; };
   const gem = (x, y, z, c = [90, 220, 255]) => { const m = part(G.sph, new THREE.MeshBasicMaterial({ color: col(c) }), { pos: [x, y, z], scale: [0.075, 0.075, 0.075], out: false }); g.add(m); const l = glow(c, 0.5, 0.7); l.position.set(x, y, z + 0.12); g.add(l); };
   if (type === "pistol") {
@@ -135,10 +144,11 @@ function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
     add(rbox(0.1, 0.07, 0.08, 0.02), dark, [0.62, 0.42, 0]);                 // sights
     add(rbox(0.1, 0.09, 0.08, 0.02), dark, [-0.5, 0.42, 0]);
     add(rbox(0.38, 0.72, 0.27, 0.12), wood, [-0.52, -0.26, 0], [0, 0, 0.28]);  // grip
+    for (const y of [-0.12, -0.26, -0.4]) add(rbox(0.3, 0.035, 0.29, 0.015, 0.008), dark, [-0.52 + (y + 0.26) * -0.27, y, 0], [0, 0, 0.28], false);
     add(new THREE.TorusGeometry(0.15, 0.035, 8, 20, Math.PI * 1.1), dark, [-0.02, -0.12, 0], [0, 0, Math.PI * 0.95], false);
     add(rbox(0.05, 0.16, 0.06, 0.02, 0.01), dark, [-0.04, -0.07, 0], null, false);
     gem(0.2, 0.22, 0.16);
-    const m = bananaMag(0.72, magLevel); m.scale.setScalar(magLevel === 3 ? 1.0 : 0.8); m.position.set(-0.74, -0.86, 0); m.rotation.z = 0.28; g.add(m);
+    const m = bananaMag(0.62, magLevel); m.position.set(-0.33, -0.9, 0); m.rotation.z = 0.28; g.add(m);
   } else if (type === "rifle") {
     add(rbox(1.9, 0.3, 0.28, 0.1), bodyM, [0.1, 0.18, 0]);
     add(rbox(0.9, 0.22, 0.26, 0.08), dark, [0.55, -0.04, 0]);                // handguard
@@ -151,7 +161,7 @@ function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
     add(rbox(0.12, 0.2, 0.08, 0.03), dark, [0.1, 0.36, 0]);
     add(rbox(0.3, 0.58, 0.24, 0.1), wood, [-0.45, -0.34, 0], [0, 0, 0.3]);
     gem(0.5, 0.2, 0.15, [255, 120, 140]);
-    const m = bananaMag(0.95, 2); m.scale.setScalar(0.9); m.position.set(0.1, -0.62, 0); m.rotation.z = 0.12; g.add(m);
+    const m = bananaMag(0.75, 2); m.position.set(0.0, -0.55, 0); m.rotation.z = 0.18; g.add(m);
   } else {
     add(cylX(0.3, 1.6), bodyM, [0.5, 0.1, 0]);
     for (const x of [0.0, 0.5, 1.0]) add(cylX(0.36, 0.12), dark, [x, 0.1, 0]);
@@ -159,7 +169,7 @@ function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
     add(new THREE.SphereGeometry(0.4, 22, 16), bodyM, [-0.4, 0.1, 0]);
     add(rbox(0.36, 0.7, 0.3, 0.1), wood, [-0.1, -0.5, 0], [0, 0, 0.12]);
     gem(0.5, 0.42, 0.0, [255, 150, 60]);
-    const m = bananaMag(0.9, 3); m.scale.setScalar(0.9); m.position.set(0.62, -0.5, 0.0); m.rotation.z = -0.1; g.add(m);
+    const m = bananaMag(0.7, 3); m.position.set(0.5, -0.55, 0.0); m.rotation.z = 0.05; g.add(m);
   }
   return g;
 }
