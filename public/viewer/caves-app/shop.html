@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>MonkeCaves Shop</title>
+<meta name="theme-color" content="#14231a">
+<link rel="icon" href="/viewer/caves-app/icon-192.png">
+<style>
+/* MonkeCaves dApp shop (2026-12-19): the full game, Jungle Royale and Banana Clips. You pay the treasury from your own wallet. */
+:root{--bg:#14231a;--deep:#0c1610;--ink:#f3efd6;--dim:#a9b89c;--gold:#ffc41e;--leaf:#2f5a36}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%}
+body{background:radial-gradient(120% 70% at 50% 0%,#24402a 0%,var(--bg) 55%,var(--deep) 100%);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;padding:max(16px,env(safe-area-inset-top)) 16px max(16px,env(safe-area-inset-bottom))}
+main{width:100%;max-width:460px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:34px;line-height:1;margin:6px 0 0;font-weight:900;color:var(--gold);text-shadow:0 3px 0 #6b4a00;text-align:center}
+p{margin:0;color:var(--dim);text-align:center}
+h2{font-size:14px;margin:10px 0 0;color:var(--dim);font-weight:800;letter-spacing:.06em;text-transform:uppercase}
+.row{background:#0b150e;border:2px solid var(--leaf);border-radius:14px;padding:12px 14px;display:flex;align-items:center;gap:12px}
+.row .t{flex:1;min-width:0}
+.row .t b{display:block}
+.row .t small{color:var(--dim);display:block;font-size:13px}
+.row.own{border-color:var(--gold)}
+button,select{font:800 16px system-ui,sans-serif;border-radius:12px;border:0}
+button{min-height:48px;padding:0 16px;background:var(--gold);color:#241800;box-shadow:0 3px 0 #8a6300;cursor:pointer}
+button:disabled{opacity:.55;box-shadow:none}
+button:focus-visible,select:focus-visible{outline:3px solid #fff;outline-offset:2px}
+select{min-height:48px;padding:0 10px;background:#17301d;color:var(--ink)}
+.tag{font-weight:800;color:var(--gold);font-size:14px;white-space:nowrap}
+.bar{display:flex;gap:10px;align-items:center;justify-content:space-between}
+#msg{min-height:1.5em;text-align:center}
+#msg.err{color:#ff9b7a}
+a{color:var(--dim)}
+a.back{display:block;text-align:center;padding:10px}
+</style>
+</head><body>
+<main>
+  <h1>Shop</h1>
+  <p>Pay from your own wallet. Nothing is charged until you approve it there.</p>
+  <div class="bar"><span id="who" class="tag"></span><label>Pay with <select id="cur" aria-label="Currency"><option value="usdc">USDC</option><option value="sol">SOL</option><option value="skr">SKR</option></select></label></div>
+  <div id="list"></div>
+  <p id="msg" role="status"></p>
+  <a class="back" href="/viewer/caves-app/">Back to MonkeCaves</a>
+</main>
+<script type="module">
+import { registerMwa, createDefaultAuthorizationCache, createDefaultChainSelector, createDefaultWalletNotFoundHandler, getWallets } from "/viewer/vendor/mwa-0.7.1.js";
+
+const KEY = "om:caves:player";
+const $ = (id) => document.getElementById(id);
+const say = (t, err) => { $("msg").textContent = t || ""; $("msg").className = err ? "err" : ""; };
+const player = (() => { try { const p = JSON.parse(localStorage.getItem(KEY) || "null"); return p?.token && (p.expiresAt || 0) * 1000 > Date.now() ? p : null; } catch { return null; } })();
+if (!player) location.replace("/viewer/caves-app/");
+
+registerMwa({
+  appIdentity: { name: "MonkeCaves", uri: "https://onlymonkes.app", icon: "viewer/caves-app/icon-192.png" },
+  authorizationCache: createDefaultAuthorizationCache(),
+  chains: ["solana:mainnet"],
+  chainSelector: createDefaultChainSelector(),
+  onWalletNotFound: createDefaultWalletNotFoundHandler(),
+});
+
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+function b58(bytes) {
+  let n = 0n; for (const b of bytes) n = (n << 8n) | BigInt(b);
+  let out = ""; while (n > 0n) { out = B58[Number(n % 58n)] + out; n /= 58n; }
+  for (const b of bytes) { if (b) break; out = "1" + out; }
+  return out;
+}
+const fromB64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const money = (c) => `$${(c / 100).toFixed(2)}`;
+const BLURB = {
+  unlock_full: "Caves 6 to 10 and everything after",
+  unlock_royale: "Play Jungle Royale matches",
+  clip_1: "Carry 30 more ammo, same damage",
+  clip_2: "Carry 60 more ammo, same damage",
+  clip_3: "Carry 100 more ammo, same damage",
+};
+
+async function call(path, body, method = "POST") {
+  const r = await fetch(path, { method, headers: { Authorization: `Bearer ${player.token}`, ...(body ? { "Content-Type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const d = await r.json().catch(() => ({}));
+  return { ok: r.ok, status: r.status, d };
+}
+
+let me = null;
+async function load() {
+  const { ok, status, d } = await call("/api/caves/shop/me", null, "GET");
+  if (status === 401) { localStorage.removeItem(KEY); location.replace("/viewer/caves-app/"); return; }
+  if (!ok) { say(d.error || "Couldn't load the shop", true); return; }
+  me = d; draw();
+}
+
+function draw() {
+  $("who").textContent = me.tier === "monke" ? "Saga Monke holder" : "";
+  const list = $("list"); list.textContent = "";
+  const groups = [["Unlocks", (s) => s.kind === "unlock"], ["Banana Clips", (s) => s.kind === "clip"], ["Looks", (s) => s.kind === "finish" || s.kind === "tracer"]];
+  for (const [title, pick] of groups) {
+    const items = me.catalog.filter(pick); if (!items.length) continue;
+    const h = document.createElement("h2"); h.textContent = title; list.append(h);
+    for (const s of items) {
+      const owned = me.owned.includes(s.id), free = s.holderFree && me.tier === "monke", soon = s.priceUsdCents == null;
+      const row = document.createElement("div"); row.className = "row" + (owned || free ? " own" : "");
+      const t = document.createElement("div"); t.className = "t";
+      const b = document.createElement("b"); b.textContent = s.name;
+      const sm = document.createElement("small"); sm.textContent = BLURB[s.id] || "";
+      t.append(b, sm); row.append(t);
+      if (owned) { const g = document.createElement("span"); g.className = "tag"; g.textContent = "Owned"; row.append(g); }
+      else if (free) { const g = document.createElement("span"); g.className = "tag"; g.textContent = "Free for holders"; row.append(g); }
+      else if (soon) { const g = document.createElement("span"); g.className = "tag"; g.textContent = "Coming soon"; row.append(g); }
+      else { const btn = document.createElement("button"); btn.type = "button"; btn.textContent = `Buy ${money(s.priceUsdCents)}`; btn.addEventListener("click", () => buy(s, btn)); row.append(btn); }
+      list.append(row);
+    }
+  }
+}
+
+function pickWallet() {
+  const ws = getWallets().get().filter((w) => w.features["solana:signAndSendTransaction"] && w.chains.some((c) => c.startsWith("solana:")));
+  return ws.find((w) => /mobile wallet adapter/i.test(w.name)) || ws[0] || null;
+}
+
+async function buy(s, btn) {
+  const all = [...document.querySelectorAll("#list button")]; all.forEach((x) => (x.disabled = true));
+  try {
+    say("Getting your price…");
+    const cur = $("cur").value;
+    const q = await call("/api/caves/shop/quote", { sku: s.id, currency: cur });
+    if (!q.ok) throw new Error(q.d.error || "Couldn't get a price");
+    const wallet = pickWallet();
+    if (!wallet) throw new Error("No Solana wallet found on this device");
+    say("Approve the payment in your wallet…");
+    const { accounts } = await wallet.features["standard:connect"].connect();
+    const account = accounts.find((a) => a.address === player.wallet);
+    if (!account) throw new Error("Use the same wallet you signed in with");
+    const [out] = await wallet.features["solana:signAndSendTransaction"].signAndSendTransaction({ account, transaction: fromB64(q.d.transaction), chain: "solana:mainnet" });
+    const signature = b58(out.signature);
+    say("Payment sent, confirming…");
+    for (let i = 0; i < 24; i++) {
+      const c = await call("/api/caves/shop/confirm", { sku: s.id, currency: cur, amount: q.d.amount, nonce: q.d.memo, signature });
+      if (c.ok) { say(`${s.name} is yours!`); await load(); return; }
+      if (c.status !== 202) throw new Error(c.d.error || "Couldn't confirm the payment");
+      await new Promise((r) => setTimeout(r, 2500));
+    }
+    throw new Error("Payment is still confirming. Come back to this page in a minute.");
+  } catch (e) {
+    say(/reject|declin|cancel/i.test(String(e?.message)) ? "Payment cancelled" : String(e?.message || e), true);
+  } finally { all.forEach((x) => (x.disabled = false)); }
+}
+
+load();
+</script>
+</body></html>

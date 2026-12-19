@@ -27,6 +27,7 @@ import { ARENAS } from "/viewer/caves-arenas.js";
 import { createMatch, VS, ROYALE_VERSION } from "/viewer/caves-royale.js";
 import { landscapeButton } from "/viewer/landscape.js";
 import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
+import { appPlayer, appPost } from "/viewer/cavesApp.js";
 import { createMusic } from "/viewer/caves-music.js";
 import { createGL, SPAN_FLOATS, T_FLOOR, T_CEIL, T_SKY, T_WALL } from "/viewer/caves-gl.js";
 
@@ -37,18 +38,27 @@ import { createGL, SPAN_FLOATS, T_FLOOR, T_CEIL, T_SKY, T_WALL } from "/viewer/c
 // Our app's WebView sets window.__ONLYMONKES_APP before the page loads. A bare
 // window.ReactNativeWebView isn't enough: wallet in-app browsers are React Native WebViews too.
 const inApp = (() => { if (window.ReactNativeWebView && window.__ONLYMONKES_APP === 1) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
-const ROYALE = inApp && new URLSearchParams(location.search).get("mode") === "royale";
+// The MonkeCaves dApp (?app=caves, signed in on /viewer/caves-app/): cavesApp.js plays the host. Caves 1-5 are free,
+// 6+ and Jungle Royale need the full game / Royale unlock (a Saga Monke holder has both), see appAccess.
+const APPMODE = !inApp && new URLSearchParams(location.search).get("app") === "caves";
+const APP = APPMODE ? appPlayer() : null;
+if (APPMODE && !APP) location.replace("/viewer/caves-app/");
+const ROYALE = (inApp || !!APP) && new URLSearchParams(location.search).get("mode") === "royale";
 // The demo: cave 1 only, any monke look. Every link opened outside the app is the demo
 // (old Jungle Royale links too); all caves and Jungle Royale are for holders in the app.
 // ?mode=demo forces it.
 // A tester key (tester.js, 2026-12-03) opens the full game in a plain browser; its times go to the
 // TESTERS board only. The page plays the host itself (testerPost), never bananas.
-const TESTER = !inApp && new URLSearchParams(location.search).get("mode") !== "demo" ? testerSeat() : null;
-const DEMO = (new URLSearchParams(location.search).get("mode") === "demo" || !inApp) && !TESTER;
+const TESTER = !inApp && !APPMODE && new URLSearchParams(location.search).get("mode") !== "demo" ? testerSeat() : null;
+const DEMO = (new URLSearchParams(location.search).get("mode") === "demo" || (!inApp && !APP)) && !TESTER;
 const BOARD_Q = TESTER ? "board=testers" : "";
 const GET_APP = `<a href="https://onlymonkes.app/get" target="_blank" rel="noopener">Get OnlyMonkes</a>`;
 let royale = null, me = null;
-const hosted = inApp;
+const hosted = inApp || !!APP;
+// What this dApp player may play (the worker's answer to a progress request; a holder's token starts with everything).
+let appAccess = { full: !APP || APP.tier === "monke", royale: !APP || APP.tier === "monke", clip: 0 };
+const FREE_CAVES = 5;
+const SHOP_URL = "/viewer/caves-app/shop";
 const HOLDERS_ONLY = "Jungle Royale is for Saga Monke holders, inside the OnlyMonkes app";
 
 const TEX = 32;
@@ -986,13 +996,16 @@ function showBoard(d) {
       : el("div", "dim", d.today >= cap ? `Daily cave bananas reached (${cap})` : "This cave already paid bananas today"), cta);
   }
 }
-if (inApp || TESTER) {
+if (inApp || TESTER || APP) {
   const onHost = (e) => {
     if (!window.ReactNativeWebView && e.origin !== location.origin) return;
     let d = e.data;
     if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
     if (d?.type === "cavesRun" && d.ok) { showBoard(d); if (Number.isInteger(d.max)) noteBeaten(d.max); }
+    if (d?.type === "cavesProgress" && d.access) { appAccess = { ...d.access, clip: d.clip | 0 }; if (state === "title") titleCard(); }
     if (d?.type === "cavesProgress" && Number.isInteger(d.max)) noteBeaten(d.max);
+    if (d?.type === "cavesLocked") say("LOCKED", d.locked === "clip" ? "Your Banana Clip isn't on this wallet" : `<a href="${SHOP_URL}" style="color:#ffc41e">Unlock the full game</a>`);
+    if (d?.type === "cavesSignedOut") location.replace("/viewer/caves-app/");
   };
   addEventListener("message", onHost); document.addEventListener("message", onHost);
 }
@@ -1021,6 +1034,7 @@ function grade(ms, par, kills, secs, items) {
 let lastClear = null;
 function post(m) {
   if (TESTER) { testerPost("caves", m); return; }
+  if (APP) { appPost(m, { n: OWN_MONKE ? n : 0, clip: player.clip | 0 }); return; }
   const s = JSON.stringify({ type: "caves", ...m });
   if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(s);
   else if (parent !== window) parent.postMessage(s, location.origin);
@@ -1052,7 +1066,8 @@ let rec = null, replay = null, lastRun = null;
 let runHurt = 0;
 let weekly = null; // this week's challenge (GET /api/caves/weekly), see weeklyButton
 function startRecording(carry) {
-  rec = ROYALE ? null : { v: CAVES_VERSION, cave: levelIx + 1, n: OWN_MONKE ? n : 0, carry, inputs: [], sums: [] };
+  player.clip = APP ? appAccess.clip | 0 : 0; // fixed for the whole run; replays carry it
+  rec = ROYALE ? null : { v: CAVES_VERSION, cave: levelIx + 1, n: OWN_MONKE ? n : 0, clip: player.clip, carry, inputs: [], sums: [] };
 }
 function recordTick(inp) {
   rec.inputs.push(inp);
@@ -1068,7 +1083,7 @@ function encodeReplay(r, ms = 0) {
     while (i + k < r.inputs.length && k < 32767) { const b = r.inputs[i + k]; if (b[0] !== a[0] || b[1] !== a[1] || b[2] !== a[2] || b[3] !== a[3]) break; k++; }
     out.push(k, a[0], a[1], a[2], a[3]); i += k;
   }
-  return JSON.stringify({ f: REPLAY_FORMAT, v: r.v, cave: r.cave, n: r.n, carry: r.carry, ms, wk: { h: runHurt }, ticks: r.inputs.length, data: b64(Int16Array.from(out)), sums: b64(Int16Array.from(r.sums.flat().map((x) => Math.max(-32768, Math.min(32767, x))))) });
+  return JSON.stringify({ f: REPLAY_FORMAT, v: r.v, cave: r.cave, n: r.n, ...(r.clip ? { clip: r.clip } : {}), carry: r.carry, ms, wk: { h: runHurt }, ticks: r.inputs.length, data: b64(Int16Array.from(out)), sums: b64(Int16Array.from(r.sums.flat().map((x) => Math.max(-32768, Math.min(32767, x))))) });
 }
 // Clear-time best check before the clear card overwrites the stored best.
 const isBestRun = (ms) => { const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10); return !best || ms < best; };
@@ -1081,8 +1096,9 @@ function startReplay(json, from = "clear", label = "YOUR RUN") {
   if (DEMO && r.cave !== 1) return false; // the demo is cave 1 only, replays too
   // What the real clear left you with, put back when the replay ends (a stopped replay
   // mustn't hand its half-way health and ammo to the next cave).
-  const back = { level: levelIx, hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills };
+  const back = { clip: player.clip | 0, level: levelIx, hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills };
   levelIx = r.cave - 1;
+  player.clip = Math.max(0, Math.min(3, r.clip | 0)); // the run's own clip, so its ammo plays out the same
   const carry = cleanCarry(r.carry);
   if (carry) Object.assign(player, carry);
   loadLevel(!!carry);
@@ -2005,7 +2021,7 @@ if (ROYALE) {
     hosted ? `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start</div>` : `<div class="tag">HOLDERS ONLY</div><div class="dim">${HOLDERS_ONLY}</div>`,
   ]);
 } else if (DEMO) demoCard();
-else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp || TESTER) post({ event: "progress" }); }
+else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp || TESTER || APP) post({ event: "progress" }); }
 // ── Demo ending (2026-12-12, owner: "keep the demo going"): after cave 1, show what the full game holds
 // and where your time would stand on the holders' board, then the two ways in (the app, a Saga Monke).
 const TENSOR = "https://www.tensor.trade/trade/sagamonkes";
@@ -2114,7 +2130,7 @@ function dailyClear() {
     `<div class="cta">${tap} for the cave menu</div>`,
   ]);
   document.getElementById("dshare")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); shareDaily(); });
-  if (t0 && (inApp || TESTER) && !DEMO) post({ event: "clear", v: CAVES_VERSION, level: Number(day.replace(/-/g, "")), timeMs: ms, kills: p.kills, secrets: 0, bananas: p.bananas });
+  if (t0 && (inApp || TESTER || APP) && !DEMO) post({ event: "clear", v: CAVES_VERSION, level: Number(day.replace(/-/g, "")), timeMs: ms, kills: p.kills, secrets: 0, bananas: p.bananas });
 }
 async function shareDaily() {
   const btn = document.getElementById("dshare"), pre = document.getElementById("dsharetext");
@@ -2172,7 +2188,8 @@ setTimeout(() => document.getElementById("help").classList.add("gone"), 6000);
 // one unlocks when the one before it is beaten. The host (app) sends the holder's saved progress
 // ({ type: "cavesProgress", max }, worker caves.ts, shared by phone and web); this device's own
 // record covers a page with no host or no proof yet.
-function unlocked() { return DEMO ? 1 : Math.max(1, Math.min(LEVELS.length, beaten + 1)); }
+function capped() { return !!APP && !appAccess.full; } // free caves only until the full game is unlocked
+function unlocked() { return DEMO ? 1 : Math.max(1, Math.min(LEVELS.length, beaten + 1, capped() ? FREE_CAVES : LEVELS.length)); }
 function noteBeaten(c) {
   if (DEMO || ROYALE || !(c > beaten)) return;
   beaten = Math.min(LEVELS.length, c); store.set(BEATEN_KEY, String(beaten));
@@ -2187,7 +2204,8 @@ function titleCard() {
   // Unlocked caves, then the next locked one and a count of the rest (10 rows didn't fit a phone).
   const open = unlocked(), more = LEVELS.length - open - 1;
   const caves = LEVELS.slice(0, open).map((lv, i) => `<button data-cave="${i}" class="${i === levelIx ? "on" : ""}">${i + 1} · ${esc(lv.name)}${i < beaten ? " ✓" : ""}</button>`).join("")
-    + (open < LEVELS.length ? `<button disabled>${open + 1} · LOCKED · beat cave ${open}${more > 0 ? ` · ${more} more after it` : ""}</button>` : "");
+    + (capped() && open >= FREE_CAVES ? `<button data-shop>${FREE_CAVES + 1}–${LEVELS.length} · UNLOCK THE FULL GAME · $3</button>`
+    : open < LEVELS.length ? `<button disabled>${open + 1} · LOCKED · beat cave ${open}${more > 0 ? ` · ${more} more after it` : ""}</button>` : "");
   card("MONKECAVES", [
     TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : "",
     `<div class="dim">MONKE #${n}</div>`,
@@ -2199,6 +2217,7 @@ function titleCard() {
     boardHtml(),
     `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to play cave ${levelIx + 1}</div>`,
   ]);
+  msg.querySelector("button[data-shop]")?.addEventListener("click", (e) => { e.stopPropagation(); location.href = SHOP_URL; });
   msg.querySelectorAll("button[data-cave]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); pickCave(+b.dataset.cave); }));
   wireDaily(); wireWeekly();
 }
@@ -2282,6 +2301,7 @@ let net = null; // { ws, you, bananas, standings, closedByUs }
 function askHostForProof() {
   return new Promise((resolve) => {
     if (!hosted) { resolve(null); return; }
+    if (APP) { resolve({ proof: { kind: "caves", token: APP.token } }); return; }
     const done = (v) => { removeEventListener("message", on); document.removeEventListener("message", on); clearTimeout(t); resolve(v); };
     const on = (e) => {
       if (!window.ReactNativeWebView && e.origin !== location.origin) return;
@@ -2328,7 +2348,7 @@ function connect(proof) {
   };
 }
 function onServer(d) {
-  if (d.t === "err") { net.closedByUs = true; state = "over"; say("CAN'T JOIN", `${d.msg}<br>${isTouch ? "Tap FIRE" : "Space"} to try again`); net = null; return; }
+  if (d.t === "err") { net.closedByUs = true; state = "over"; say("CAN'T JOIN", `${d.msg}${APP && /unlock/i.test(d.msg) ? `<br><a href="${SHOP_URL}" style="color:#ffc41e">Unlock Jungle Royale</a>` : ""}<br>${isTouch ? "Tap FIRE" : "Space"} to try again`); net = null; return; }
   if (d.t === "welcome" && d.n !== n) { n = d.n; equip(n); loadImage(imageFor(n)).then(readGrid).then(setFace).catch(() => {}); }
   else if (d.t === "wait") say("FINDING MONKES", `${d.holders} holder${d.holders === 1 ? "" : "s"} in · bots fill the rest in ${d.startsIn}s`);
   else if (d.t === "start") {
