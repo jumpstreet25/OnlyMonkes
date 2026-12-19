@@ -1341,6 +1341,8 @@
       "asOf": "Datos del bot de hace {{ago}}",
       "loading": "Pidiendo tus bolsas al bot…",
       "none": "Toca Actualizar para cargar las bolsas que el bot tiene por ti.",
+      "net": "Neto",
+      "vsEntry": "Precio vs entrada {{pct}}",
       "worth": "Vale {{value}} SOL · abierta hace {{ago}}",
       "afterSwitch": "El trading con el bot (Compra bot, tus bolsas, AutonoMonke) llega a esta app el día del cambio. La compra rápida ya funciona.",
       "houseMoney": "dinero de la casa",
