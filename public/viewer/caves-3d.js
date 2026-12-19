@@ -307,7 +307,7 @@ function mkBlob(c = [200, 90, 200], r = 0.22) {
 function mkBanana() {
   const g = new THREE.Group();
   const b = part(G.tor, tm([255, 218, 70]), { scale: [0.17, 0.17, 0.17], rot: [0, 0, 0.3], pos: [0, 0.2, 0] }); b.scale.z = 0.55; g.add(b);
-  g.userData.anim = (t, now) => { g.rotation.y = now / 600; g.position.y = 0.06 + Math.sin(now / 320 + t.x) * 0.03; };
+  g.userData.anim = (t, now) => { g.rotation.y = now / 600; g.position.y += 0.06 + Math.sin(now / 320 + t.x) * 0.03; };
   return g;
 }
 function mkHealth(big) {
@@ -315,14 +315,14 @@ function mkHealth(big) {
   g.add(part(G.box, tm([248, 248, 250]), { scale: [0.2 * s, 0.15 * s, 0.14 * s], pos: [0, 0.12 * s, 0] }));
   g.add(part(G.box, tm([230, 40, 60]), { out: false, scale: [0.12 * s, 0.04 * s, 0.145 * s], pos: [0, 0.12 * s, 0] }));
   g.add(part(G.box, tm([230, 40, 60]), { out: false, scale: [0.04 * s, 0.12 * s, 0.145 * s], pos: [0, 0.12 * s, 0] }));
-  g.userData.anim = (t, now) => { g.position.y = 0.04 + Math.sin(now / 400 + t.x) * 0.02; };
+  g.userData.anim = (t, now) => { g.position.y += 0.04 + Math.sin(now / 400 + t.x) * 0.02; };
   return g;
 }
 function mkAmmo(big) {
   const g = new THREE.Group(), s = big ? 1.35 : 1;
   g.add(part(G.cap, tm(big ? [40, 44, 58] : [60, 220, 170]), { scale: [0.07 * s, 0.1 * s, 0.07 * s], pos: [0, 0.14 * s, 0] }));
   g.add(part(G.box, tm([255, 245, 120]), { out: false, scale: [0.045 * s, 0.1 * s, 0.075 * s], pos: [0, 0.14 * s, 0] }));
-  g.userData.anim = (t, now) => { g.rotation.y = now / 700; g.position.y = 0.04 + Math.sin(now / 380 + t.y) * 0.02; };
+  g.userData.anim = (t, now) => { g.rotation.y = now / 700; g.position.y += 0.04 + Math.sin(now / 380 + t.y) * 0.02; };
   return g;
 }
 function mkIdol() {
@@ -330,12 +330,12 @@ function mkIdol() {
   g.add(sph(0.12, gold, { pos: [0, 0.3, 0], scale: [0.12, 0.13, 0.11] }));
   for (const sd of [-1, 1]) { g.add(sph(0.05, gold, { pos: [sd * 0.13, 0.3, 0] })); const e = eyeOf(0.035); e.position.set(sd * 0.05, 0.33, 0.1); g.add(e); }
   g.add(part(G.cyl, tm([160, 120, 50]), { pos: [0, 0.08, 0], scale: [0.1, 0.08, 0.1] }));
-  g.userData.anim = (t, now) => { g.rotation.y = now / 500; g.position.y = 0.05 + Math.sin(now / 350) * 0.03; };
+  g.userData.anim = (t, now) => { g.rotation.y = now / 500; g.position.y += 0.05 + Math.sin(now / 350) * 0.03; };
   return g;
 }
 function mkGem(c) {
   const g = new THREE.Group(); g.add(part(G.oct, tm(c, { emissive: new THREE.Color(c[0] / 700, c[1] / 700, c[2] / 700) }), { scale: [0.1, 0.14, 0.1], pos: [0, 0.3, 0] }));
-  g.userData.anim = (t, now) => { g.rotation.y = now / 350; g.position.y = 0.04 + Math.sin(now / 260) * 0.05; };
+  g.userData.anim = (t, now) => { g.rotation.y = now / 350; g.position.y += 0.04 + Math.sin(now / 260) * 0.05; };
   return g;
 }
 function mkTree() {
