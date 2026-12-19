@@ -120,8 +120,6 @@ function bananaMag(h = 1, level = 1) {
   const curve = new THREE.CatmullRomCurve3(pts);
   const tubeAt = (t0, t1, r, mat, out = true) => { const sub = []; for (let k = 0; k <= 14; k++) sub.push(curve.getPoint(t0 + (t1 - t0) * k / 14)); const m = part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sub), 16, r, 14, false), mat, { out }); m.scale.z = 0.82; g.add(m); return m; };
   tubeAt(0.04, 0.97, 0.17, metal);
-  tubeAt(0.4, 0.66, 0.188, tm(YEL));                                              // banana-peel band
-  tubeAt(0.405, 0.435, 0.192, tm([255, 244, 150]), false); tubeAt(0.625, 0.655, 0.192, tm([255, 244, 150]), false);
   const top = curve.getPoint(0.02), bot = curve.getPoint(1.0);
   g.add(part(rbox(0.33, 0.06, 0.26, 0.03, 0.015), metal, { pos: [top.x, top.y + 0.01, 0] }));   // feed lip
   for (const dz of [-0.06, 0.06]) g.add(part(G.cyl, tm([232, 178, 60]), { pos: [top.x + 0.02, top.y + 0.1, dz], scale: [0.04, 0.09, 0.04] }));
@@ -161,7 +159,7 @@ function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
     add(rbox(0.12, 0.2, 0.08, 0.03), dark, [0.1, 0.36, 0]);
     add(rbox(0.3, 0.58, 0.24, 0.1), wood, [-0.45, -0.34, 0], [0, 0, 0.3]);
     gem(0.5, 0.2, 0.15, [255, 120, 140]);
-    const m = bananaMag(0.75, 2); m.position.set(0.0, -0.55, 0); m.rotation.z = 0.18; g.add(m);
+    const m = bananaMag(0.75, magLevel); m.position.set(0.0, -0.55, 0); m.rotation.z = 0.18; g.add(m);
   } else {
     add(cylX(0.3, 1.6), bodyM, [0.5, 0.1, 0]);
     for (const x of [0.0, 0.5, 1.0]) add(cylX(0.36, 0.12), dark, [x, 0.1, 0]);
@@ -169,7 +167,7 @@ function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
     add(new THREE.SphereGeometry(0.4, 22, 16), bodyM, [-0.4, 0.1, 0]);
     add(rbox(0.36, 0.7, 0.3, 0.1), wood, [-0.1, -0.5, 0], [0, 0, 0.12]);
     gem(0.5, 0.42, 0.0, [255, 150, 60]);
-    const m = bananaMag(0.7, 3); m.position.set(0.5, -0.55, 0.0); m.rotation.z = 0.05; g.add(m);
+    const m = bananaMag(0.7, magLevel); m.position.set(0.5, -0.55, 0.0); m.rotation.z = 0.05; g.add(m);
   }
   return g;
 }
@@ -189,8 +187,9 @@ const SHOTS = {
   unlock_royale: () => {
     const scene = stage({ top: [255, 120, 140], mid: [140, 40, 70], bottom: [30, 10, 26], ray: [255, 190, 150], podium: [120, 40, 60], seed: 8 });
     for (const sd of [-1, 1]) {
-      const gn = gunModel(HELD("#ffd23f", "#8a5a00", "rifle"), { finish: "gold" }); gn.scale.setScalar(3.6); gn.rotation.y = sd > 0 ? Math.PI / 2 : -Math.PI / 2;
-      const pivot = new THREE.Group(); pivot.add(gn); pivot.rotation.z = sd * 0.5; pivot.position.set(0, 1.9, sd * 0.15); scene.add(pivot);
+      const gn = monkegun("rifle", "gold", 3); gn.position.set(-0.9, 0.1, 0);   // centre the rifle on its pivot
+      if (sd < 0) { gn.rotation.y = Math.PI; gn.position.x = 0.9; }
+      const pivot = new THREE.Group(); pivot.add(gn); pivot.scale.setScalar(1.25); pivot.rotation.z = sd * 0.5; pivot.position.set(0, 1.85, sd * 0.2); scene.add(pivot);
     }
     const cr = crownModel(); cr.scale.setScalar(1.7); cr.position.set(0, 3.7, 0.4); cr.rotation.x = 0.2; scene.add(cr);
     scene.add(atp(glow([255, 160, 120], 5, 0.5), 0, 2.4, -0.7));
@@ -200,7 +199,7 @@ const SHOTS = {
     const scene = stage({ top: [255, 226, 130], mid: [78, 150, 96], bottom: [14, 44, 34], seed: 11, podiumR: 0, sparkle: 70 });
     scene.add(part(G.cyl, tm([58, 108, 68]), { pos: [0, -0.2, 0], scale: [6.4, 0.4, 3.2] })); scene.add(part(G.cyl, tm([255, 200, 40]), { pos: [0, 0.03, 0], scale: [6.5, 0.06, 3.3] }));
     [["rifle", 0, 4.3, 1.1, "gold", 0.0, -0.12], ["pistol", -3.3, 1.9, 1.2, "chrome", 0.25, 0.05], ["cannon", 3.2, 1.9, 1.1, "gold", -0.25, -0.05]].forEach(([t, x, y, sc, f, ry, rz]) => {
-      const gn = monkegun(t, f); gn.scale.setScalar(sc); gn.rotation.set(0, ry, rz); gn.position.set(x - (t === "rifle" ? 0.1 : 0.5) * sc, y, t === "rifle" ? -0.5 : 0.8); scene.add(gn);
+      const gn = monkegun(t, f, { pistol: 2, rifle: 3, cannon: 1 }[t]); gn.scale.setScalar(sc); gn.rotation.set(0, ry, rz); gn.position.set(x - (t === "rifle" ? 0.1 : 0.5) * sc, y, t === "rifle" ? -0.5 : 0.8); scene.add(gn);
       scene.add(atp(glow(GOLD, 4, 0.35), x, y, -1.2));
     });
     scene.add(atp(glow(GOLD, 14, 0.35), 0, 2.8, -3));
