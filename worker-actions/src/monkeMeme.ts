@@ -20,7 +20,7 @@
  */
 import type { Env } from "./index";
 import { CORS_HEADERS, fetchOwnedMonke } from "./index";
-import { globalDailyCap, nextUtcMidnightMs, PER_IP_DAILY_CAP, refundFailedDraw } from "./monkeMemeCaps";
+import { globalDailyCap, GLOBAL_COUNTER_TTL_S, IP_COUNTER_TTL_S, nextUtcMidnightMs, PER_IP_DAILY_CAP, refundFailedDraw } from "./monkeMemeCaps";
 
 const MODEL = "@cf/black-forest-labs/flux-2-klein-4b";
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
@@ -43,10 +43,10 @@ async function sha256Hex(s: string): Promise<string> {
   return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
 }
 
-async function bump(kv: Env["COMMUNITY_DATA"], key: string, cap: number): Promise<boolean> {
+async function bump(kv: Env["COMMUNITY_DATA"], key: string, cap: number, ttl: number): Promise<boolean> {
   const used = Number((await kv.get(key)) ?? "0") || 0;
   if (used >= cap) return false;
-  await kv.put(key, String(used + 1), { expirationTtl: 2 * 24 * 3600 });
+  await kv.put(key, String(used + 1), { expirationTtl: ttl });
   return true;
 }
 
@@ -101,8 +101,8 @@ export async function handleMonkeMemeGenerate(request: Request, env: Env): Promi
 
   if (!(await isHolder(env, wallet))) return json({ error: "holders only" }, 403);
 
-  if (!(await bump(kv, ipKey, PER_IP_DAILY_CAP))) return quota("daily limit");
-  if (!(await bump(kv, globalKey, globalCap))) return quota("generator busy for today");
+  if (!(await bump(kv, ipKey, PER_IP_DAILY_CAP, IP_COUNTER_TTL_S))) return quota("daily limit");
+  if (!(await bump(kv, globalKey, globalCap, GLOBAL_COUNTER_TTL_S))) return quota("generator busy for today");
 
   const aiForm = new FormData();
   aiForm.append("prompt", prompt);
