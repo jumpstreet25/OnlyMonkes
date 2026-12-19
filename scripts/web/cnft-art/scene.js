@@ -121,7 +121,7 @@ function bananaMag(h = 1, level = 1) {
   for (const y of [0.3, 0.06, -0.18]) g.add(part(rbox(0.1, 0.045, 0.06, 0.02, 0.01), tm([255, 246, 160]), { out: false, pos: [-0.12 - Math.abs(y) * 0.06, y * h, 0.158], rot: [0, 0, 0.1] }));
   return g;
 }
-function monkegun(type = "pistol", fin = "gold") {
+function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
   const bodyM = mcMat(fin), dark = tm([40, 34, 58]), wood = tm([128, 78, 38]), g = new THREE.Group();
   const add = (geo, mat, pos, rot, out = true) => { const m = part(geo, mat, { pos, rot, out }); g.add(m); return m; };
   const gem = (x, y, z, c = [90, 220, 255]) => { const m = part(G.sph, new THREE.MeshBasicMaterial({ color: col(c) }), { pos: [x, y, z], scale: [0.075, 0.075, 0.075], out: false }); g.add(m); const l = glow(c, 0.5, 0.7); l.position.set(x, y, z + 0.12); g.add(l); };
@@ -138,7 +138,7 @@ function monkegun(type = "pistol", fin = "gold") {
     add(new THREE.TorusGeometry(0.15, 0.035, 8, 20, Math.PI * 1.1), dark, [-0.02, -0.12, 0], [0, 0, Math.PI * 0.95], false);
     add(rbox(0.05, 0.16, 0.06, 0.02, 0.01), dark, [-0.04, -0.07, 0], null, false);
     gem(0.2, 0.22, 0.16);
-    const m = bananaMag(0.72, 1); m.scale.setScalar(0.8); m.position.set(-0.74, -0.86, 0); m.rotation.z = 0.28; g.add(m);
+    const m = bananaMag(0.72, magLevel); m.scale.setScalar(magLevel === 3 ? 1.0 : 0.8); m.position.set(-0.74, -0.86, 0); m.rotation.z = 0.28; g.add(m);
   } else if (type === "rifle") {
     add(rbox(1.9, 0.3, 0.28, 0.1), bodyM, [0.1, 0.18, 0]);
     add(rbox(0.9, 0.22, 0.26, 0.08), dark, [0.55, -0.04, 0]);                // handguard
@@ -231,16 +231,14 @@ async function foundersShot() {
     const box = new THREE.Box3().setFromObject(m.root), sc = c.s / (box.max.y - box.min.y);
     const holder = new THREE.Group(); holder.add(m.root); m.root.scale.setScalar(sc);
     holder.position.set(c.x, c.y, c.z); holder.rotation.y = c.ry; scene.add(holder);
-    if (m.arms?.R) m.arms.R.rotation.set(0, 0, 2.5);
+    if (m.arms?.R) m.arms.R.rotation.set(window.__ax ?? -1.0, window.__ay ?? 0, window.__az ?? -0.35);
     scene.updateMatrixWorld(true);
     // the Golden Monkegun, raised in the hand (placed in the world so the hand's scale can't shrink it)
     const hp = new THREE.Vector3(); (m.hands?.R || m.root).getWorldPosition(hp);
-    const gn = monkegun("pistol", "gold"); gn.position.set(0.5, 0.26, 0);
-    const pivot = new THREE.Group(); pivot.add(gn); pivot.scale.setScalar(0.85); pivot.rotation.z = Math.PI / 2 - 0.4; pivot.position.copy(hp); pivot.position.z += 0.25; scene.add(pivot);
+    const gn = monkegun("pistol", "gold", 3); gn.position.set(0.5, 0.26, 0);
+    const pivot = new THREE.Group(); pivot.add(gn); pivot.scale.setScalar(0.85); pivot.rotation.set(0, window.__gy ?? -0.5, window.__gz ?? 0.12); pivot.position.copy(hp); pivot.position.z += 0.1; scene.add(pivot);
   }
-  // floating Banana Clips I-III in front of the podium
-  [[1, -2.0], [2, 0], [3, 2.0]].forEach(([lv, x]) => { const cm = bananaClipModel(lv); cm.scale.setScalar(0.85 + lv * 0.08); cm.position.set(x * 1.45, 0.45, 6.2); cm.scale.multiplyScalar(0.62); cm.rotation.set(0.1, -0.45 + (lv - 2) * 0.35, 0.1); scene.add(cm); scene.add(atp(glow(GOLD, 2.4, 0.4), x, 1.0, 1.6)); });
-  return { scene, camera: place(cam(38), [0, 4.2, 21.5], [0, 2.7, -0.6]) };
+  return { scene, camera: place(cam(36), [0, 3.6, 19.5], [0, 2.0, -0.6]) };
 }
 
 function frameOverlay() {
