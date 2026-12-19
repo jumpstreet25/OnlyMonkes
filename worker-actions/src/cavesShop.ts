@@ -35,9 +35,9 @@ export const CATALOG: Sku[] = [
   { id: "clip_1", kind: "clip", name: "Banana Clip I", priceUsdCents: 99 },
   { id: "clip_2", kind: "clip", name: "Banana Clip II", priceUsdCents: 199 },
   { id: "clip_3", kind: "clip", name: "Banana Clip III", priceUsdCents: 299 },
-  // Prices for cosmetics are the owner's call; null = listed but not purchasable.
-  ...["chrome", "gold", "holo", "neon", "camo"].map((f): Sku => ({ id: `finish_${f}`, kind: "finish", name: `${f[0].toUpperCase()}${f.slice(1)} finish`, priceUsdCents: null })),
-  { id: "tracer_pack", kind: "tracer", name: "Tracer colours", priceUsdCents: null },
+  // Cosmetics: $2.99 each (owner 2026-12-19). null would mean listed but not purchasable.
+  ...["chrome", "gold", "holo", "neon", "camo"].map((f): Sku => ({ id: `finish_${f}`, kind: "finish", name: `${f[0].toUpperCase()}${f.slice(1)} finish`, priceUsdCents: 299 })),
+  { id: "tracer_pack", kind: "tracer", name: "Tracer colours", priceUsdCents: 299 },
 ];
 const BY_ID = new Map(CATALOG.map((s) => [s.id, s]));
 export const skuById = (id: unknown): Sku | null => (typeof id === "string" ? BY_ID.get(id) ?? null : null);

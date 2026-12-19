@@ -45,10 +45,10 @@ describe("amountFor", () => {
 });
 
 describe("catalog", () => {
-  it("has the owner's prices, cosmetics unpriced", () => {
+  it("has the owner's prices, cosmetics $2.99", () => {
     const p = (id: string) => CATALOG.find((s) => s.id === id)?.priceUsdCents;
     expect([p("unlock_full"), p("unlock_royale"), p("clip_1"), p("clip_2"), p("clip_3")]).toEqual([300, 300, 99, 199, 299]);
-    expect(p("finish_gold")).toBeNull();
+    expect(["finish_chrome", "finish_gold", "finish_holo", "finish_neon", "finish_camo", "tracer_pack"].map(p)).toEqual([299, 299, 299, 299, 299, 299]);
   });
 });
 
@@ -136,9 +136,9 @@ describe("shop flow", () => {
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_2", currency: "skr" })).status).toBe(200);
   });
 
-  it("unpriced cosmetics and unknown items are refused", async () => {
+  it("a cosmetic can be quoted at $2.99; unknown items are refused", async () => {
     const token = await tokenFor(W(), "free");
-    expect((await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "sol" })).status).toBe(409);
+    expect((await (await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "usdc" })).json() as any).amount).toBe(2_990_000);
     expect((await call("/api/caves/shop/quote", token, { sku: "nope", currency: "sol" })).status).toBe(400);
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "btc" })).status).toBe(400);
   });
