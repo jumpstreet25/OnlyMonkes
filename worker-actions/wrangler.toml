@@ -187,3 +187,14 @@ class_name = "RoyaleHall"
 [[migrations]]
 tag = "v2-royale"
 new_sqlite_classes = ["RoyaleHall"]
+
+# MonkeCaves ledger (cavesLedger.ts): Founders Pack claims (first 50) and the serial NFT mint queue.
+# Secrets/vars set once the minter is created: CAVES_MINT_KEY (secret), CAVES_ITEM_TREE, CAVES_ITEM_COLLECTION,
+# FOUNDERS_TEAM_HASHES (secret, hashes only). Until then minting is off and items stay pending.
+[[durable_objects.bindings]]
+name = "CAVES_LEDGER"
+class_name = "CavesLedger"
+
+[[migrations]]
+tag = "v3-caves-ledger"
+new_sqlite_classes = ["CavesLedger"]
