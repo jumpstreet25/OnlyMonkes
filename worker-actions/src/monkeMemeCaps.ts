@@ -10,6 +10,10 @@ export const DEFAULT_GLOBAL_DAILY_CAP = 80;
 export const MAX_GLOBAL_DAILY_CAP = 1000;
 // 6 -> 15 on 2026-12-19: the owner hit 6 draws on one IP while the whole worker had used 6 of 80 for the day.
 export const PER_IP_DAILY_CAP = 15;
+/** Per-IP counters hold a hashed address: gone after two days. The global one doubles as the daily tally. */
+export const IP_COUNTER_TTL_S = 2 * 24 * 3600;
+/** 2026-12-19: the global day counter is kept 35 days so it is a history (net memes a day), at no extra KV write. */
+export const GLOBAL_COUNTER_TTL_S = 35 * 24 * 3600;
 
 export function globalDailyCap(raw: unknown): number {
   const n = Math.floor(Number(raw));
@@ -30,9 +34,9 @@ export function wasFlagged(message: string): boolean {
 type Kv = { get(key: string): Promise<string | null>; put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void> };
 
 /** Give one slot back (never below 0). */
-export async function refundSlot(kv: Kv, key: string): Promise<void> {
+export async function refundSlot(kv: Kv, key: string, ttl = IP_COUNTER_TTL_S): Promise<void> {
   const used = Number((await kv.get(key)) ?? "0") || 0;
-  if (used > 0) await kv.put(key, String(used - 1), { expirationTtl: 2 * 24 * 3600 });
+  if (used > 0) await kv.put(key, String(used - 1), { expirationTtl: ttl });
 }
 
 /**
@@ -41,5 +45,5 @@ export async function refundSlot(kv: Kv, key: string): Promise<void> {
  */
 export async function refundFailedDraw(kv: Kv, ipKey: string, globalKey: string, errorMessage: string): Promise<void> {
   await refundSlot(kv, ipKey).catch(() => {});
-  if (!wasFlagged(errorMessage)) await refundSlot(kv, globalKey).catch(() => {});
+  if (!wasFlagged(errorMessage)) await refundSlot(kv, globalKey, GLOBAL_COUNTER_TTL_S).catch(() => {});
 }
