@@ -27,7 +27,7 @@ import { cavesPlayerFromToken, type CavesTier } from "./cavesAuth";
 
 export type Currency = "sol" | "usdc" | "skr";
 export type SkuKind = "unlock" | "finish" | "tracer" | "clip";
-export interface Sku { id: string; kind: SkuKind; name: string; priceUsdCents: number | null; /** holders get it free (live tier) */ holderFree?: boolean }
+export interface Sku { id: string; kind: SkuKind; name: string; priceUsdCents: number | null; /** holders get it free (live tier) */ holderFree?: boolean; /** listed with its price but not sellable yet (the game can't equip it) */ soon?: boolean }
 
 export const CATALOG: Sku[] = [
   { id: "unlock_full", kind: "unlock", name: "Full game (caves 6+)", priceUsdCents: 300, holderFree: true },
@@ -36,8 +36,8 @@ export const CATALOG: Sku[] = [
   { id: "clip_2", kind: "clip", name: "Banana Clip II", priceUsdCents: 199 },
   { id: "clip_3", kind: "clip", name: "Banana Clip III", priceUsdCents: 299 },
   // Cosmetics: $2.99 each (owner 2026-12-19). null would mean listed but not purchasable.
-  ...["chrome", "gold", "holo", "neon", "camo"].map((f): Sku => ({ id: `finish_${f}`, kind: "finish", name: `${f[0].toUpperCase()}${f.slice(1)} finish`, priceUsdCents: 299 })),
-  { id: "tracer_pack", kind: "tracer", name: "Tracer colours", priceUsdCents: 299 },
+  ...["chrome", "gold", "holo", "neon", "camo"].map((f): Sku => ({ id: `finish_${f}`, kind: "finish", name: `${f[0].toUpperCase()}${f.slice(1)} finish`, priceUsdCents: 299, soon: true })),
+  { id: "tracer_pack", kind: "tracer", name: "Tracer colours", priceUsdCents: 299, soon: true },
 ];
 const BY_ID = new Map(CATALOG.map((s) => [s.id, s]));
 export const skuById = (id: unknown): Sku | null => (typeof id === "string" ? BY_ID.get(id) ?? null : null);
@@ -145,7 +145,7 @@ export const isCavesShopPath = (p: string) => p === "/api/caves/shop/me" || p ==
 const reply = (body: unknown, status: number, origin: string | null) => new Response(JSON.stringify(body), {
   status, headers: { "Content-Type": "application/json", "Cache-Control": "no-store", Vary: "Origin", ...(origin ? { "Access-Control-Allow-Origin": origin } : {}) },
 });
-const publicCatalog = () => CATALOG.map((s) => ({ id: s.id, kind: s.kind, name: s.name, priceUsdCents: s.priceUsdCents, holderFree: !!s.holderFree }));
+const publicCatalog = () => CATALOG.map((s) => ({ id: s.id, kind: s.kind, name: s.name, priceUsdCents: s.priceUsdCents, holderFree: !!s.holderFree, soon: !!s.soon || s.priceUsdCents == null }));
 
 export async function handleCavesShop(path: string, request: Request, env: ShopEnv, deps: ShopDeps, nowMs = Date.now()): Promise<Response> {
   const origin = allowedOrigin(request.headers.get("Origin"), env);
@@ -172,7 +172,7 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   const sku = skuById(body?.sku);
   const currency = typeof body?.currency === "string" && body.currency in CURRENCIES ? (body.currency as Currency) : null;
   if (!sku || !currency) return reply({ error: "unknown item or currency" }, 400, origin);
-  if (sku.priceUsdCents == null) return reply({ error: "not for sale yet" }, 409, origin);
+  if (sku.priceUsdCents == null || sku.soon) return reply({ error: "coming soon" }, 409, origin);
   if (sku.id in ent.items) return reply({ error: "you already own this" }, 409, origin);
   if (sku.holderFree && player.tier === "monke") return reply({ error: "free for Saga Monke holders" }, 409, origin);
 
