@@ -15,7 +15,7 @@ import { ARENAS } from "./arenas.js";
 export interface Sock { send(data: string): void; close(code?: number, reason?: string): void }
 
 interface Player {
-  sock: Sock; wallet: string; n: number; id: string;
+  sock: Sock; wallet: string; n: number; clip: number; id: string;
   room: Room | null; input: { x: number; y: number; a: number; aim?: number; fire?: boolean } | null;
   queuedAt: number;
 }
@@ -38,19 +38,19 @@ export class Hall {
   get playerCount() { return this.bySock.size; }
   get busy() { return this.queue.length > 0 || this.rooms.size > 0; }
 
-  join(sock: Sock, wallet: string, n: number): void {
+  join(sock: Sock, wallet: string, n: number, clip = 0): void {
     // One seat per wallet: a second tab or a reconnect replaces the first.
     for (const p of this.bySock.values()) if (p.wallet === wallet) { this.leave(p.sock); p.sock.close(4000, "joined somewhere else"); }
     if (this.bySock.size >= HALL.MAX_PLAYERS) { send(sock, { t: "err", msg: "Jungle Royale is full, try again in a minute" }); sock.close(4001, "full"); return; }
-    const p: Player = { sock, wallet, n, id: `p${++this.seq}`, room: null, input: null, queuedAt: this.now() };
+    const p: Player = { sock, wallet, n, clip, id: `p${++this.seq}`, room: null, input: null, queuedAt: this.now() };
     this.bySock.set(sock, p);
     this.seat(p);
   }
 
   /** A player whose socket outlived a hibernation (royale.ts): known again, out of any match, waiting for "again". */
-  adopt(sock: Sock, wallet: string, n: number): void {
+  adopt(sock: Sock, wallet: string, n: number, clip = 0): void {
     if (this.bySock.has(sock)) return;
-    this.bySock.set(sock, { sock, wallet, n, id: `p${++this.seq}`, room: null, input: null, queuedAt: this.now() });
+    this.bySock.set(sock, { sock, wallet, n, clip, id: `p${++this.seq}`, room: null, input: null, queuedAt: this.now() });
   }
 
   // Into a running match (a bot's seat), else the queue.
@@ -58,7 +58,7 @@ export class Hall {
     for (const r of this.rooms.values()) {
       if (r.endedAt || r.m.time > HALL.LATE_JOIN_S || r.players.size >= VS.SEATS) continue;
       if (r.m.fighters.some((f) => f.n === p.n && !f.bot)) continue;
-      if (!r.m.replaceBot({ id: p.id, n: p.n, name: `#${p.n}` })) continue;
+      if (!r.m.replaceBot({ id: p.id, n: p.n, name: `#${p.n}`, clip: p.clip })) continue;
       p.room = r; r.players.add(p);
       send(p.sock, this.startMsg(r, p));
       this.roster(r, p);
@@ -101,7 +101,7 @@ export class Hall {
       const group = this.queue.splice(0, VS.SEATS);
       const m = createMatch(ARENAS[0], { seed: (now & 0xffff) + this.seq });
       const r: Room = { id: `m${++this.seq}`, m, players: new Set(group), endedAt: null };
-      for (const p of group) { p.room = r; p.input = null; m.addFighter({ id: p.id, n: p.n, name: `#${p.n}` }); }
+      for (const p of group) { p.room = r; p.input = null; m.addFighter({ id: p.id, n: p.n, name: `#${p.n}`, clip: p.clip }); }
       m.fillBots(VS.SEATS);
       this.rooms.set(r.id, r);
       for (const p of group) send(p.sock, this.startMsg(r, p));

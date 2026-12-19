@@ -6,6 +6,9 @@ jest.mock("../src/index", () => ({}));
 jest.mock("../src/webAuth", () => ({
   holderClaimsFromToken: jest.fn(async (_env: unknown, token: string) => (token === "good" ? { wallet: HOLDER, tier: "monke" } : token === "other" ? { wallet: OTHER, tier: "monke" } : token === "genesis" ? { wallet: OTHER, tier: "genesis" } : null)),
 }));
+jest.mock("../src/cavesAuth", () => ({
+  cavesPlayerFromToken: jest.fn(async (_env: unknown, token: string) => (token === "dapp-free" ? { wallet: OTHER, tier: "free" } : token === "dapp-monke" ? { wallet: HOLDER, tier: "monke" } : null)),
+}));
 jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn(async () => ({ error: "bad proof", status: 401 })) }));
 jest.mock("../src/referrals", () => ({ cleanName: (s: unknown) => String(s ?? "").replace(/[^A-Za-z0-9 ._-]/g, "").slice(0, 16) }));
 jest.mock("../src/shareCard", () => ({ monkeImageForNumber: (n: number) => (Number.isInteger(n) && n >= 1 && n <= 9999 ? "x" : null) }));
@@ -130,6 +133,28 @@ describe("submit", () => {
     expect((await __test.submit(env, run({ proof: null }), T)).status).toBe(401);
     expect((await __test.submit(env, run({ proof: { kind: "holder", token: "bad" } }), T)).status).toBe(401);
     expect((await __test.submit(env, run({ proof: { kind: "holder", token: "genesis" } }), T)).status).toBe(403); // Saga Monke holders only
+  });
+  test("dApp players: caves 1-5 free, 6+ need the unlock or a monke", async () => {
+    const dkv = kv();
+    const env: any = { COMMUNITY_DATA: kv(), DEVICE_INTEGRITY: dkv, CAVES_BOARD: "on" };
+    const free = (over: Record<string, unknown>) => run({ proof: { kind: "caves", token: "dapp-free" }, ...over });
+    expect((await __test.submit(env, free({ cave: 5, timeMs: 70_000 }), T)).status).toBe(200);
+    const locked = await __test.submit(env, free({ cave: 6, timeMs: 90_000 }), T + 20_000);
+    expect(locked.status).toBe(403);
+    expect(await locked.json()).toMatchObject({ locked: "full" });
+    // bought the full game
+    dkv.m.set("caves:ent:" + createHash("sha256").update("om-caves-ent:" + OTHER).digest("hex"), JSON.stringify({ v: 1, items: { unlock_full: { at: 1, sig: "s", currency: "sol", amount: 1, mint: "pending" } } }));
+    expect((await __test.submit(env, free({ cave: 6, timeMs: 90_000 }), T + 40_000)).status).toBe(200);
+    // a holder in the dApp has the full game without buying
+    expect((await __test.submit(env, run({ proof: { kind: "caves", token: "dapp-monke" }, cave: 7, timeMs: 80_000 }), T)).status).toBe(200);
+    expect((await __test.submit(env, run({ proof: { kind: "caves", token: "nope" } }), T)).status).toBe(401);
+    // clips: claimed level must be owned (the dApp player above owns none)
+    expect((await __test.submit(env, free({ cave: 1, timeMs: 60_000, clip: 1 }), T + 60_000)).status).toBe(403);
+    expect((await __test.submit(env, run({ cave: 1, timeMs: 60_000, clip: 1 }), T + 60_000)).status).toBe(403); // a phone/web holder has no clips
+    expect((await __test.submit(env, free({ cave: 1, timeMs: 60_000, clip: 9 }), T + 60_000)).status).toBe(400);
+    dkv.m.set("caves:ent:" + createHash("sha256").update("om-caves-ent:" + OTHER).digest("hex"), JSON.stringify({ v: 1, items: { unlock_full: { at: 1, sig: "s", currency: "sol", amount: 1, mint: "pending" }, clip_2: { at: 1, sig: "s", currency: "sol", amount: 1, mint: "pending" } } }));
+    expect((await __test.submit(env, free({ cave: 1, timeMs: 59_000, clip: 2 }), T + 80_000)).status).toBe(200);
+    expect((await __test.submit(env, free({ cave: 1, timeMs: 58_000, clip: 3 }), T + 100_000)).status).toBe(403);
   });
   test("keeps the best time, rate-limits, ranks the board", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
