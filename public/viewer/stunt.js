@@ -416,8 +416,6 @@ addEventListener("keydown", (e) => {
     else if (state === "shop") $("ride")?.click();
     else if (state === "title") $("msg").querySelector(".map.on")?.click();
   }
-  // secret (Ashman): the minus key gives 100,000 Banana Cash, every time. Pretend money in this browser only.
-  if (e.code === "Minus" || e.code === "NumpadSubtract") secretCash();
 });
 addEventListener("keyup", (e) => {
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 0; e.preventDefault(); }
@@ -933,14 +931,6 @@ function stepFall(dt) {
     fall = null; clearDebris(); tilt.rotation.set(0, 0, 0); tilt.add(rider); rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
     Object.assign(cur, basePose()); applyPose(monke, cur);
   }
-}
-function secretCash() {
-  store.set("money", money() + 100000); drawBoard();
-  document.querySelectorAll(".toast").forEach((o) => o.remove());
-  const t = document.createElement("div"); t.className = "toast"; t.textContent = `🤫 Secret! +💵100,000 · you have ${fmt$(money())}`;
-  document.body.appendChild(t); setTimeout(() => t.remove(), 1600);
-  if (state === "shop") shopCard();
-  else $("msg").querySelectorAll(".cash-have").forEach((el) => (el.textContent = fmt$(money())));
 }
 function deadCard() {
   state = "dead";
