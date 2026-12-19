@@ -1,3 +1,4 @@
+// StuntMonke: edit freely. Changes pushed to main go live on onlymonkes.app automatically.
 // StuntMonke hats (Ashman, 2026-12-17): five hats for the Monke Shop, 1,000 Banana Cash each. A hat is a group in the
 // monke's head space (head sphere ≈ 5.3 across, top of the head at y ≈ 5, face towards +z), so it sits on the cartoon monke's head
 // and turns with it. Worn hat in the page's store ("hat"), owned hats in "hats".
