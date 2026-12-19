@@ -24,6 +24,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/monkememe\/generate$/, "meme"],
   [/^\/api\/community\/events\/[^/]+\/rsvps$/, "rsvps"], // KV list
   [/^\/api\/referral\/leaderboard$/, "refboard"], // KV list + N gets
+  [/^\/api\/x\/holders$/, "xholders"], // one KV get
 ];
 
 export function publicLimitName(path: string): string | null {
