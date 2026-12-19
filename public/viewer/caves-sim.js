@@ -17,6 +17,10 @@ export { POWERUPS };
 export const CAVES_VERSION = 16; // 16: power-ups (Banana Rush, Diamond Hands, Ape Strength, Moon Vision) in secret closets of every cave and on the route in caves 6–10, fresh boards; 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
+// Banana Clips (MonkeCaves dApp shop, 2026-12-19): more ammo carried, nothing else. Index = clip level 0-3.
+// Level 0 is the game as it always was, so old replays and boards are untouched (no version bump).
+export const CLIP_BONUS = [0, 30, 60, 100];
+export const ammoMax = () => AMMO_MAX + (CLIP_BONUS[player.clip | 0] || 0);
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
 export const DOOR_BADGE = { 7: 1, 8: 2, 9: 3 };
 export const BLOCKING_DECOR = new Set([...DECOR_BLOCKS, "cabinet", "pylon", "topiary", "lamppost", "plant", "pylon_hq", "phonepole", "ringlight", "drum", "worklamp"]);
@@ -55,7 +59,7 @@ export const fx = { sfx() {}, say() {}, rumble() {}, now: () => 0, impact() {}, 
 export let cave = 0, MW = 0, MH = 0, secrets = 0, secretsFound = 0, boss = null, door = null, arena = false;
 export let simMs = 0, t0 = 0, gseed = 1, blockers = new Set(), doors = new Map(), totals = { foes: 0, items: 0 };
 export const map = [], things = [], shots = [], spits = [];
-export const player = { x: 1.5, y: 1.5, dx: 1, dy: 0, px: 0, py: 0.66, hp: 100, bananas: 0, ammo: AMMO_START, kills: 0, hurt: 0, slime: 0, cool: 0, kick: 0, flash: 0, popup: 0, popupX: 0 };
+export const player = { clip: 0, x: 1.5, y: 1.5, dx: 1, dy: 0, px: 0, py: 0.66, hp: 100, bananas: 0, ammo: AMMO_START, kills: 0, hurt: 0, slime: 0, cool: 0, kick: 0, flash: 0, popup: 0, popupX: 0 };
 export const grnd = () => ((gseed = (gseed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
 /** The run clock starts on the first move, turn or shot (0 until then). */
 export const setT0 = (v) => { t0 = v; };
@@ -365,7 +369,7 @@ export function simPlay(inp, dt = TICK) {
       // Health and ammo stay on the floor when you're already full.
       if (t.kind === "banana") { p.bananas += 5; if (!t.dropped) p.items++; }
       else if (t.kind === "idol") { p.bananas += 25; p.items++; p.grin = 1.5; fx.say("MONKE IDOL", "+25 bananas", 1100); }
-      else if (t.kind === "ammo") { if (p.ammo >= AMMO_MAX) continue; p.ammo = Math.min(AMMO_MAX, p.ammo + (t.big ? 40 : 10)); }
+      else if (t.kind === "ammo") { const cap = ammoMax(); if (p.ammo >= cap) continue; p.ammo = Math.min(cap, p.ammo + (t.big ? 40 : 10)); }
       else if (likes) { if (p.hp >= 100) continue; p.hp = Math.min(100, p.hp + 5); fx.say("+5 LIKES", "", 600); }
       else if (p.hp < 100) p.hp = Math.min(100, p.hp + (t.big ? 25 : 10)); else continue;
       things.splice(i, 1); fx.sfx("pick");
@@ -699,7 +703,7 @@ export function replayReader(r) {
 export function cleanCarry(c) {
   if (!c || typeof c !== "object") return null;
   const n = (v, lo, hi) => Math.max(lo, Math.min(hi, Math.round(Number(v) || 0)));
-  return { hp: n(c.hp, 1, 100), bananas: n(c.bananas, 0, 1e6), ammo: n(c.ammo, 0, AMMO_MAX), kills: n(c.kills, 0, 1e4) };
+  return { hp: n(c.hp, 1, 100), bananas: n(c.bananas, 0, 1e6), ammo: n(c.ammo, 0, AMMO_MAX + CLIP_BONUS[CLIP_BONUS.length - 1]), kills: n(c.kills, 0, 1e4) };
 }
 /** Re-play a whole run of cave lv (index ix). Ends at the clear, a death, or the last input. */
 export function simulateRun(lv, ix, r, maxTicks = 60 * 60 * 30) {
