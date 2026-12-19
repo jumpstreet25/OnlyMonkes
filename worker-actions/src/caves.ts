@@ -47,6 +47,8 @@
 import { noteBeaten, passedBy } from "./gameAlerts";
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
+import { cavesPlayerFromToken } from "./cavesAuth";
+import { accessFor, readEntitlements } from "./cavesShop";
 import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
@@ -161,13 +163,14 @@ async function progress(env: Env, body: any, now = Date.now()): Promise<Response
   const holder = await holderId(id), kv = env.COMMUNITY_DATA;
   const { max } = await readMax(kv, holder);
   const day = JSON.parse((await kv.get(`caves:day:${holder}:${utcDay(now)}`)) ?? "null") as { total: number } | null;
-  return json({ max, today: day?.total ?? 0, cap: DAILY_BANANAS });
+  return json({ max, today: day?.total ?? 0, cap: DAILY_BANANAS, ...("access" in id && id.access ? { access: id.access, freeCaves: FREE_CAVES } : {}) });
 }
 
 async function collect(env: Env, body: any, now = Date.now()): Promise<Response> {
   const id = await who(env, body?.proof, "collect");
   if ("error" in id) return json({ error: id.error }, id.status);
-  if ("tester" in id) return json({ bananas: 0 });
+  // Bananas are paid by the OnlyMonkes phone app only; the standalone dApp never collects them.
+  if ("tester" in id || id.access) return json({ bananas: 0 });
   const holder = await holderId(id), kv = env.COMMUNITY_DATA;
   const lastKey = `caves:collect:${holder}`;
   if (now - ((await num(kv, lastKey)) || 0) < 10_000) return json({ bananas: 0 });
@@ -196,7 +199,10 @@ export function isoWeek(ms: number): string {
 const enc = new TextEncoder();
 const idFor = async (wallet: string) => (await sha256Hex(enc.encode(`om-caves:${wallet}`))).slice(0, 40);
 const walletHash = async (wallet: string) => sha256Hex(enc.encode(wallet));
-type Who = { wallet: string } | Tester;
+/** `access` is set only for MonkeCaves dApp players (proof kind "caves"): holders and phone/web proofs always have the full game. */
+type Who = { wallet: string; access?: { full: boolean; royale: boolean } } | Tester;
+/** Caves 1–5 are free for everyone; 6 and up need the full game (holder or the $3 unlock). */
+export const FREE_CAVES = 5;
 const holderId = async (id: Who) => ("tester" in id ? id.tester : idFor(id.wallet));
 
 /** Server-side checks on a submitted run. Returns the reason it's refused, or null. */
@@ -231,6 +237,11 @@ async function who(env: Env, proof: any, action: string): Promise<Who | { error:
     if (!c) return { error: "sign in again", status: 401 };
     // Boards are for Saga Monke holders only (owner 2026-11-23) — a Genesis Token alone never posts a time.
     return c.tier === "monke" ? { wallet: c.wallet } : { error: "the board is for Saga Monke holders", status: 403 };
+  }
+  if (proof?.kind === "caves") {
+    const p = await cavesPlayerFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
+    if (!p) return { error: "sign in again", status: 401 };
+    return { wallet: p.wallet, access: accessFor(p.tier, await readEntitlements(env.DEVICE_INTEGRITY, p.wallet)) };
   }
   if (proof?.kind === "device") {
     const r = await walletFromDeviceProof(env, proof, (nonce) => cavesProofMessage(action, nonce));
@@ -379,6 +390,7 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const id = await who(env, body?.proof, `run:${body.cave}:${body.timeMs}`);
   if ("error" in id) return json({ error: id.error }, id.status);
   const tester = "tester" in id, book: Book = tester ? "t" : "";
+  if (!tester && id.access && !id.access.full && (body.cave as number) > FREE_CAVES) return json({ error: "unlock the full game to play this cave", locked: "full" }, 403);
   if (mode !== "on") {
     const testers = (env.CAVES_TESTERS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
     if (mode !== "testers" || tester || !testers.includes(await walletHash(id.wallet))) return json({ error: "not released" }, 404);
