@@ -10,6 +10,7 @@ import { useAppStore } from "@/store/appStore";
 import { useChatStore } from "@/store/chatStore";
 import { useAppLock } from "@/lib/appLock";
 import { notificationPreviewText } from "@/lib/notifications";
+import { startBagsWidget } from "@/lib/bagsWidget";
 
 const Widget: { update(json: string): void } | undefined = Platform.OS === "android" ? NativeModules.OmWidget : undefined;
 const SK = "om_widget_state_v1";
@@ -102,4 +103,5 @@ export async function startHomeWidget(): Promise<void> {
   });
   useAppLock.subscribe(refreshHomeWidget);
   refreshHomeWidget();
+  startBagsWidget();
 }

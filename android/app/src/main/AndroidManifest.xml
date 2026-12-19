@@ -70,6 +70,12 @@
       </intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/om_widget_info"/>
     </receiver>
+    <receiver android:name=".BagsWidgetProvider" android:exported="false" android:label="My Bags">
+      <intent-filter>
+        <action android:name="android.appwidget.action.APPWIDGET_UPDATE"/>
+      </intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/om_bags_widget_info"/>
+    </receiver>
     <service android:name=".ReactionHeadlessTaskService"/>
     <service android:name=".SentimentHeadlessTaskService"/>
   </application>

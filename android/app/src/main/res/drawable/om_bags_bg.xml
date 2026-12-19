@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- My Bags widget card: Monke blue with the cartoon ink outline. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="#6CB4EE" />
+    <corners android:radius="22dp" />
+    <stroke android:width="3dp" android:color="#17101F" />
+</shape>

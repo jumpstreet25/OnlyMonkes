@@ -18,4 +18,12 @@ class WidgetModule(private val reactContext: ReactApplicationContext) :
             .putString(ChatWidgetProvider.KEY, json).apply()
         ChatWidgetProvider.refreshAll(ctx)
     }
+
+    @ReactMethod
+    fun updateBags(json: String) {
+        val ctx = reactContext.applicationContext
+        ctx.getSharedPreferences(ChatWidgetProvider.PREFS, Context.MODE_PRIVATE).edit()
+            .putString(BagsWidgetProvider.KEY, json).apply()
+        BagsWidgetProvider.refreshAll(ctx)
+    }
 }
