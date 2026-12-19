@@ -2404,6 +2404,7 @@ async function fetchOwnedMonkeFromMonkeLedger(wallet: string, env: Env): Promise
 export async function fetchOwnedMonke(
   wallet: string,
   env: Env,
+  viaPass = false,
 ): Promise<{ monke: MonkeAsset | null; uncertain: boolean; reasons: string[] }> {
   const reasons: string[] = [];
 
@@ -2415,7 +2416,8 @@ export async function fetchOwnedMonke(
   const pass = await activePass(env.DEVICE_INTEGRITY, wallet);
   if (pass) {
     // The owner may assign a real wallet's Monke to the pass (PFP + 3D character); read live, so a sold Monke drops off.
-    const assigned = pass.monkeWallet ? await fetchOwnedMonkeFromMonkeLedger(pass.monkeWallet, env) : null;
+    // Full lookup, not only MonkeLedger (it can miss a wallet the chain search finds); viaPass stops a pass pointing at a pass.
+    const assigned = pass.monkeWallet && !viaPass ? (await fetchOwnedMonke(pass.monkeWallet, env, true)).monke : null;
     if (assigned) return { monke: assigned, uncertain: false, reasons: ["founder-pass", "pass-monke"] };
     return { monke: { mint: `pass-${pass.id}`, name: pass.label, image: null, traits: [] }, uncertain: false, reasons: ["founder-pass"] };
   }
