@@ -11,7 +11,7 @@ export const VS = {
   HP: 100, DMG: 12, COOL: 0.32, SHOT_SPEED: 9, SHOT_LIFE: 1.4, HIT_R: 0.42,
   MOVE: 3.2, R: 0.22, AMMO_START: 50, AMMO_MAX: 150,
   // Banana Clips (MonkeCaves dApp shop): more ammo you can carry, same damage. Index = clip level 0-3.
-  CLIP_BONUS: [0, 30, 60, 100],
+  CLIP_BONUS: [0, 25, 50, 100],
   RESPAWN: 2.5, SHIELD: 1.5, PICKUP_BACK: 20, KILLS_TO_WIN: 10, TIME: 300, SEATS: 4,
 };
 
