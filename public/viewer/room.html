@@ -77,10 +77,33 @@ const MAX_MEMBERS = 16;
 // Phones: never draw faster than 30 fps (screens run at 60–120 Hz; face numbers
 // come ~15 times a second), and if frames still come in late, draw less sharp
 // rather than leave 3D: the stage shares the phone with the mic and the camera.
-const FRAME_MS = 1000 / 30;
-const SLOW_FRAME_MS = 48;          // ~21 fps or worse while drawing
-const DPR_STEPS = [2, 1.5, 1.25, 1];
-let dprCap = 2;
+// Quality ladder (2026-12-19: Seeker rooms averaged 16–22 fps even at pixel ratio 1, so
+// sharpness alone wasn't enough): each slow stretch steps one rung down — less sharp, then a
+// steadier lower frame rate, then no ink outlines (they double the draws). Never goes back up
+// within a session; a steady 24 fps beats a jittery 17.
+const LEVELS = [
+  { dpr: 2, fps: 30 }, { dpr: 1.5, fps: 30 }, { dpr: 1.25, fps: 30 }, { dpr: 1, fps: 30 },
+  { dpr: 1, fps: 24 }, { dpr: 0.85, fps: 24, lite: true }, { dpr: 0.75, fps: 20, lite: true },
+];
+let q = 0;
+let dprCap = LEVELS[0].dpr;
+let FRAME_MS = 1000 / LEVELS[0].fps;
+let slowMs = 1000 / LEVELS[0].fps * 1.45; // average gap between drawn frames that counts as slow
+let lite = false;
+const INK_HEX = 0x17101f;
+function applyLite() { // hide the inverted-hull outlines (every monke part shares one ink material)
+  scene.traverse((o) => { if (o.isMesh && o.material?.isMeshBasicMaterial && o.material.side === THREE.BackSide && o.material.color.getHex() === INK_HEX) o.visible = false; });
+}
+function stepDown() {
+  if (q >= LEVELS.length - 1) return false;
+  q++;
+  const L = LEVELS[q];
+  dprCap = L.dpr; FRAME_MS = 1000 / L.fps; slowMs = FRAME_MS * 1.45;
+  renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), dprCap));
+  if (L.lite && !lite) { lite = true; applyLite(); }
+  dirty = true; labelsDirty = true;
+  return true;
+}
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 1.5)); // phones draw faster; layout() sharpens small rooms
@@ -104,6 +127,7 @@ scene.add(rim);
 const members = new Map();
 let order = [];
 let dirty = true;
+let labelsDirty = true; // labels only move when the layout does, not every drawn frame
 const grids = new Map(); // monke number → pixel grid (Promise)
 
 // ── Layout: a grid of cells, sized to fit the window ──
@@ -139,7 +163,7 @@ function layout() {
   // Up to 4 monkes are big on screen: draw them as sharp as Monke 3D does.
   renderer.setPixelRatio(Math.min(devicePixelRatio, n <= 4 ? 2 : 1.5, dprCap));
   camera.updateProjectionMatrix();
-  dirty = true;
+  dirty = true; labelsDirty = true;
 }
 
 function placeLabels() {
@@ -307,6 +331,7 @@ else if (parent !== window) parent.postMessage(ready, "*");
 
 // Opened on its own (no app around it): a short preview where three random
 // monkes take turns talking. Any real room message ends it.
+window.__stage = { get q() { return q; }, get lite() { return lite; }, get fps() { return LEVELS[q].fps; }, down: stepDown }; // read-only, for the play-test
 let demo = null;
 if (!hosted) {
   statusEl.innerHTML = 'Avatar Room 3D stage: preview. It comes alive inside an Avatar Room. <a href="/viewer/monke3d">See your monke in 3D</a>';
@@ -334,17 +359,13 @@ function pace(now, didDraw) {
     lastDraw = now;
   } else lastDraw = 0;
   if (now - windowStart >= 3000) {
-    if (drawn >= 20 && drawMs / drawn > SLOW_FRAME_MS) slowWindows++; else if (drawn >= 20) slowWindows = 0;
-    if (slowWindows >= 2) {
-      const next = DPR_STEPS.find((d) => d < Math.min(dprCap, renderer.getPixelRatio()));
-      if (next) { dprCap = next; renderer.setPixelRatio(Math.min(renderer.getPixelRatio(), dprCap)); dirty = true; }
-      slowWindows = 0;
-    }
+    if (drawn >= 20 && drawMs / drawn > slowMs) slowWindows++; else if (drawn >= 20) slowWindows = 0;
+    if (slowWindows >= 2) { stepDown(); slowWindows = 0; }
     drawn = 0; drawMs = 0; windowStart = now;
   }
   if (hosted && now - perfStart >= 10000) {
     if (perfFrames >= 20) {
-      const msg = JSON.stringify({ type: "perf", fps: Math.round(10000 / (perfMs / perfFrames)) / 10, dpr: renderer.getPixelRatio() });
+      const msg = JSON.stringify({ type: "perf", fps: Math.round(10000 / (perfMs / perfFrames)) / 10, dpr: renderer.getPixelRatio(), q });
       if (window.ReactNativeWebView) window.ReactNativeWebView.postMessage(msg);
       else parent.postMessage(msg, "*");
     }
@@ -393,8 +414,9 @@ renderer.setAnimationLoop(() => {
   }
   const draw = moving || dirty;
   if (draw) {
+    if (lite) applyLite(); // a monke that joined after the switch
     renderer.render(scene, camera);
-    placeLabels();
+    if (labelsDirty) { placeLabels(); labelsDirty = false; }
     dirty = false;
   }
   pace(now, draw);
