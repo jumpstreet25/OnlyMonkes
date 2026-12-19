@@ -655,3 +655,6 @@ export function createToon(canvas) {
   }
   return { ok: true, canvas, load, draw, rebuild, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures }), dispose() { renderer.dispose(); } };
 }
+
+// For the cNFT art tool (scripts/web/cnft-art): the same toon parts and guns the game draws.
+export const ART = { THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };
