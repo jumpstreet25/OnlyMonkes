@@ -1,7 +1,9 @@
 # Auto-ship Ashton's StuntMonke repo (jumpstreet25/StuntMonke, main) to onlymonkes.app, without the owner's PC.
 # The deploy key and Cloudflare token live only in THIS repo's secrets; his repo never sees them. Only stunt*.js / stunt*.html /
 # check-stunt.mjs are copied in, the change must pass .github/stunt-sync/gate.py (no storage/cookie/new-host code) and the game
-# checks, then it deploys with scripts/web/deploy-site.sh and commits the files + scripts/web/stunt-sync.sha to web-app.
+# checks, then it deploys with scripts/web/deploy-site.sh and remembers the commit as a tag (stunt-sync/<sha>, held ones stunt-held/<sha>).
+# It does NOT commit to web-app (a ruleset there only takes pull requests); the repo copy of his files is refreshed by a PR now and
+# then, and the next run copies his latest over whatever web-app holds, so a deploy of web-app alone can show his older files.
 # A held change fails the run (the owner gets GitHub's failure email) and is not retried. "deploy: false" builds and checks only.
 name: stunt-sync
 on:
@@ -44,14 +46,14 @@ jobs:
         working-directory: site
         run: |
           git config user.name "github-actions[bot]"; git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          LAST=$(cat scripts/web/stunt-sync.sha 2>/dev/null || true)
-          if [ "$LAST" = "$NEW" ]; then echo "go=false" >> "$GITHUB_OUTPUT"; echo "nothing new"; exit 0; fi
+          # 2026-12-19: web-app only takes pull requests (ruleset), so the bot can no longer commit "shipped" markers there.
+          # What it shipped or held is remembered as tags on this repo instead (tags are not covered by that ruleset).
+          if git ls-remote --exit-code --tags origin "refs/tags/stunt-sync/$NEW" "refs/tags/stunt-held/$NEW" >/dev/null 2>&1; then echo "go=false" >> "$GITHUB_OUTPUT"; echo "nothing new"; exit 0; fi
           for f in ../stunt/public/viewer/stunt*.js ../stunt/public/viewer/stunt.html; do [ -f "$f" ] && cp "$f" public/viewer/; done
           cp ../stunt/scripts/web/check-stunt.mjs scripts/web/check-stunt.mjs
           git add -N public/viewer scripts/web
           if git diff --quiet; then
-            echo "$NEW" > scripts/web/stunt-sync.sha; git add scripts/web/stunt-sync.sha; git commit -qm "chore(stunt): StuntMonke ${NEW:0:7} has nothing new for the site"
-            [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.deploy }}" != "false" ] && git push -q origin web-app
+            if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.deploy }}" != "false" ]; then git tag "stunt-sync/$NEW" && git push -q origin "refs/tags/stunt-sync/$NEW"; fi
             echo "go=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           echo "go=true" >> "$GITHUB_OUTPUT"
@@ -61,8 +63,7 @@ jobs:
           cd site
           if ! python3 ../ci/.github/stunt-sync/gate.py . ; then
             git checkout -q -- . ; git clean -fdq public/viewer scripts/web/check-stunt.mjs
-            echo "$NEW" > scripts/web/stunt-sync.sha; git add scripts/web/stunt-sync.sha; git commit -qm "chore(stunt): held StuntMonke ${NEW:0:7} for the owner to review"
-            [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.deploy }}" != "false" ] && git push -q origin web-app
+            if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.deploy }}" != "false" ]; then git tag "stunt-held/$NEW" && git push -q origin "refs/tags/stunt-held/$NEW"; fi
             exit 1
           fi
       - uses: actions/setup-node@v4
@@ -87,11 +88,7 @@ jobs:
           LIVEKIT_URL: ${{ vars.LIVEKIT_URL }}
           SITE_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy == false && '1' || '' }}
         run: bash scripts/web/deploy-site.sh
-      - name: Record it on web-app
+      - name: Remember it (tag, not a web-app commit)
         if: steps.chg.outputs.go == 'true' && !(github.event_name == 'workflow_dispatch' && inputs.deploy == false)
         working-directory: site
-        run: |
-          echo "$NEW" > scripts/web/stunt-sync.sha
-          git add public/viewer scripts/web/check-stunt.mjs scripts/web/stunt-sync.sha
-          git commit -qm "feat(stunt): Ashton's StuntMonke update (${NEW:0:7}), auto-shipped after the gate and game checks"
-          git pull -q --rebase origin web-app && git push -q origin web-app
+        run: git tag "stunt-sync/$NEW" && git push -q origin "refs/tags/stunt-sync/$NEW"
