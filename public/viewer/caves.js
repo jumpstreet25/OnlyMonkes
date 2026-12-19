@@ -1888,7 +1888,7 @@ function applyLooks() {
 applyLooks();
 addEventListener("pageshow", applyLooks);
 function toonWanted() {
-  return settings.toon && !T3failed && !ROYALE && !AUTO && !showMap && !window.__forceCPU && levelIx <= 2 && !daily && state !== "title-x";
+  return settings.toon && !T3failed && !ROYALE && !AUTO && !showMap && !window.__forceCPU && levelIx <= 3 && !daily && state !== "title-x";
 }
 function toonStart() {
   if (T3 || T3loading || T3failed) return;

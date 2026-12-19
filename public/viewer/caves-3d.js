@@ -187,6 +187,59 @@ const TECH_FLOOR = {
   c: (g, S) => { g.fillStyle = "#1f8fa8"; g.fillRect(0, 0, S, S); g.strokeStyle = "#8fe9f8"; g.lineWidth = 4; for (let y = 10; y < S; y += 22) { g.beginPath(); for (let x = 0; x <= S; x += 8) g.lineTo(x, y + Math.sin(x / 10 + y) * 4); g.stroke(); } },
 };
 const TECH_CEIL = (g, S) => { g.fillStyle = "#2b3040"; g.fillRect(0, 0, S, S); g.strokeStyle = INK; g.lineWidth = 4; g.strokeRect(2, 2, S - 4, S - 4); g.fillStyle = "#e9f6ff"; g.beginPath(); g.roundRect(S * 0.22, S * 0.3, S * 0.56, S * 0.4, 6); g.fill(); g.stroke(); };
+
+// ── Walled Garden (cave 4, theme "garden"): glossy white panels, trimmed hedges, app-icon walls, iron fence, lawn and paving ──
+const APP_COLS = ["#ff5a5f", "#ffb02e", "#3ddc84", "#37a8ff", "#a55cf0", "#ff7ac6", "#2de2c8", "#f2f2f2", "#ff8a3d"];
+function whitePanel(g, S, seed = 4) {
+  const rnd = lcg(seed); g.fillStyle = INK; g.fillRect(0, 0, S, S);
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const px = x * S / 2 + 4, py = y * S / 2 + 4, w = S / 2 - 8, k = 0.96 + rnd() * 0.04;
+    const grd = g.createLinearGradient(px, py, px + w, py + w); grd.addColorStop(0, `rgb(${250 * k | 0},${252 * k | 0},255)`); grd.addColorStop(1, `rgb(${206 * k | 0},${214 * k | 0},228)`);
+    g.fillStyle = grd; g.beginPath(); g.roundRect(px, py, w, w, 12); g.fill();
+    g.fillStyle = "rgba(255,255,255,.75)"; g.beginPath(); g.roundRect(px + 6, py + 6, w - 12, 9, 5); g.fill();
+  }
+}
+function hedgeWall(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); const rnd = lcg(23);
+  g.fillStyle = "#2d8a3e"; g.beginPath(); g.roundRect(3, 3, S - 6, S - 6, 16); g.fill();
+  for (let i = 0; i < 46; i++) { const x = 8 + rnd() * (S - 16), y = 8 + rnd() * (S - 16), r = 9 + rnd() * 9; g.fillStyle = ["#3fae4f", "#59c860", "#2a7a38", "#6fdc70"][i % 4]; g.strokeStyle = "#1c5a2a"; g.lineWidth = 2.5; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill(); g.stroke(); }
+  g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.roundRect(3, 3, S - 6, S - 6, 16); g.stroke();
+}
+function appWall(g, S) {
+  whitePanel(g, S, 9); const rnd = lcg(41);
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) {
+    const x = 16 + c * 80, y = 16 + r * 80; g.fillStyle = INK; g.beginPath(); g.roundRect(x - 3, y - 3, 66, 66, 16); g.fill();
+    g.fillStyle = APP_COLS[(r * 3 + c) % 9]; g.beginPath(); g.roundRect(x, y, 60, 60, 14); g.fill();
+    g.fillStyle = "rgba(255,255,255,.55)"; g.beginPath(); g.ellipse(x + 30, y + 30, 14, 14, 0, 0, TAU); g.fill();
+    if (rnd() < 0.5) { g.fillStyle = "#ff3030"; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc(x + 54, y + 6, 10, 0, TAU); g.fill(); g.stroke(); }
+  }
+}
+function fenceWall(g, S) {
+  g.fillStyle = "#cfe9ff"; g.fillRect(0, 0, S, S); g.fillStyle = "#8fd06a"; g.fillRect(0, S * 0.82, S, S * 0.18);
+  g.fillStyle = "#e9f6ff"; for (let i = 0; i < 3; i++) { g.beginPath(); g.ellipse(S * (0.2 + i * 0.3), S * (0.22 + (i % 2) * 0.12), 26, 13, 0, 0, TAU); g.fill(); }
+  g.strokeStyle = INK; g.lineWidth = 12; for (let x = 12; x < S; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, S); g.stroke(); }
+  g.strokeStyle = "#3a3f52"; g.lineWidth = 6; for (let x = 12; x < S; x += 32) { g.beginPath(); g.moveTo(x, 0); g.lineTo(x, S); g.stroke(); g.fillStyle = "#3a3f52"; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 7, 6); g.lineTo(x, -6); g.lineTo(x + 7, 6); g.closePath(); g.fill(); g.stroke(); g.strokeStyle = "#3a3f52"; g.lineWidth = 6; }
+  g.strokeStyle = INK; g.lineWidth = 13; for (const y of [S * 0.25, S * 0.75]) { g.beginPath(); g.moveTo(0, y); g.lineTo(S, y); g.stroke(); }
+  g.strokeStyle = "#3a3f52"; g.lineWidth = 7; for (const y of [S * 0.25, S * 0.75]) { g.beginPath(); g.moveTo(0, y); g.lineTo(S, y); g.stroke(); }
+}
+function glassDoor(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); g.fillStyle = "#cfe8f6"; g.beginPath(); g.roundRect(5, 5, S - 10, S - 10, 10); g.fill();
+  g.fillStyle = "rgba(255,255,255,.7)"; for (const x of [S * 0.2, S * 0.4]) { g.save(); g.translate(x, 0); g.rotate(0.35); g.fillRect(0, -20, 14, S + 40); g.restore(); }
+  g.fillStyle = "#e3b84a"; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc(S * 0.82, S * 0.5, 7, 0, TAU); g.fill(); g.stroke();
+  g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.roundRect(5, 5, S - 10, S - 10, 10); g.stroke();
+}
+const GARDEN_PAINT = { "#": (g, S) => whitePanel(g, S), S: (g, S) => whitePanel(g, S, 14), V: hedgeWall, T: appWall, Z: fenceWall, W: coolantWall, d: glassDoor };
+const GARDEN_FLOOR = {
+  l: (g, S) => { for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? "#4cc24f" : "#5fd35c"; g.fillRect(0, i * S / 4, S, S / 4); } g.strokeStyle = "#2f8f3a"; g.lineWidth = 2.5; const r = lcg(6); for (let i = 0; i < 40; i++) { const x = r() * S, y = r() * S; g.beginPath(); g.moveTo(x, y); g.lineTo(x + 2, y - 8); g.stroke(); } },
+  p: (g, S) => { g.fillStyle = INK; g.fillRect(0, 0, S, S); for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { g.fillStyle = (x + y) % 2 ? "#dfe5ee" : "#eef2f8"; g.beginPath(); g.roundRect(x * S / 2 + 3, y * S / 2 + 3, S / 2 - 6, S / 2 - 6, 8); g.fill(); } },
+  f: (g, S) => { g.fillStyle = "#37a8ff"; g.fillRect(0, 0, S, S); g.strokeStyle = "#bfeaff"; g.lineWidth = 4; for (let y = 10; y < S; y += 22) { g.beginPath(); for (let x = 0; x <= S; x += 8) g.lineTo(x, y + Math.sin(x / 10 + y) * 4); g.stroke(); } },
+  e: (g, S) => { g.fillStyle = "#d9503f"; g.fillRect(0, 0, S, S); g.fillStyle = "#f4f4f4"; g.fillRect(0, S * 0.46, S, 8); g.fillStyle = "rgba(0,0,0,.12)"; const r = lcg(8); for (let i = 0; i < 50; i++) g.fillRect(r() * S, r() * S, 3, 3); },
+};
+const GARDEN_CEIL = (g, S) => { g.fillStyle = "#f2f6fc"; g.fillRect(0, 0, S, S); g.strokeStyle = "#aab4c6"; g.lineWidth = 4; g.strokeRect(2, 2, S - 4, S - 4); g.fillStyle = "#fffbe8"; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.roundRect(S * 0.3, S * 0.3, S * 0.4, S * 0.4, 8); g.fill(); g.stroke(); };
+const THEMES = {
+  tech: { wall: TECH_PAINT, floor: TECH_FLOOR, floorDef: "r", ceil: TECH_CEIL, door: (g, S) => blastDoor(g, S), fog: 0x0e1a28, clear: 0x0b1420, noSky: true },
+  garden: { wall: GARDEN_PAINT, floor: GARDEN_FLOOR, floorDef: "p", ceil: GARDEN_CEIL, door: (g, S) => glassDoor(g, S), fog: 0xb9d6ee, clear: 0xb9d6ee, noSky: false },
+};
 const FLOOR_PAINT = {
   g: (g, S) => {
     const rnd = lcg(31);
@@ -490,8 +543,40 @@ function mkEye() {
   g.userData.anim = (t, now) => { ball.position.y = 0.55 + Math.sin(now / 340 + (t.phase || 0)) * 0.05; iris.position.x = Math.sin(now / 900 + (t.phase || 0)) * 0.03; };
   return g;
 }
+
+// ── Garden decor ──
+function mkTopiary() {
+  const g = new THREE.Group();
+  g.add(part(G.cyl, tm([190, 120, 80]), { pos: [0, 0.12, 0], scale: [0.2, 0.24, 0.2] }));
+  g.add(part(G.cyl, tm([110, 74, 46]), { out: false, pos: [0, 0.3, 0], scale: [0.04, 0.12, 0.04] }));
+  g.add(sph(0.26, [58, 170, 70], { pos: [0, 0.58, 0] }));
+  g.add(sph(0.17, [70, 190, 80], { pos: [0, 0.9, 0] }));
+  g.add(part(G.cone, tm([70, 190, 80]), { pos: [0, 1.06, 0], scale: [0.07, 0.12, 0.07] }));
+  return g;
+}
+function mkLamppost() {
+  const g = new THREE.Group();
+  g.add(part(G.cyl, tm([60, 66, 84]), { pos: [0, 0.08, 0], scale: [0.14, 0.16, 0.14] }));
+  g.add(part(G.cyl, tm([84, 92, 112]), { pos: [0, 0.6, 0], scale: [0.045, 1.0, 0.045] }));
+  g.add(part(G.cyl, tm([60, 66, 84]), { pos: [0, 1.12, 0], scale: [0.13, 0.05, 0.13] }));
+  const bulb = part(G.sph, glow([255, 240, 170]), { out: false, pos: [0, 1.25, 0], scale: [0.11, 0.11, 0.11] }); g.add(bulb);
+  const halo = glowSprite([255, 240, 170], 0.7, 0.35); halo.position.y = 1.25; g.add(halo);
+  g.userData.anim = (t, now) => { const k = 1 + Math.sin(now / 500 + t.x * 3) * 0.05; bulb.scale.set(0.11 * k, 0.11 * k, 0.11 * k); };
+  return g;
+}
+function mkFlowers() {
+  const g = new THREE.Group(), cols = [[255, 90, 120], [255, 200, 60], [180, 100, 240], [255, 255, 255], [255, 130, 60]];
+  g.add(part(G.cyl, tm([200, 130, 90]), { pos: [0, 0.1, 0], scale: [0.34, 0.2, 0.34] }));
+  g.add(part(G.cyl, tm([100, 64, 40]), { out: false, pos: [0, 0.205, 0], scale: [0.3, 0.02, 0.3] }));
+  for (let i = 0; i < 7; i++) {
+    const a = i * 2.4, r = 0.03 + (i % 3) * 0.07, h = 0.3 + (i % 4) * 0.07, x = Math.cos(a) * r, z = Math.sin(a) * r;
+    g.add(part(G.cyl, tm([60, 160, 70]), { out: false, pos: [x, 0.2 + h / 2, z], scale: [0.012, h, 0.012] }));
+    g.add(sph(0.06, cols[i % 5], { pos: [x, 0.2 + h, z] }));
+  }
+  return g;
+}
 const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear, keeper: mkKeeper, eye: mkEye };
-const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom, cabinet: mkCabinet, pylon: mkPylon, terminal: mkTerminal };
+const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom, cabinet: mkCabinet, pylon: mkPylon, terminal: mkTerminal, topiary: mkTopiary, lamppost: mkLamppost, flowers: mkFlowers };
 
 // ── Guns ──────────────────────────────────────────────────────────────────────────────────
 export const FINISHES = ["classic", "chrome", "gold", "holo", "neon", "camo"];
@@ -596,13 +681,12 @@ export function createToon(canvas) {
   };
   const mats = {
     wall: (ch, on) => {
-      const tech = curTheme === "tech" && TECH_PAINT[ch];
-      if (tech) return wallMat("t" + ch, TECH_PAINT[ch]);
-      if (curTheme === "tech" && (ch === "#" || !PAINT[ch])) return wallMat("t#", TECH_PAINT["#"]);
+      const th = THEMES[curTheme];
+      if (th) return wallMat(curTheme + (th.wall[ch] ? ch : "#"), th.wall[ch] || th.wall["#"]);
       return ch === "E" ? wallMat("E" + on, (g, S) => PAINT.E(g, S, on)) : wallMat(ch, PAINT[ch] || PAINT["#"]);
     },
-    floor: (ch) => curTheme === "tech" ? wallMat("tf" + (TECH_FLOOR[ch] ? ch : "r"), TECH_FLOOR[ch] || TECH_FLOOR.r) : wallMat("f" + (FLOOR_PAINT[ch] ? ch : "s"), FLOOR_PAINT[ch] || FLOOR_PAINT.s),
-    ceil: () => curTheme === "tech" ? wallMat("tcr", TECH_CEIL) : wallMat("cr", CEIL_PAINT.r),
+    floor: (ch) => THEMES[curTheme] ? wallMat(curTheme + "f" + (THEMES[curTheme].floor[ch] ? ch : THEMES[curTheme].floorDef), THEMES[curTheme].floor[ch] || THEMES[curTheme].floor[THEMES[curTheme].floorDef]) : wallMat("f" + (FLOOR_PAINT[ch] ? ch : "s"), FLOOR_PAINT[ch] || FLOOR_PAINT.s),
+    ceil: () => THEMES[curTheme] ? wallMat(curTheme + "cr", THEMES[curTheme].ceil) : wallMat("cr", CEIL_PAINT.r),
   };
 
   // Build the static world from the sim's grid (rebuilt only when a secret / eye changes it).
@@ -634,7 +718,7 @@ export function createToon(canvas) {
       if (ch === "O") return mats.wall("E", true);
       if (ch === "o") return mats.wall("E", false);
       const look = ch === "S" || ch === "U" ? lookOf(x, y) : ch;
-      return mats.wall(PAINT[look] || TECH_PAINT[look] ? look : "#");
+      return mats.wall(PAINT[look] || THEMES[curTheme]?.wall[look] ? look : "#");
     };
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       if (!open(x, y)) continue;
@@ -682,10 +766,10 @@ export function createToon(canvas) {
     rebuild();
     for (const [i, d] of L.doors) {
       const ch = L.map[d.y][d.x];
-      const mat = new THREE.MeshToonMaterial({ map: canvasTex((g, S) => (curTheme === "tech" ? blastDoor(g, S) : PAINT.d(g, S, ch))), gradientMap: RAMP, color: 0xcccccc });
+      const mat = new THREE.MeshToonMaterial({ map: canvasTex((g, S) => (THEMES[curTheme] ? THEMES[curTheme].door(g, S) : PAINT.d(g, S, ch))), gradientMap: RAMP, color: 0xcccccc });
       const m = new THREE.Mesh(G.box, mat); m.userData = { d, i }; entGroup.add(m); state.doorMeshes.set(i, m);
     }
-    scene.fog.color.setHex(L.theme === "jungle" || !L.theme ? 0x162426 : L.theme === "tech" ? 0x0e1a28 : 0x161226);
+    scene.fog.color.setHex(L.theme === "jungle" || !L.theme ? 0x162426 : THEMES[L.theme] ? THEMES[L.theme].fog : 0x161226);
   }
   const shotPool = [], spitPool = [];
   function shotMesh(i) {
@@ -708,7 +792,7 @@ export function createToon(canvas) {
       state.haze = (state.haze ?? out) + (out - (state.haze ?? out)) * 0.06;
       scene.fog.color.setRGB(0.09 + state.haze * 0.55, 0.15 + state.haze * 0.62, 0.16 + state.haze * 0.66); scene.fog.near = 4 + state.haze * 6; scene.fog.far = 24 + state.haze * 18;
       scene.background = null;
-      sky.visible = L.theme !== "tech"; renderer.setClearColor(L.theme === "tech" ? 0x0b1420 : 0x000000, 1);
+      sky.visible = !THEMES[L.theme]?.noSky; renderer.setClearColor(THEMES[L.theme]?.clear ?? 0x000000, 1);
     }
     cam.position.set(p.x + (F.shakeX || 0), F.eye + (F.shakeY || 0), p.y);
     cam.rotation.order = "YXZ"; cam.rotation.set(F.pitch || 0, -Math.atan2(p.dy, p.dx) - Math.PI / 2, 0);
