@@ -2751,7 +2751,8 @@ async function handleVerifyApi(url: URL, env: Env): Promise<Response> {
     return errorResponse("Invalid wallet address", 400);
   }
 
-  const cacheKey = new Request(`${WORKER_BASE}/api/verify?wallet=${encodeURIComponent(wallet)}`);
+  // v=2 (2026-12-18): started fresh after a Founder Pass's Monke was assigned, so old image-less answers are ignored.
+  const cacheKey = new Request(`${WORKER_BASE}/api/verify?wallet=${encodeURIComponent(wallet)}&v=2`);
   const remembered = VERIFY_MEMO.get(wallet);
   if (remembered && remembered.until > Date.now()) return verifyReply(remembered.body, "hit-mem");
   const edge = await caches.default.match(cacheKey).catch(() => undefined);
