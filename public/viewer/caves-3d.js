@@ -343,10 +343,23 @@ const FACTORY_FLOOR = {
   a: (g, S) => { g.fillStyle = "#23262e"; g.fillRect(0, 0, S, S); for (let i = 0; i < 4; i++) { g.fillStyle = "#3a3f4c"; g.fillRect(0, i * S / 4 + 3, S, S / 4 - 6); g.fillStyle = "#f2c230"; g.beginPath(); g.moveTo(S * 0.3, i * S / 4 + 6); g.lineTo(S * 0.7, i * S / 4 + S / 8); g.lineTo(S * 0.3, i * S / 4 + S / 4 - 6); g.closePath(); g.fill(); } g.fillStyle = INK; g.fillRect(0, 0, 5, S); g.fillRect(S - 5, 0, 5, S); },
 };
 const FACTORY_CEIL = (g, S) => { g.fillStyle = "#3a3d48"; g.fillRect(0, 0, S, S); g.fillStyle = "#575c6c"; g.fillRect(0, S * 0.4, S, 14); g.strokeStyle = INK; g.lineWidth = 4; g.strokeRect(2, 2, S - 4, S - 4); g.strokeRect(0, S * 0.4, S, 14); g.fillStyle = "#ffe08a"; g.beginPath(); g.roundRect(S * 0.3, S * 0.1, S * 0.4, 12, 4); g.fill(); g.stroke(); };
+
+// ── The Cloud (cave 8, theme "cloud"): the server walls above the weather. Glass floors over a sea of clouds, fluffy cloud decks, a sun ──
+function cloudDeck(g, S) {
+  g.fillStyle = "#9db9e2"; g.fillRect(0, 0, S, S); const rnd = lcg(71);
+  for (let i = 0; i < 16; i++) { const x = rnd() * S, y = rnd() * S, r = 16 + rnd() * 20; for (const dx of [0, -S, S]) for (const dy of [0, -S, S]) { g.fillStyle = "rgba(226,238,255,.95)"; g.beginPath(); g.arc(x + dx, y + dy, r, 0, TAU); g.fill(); g.fillStyle = "rgba(120,150,205,.4)"; g.beginPath(); g.arc(x + dx, y + dy + r * 0.45, r * 0.7, 0, TAU); g.fill(); } }
+}
+function glassFloor(g, S) {
+  g.fillStyle = "#3f78c8"; g.fillRect(0, 0, S, S);
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { g.fillStyle = (x + y) % 2 ? "#6aa6ec" : "#5b98e2"; g.fillRect(x * S / 2 + 3, y * S / 2 + 3, S / 2 - 6, S / 2 - 6); g.fillStyle = "rgba(255,255,255,.55)"; g.beginPath(); g.moveTo(x * S / 2 + 8, y * S / 2 + 8); g.lineTo(x * S / 2 + 30, y * S / 2 + 8); g.lineTo(x * S / 2 + 8, y * S / 2 + 30); g.fill(); }
+  g.strokeStyle = "#2b3a58"; g.lineWidth = 5; g.strokeRect(1, 1, S - 2, S - 2); g.beginPath(); g.moveTo(S / 2, 0); g.lineTo(S / 2, S); g.moveTo(0, S / 2); g.lineTo(S, S / 2); g.stroke();
+}
+const seaTex = () => canvasTex((g, S) => { g.fillStyle = "#8fc0ee"; g.fillRect(0, 0, S, S); const r = lcg(77); for (let i = 0; i < 26; i++) { const x = r() * S, y = r() * S, rad = 12 + r() * 20; for (const dx of [0, -S, S]) for (const dy of [0, -S, S]) { g.fillStyle = "rgba(255,255,255,.95)"; g.beginPath(); g.arc(x + dx, y + dy, rad, 0, TAU); g.fill(); g.fillStyle = "rgba(190,215,248,.6)"; g.beginPath(); g.arc(x + dx, y + dy + rad * 0.4, rad * 0.75, 0, TAU); g.fill(); } } });
 const THEMES = {
   tech: { wall: TECH_PAINT, floor: TECH_FLOOR, floorDef: "r", ceil: TECH_CEIL, door: (g, S) => blastDoor(g, S), fog: 0x0e1a28, clear: 0x0b1420, noSky: true },
   feed: { wall: FEED_PAINT, floor: FEED_FLOOR, floorDef: "v", ceil: FEED_CEIL, door: (g, S) => swipeDoor(g, S), fog: 0x150c26, clear: 0x100a1e, noSky: true },
   factory: { wall: FACTORY_PAINT, floor: FACTORY_FLOOR, floorDef: "h", ceil: FACTORY_CEIL, door: (g, S) => shutterDoor(g, S), fog: 0x4a3326, clear: 0x4a3326, noSky: false, sky: 0xd8a070 },
+  cloud: { wall: TECH_PAINT, floor: { n: cloudDeck, i: glassFloor, r: TECH_FLOOR.r }, floorDef: "n", ceil: TECH_CEIL, door: (g, S) => blastDoor(g, S), fog: 0xcfe4fa, clear: 0xbcd8f4, noSky: false, glass: "i" },
   garden: { wall: GARDEN_PAINT, floor: GARDEN_FLOOR, floorDef: "p", ceil: GARDEN_CEIL, door: (g, S) => glassDoor(g, S), fog: 0xb9d6ee, clear: 0xb9d6ee, noSky: false },
 };
 const FLOOR_PAINT = {
@@ -975,7 +988,7 @@ export function createToon(canvas) {
       if (th) return wallMat(curTheme + (th.wall[ch] ? ch : "#"), th.wall[ch] || th.wall["#"]);
       return ch === "E" ? wallMat("E" + on, (g, S) => PAINT.E(g, S, on)) : wallMat(ch, PAINT[ch] || PAINT["#"]);
     },
-    floor: (ch) => THEMES[curTheme] ? wallMat(curTheme + "f" + (THEMES[curTheme].floor[ch] ? ch : THEMES[curTheme].floorDef), THEMES[curTheme].floor[ch] || THEMES[curTheme].floor[THEMES[curTheme].floorDef]) : wallMat("f" + (FLOOR_PAINT[ch] ? ch : "s"), FLOOR_PAINT[ch] || FLOOR_PAINT.s),
+    floor: (ch) => THEMES[curTheme] ? (() => { const m = wallMat(curTheme + "f" + (THEMES[curTheme].floor[ch] ? ch : THEMES[curTheme].floorDef), THEMES[curTheme].floor[ch] || THEMES[curTheme].floor[THEMES[curTheme].floorDef]); if (THEMES[curTheme].glass === ch && !m.transparent) { m.transparent = true; m.opacity = 0.3; m.depthWrite = false; } return m; })() : wallMat("f" + (FLOOR_PAINT[ch] ? ch : "s"), FLOOR_PAINT[ch] || FLOOR_PAINT.s),
     ceil: () => THEMES[curTheme] ? wallMat(curTheme + "cr", THEMES[curTheme].ceil) : wallMat("cr", CEIL_PAINT.r),
   };
 
@@ -1040,6 +1053,13 @@ export function createToon(canvas) {
       geo.setAttribute("uv", new THREE.Float32BufferAttribute(b.uv, 2)); geo.setAttribute("color", new THREE.Float32BufferAttribute(b.col, 3)); geo.setIndex(b.idx);
       g.add(new THREE.Mesh(geo, b.mat));
     }
+    if (curTheme === "cloud") {
+      const sea = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.MeshBasicMaterial({ map: seaTex(), fog: false }));
+      sea.rotation.x = -Math.PI / 2; sea.position.set(MW / 2, -5.5, MH / 2); sea.material.map.repeat.set(10, 10); sea.userData.sea = true; g.add(sea);
+      const puffs = new THREE.InstancedMesh(G.sph, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: RAMP }), 320), mtx = new THREE.Matrix4(), r = lcg(5);
+      for (let i = 0; i < 320; i++) { const sc = 1.4 + r() * 2.6; mtx.compose(new THREE.Vector3(-20 + r() * (MW + 40), -4.6 + r() * 1.2, -20 + r() * (MH + 40)), new THREE.Quaternion(), new THREE.Vector3(sc * 1.5, sc * 0.75, sc * 1.5)); puffs.setMatrixAt(i, mtx); }
+      puffs.userData.puffs = true; g.add(puffs);
+    }
     return g;
   }
   const sigOf = (L) => { let s = ""; for (const i of L.special) s += L.map[(i / L.MW) | 0][i % L.MW]; return s; };
@@ -1098,6 +1118,11 @@ export function createToon(canvas) {
     cam.position.set(p.x + (F.shakeX || 0), F.eye + (F.shakeY || 0), p.y);
     cam.rotation.order = "YXZ"; cam.rotation.set(F.pitch || 0, -Math.atan2(p.dy, p.dx) - Math.PI / 2, 0);
     sky.position.copy(cam.position);
+    if (L.theme === "cloud") {
+      state.world.traverse?.((o) => { if (o.userData.sea) o.material.map.offset.set((now / 90000) % 1, (now / 140000) % 1); });
+      if (!state.sun) { state.sun = glowSprite([255, 240, 190], 22, 0.95); state.sun2 = glowSprite([255, 200, 120], 60, 0.28); scene.add(state.sun, state.sun2); state.sun.material.fog = false; state.sun2.material.fog = false; state.sun.renderOrder = -5; state.sun2.renderOrder = -6; }
+      for (const sn of [state.sun, state.sun2]) { sn.visible = true; sn.position.set(cam.position.x + 26, cam.position.y + 17, cam.position.z - 30); }
+    } else if (state.sun) { state.sun.visible = false; state.sun2.visible = false; }
     for (const m of state.doorMeshes.values()) {
       const { d, i } = m.userData, open = Math.max(0, Math.min(1, d.open)), len = 1 - open, h = Math.max(0.2, (L.roofH[i] || 1) - (L.fh[i] || 0));
       m.visible = len > 0.02;
