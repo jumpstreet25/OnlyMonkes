@@ -236,8 +236,59 @@ const GARDEN_FLOOR = {
   e: (g, S) => { g.fillStyle = "#d9503f"; g.fillRect(0, 0, S, S); g.fillStyle = "#f4f4f4"; g.fillRect(0, S * 0.46, S, 8); g.fillStyle = "rgba(0,0,0,.12)"; const r = lcg(8); for (let i = 0; i < 50; i++) g.fillRect(r() * S, r() * S, 3, 3); },
 };
 const GARDEN_CEIL = (g, S) => { g.fillStyle = "#f2f6fc"; g.fillRect(0, 0, S, S); g.strokeStyle = "#aab4c6"; g.lineWidth = 4; g.strokeRect(2, 2, S - 4, S - 4); g.fillStyle = "#fffbe8"; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.roundRect(S * 0.3, S * 0.3, S * 0.4, S * 0.4, 8); g.fill(); g.stroke(); };
+
+// ── The Feed (cave 5, theme "feed"): neon post-card walls that scroll, trending wall, velvet rope, LED floors ──
+const AVA = ["#ff78a0", "#5aaaff", "#ffc43c", "#78dc8c", "#b45aff"];
+function postCard(g, x, y, w, h, i) {
+  g.fillStyle = INK; g.beginPath(); g.roundRect(x, y, w, h, 9); g.fill();
+  g.fillStyle = i % 2 ? "#33285a" : "#2a2147"; g.beginPath(); g.roundRect(x + 3, y + 3, w - 6, h - 6, 7); g.fill();
+  g.fillStyle = AVA[i % 5]; g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.arc(x + 17, y + 17, 9, 0, TAU); g.fill(); g.stroke();
+  g.fillStyle = "#f4f2ff"; g.beginPath(); g.roundRect(x + 32, y + 10, 34 + (i % 3) * 8, 5, 2.5); g.fill();
+  g.fillStyle = "#8d86b8"; g.beginPath(); g.roundRect(x + 32, y + 20, 22 + (i % 2) * 14, 4, 2); g.fill();
+  const grd = g.createLinearGradient(x, y + 30, x + w, y + h); grd.addColorStop(0, AVA[(i + 1) % 5]); grd.addColorStop(1, AVA[(i + 3) % 5]);
+  g.fillStyle = grd; g.beginPath(); g.roundRect(x + 8, y + 31, w - 16, h - 52, 5); g.fill();
+  g.fillStyle = "#ff5078"; const hx = x + 16, hy = y + h - 12; g.beginPath(); g.arc(hx - 3, hy - 1, 3.6, 0, TAU); g.arc(hx + 3, hy - 1, 3.6, 0, TAU); g.moveTo(hx - 7, hy); g.lineTo(hx, hy + 8); g.lineTo(hx + 7, hy); g.fill();
+  g.fillStyle = "#c9c4ee"; g.beginPath(); g.roundRect(x + 30, y + h - 14, 18, 4, 2); g.fill();
+}
+const feedPost = (seed = 0) => (g, S) => { g.fillStyle = INK; g.fillRect(0, 0, S, S); const h = S / 2; for (let i = 0; i < 2; i++) postCard(g, 4, 3 + i * h, S - 8, h - 6, i + seed); };
+function feedScroll(g, S) { g.fillStyle = INK; g.fillRect(0, 0, S, S); const h = S / 2; for (let i = 0; i < 2; i++) postCard(g, 4, 3 + i * h, S - 8, h - 6, i + 2); g.strokeStyle = "#b45aff"; g.lineWidth = 3; g.strokeRect(1.5, 1.5, S - 3, S - 3); }
+function feedSecret(g, S) { feedPost(0)(g, S); g.fillStyle = "#ffd23f"; g.strokeStyle = INK; g.lineWidth = 2; g.beginPath(); g.arc(S * 0.84, S * 0.9, 5, 0.2, Math.PI - 0.2); g.stroke(); }
+function trendWall(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); g.fillStyle = "#1c1236"; g.beginPath(); g.roundRect(4, 4, S - 8, S - 8, 10); g.fill();
+  const tags = ["#monke", "#viral", "#fyp", "#ratio", "#slay", "#wow"], cols = ["#ff78a0", "#5aaaff", "#ffc43c", "#78dc8c", "#b45aff", "#2de2c8"];
+  g.font = `bold ${S * 0.15}px system-ui,sans-serif`; g.textBaseline = "middle"; g.lineJoin = "round";
+  tags.forEach((t, i) => { const y = 14 + i * (S - 20) / 6 + 8; g.strokeStyle = INK; g.lineWidth = 5; g.strokeText(t, 12 + (i % 2) * 10, y); g.fillStyle = cols[i]; g.fillText(t, 12 + (i % 2) * 10, y); });
+  g.fillStyle = "#ff3050"; g.strokeStyle = INK; g.lineWidth = 3; g.beginPath(); g.arc(S - 16, 16, 9, 0, TAU); g.fill(); g.stroke();
+}
+function velvetWall(g, S) {
+  g.fillStyle = "#241632"; g.fillRect(0, 0, S, S); g.fillStyle = "#3a2150"; for (let i = 0; i < 4; i++) g.fillRect(0, i * S / 4 + 3, S, 4);
+  for (const px of [S * 0.12, S * 0.88]) { g.fillStyle = INK; g.fillRect(px - 8, S * 0.22, 16, S * 0.78); g.fillStyle = "#f0b840"; g.fillRect(px - 5, S * 0.22, 10, S * 0.78); g.fillStyle = INK; g.beginPath(); g.arc(px, S * 0.2, 12, 0, TAU); g.fill(); g.fillStyle = "#ffd868"; g.beginPath(); g.arc(px, S * 0.2, 9, 0, TAU); g.fill(); }
+  g.strokeStyle = INK; g.lineWidth = 17; g.beginPath(); g.moveTo(S * 0.12, S * 0.3); g.quadraticCurveTo(S * 0.5, S * 0.62, S * 0.88, S * 0.3); g.stroke();
+  g.strokeStyle = "#e0284f"; g.lineWidth = 10; g.stroke(); g.strokeStyle = "rgba(255,170,190,.7)"; g.lineWidth = 3; g.beginPath(); g.moveTo(S * 0.12, S * 0.28); g.quadraticCurveTo(S * 0.5, S * 0.6, S * 0.88, S * 0.28); g.stroke();
+}
+function likeFallWall(g, S) {
+  g.fillStyle = "#2a1650"; g.fillRect(0, 0, S, S); const rnd = lcg(53);
+  for (let i = 0; i < 14; i++) {
+    const x = 6 + rnd() * (S - 12), y = rnd() * S, r = 7 + rnd() * 6;
+    for (const dy of [0, -S, S]) { g.fillStyle = INK; g.beginPath(); g.arc(x - r * 0.45, y + dy, r * 0.62, 0, TAU); g.arc(x + r * 0.45, y + dy, r * 0.62, 0, TAU); g.moveTo(x - r * 1.0, y + dy + r * 0.2); g.lineTo(x, y + dy + r * 1.1); g.lineTo(x + r * 1.0, y + dy + r * 0.2); g.fill();
+      g.fillStyle = i % 3 ? "#ff5078" : "#ff9ab8"; g.beginPath(); g.arc(x - r * 0.4, y + dy, r * 0.5, 0, TAU); g.arc(x + r * 0.4, y + dy, r * 0.5, 0, TAU); g.moveTo(x - r * 0.88, y + dy + r * 0.2); g.lineTo(x, y + dy + r * 0.95); g.lineTo(x + r * 0.88, y + dy + r * 0.2); g.fill(); }
+  }
+}
+function swipeDoor(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); g.fillStyle = "#7a5acb"; g.beginPath(); g.roundRect(5, 5, S - 10, S - 10, 10); g.fill();
+  g.fillStyle = "#9c80e8"; g.beginPath(); g.roundRect(10, 10, S - 20, S * 0.2, 7); g.fill();
+  g.fillStyle = "#fff"; g.strokeStyle = INK; g.lineWidth = 4; g.lineJoin = "round"; g.beginPath(); g.moveTo(S * 0.22, S * 0.52); g.lineTo(S * 0.55, S * 0.52); g.lineTo(S * 0.55, S * 0.4); g.lineTo(S * 0.8, S * 0.62); g.lineTo(S * 0.55, S * 0.84); g.lineTo(S * 0.55, S * 0.72); g.lineTo(S * 0.22, S * 0.72); g.closePath(); g.fill(); g.stroke();
+  g.strokeStyle = INK; g.lineWidth = 5; g.beginPath(); g.roundRect(5, 5, S - 10, S - 10, 10); g.stroke();
+}
+const FEED_PAINT = { "#": feedPost(0), S: feedSecret, V: feedScroll, T: trendWall, Z: velvetWall, W: likeFallWall, d: swipeDoor };
+const FEED_FLOOR = {
+  v: (g, S) => { g.fillStyle = INK; g.fillRect(0, 0, S, S); for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { g.fillStyle = (x + y) % 2 ? "#f0eef6" : "#26222e"; g.beginPath(); g.roundRect(x * S / 2 + 2, y * S / 2 + 2, S / 2 - 4, S / 2 - 4, 5); g.fill(); g.fillStyle = (x + y) % 2 ? "rgba(255,255,255,.7)" : "rgba(180,90,255,.25)"; g.fillRect(x * S / 2 + 8, y * S / 2 + 6, S / 2 - 16, 4); } },
+  j: (g, S) => { g.fillStyle = INK; g.fillRect(0, 0, S, S); for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { const px = x * S / 2 + 3, py = y * S / 2 + 3, w = S / 2 - 6, grd = g.createRadialGradient(px + w / 2, py + w / 2, 2, px + w / 2, py + w / 2, w * 0.7); grd.addColorStop(0, "#6fc4ff"); grd.addColorStop(1, "#2858d8"); g.fillStyle = grd; g.beginPath(); g.roundRect(px, py, w, w, 6); g.fill(); } },
+};
+const FEED_CEIL = (g, S) => { g.fillStyle = "#17102a"; g.fillRect(0, 0, S, S); g.strokeStyle = INK; g.lineWidth = 4; g.strokeRect(2, 2, S - 4, S - 4); g.fillStyle = "#b45aff"; g.shadowColor = "#b45aff"; g.shadowBlur = 10; g.fillRect(8, S * 0.46, S - 16, 7); g.shadowBlur = 0; g.fillStyle = "#ff78a0"; g.beginPath(); g.arc(S * 0.8, S * 0.22, 5, 0, TAU); g.fill(); };
 const THEMES = {
   tech: { wall: TECH_PAINT, floor: TECH_FLOOR, floorDef: "r", ceil: TECH_CEIL, door: (g, S) => blastDoor(g, S), fog: 0x0e1a28, clear: 0x0b1420, noSky: true },
+  feed: { wall: FEED_PAINT, floor: FEED_FLOOR, floorDef: "v", ceil: FEED_CEIL, door: (g, S) => swipeDoor(g, S), fog: 0x150c26, clear: 0x100a1e, noSky: true },
   garden: { wall: GARDEN_PAINT, floor: GARDEN_FLOOR, floorDef: "p", ceil: GARDEN_CEIL, door: (g, S) => glassDoor(g, S), fog: 0xb9d6ee, clear: 0xb9d6ee, noSky: false },
 };
 const FLOOR_PAINT = {
@@ -322,7 +373,7 @@ function part(geo, mat, { out = true, pos, scale, rot } = {}) {
 const G = {
   sph: new THREE.SphereGeometry(1, 20, 14), cyl: new THREE.CylinderGeometry(1, 1, 1, 14), cone: new THREE.ConeGeometry(1, 1, 12),
   box: new THREE.BoxGeometry(1, 1, 1), cap: new THREE.CapsuleGeometry(1, 1, 5, 12), tor: new THREE.TorusGeometry(1, 0.32, 8, 20, Math.PI * 0.9),
-  oct: new THREE.OctahedronGeometry(1),
+  oct: new THREE.OctahedronGeometry(1), ring: new THREE.TorusGeometry(1, 0.13, 10, 36),
 };
 const sph = (r, c, o = {}) => part(G.sph, tm(c), { ...o, scale: o.scale || [r, r, r] });
 const eyeOf = (r = 0.07) => { const e = new THREE.Group(); e.add(sph(r, [255, 255, 255])); e.add(sph(r * 0.5, [18, 14, 26], { out: false, pos: [0, 0, r * 0.78] })); return e; };
@@ -575,8 +626,108 @@ function mkFlowers() {
   }
   return g;
 }
-const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear, keeper: mkKeeper, eye: mkEye };
-const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom, cabinet: mkCabinet, pylon: mkPylon, terminal: mkTerminal, topiary: mkTopiary, lamppost: mkLamppost, flowers: mkFlowers };
+
+// ── Feed models ──
+// A little heart: two lobes and a point. `c` is the colour, s the size.
+function heartShape(c, s, o = {}) {
+  const h = new THREE.Group(), m = o.own ? toonMat(c) : tm(c);
+  if (o.own) h.userData.mat = m;
+  for (const sd of [-1, 1]) h.add(part(G.sph, m, { pos: [sd * 0.5 * s, 0.35 * s, 0], scale: [0.55 * s, 0.55 * s, 0.55 * s] }));
+  h.add(part(G.cone, m, { pos: [0, -0.12 * s, 0], scale: [1.0 * s, 1.15 * s, 0.55 * s], rot: [0, 0, Math.PI] }));
+  if (o.pos) h.position.set(...o.pos);
+  return h;
+}
+// Autoplay Video: a floating player card with a big play button and a progress bar, wiggling to get your attention.
+function mkVideo() {
+  const g = new THREE.Group(), card = new THREE.Group(); card.position.y = 0.42; g.add(card);
+  card.add(part(G.box, tm([40, 44, 62]), { scale: [0.62, 0.42, 0.08] }));
+  card.add(part(G.box, tm([14, 14, 22]), { out: false, pos: [0, 0.02, 0.045], scale: [0.56, 0.3, 0.012] }));
+  const play = part(G.cone, glow([255, 255, 255]), { out: false, pos: [0.02, 0.03, 0.06], scale: [0.09, 0.16, 0.02], rot: [0, 0, -Math.PI / 2] }); card.add(play);
+  card.add(part(G.box, tm([70, 76, 98]), { out: false, pos: [0, -0.17, 0.05], scale: [0.5, 0.025, 0.01] }));
+  const bar = part(G.box, glow([255, 140, 40]), { out: false, pos: [-0.2, -0.17, 0.056], scale: [0.1, 0.025, 0.01] }); card.add(bar);
+  card.add(part(G.box, tm([225, 50, 60]), { out: false, pos: [-0.24, 0.17, 0.05], scale: [0.07, 0.04, 0.01] }));
+  for (const sd of [-1, 1]) card.add(part(G.cap, tm([62, 66, 84]), { scale: [0.035, 0.14, 0.035], pos: [sd * 0.17, -0.3, 0], rot: [0, 0, 0] }));
+  g.userData.anim = (t, now) => {
+    const w = (t.phase || 0); card.position.y = 0.42 + Math.sin(now / 320 + w) * 0.04; card.rotation.z = Math.sin(now / 260 + w) * 0.07;
+    const k = ((now / 1500 + w) % 1); bar.scale.x = 0.04 + k * 0.5; bar.position.x = -0.25 + (0.04 + k * 0.5) / 2;
+    const pk = 1 + Math.sin(now / 200 + w) * 0.12; play.scale.set(0.09 * pk, 0.16 * pk, 0.02);
+  };
+  return g;
+}
+// Notification Hub: a big golden bell with a red badge that wobbles and ring-pulses before it sends a bat.
+function mkHub() {
+  const g = new THREE.Group(), bell = new THREE.Group(); bell.position.y = 0.5; bell.scale.setScalar(0.78); g.add(bell);
+  bell.add(sph(0.3, [255, 200, 40], { scale: [0.3, 0.34, 0.3], pos: [0, 0, 0] }));
+  bell.add(part(G.cone, tm([255, 200, 40]), { pos: [0, -0.2, 0], scale: [0.4, 0.2, 0.4], rot: [Math.PI, 0, 0] }));
+  bell.add(part(G.cyl, tm([190, 140, 28]), { pos: [0, -0.31, 0], scale: [0.42, 0.045, 0.42] }));
+  const clap = sph(0.07, [150, 98, 28], { pos: [0, -0.38, 0] }); bell.add(clap);
+  bell.add(part(G.tor, tm([190, 140, 28]), { pos: [0, 0.36, 0], scale: [0.08, 0.08, 0.08], rot: [0, 0, 0] }));
+  bell.add(part(G.sph, glow([255, 245, 200]), { out: false, pos: [-0.1, 0.1, 0.24], scale: [0.05, 0.1, 0.03] }));
+  const badge = new THREE.Group(); badge.position.set(0.26, 0.28, 0.14); bell.add(badge);
+  badge.add(sph(0.14, [235, 40, 60])); badge.add(part(G.box, glow([255, 255, 255]), { out: false, pos: [0, 0.015, 0.13], scale: [0.04, 0.12, 0.01] })); badge.add(part(G.sph, glow([255, 255, 255]), { out: false, pos: [0, -0.07, 0.13], scale: [0.022, 0.022, 0.01] }));
+  const halo = glowSprite([255, 200, 60], 1.2, 0.0); halo.position.y = 0.5; g.add(halo);
+  g.add(part(G.cyl, tm([62, 66, 84]), { pos: [0, 0.04, 0], scale: [0.16, 0.08, 0.16] }));
+  g.userData.anim = (t, now) => {
+    const ph = (now / 5500 + (t.phase || 0)) % 1, ring = ph > 0.8 ? Math.sin(now / 45) * (ph - 0.8) * 2.2 : Math.sin(now / 700 + (t.phase || 0)) * 0.05;
+    bell.rotation.z = ring; clap.position.x = -ring * 0.5; badge.scale.setScalar(1 + (ph > 0.8 ? 0.25 : Math.sin(now / 300) * 0.05));
+    halo.material.opacity = ph > 0.8 ? (ph - 0.8) * 3 : 0.06; halo.scale.setScalar(1.2 + (ph > 0.8 ? (ph - 0.8) * 2 : 0));
+  };
+  return g;
+}
+// Like Bomb: a round red heart on little legs; the fuse sparks and, once lit, it flashes white and swells.
+function mkHeart() {
+  const g = new THREE.Group(), body = new THREE.Group(); body.position.y = 0.4; g.add(body);
+  const shell = heartShape([225, 50, 70], 0.3, { own: true }); body.add(shell);
+  body.add(part(G.sph, glow([255, 255, 255]), { out: false, pos: [-0.12, 0.2, 0.15], scale: [0.04, 0.06, 0.02] }));
+  for (const sd of [-1, 1]) { body.add(part(G.sph, tm([255, 255, 255]), { pos: [sd * 0.1, 0.07, 0.22], scale: [0.065, 0.08, 0.04] })); body.add(part(G.sph, tm([16, 14, 20]), { out: false, pos: [sd * 0.1, 0.07, 0.255], scale: [0.03, 0.04, 0.02] })); }
+  body.add(part(G.box, tm([16, 14, 20]), { out: false, pos: [0, -0.07, 0.24], scale: [0.09, 0.018, 0.02] }));
+  body.add(part(G.cyl, tm([60, 50, 40]), { out: false, pos: [0, 0.34, 0], scale: [0.014, 0.12, 0.014] }));
+  const spark = part(G.sph, glow([255, 170, 40]), { out: false, pos: [0, 0.42, 0], scale: [0.055, 0.055, 0.055] }); body.add(spark);
+  const legs = []; for (const sd of [-1, 1]) { const l = part(G.cap, tm([60, 50, 60]), { scale: [0.05, 0.05, 0.05], pos: [sd * 0.1, 0.07, 0] }); g.add(l); legs.push(l); }
+  const mats = [shell.userData.mat];
+  g.userData.anim = (t, now) => {
+    const w = Math.sin(now / 80 + (t.phase || 0)); legs[0].rotation.x = w * 0.8; legs[1].rotation.x = -w * 0.8; body.position.y = 0.4 + Math.abs(w) * 0.04;
+    const lit = !!t.lit, fl = lit && Math.floor(now / 70) % 2 === 0;
+    for (const m of mats) m.emissive.setRGB(fl ? 0.9 : 0, fl ? 0.9 : 0, fl ? 0.9 : 0);
+    body.scale.setScalar(lit ? 1.08 + Math.sin(now / 40) * 0.06 : 1 + Math.sin(now / 200) * 0.03);
+    spark.scale.setScalar(0.05 + (Math.sin(now / 50) + 1) * 0.02 * (lit ? 2 : 1));
+  };
+  return g;
+}
+function mkPhonePole() {
+  const g = new THREE.Group();
+  g.add(part(G.cyl, tm([62, 66, 84]), { pos: [0, 0.07, 0], scale: [0.2, 0.14, 0.2] }));
+  g.add(part(G.cyl, tm([84, 92, 112]), { pos: [0, 0.55, 0], scale: [0.045, 0.95, 0.045] }));
+  const phone = new THREE.Group(); phone.position.set(0, 1.12, 0.02); g.add(phone);
+  phone.add(part(G.box, tm([30, 32, 44]), { scale: [0.2, 0.34, 0.035] }));
+  const scr = part(G.box, glow([90, 170, 255]), { out: false, pos: [0, 0, 0.02], scale: [0.17, 0.29, 0.006] }); phone.add(scr);
+  phone.add(part(G.sph, glow([255, 255, 255]), { out: false, pos: [0, 0.03, 0.03], scale: [0.05, 0.05, 0.01] }));
+  const lens = part(G.cyl, tm([16, 14, 20]), { out: false, pos: [0, 0.2, -0.03], scale: [0.03, 0.03, 0.03], rot: [Math.PI / 2, 0, 0] }); phone.add(lens);
+  for (const sd of [-1, 1]) { g.add(part(G.cyl, tm([84, 92, 112]), { out: false, pos: [sd * 0.18, 0.78, 0], scale: [0.016, 0.34, 0.016], rot: [0, 0, sd * 1.1] })); g.add(part(G.box, tm([62, 66, 84]), { pos: [sd * 0.3, 0.9, 0], scale: [0.12, 0.16, 0.1] })); g.add(part(G.sph, tm([34, 34, 46]), { out: false, pos: [sd * 0.3, 0.9, 0.055], scale: [0.04, 0.04, 0.012] })); }
+  g.userData.anim = (t, now) => { const k = 0.6 + Math.sin(now / 400 + t.x * 2) * 0.3; scr.material.color.setRGB(0.25 * k + 0.2, 0.55 * k + 0.2, 1.0 * k); };
+  return g;
+}
+function mkRingLight() {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) { const a = i / 3 * Math.PI * 2 + 0.5; g.add(part(G.cyl, tm([62, 66, 84]), { out: false, pos: [Math.cos(a) * 0.14, 0.2, Math.sin(a) * 0.14], scale: [0.018, 0.42, 0.018], rot: [Math.sin(a) * 0.3, 0, -Math.cos(a) * 0.3] })); }
+  g.add(part(G.cyl, tm([84, 92, 112]), { pos: [0, 0.62, 0], scale: [0.03, 0.9, 0.03] }));
+  const ring = part(G.ring, glow([255, 236, 170]), { out: false, pos: [0, 1.2, 0], scale: [0.3, 0.3, 0.3] });
+  g.add(ring, part(G.ring, tm([30, 28, 40]), { pos: [0, 1.2, -0.01], scale: [0.33, 0.33, 0.33] }));
+  g.add(part(G.box, tm([30, 32, 44]), { pos: [0, 1.2, -0.05], scale: [0.14, 0.2, 0.05] }));
+  const halo = glowSprite([255, 236, 170], 0.9, 0.3); halo.position.set(0, 1.2, 0.05); g.add(halo);
+  g.userData.anim = (t, now) => { const k = 0.9 + Math.sin(now / 900 + t.x * 3) * 0.1; ring.material.color.setRGB(k, 0.9 * k, 0.66 * k); halo.material.opacity = 0.22 + (k - 0.8) * 0.5; };
+  return g;
+}
+function mkLikes() {
+  const g = new THREE.Group(), cols = [[255, 80, 120], [255, 154, 184], [225, 50, 70]], hs = [];
+  [[0, 0.1, 0, 0.17], [0.2, 0.08, 0.1, 0.14], [-0.2, 0.08, 0.08, 0.14], [0.08, 0.1, -0.2, 0.15], [-0.1, 0.24, 0.0, 0.14], [0.14, 0.26, 0.04, 0.11]].forEach(([x, y, z, sz], i) => {
+    const h = heartShape(cols[i % 3], sz); h.position.set(x, y + 0.08, z); h.rotation.y = i * 1.1; h.rotation.z = (i % 2 ? 1 : -1) * 0.2; g.add(h); hs.push(h);
+  });
+  g.userData.anim = (t, now) => hs.forEach((h, i) => { const k = 1 + Math.sin(now / 340 + i * 1.3 + t.x) * 0.06; h.scale.setScalar(k); });
+  return g;
+}
+const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear, keeper: mkKeeper, eye: mkEye, video: mkVideo, hub: mkHub, heart: mkHeart };
+const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom, cabinet: mkCabinet, pylon: mkPylon, terminal: mkTerminal, topiary: mkTopiary, lamppost: mkLamppost, flowers: mkFlowers, phonepole: mkPhonePole, ringlight: mkRingLight, likes: mkLikes };
 
 // ── Guns ──────────────────────────────────────────────────────────────────────────────────
 export const FINISHES = ["classic", "chrome", "gold", "holo", "neon", "camo"];
@@ -779,7 +930,18 @@ export function createToon(canvas) {
     }
     return shotPool[i];
   }
-  function spitMesh(i) { if (!spitPool[i]) { const g = sph(0.09, [90, 220, 70]); spitPool[i] = g; entGroup.add(g); } return spitPool[i]; }
+  function spitMesh(i, spr) {
+    const key = spr === "play" || spr === "beam" ? spr : "goo", cur = spitPool[i];
+    if (!cur || cur.userData.spr !== key) {
+      if (cur) entGroup.remove(cur);
+      let g;
+      if (key === "play") { g = new THREE.Group(); g.add(part(G.cone, glow([255, 150, 50]), { out: false, scale: [0.13, 0.2, 0.05], rot: [0, 0, -Math.PI / 2] })); g.add(part(G.cone, tm([40, 20, 10]), { scale: [0.17, 0.25, 0.07], rot: [0, 0, -Math.PI / 2] })); }
+      else if (key === "beam") { g = new THREE.Group(); g.add(part(G.sph, glow([255, 70, 90]), { out: false, scale: [0.11, 0.11, 0.18] })); g.add(part(G.sph, glow([255, 220, 225]), { out: false, scale: [0.06, 0.06, 0.1] })); }
+      else g = sph(0.09, [90, 220, 70]);
+      g.userData.spr = key; spitPool[i] = g; entGroup.add(g);
+    }
+    return spitPool[i];
+  }
 
   function draw(F) {
     const L = state.L; if (!L) return;
@@ -804,6 +966,7 @@ export function createToon(canvas) {
       else { m.scale.set(0.14, h, len); m.position.set(d.x + 0.5, (L.fh[i] || 0) + h / 2, d.y + open + len / 2); }
     }
     const wf = texCache.get("W"); if (wf) wf.map.offset.y = (now / 1100) % 1;
+    const fv = texCache.get("feedV"), fl = texCache.get("feedW"); if (fv) fv.map.offset.y = -((now / 2600) % 1) * 0.5; if (fl) fl.map.offset.y = (now / 1500) % 1;
     const wt = texCache.get("fw"); if (wt) wt.map.offset.x = (now / 4000) % 1;
     const alive = new Set();
     for (const t of F.things) {
@@ -846,7 +1009,7 @@ export function createToon(canvas) {
     }
     for (; si < shotPool.length; si++) shotPool[si].visible = false;
     let pi = 0;
-    for (const s of F.spits) { const m = spitMesh(pi++); m.visible = true; m.position.set(s.x, F.floorH(s.x, s.y) + 0.3, s.y); }
+    for (const s of F.spits) { const m = spitMesh(pi++, s.spr); m.visible = true; m.position.set(s.x, F.floorH(s.x, s.y) + 0.3, s.y); if (s.spr === "play") m.rotation.y = Math.atan2(s.vx || 0, s.vy || 1) - Math.PI / 2; else if (s.spr === "play" || s.spr === "beam") m.rotation.y = Math.atan2(s.vx || 0, s.vy || 1); }
     for (; pi < spitPool.length; pi++) spitPool[pi].visible = false;
     flashLight.intensity = F.flash > 0 ? Math.PI * 3 * Math.min(1, F.flash / 0.06) : 0;
     if (F.flash > 0 && F.shotColour) flashLight.color.setRGB(F.shotColour[0] / 255, F.shotColour[1] / 255, F.shotColour[2] / 255);
