@@ -94,7 +94,10 @@ import {
   handleTreasuryWeeklySummary,
   refreshTreasurySnapshotCache,
   PUBLISHER_WALLET,
+  fetchSolUsdPrice,
+  fetchSkrUsdPrice,
 } from "./treasury";
+import { handleCavesShop, isCavesShopPath } from "./cavesShop";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import {
   handleGetLocations,
@@ -3774,6 +3777,22 @@ export default {
           }));
           return rows.filter((x): x is { n: number; image: string } => !!x);
         } catch { return "uncertain"; }
+      });
+    }
+
+    // MonkeCaves shop (cavesShop.ts): pay the treasury, confirm on chain, entitlement by wallet hash.
+    if (isCavesShopPath(path)) {
+      return handleCavesShop(path, request, env, {
+        usdPrice: (c) => (c === "sol" ? fetchSolUsdPrice(env) : fetchSkrUsdPrice(env)),
+        getTx: async (signature) => {
+          try {
+            const r = await fetchWithTimeout(rpcUrl(env), {
+              method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getTransaction", params: [signature, { encoding: "jsonParsed", commitment: "confirmed", maxSupportedTransactionVersion: 0 }] }),
+            }, 12_000);
+            return r.ok ? ((await r.json()) as { result?: any }).result ?? null : null;
+          } catch { return null; }
+        },
       });
     }
 

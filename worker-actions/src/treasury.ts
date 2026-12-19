@@ -93,7 +93,7 @@ function encodeU64LE(n: bigint): Buffer {
 // ("Wrapped FOGO" on Fogo shares So111...112 byte-for-byte with Solana's
 // native mint) — confirmed by direct curl before writing this. A real
 // same-domain Jupiter quote (1 SOL -> USDC) sidesteps both problems.
-async function fetchSolUsdPrice(env: Env): Promise<number | null> {
+export async function fetchSolUsdPrice(env: Env): Promise<number | null> {
   try {
     const res = await fetchWithTimeout(
       `https://api.jup.ag/swap/v2/quote?inputMint=${SOL_MINT}&outputMint=${USDC_MINT.toBase58()}&amount=1000000000&slippageBps=50`,
@@ -124,7 +124,7 @@ async function fetchSolUsdPrice(env: Env): Promise<number | null> {
 // elsewhere in this codebase) -> last-known-good price cached in KV, so a
 // full outage of both live sources degrades to a slightly-stale number
 // instead of silently dropping most of the treasury's displayed value.
-async function fetchSkrUsdPrice(env: Env): Promise<number | null> {
+export async function fetchSkrUsdPrice(env: Env): Promise<number | null> {
   const KV_KEY = `${TREASURY_KV_PREFIX}lastSkrPriceUsd`;
   const remember = async (price: number) => {
     try { await env.FRAME_ALERTS.put(KV_KEY, String(price)); } catch { /* non-fatal */ }

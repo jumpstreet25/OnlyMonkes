@@ -1,0 +1,157 @@
+import { generateKeyPairSync, webcrypto } from "crypto";
+import { handleCavesShop, amountFor, checkPayment, accessFor, readEntitlements, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
+import { issueToken } from "../src/webAuth";
+import { CAVES_AUDIENCE } from "../src/cavesAuth";
+
+if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
+
+function kv() {
+  const m = new Map<string, string>();
+  return { m, get: async (k: string) => m.get(k) ?? null, put: async (k: string, v: string) => { m.set(k, v); }, delete: async (k: string) => { m.delete(k); } };
+}
+const jwt = generateKeyPairSync("ed25519").privateKey.export({ type: "pkcs8", format: "der" }).toString("base64");
+const store = kv();
+const env = { DEVICE_INTEGRITY: store, XMTP_JWT_PRIVATE_KEY: jwt, BOT_HTTP_SECRET: "b", WEB_APP_ORIGINS: "https://onlymonkes.app" } as any;
+const BUYER = "7tLrBuyerBuyerBuyerBuyerBuyerBuyerBuyer1";
+const SIG = "5".repeat(88);
+
+const tokenFor = async (wallet: string, tier: string) => (await issueToken(env, wallet, tier, CAVES_AUDIENCE, "caves:play", 3600)).token;
+let tx: ParsedTx | null = null;
+const deps = { usdPrice: async (c: "sol" | "skr") => (c === "sol" ? 150 : 0.025), getTx: async () => tx };
+const call = async (path: string, token: string | null, body?: unknown, method = body === undefined ? "GET" : "POST") =>
+  handleCavesShop(path, new Request("https://x" + path, {
+    method, headers: { Origin: "https://onlymonkes.app", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body),
+  }), env, deps);
+
+const payTx = (nonce: string, amount: number, over: Partial<{ memo: string; signer: boolean; to: string; err: unknown }> = {}): ParsedTx => ({
+  meta: { err: over.err ?? null, preBalances: [5e9, 1e9], postBalances: [5e9 - amount, 1e9 + amount] },
+  transaction: { message: { accountKeys: [{ pubkey: BUYER, signer: over.signer ?? true }, { pubkey: over.to ?? TREASURY }], instructions: [{ program: "spl-memo", parsed: over.memo ?? nonce }] } },
+});
+
+describe("amountFor", () => {
+  it("rounds up and handles each currency", () => {
+    expect(amountFor(300, "usdc", 1)).toBe(3_000_000);
+    expect(amountFor(300, "sol", 150)).toBe(20_000_000);
+    expect(amountFor(99, "skr", 0.03)).toBe(33_000_000);
+    expect(amountFor(100, "sol", 3)).toBe(333_333_334);
+  });
+  it("refuses bad input", () => {
+    expect(amountFor(0, "usdc", 1)).toBeNull();
+    expect(amountFor(300, "sol", NaN)).toBeNull();
+    expect(amountFor(300, "sol", 0)).toBeNull();
+  });
+});
+
+describe("catalog", () => {
+  it("has the owner's prices, cosmetics unpriced", () => {
+    const p = (id: string) => CATALOG.find((s) => s.id === id)?.priceUsdCents;
+    expect([p("unlock_full"), p("unlock_royale"), p("clip_1"), p("clip_2"), p("clip_3")]).toEqual([300, 300, 99, 199, 299]);
+    expect(p("finish_gold")).toBeNull();
+  });
+});
+
+describe("checkPayment", () => {
+  const base = { wallet: BUYER, nonce: "n".repeat(56), currency: "sol" as const, amount: 20_000_000 };
+  it("accepts a good SOL payment", () => expect(checkPayment(payTx(base.nonce, 20_000_000), base)).toBeNull());
+  it("accepts a bigger payment", () => expect(checkPayment(payTx(base.nonce, 25_000_000), base)).toBeNull());
+  it("rejects short, wrong memo, unsigned, failed, wrong recipient", () => {
+    expect(checkPayment(payTx(base.nonce, 19_999_999), base)).toMatch(/less/);
+    expect(checkPayment(payTx(base.nonce, 20_000_000, { memo: "other" }), base)).toMatch(/memo/);
+    expect(checkPayment(payTx(base.nonce, 20_000_000, { signer: false, to: TREASURY }), { ...base, wallet: "someoneElse" })).toMatch(/signed/);
+    expect(checkPayment(payTx(base.nonce, 20_000_000, { err: { InstructionError: 1 } }), base)).toMatch(/failed/);
+    expect(checkPayment(payTx(base.nonce, 20_000_000, { to: "NotTheTreasury" }), base)).toMatch(/treasury/);
+    expect(checkPayment(null, base)).toMatch(/not found/);
+  });
+  it("reads token balance deltas for USDC, and ignores another mint", () => {
+    const mk = (mint: string): ParsedTx => ({
+      meta: { err: null, preTokenBalances: [{ owner: TREASURY, mint, uiTokenAmount: { amount: "10" } }], postTokenBalances: [{ owner: TREASURY, mint, uiTokenAmount: { amount: String(10 + 3_000_000) } }] },
+      transaction: { message: { accountKeys: [{ pubkey: BUYER, signer: true }], instructions: [{ program: "spl-memo", parsed: base.nonce }] } },
+    });
+    const usdc = { ...base, currency: "usdc" as const, amount: 3_000_000 };
+    expect(checkPayment(mk("EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v"), usdc)).toBeNull();
+    expect(checkPayment(mk("SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3"), usdc)).toMatch(/less/);
+  });
+});
+
+describe("shop flow", () => {
+  it("rejects missing or other-audience tokens", async () => {
+    expect((await call("/api/caves/shop/me", null)).status).toBe(401);
+    const other = (await issueToken(env, BUYER, "monke", "someone-else", "x", 3600)).token;
+    expect((await call("/api/caves/shop/me", other)).status).toBe(401);
+  });
+
+  it("non-holder: quote, pay, confirm grants the unlock once; a replay is refused", async () => {
+    const token = await tokenFor(BUYER, "free");
+    const me0 = await (await call("/api/caves/shop/me", token)).json() as any;
+    expect(me0.access).toEqual({ full: false, royale: false });
+
+    const q = await (await call("/api/caves/shop/quote", token, { sku: "unlock_full", currency: "sol" })).json() as any;
+    expect(q).toMatchObject({ amount: 20_000_000, treasury: TREASURY, decimals: 9, mint: null });
+    expect(q.memo).toMatch(/^[0-9a-f]{56}$/);
+    const writes = store.m.size;
+
+    tx = payTx(q.memo, q.amount);
+    const c = await call("/api/caves/shop/confirm", token, { sku: "unlock_full", currency: "sol", amount: q.amount, nonce: q.memo, signature: SIG });
+    expect(c.status).toBe(200);
+    expect((await c.json() as any).access).toEqual({ full: true, royale: false });
+    expect(store.m.size).toBe(writes + 2); // nonce-used marker + the entitlement
+    expect((await readEntitlements(store, BUYER)).items.unlock_full.mint).toBe("pending");
+    expect([...store.m.keys()].some((k) => k.includes(BUYER))).toBe(false); // wallet only as a hash
+
+    const replay = await call("/api/caves/shop/confirm", token, { sku: "unlock_full", currency: "sol", amount: q.amount, nonce: q.memo, signature: SIG });
+    expect(replay.status).toBe(409);
+    expect((await call("/api/caves/shop/quote", token, { sku: "unlock_full", currency: "sol" })).status).toBe(409);
+  });
+
+  it("a quote cannot be used for another item, amount or wallet", async () => {
+    const token = await tokenFor("OtherWalletOtherWalletOtherWalletOtherWal", "free");
+    const q = await (await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "usdc" })).json() as any;
+    expect(q.amount).toBe(990_000);
+    tx = payTx(q.memo, q.amount);
+    const go = (over: object, tk = token) => call("/api/caves/shop/confirm", tk, { sku: "clip_1", currency: "usdc", amount: q.amount, nonce: q.memo, signature: SIG, ...over });
+    expect((await go({ sku: "clip_3" })).status).toBe(410);
+    expect((await go({ amount: 1 })).status).toBe(410);
+    expect((await go({}, await tokenFor("ThirdWalletThirdWalletThirdWalletThirdWa", "free"))).status).toBe(410);
+  });
+
+  it("an unconfirmed transaction can be retried", async () => {
+    const token = await tokenFor("RetryWalletRetryWalletRetryWalletRetryWal", "free");
+    const q = await (await call("/api/caves/shop/quote", token, { sku: "unlock_royale", currency: "sol" })).json() as any;
+    tx = null;
+    const body = { sku: "unlock_royale", currency: "sol", amount: q.amount, nonce: q.memo, signature: SIG };
+    expect((await call("/api/caves/shop/confirm", token, body)).status).toBe(202);
+    const t = payTx(q.memo, q.amount); t.transaction!.message!.accountKeys![0] = { pubkey: "RetryWalletRetryWalletRetryWalletRetryWal", signer: true };
+    tx = t;
+    expect((await call("/api/caves/shop/confirm", token, body)).status).toBe(200);
+  });
+
+  it("holders get the unlocks free and can't buy them; clips are still sold to them", async () => {
+    const token = await tokenFor("HolderWalletHolderWalletHolderWalletHolder", "monke");
+    expect((await (await call("/api/caves/shop/me", token)).json() as any).access).toEqual({ full: true, royale: true });
+    expect((await call("/api/caves/shop/quote", token, { sku: "unlock_full", currency: "sol" })).status).toBe(409);
+    expect((await call("/api/caves/shop/quote", token, { sku: "clip_2", currency: "skr" })).status).toBe(200);
+  });
+
+  it("unpriced cosmetics and unknown items are refused", async () => {
+    const token = await tokenFor("CosmWalletCosmWalletCosmWalletCosmWalletC", "free");
+    expect((await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "sol" })).status).toBe(409);
+    expect((await call("/api/caves/shop/quote", token, { sku: "nope", currency: "sol" })).status).toBe(400);
+    expect((await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "btc" })).status).toBe(400);
+  });
+
+  it("refuses a foreign origin and reports a missing price", async () => {
+    const r = await handleCavesShop("/api/caves/shop/me", new Request("https://x", { headers: { Origin: "https://evil.example" } }), env, deps);
+    expect(r.status).toBe(403);
+    const token = await tokenFor("PriceWalletPriceWalletPriceWalletPriceWal", "free");
+    const res = await handleCavesShop("/api/caves/shop/quote", new Request("https://x", { method: "POST", headers: { Origin: "https://onlymonkes.app", Authorization: `Bearer ${token}` }, body: JSON.stringify({ sku: "clip_1", currency: "sol" }) }), env, { ...deps, usdPrice: async () => null });
+    expect(res.status).toBe(503);
+  });
+});
+
+describe("accessFor", () => {
+  it("tier or purchase", () => {
+    expect(accessFor("free", { v: 1, items: {} })).toEqual({ full: false, royale: false });
+    expect(accessFor("monke", { v: 1, items: {} })).toEqual({ full: true, royale: true });
+    expect(accessFor("free", { v: 1, items: { unlock_royale: { at: 1, sig: "s", currency: "sol", amount: 1, mint: "pending" } } })).toEqual({ full: false, royale: true });
+  });
+});
