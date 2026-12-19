@@ -69,12 +69,29 @@ const bindFor = (wallet: string, sku: string, currency: string, amount: number) 
 // ---- entitlements ----
 
 type KV = WebAuthEnv["DEVICE_INTEGRITY"];
-export interface Owned { at: number; sig: string; currency: Currency; amount: number; mint: "pending" | string }
+export interface Owned { at: number; sig: string; currency: Currency; amount: number; /** "pending" = waiting for its NFT, "none" = access only (never minted), else the asset id */ mint: "pending" | "none" | string }
 export interface Entitlements { v: 1; items: Record<string, Owned> }
 
-async function walletKey(wallet: string): Promise<string> {
+/** sha256("om-caves-ent:" + wallet) in hex: how every MonkeCaves store (entitlements, ledger, team allowlist) names a wallet. */
+export async function walletHash(wallet: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("om-caves-ent:" + wallet)));
-  return "caves:ent:" + Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(d, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+async function walletKey(wallet: string): Promise<string> { return "caves:ent:" + (await walletHash(wallet)); }
+
+/** Grants items (idempotent: never overwrites an item already owned). Returns the record. */
+export async function grantItems(kv: KV, wallet: string, items: Record<string, Owned>): Promise<Entitlements> {
+  const ent = await readEntitlements(kv, wallet);
+  let changed = false;
+  for (const [sku, o] of Object.entries(items)) if (!(sku in ent.items)) { ent.items[sku] = o; changed = true; }
+  if (changed) await kv.put(await walletKey(wallet), JSON.stringify(ent));
+  return ent;
+}
+
+/** Records the asset id of a minted item (re-reads first so a concurrent purchase isn't overwritten). */
+export async function markMinted(kv: KV, wallet: string, sku: string, assetId: string): Promise<void> {
+  const ent = await readEntitlements(kv, wallet);
+  if (ent.items[sku] && ent.items[sku].mint === "pending") { ent.items[sku].mint = assetId; await kv.put(await walletKey(wallet), JSON.stringify(ent)); }
 }
 export async function readEntitlements(kv: KV, wallet: string): Promise<Entitlements> {
   try {
@@ -136,6 +153,8 @@ export interface ShopDeps {
   usdPrice(currency: "sol" | "skr"): Promise<number | null>;
   /** The unsigned payment transaction (base64) for this quote, or null if the network is busy. */
   buildTx(p: { wallet: string; currency: Currency; amount: number; memo: string }): Promise<string | null>;
+  /** Called after a purchase is granted: queue its NFT. Failures are ignored (the item stays pending). */
+  afterGrant?(wallet: string, sku: string): Promise<void>;
   /** Parsed chain transaction for a signature (confirmed), or null. */
   getTx(signature: string): Promise<ParsedTx | null>;
 }
@@ -197,5 +216,6 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   const fresh = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
   fresh.items[sku.id] = { at: Math.floor(nowMs / 1000), sig: signature, currency, amount, mint: "pending" };
   await env.DEVICE_INTEGRITY.put(await walletKey(player.wallet), JSON.stringify(fresh));
+  await deps.afterGrant?.(player.wallet, sku.id).catch(() => {});
   return reply({ ok: true, sku: sku.id, owned: Object.keys(fresh.items), clip: clipLevel(fresh), access: accessFor(player.tier, fresh) }, 200, origin);
 }

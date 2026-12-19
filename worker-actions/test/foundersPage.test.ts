@@ -28,7 +28,7 @@ describe("/founders page", () => {
     expect(html).toContain("Only <span>50</span> will ever exist");
     for (const s of ["Founders Monkegun", "Founders Gold, Chrome Peel and Jungle Camo", "3 tracers", "The biggest Banana Clip", "Golden Monkegun badge", "Founding Team", "One per wallet, one per monke"])
       expect(html).toContain(s);
-    expect(html).toContain("5 more copies, marked <b>Founding Team</b>");
+    expect(html).toContain("6 more copies, marked <b>Founding Team</b>");
     expect(html).toContain("https://www.tensor.trade/trade/sagamonkes");
     expect(html).toContain('<link rel="canonical" href="https://onlymonkes.app/founders">');
     expect(html).not.toMatch(/investment opportunit|guaranteed/i);

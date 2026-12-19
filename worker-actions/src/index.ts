@@ -99,6 +99,8 @@ import {
 } from "./treasury";
 import { handleCavesShop, isCavesShopPath } from "./cavesShop";
 import { buildPaymentTx } from "./cavesPay";
+import { handleFounders, isFoundersPath } from "./cavesFounders";
+import { walletHash } from "./cavesShop";
 import { getAssociatedTokenAddressSync } from "@solana/spl-token";
 import {
   handleGetLocations,
@@ -260,6 +262,11 @@ export interface Env {
   /** Phone-as-camera relay rooms (phoneCam.ts). */
   PHONE_CAM: DurableObjectNamespace;
   ROYALE: DurableObjectNamespace;
+  CAVES_LEDGER: DurableObjectNamespace;
+  CAVES_MINT_KEY?: string;
+  CAVES_ITEM_TREE?: string;
+  CAVES_ITEM_COLLECTION?: string;
+  FOUNDERS_TEAM_HASHES?: string;
   // Web sign-in (webAuth.ts): Ed25519 PKCS8 (base64) signing the XMTP access
   // JWTs; the self-hosted XMTP backend holds the matching public key.
   XMTP_JWT_PRIVATE_KEY?: string;
@@ -3781,10 +3788,35 @@ export default {
       });
     }
 
+    // MonkeCaves Founders Pack (cavesFounders.ts): first 50 holders + team, serial claims in the ledger DO.
+    if (isFoundersPath(path)) {
+      return handleFounders(path, request, env, {
+        owned: async (wallet) => {
+          try {
+            const r = await env.MONKELEDGER.fetch(`https://monkeledger.internal/wallet/${wallet}`);
+            if (!r.ok) return "uncertain";
+            const { assets } = await r.json() as { assets?: string[] };
+            const ns = await Promise.all((assets ?? []).slice(0, 60).map(async (a) => {
+              const m = await env.MONKELEDGER.fetch(`https://monkeledger.internal/metadata/${a}`).catch(() => null);
+              return monkeNumberFromName((m?.ok ? await m.json().catch(() => null) as { name?: string } | null : null)?.name);
+            }));
+            return ns.filter((n): n is number => n != null);
+          } catch { return "uncertain"; }
+        },
+        ledger: async (p, body) => {
+          const r = await env.CAVES_LEDGER.get(env.CAVES_LEDGER.idFromName("ledger")).fetch(new Request("https://ledger" + p, { method: body ? "POST" : "GET", body: body ? JSON.stringify(body) : undefined }));
+          return { status: r.status, body: await r.json().catch(() => null) };
+        },
+      });
+    }
+
     // MonkeCaves shop (cavesShop.ts): pay the treasury, confirm on chain, entitlement by wallet hash.
     if (isCavesShopPath(path)) {
       return handleCavesShop(path, request, env, {
         usdPrice: (c) => (c === "sol" ? fetchSolUsdPrice(env) : fetchSkrUsdPrice(env)),
+        afterGrant: async (wallet, sku) => {
+          await env.CAVES_LEDGER.get(env.CAVES_LEDGER.idFromName("ledger")).fetch(new Request("https://ledger/queue", { method: "POST", body: JSON.stringify({ wallet, hash: await walletHash(wallet), sku }) }));
+        },
         buildTx: async (p) => {
           try {
             const r = await fetchWithTimeout(rpcUrl(env), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getLatestBlockhash", params: [{ commitment: "confirmed" }] }) }, 8_000);
@@ -4312,6 +4344,8 @@ export default {
       );
       ctx.waitUntil(refreshTreasurySnapshotCache(env));
       ctx.waitUntil(checkBotHealthForAgents(env).catch(() => {}));
+      // Retry any MonkeCaves item NFTs that couldn't be minted yet (no-op until the minter is configured).
+      ctx.waitUntil(env.CAVES_LEDGER.get(env.CAVES_LEDGER.idFromName("ledger")).fetch(new Request("https://ledger/drain", { method: "POST", body: "{}" })).catch(() => {}));
       return;
     }
     ctx.waitUntil(refreshMediaUsage(env as any).catch((err) => console.error("[scheduled] media usage failed:", err)));

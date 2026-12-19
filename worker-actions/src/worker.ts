@@ -4,3 +4,4 @@
 export { default } from "./index";
 export { PhoneCamRoom } from "./phoneCam";
 export { RoyaleHall } from "./royale/royale";
+export { CavesLedger } from "./cavesLedger";
