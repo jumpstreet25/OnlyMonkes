@@ -9,6 +9,7 @@
 // the rider's hips go, stand: "scooter" | "board" | null, grips? }.
 import * as THREE from "three";
 import { R, WB, V, lam, std, tube, curveTube, box, slab, lerp, canvasTex } from "/viewer/stunt-parts.js";
+import { bananaBrawler, bigBanana, paintBanana } from "/viewer/stunt-banana-variants.js";
 
 export const PAINTS = {
   banana: { name: "Banana", frame: 0x1c1e24, accent: 0xffd23f, price: 0 },
@@ -27,7 +28,7 @@ export const MAT = {
 };
 export function setPaint(id) {
   const p = PAINTS[id] || PAINTS.banana;
-  MAT.frame.color.setHex(p.frame); MAT.accent.color.setHex(p.accent); MAT.glow.color.setHex(p.accent === 0x1c1e24 ? 0xffe08a : p.accent);
+  MAT.frame.color.setHex(p.frame); MAT.accent.color.setHex(p.accent); MAT.glow.color.setHex(p.accent === 0x1c1e24 ? 0xffe08a : p.accent); paintBanana(p);
 }
 
 /** A wheel. o: { r, tyre (thickness), knobs (count, 0 = street), spokes: "cast6" | "cast5" | "wire", motor, disc, stripe } */
@@ -86,7 +87,7 @@ function numberPlate(n, bg = "#ffffff") {
 }
 const SIT_SEAT = V(6.6, 13.4);
 
-// ── Banana Bike: Tuttio ICT-style e-moto (fat battery down tube, flat seat, fat tyres) ──
+// ── The old Banana Bike (Tuttio ICT-style e-moto). The game now builds the Banana Brawler (stunt-banana-variants.js) for "banana"; this one is kept for reference ──
 function banana() {
   const g = new THREE.Group(), { rear, front } = wheels(g, { spokes: "cast6" });
   g.add(slab([[8, 5.6], [11.6, 5.2], [17.6, 13.4], [17.2, 16.4], [14.6, 16.6]], 3.4, MAT.frame));
@@ -256,6 +257,7 @@ function board() {
 }
 
 // ── Big Banana (Ashman, 2026-12-17): a real banana with wheels and handlebars, the fastest ride in the shop ──
+// (the old Big Banana model, unused: the game now builds the Banana Café look from stunt-banana-variants.js)
 function bigbanana() {
   const g = new THREE.Group(), { rear, front } = wheels(g, { spokes: "cast6", tyre: 1.4 });
   const peel = lam(0xffd23f), ridge = lam(0xf0b81c), stemM = lam(0x5b4a1c), tipM = lam(0x2a1d0f);
@@ -312,9 +314,12 @@ function infkick() {
   return b;
 }
 
-export const BUILDERS = { banana, city, hopper, storm, ultra, bigbanana, scooter, board, infboard, infkick };
+export const BUILDERS = { banana: bananaBrawler, city, hopper, storm, ultra, bigbanana: bigBanana, scooter, board, infboard, infkick };
 export function buildRide(id) {
   const b = (BUILDERS[id] || banana)(), bars = b.g.getObjectByName("bars");
   if (bars) { const x = bars.userData.x; for (const o of bars.children) o.position.x -= x; bars.position.x = x; b.bars = bars; }  // pivot on the steering axis
   return b;
 }
+
+// Shared pieces for the redesigned Banana Bike variants (stunt-banana-variants.js).
+export { wheel, wheels, mxBars, invertedFork, barsGroup, SIT_SEAT };
