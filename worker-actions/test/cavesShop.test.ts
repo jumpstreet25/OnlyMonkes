@@ -136,9 +136,10 @@ describe("shop flow", () => {
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_2", currency: "skr" })).status).toBe(200);
   });
 
-  it("a cosmetic can be quoted at $2.99; unknown items are refused", async () => {
+  it("cosmetics are coming soon, not sellable; unknown items are refused", async () => {
     const token = await tokenFor(W(), "free");
-    expect((await (await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "usdc" })).json() as any).amount).toBe(2_990_000);
+    expect((await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "usdc" })).status).toBe(409); // coming soon
+    expect((await (await call("/api/caves/shop/me", token)).json() as any).catalog.find((x: any) => x.id === "finish_gold")).toMatchObject({ priceUsdCents: 299, soon: true });
     expect((await call("/api/caves/shop/quote", token, { sku: "nope", currency: "sol" })).status).toBe(400);
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "btc" })).status).toBe(400);
   });
