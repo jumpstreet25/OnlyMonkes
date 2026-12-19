@@ -19,8 +19,10 @@ import {
   Image,
   Animated,
   ScrollView,
+  Platform,
 } from "react-native";
 import { showGlassAlert } from "@/lib/glassAlert";
+import { isEnterToSend } from "@/lib/enterToSend";
 import { useTranslation } from "react-i18next";
 import { useBotCommands, slashSuggestions as slashSuggestionsFor, commandDesc } from "@/lib/botCommands";
 import { LinearGradient } from "expo-linear-gradient";
@@ -417,6 +419,11 @@ export const ChatInput = memo(function ChatInput({
             maxLength={MAX_MESSAGE_LENGTH + 10} // soft limit via UI
             returnKeyType="default"
             blurOnSubmit={false}
+            onKeyPress={Platform.OS === "web" ? (e: any) => {
+              if (!isEnterToSend(e.nativeEvent ?? e)) return;
+              e.preventDefault?.();
+              handleSend();
+            } : undefined}
             accessibilityLabel={t("chatInput.messageInput")}
             accessibilityRole="text"
           />
