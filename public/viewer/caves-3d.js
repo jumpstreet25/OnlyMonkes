@@ -126,6 +126,67 @@ const PAINT = {
   },
   L: (g, S) => brickWall(g, S, [128, 122, 104], { moss: true, rows: 2, seed: 21 }),
 };
+
+// ── Data Center (cave 3, theme "tech"): steel panels with cyan LED strips, blinking server racks, cable bundles ──
+const STEEL = [96, 106, 126], TECH_LED = ["#3df08a", "#ffb02e", "#37d8ff"];
+function steelPanel(g, S, { seed = 3, strip = true } = {}) {
+  const rnd = lcg(seed); g.fillStyle = INK; g.fillRect(0, 0, S, S);
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    const k = 0.94 + rnd() * 0.12, c = shadeC(STEEL, k), px = x * S / 2 + 4, py = y * S / 2 + 4, w = S / 2 - 8;
+    g.fillStyle = rgbCss(c); g.beginPath(); g.roundRect(px, py, w, w, 9); g.fill();
+    g.fillStyle = rgbCss(shadeC(c, 1.25)); g.beginPath(); g.roundRect(px + 3, py + 3, w - 6, 8, 5); g.fill();
+    g.fillStyle = rgbCss(shadeC(c, 0.72)); g.fillRect(px + 5, py + w - 8, w - 10, 4);
+    g.fillStyle = "#d6deec"; for (const [dx, dy] of [[9, 9], [w - 9, 9], [9, w - 9], [w - 9, w - 9]]) { g.beginPath(); g.arc(px + dx, py + dy, 2.6, 0, TAU); g.fill(); }
+    if (strip && y === 1) { g.fillStyle = "#37d8ff"; g.shadowColor = "#37d8ff"; g.shadowBlur = 8; g.fillRect(px + 8, py + w * 0.52, w - 16, 4); g.shadowBlur = 0; }
+  }
+}
+function rackWall(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); g.fillStyle = "#2c3140"; g.beginPath(); g.roundRect(4, 4, S - 8, S - 8, 8); g.fill();
+  const rnd = lcg(31), units = 7, uh = (S - 16) / units;
+  for (let u = 0; u < units; u++) {
+    const y = 8 + u * uh;
+    g.fillStyle = "#454d62"; g.beginPath(); g.roundRect(10, y + 2, S - 20, uh - 4, 4); g.fill();
+    g.fillStyle = "#1d2130"; for (let v = 0; v < 6; v++) g.fillRect(S * 0.5 + v * 9, y + 6, 5, uh - 12);
+    for (let l = 0; l < 3; l++) { g.fillStyle = rnd() < 0.8 ? TECH_LED[(u + l) % 3] : "#243028"; g.beginPath(); g.arc(22 + l * 12, y + uh / 2, 3.6, 0, TAU); g.fill(); }
+    g.strokeStyle = INK; g.lineWidth = 2.5; g.beginPath(); g.roundRect(10, y + 2, S - 20, uh - 4, 4); g.stroke();
+  }
+}
+function cableWall(g, S) {
+  steelPanel(g, S, { seed: 12, strip: false });
+  const cols = ["#2f6df0", "#f2c230", "#e0453a", "#38b865", "#9aa2b0", "#f08a2a", "#a55cf0"], rnd = lcg(9);
+  cols.forEach((c, i) => {
+    const x0 = S * (0.1 + i * 0.13), ph = rnd() * 6;
+    for (const [w, col] of [[12, INK], [7, c]]) { g.strokeStyle = col; g.lineWidth = w; g.beginPath(); g.moveTo(x0, 0); for (let y = 0; y <= S; y += 8) g.lineTo(x0 + Math.sin(y / 16 + ph) * 7, y); g.stroke(); }
+  });
+  g.fillStyle = "#3a4152"; g.strokeStyle = INK; g.lineWidth = 3; for (const y of [S * 0.22, S * 0.74]) { g.beginPath(); g.roundRect(0, y, S, 12, 3); g.fill(); g.stroke(); }
+}
+function fanWall(g, S) {
+  steelPanel(g, S, { seed: 5, strip: false }); const cx = S / 2, cy = S / 2;
+  g.fillStyle = INK; g.beginPath(); g.arc(cx, cy, S * 0.4, 0, TAU); g.fill(); g.fillStyle = "#1a1e29"; g.beginPath(); g.arc(cx, cy, S * 0.36, 0, TAU); g.fill();
+  g.fillStyle = "#8fa0bd"; for (let b = 0; b < 5; b++) { const a = b / 5 * TAU; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, S * 0.33, a, a + 0.75); g.closePath(); g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke(); }
+  g.fillStyle = "#d6deec"; g.beginPath(); g.arc(cx, cy, 8, 0, TAU); g.fill(); g.strokeStyle = INK; g.lineWidth = 3; g.stroke();
+}
+function coolantWall(g, S) {
+  g.fillStyle = "#1f8fa8"; g.fillRect(0, 0, S, S); const rnd = lcg(17);
+  for (let i = 0; i < 14; i++) { const x = rnd() * S, w = 5 + rnd() * 9; g.fillStyle = i % 3 ? "#5fd9ee" : "#c8f6ff"; g.beginPath(); g.roundRect(x, 0, w, S, 4); g.fill(); }
+  g.fillStyle = "#e6fbff"; for (let i = 0; i < 8; i++) { g.beginPath(); g.ellipse(rnd() * S, rnd() * S, 7 + rnd() * 6, 4, 0, 0, TAU); g.fill(); }
+}
+function blastDoor(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); g.fillStyle = "#4a5266"; g.beginPath(); g.roundRect(5, 5, S - 10, S - 10, 8); g.fill();
+  g.save(); g.beginPath(); g.roundRect(12, 12, S - 24, S * 0.22, 5); g.clip(); g.fillStyle = "#f2c230"; g.fillRect(0, 0, S, S);
+  g.fillStyle = INK; for (let x = -S; x < S * 2; x += 26) { g.beginPath(); g.moveTo(x, S); g.lineTo(x + 14, S); g.lineTo(x + 14 + S, 0); g.lineTo(x + S, 0); g.fill(); } g.restore();
+  g.strokeStyle = INK; g.lineWidth = 4; g.beginPath(); g.roundRect(12, 12, S - 24, S * 0.22, 5); g.stroke();
+  g.fillStyle = "#37d8ff"; g.beginPath(); g.roundRect(S * 0.3, S * 0.5, S * 0.4, S * 0.1, 4); g.fill(); g.stroke();
+  g.fillStyle = "#d6deec"; g.beginPath(); g.arc(S * 0.8, S * 0.74, 7, 0, TAU); g.fill(); g.stroke();
+}
+const TECH_PAINT = { "#": (g, S) => steelPanel(g, S), S: (g, S) => steelPanel(g, S, { seed: 8 }), T: rackWall, Z: cableWall, V: fanWall, W: coolantWall, d: blastDoor };
+const TECH_FLOOR = {
+  r: (g, S) => { g.fillStyle = INK; g.fillRect(0, 0, S, S); for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { g.fillStyle = (x + y) % 2 ? "#6f7a94" : "#7e89a4"; g.beginPath(); g.roundRect(x * S / 2 + 3, y * S / 2 + 3, S / 2 - 6, S / 2 - 6, 6); g.fill(); g.fillStyle = "rgba(255,255,255,.18)"; g.fillRect(x * S / 2 + 7, y * S / 2 + 6, S / 2 - 14, 5); } },
+  x: (g, S) => { g.fillStyle = "#12151d"; g.fillRect(0, 0, S, S); g.strokeStyle = "#566179"; g.lineWidth = 5; for (let i = 0; i <= 4; i++) { g.beginPath(); g.moveTo(i * S / 4, 0); g.lineTo(i * S / 4, S); g.moveTo(0, i * S / 4); g.lineTo(S, i * S / 4); g.stroke(); } g.fillStyle = "rgba(55,216,255,.5)"; g.fillRect(0, S * 0.48, S, 5); },
+  k: (g, S) => { g.fillStyle = INK; g.fillRect(0, 0, S, S); for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { g.fillStyle = (x + y) % 2 ? "#5a86a8" : "#6a98ba"; g.beginPath(); g.roundRect(x * S / 2 + 3, y * S / 2 + 3, S / 2 - 6, S / 2 - 6, 6); g.fill(); g.fillStyle = "rgba(235,250,255,.3)"; g.fillRect(x * S / 2 + 7, y * S / 2 + 6, S / 2 - 14, 5); } },
+  c: (g, S) => { g.fillStyle = "#1f8fa8"; g.fillRect(0, 0, S, S); g.strokeStyle = "#8fe9f8"; g.lineWidth = 4; for (let y = 10; y < S; y += 22) { g.beginPath(); for (let x = 0; x <= S; x += 8) g.lineTo(x, y + Math.sin(x / 10 + y) * 4); g.stroke(); } },
+};
+const TECH_CEIL = (g, S) => { g.fillStyle = "#2b3040"; g.fillRect(0, 0, S, S); g.strokeStyle = INK; g.lineWidth = 4; g.strokeRect(2, 2, S - 4, S - 4); g.fillStyle = "#e9f6ff"; g.beginPath(); g.roundRect(S * 0.22, S * 0.3, S * 0.56, S * 0.4, 6); g.fill(); g.stroke(); };
 const FLOOR_PAINT = {
   g: (g, S) => {
     const rnd = lcg(31);
@@ -364,8 +425,73 @@ function mkMushroom() {
   return g;
 }
 const SHADOW_GEO = new THREE.CircleGeometry(1, 20), SHADOW_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false });
-const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear };
-const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom };
+
+// ── Data Center models ────────────────────────────────────────────────────────────────────
+// Server cabinet: a tall steel box with a glowing front panel of blinking lights.
+function mkCabinet() {
+  const g = new THREE.Group(), leds = [];
+  g.add(part(G.box, tm([70, 78, 98]), { pos: [0, 0.5, 0], scale: [0.62, 1.0, 0.5] }));
+  g.add(part(G.box, tm([32, 36, 48]), { out: false, pos: [0, 0.52, 0.255], scale: [0.5, 0.88, 0.02] }));
+  for (let r = 0; r < 6; r++) {
+    g.add(part(G.box, tm([52, 58, 76]), { out: false, pos: [0, 0.16 + r * 0.14, 0.27], scale: [0.46, 0.1, 0.012] }));
+    for (let l = 0; l < 3; l++) { const m = part(G.sph, glow([60, 240, 130]), { out: false, pos: [-0.14 + l * 0.07, 0.16 + r * 0.14, 0.285], scale: [0.016, 0.016, 0.016] }); leds.push(m); g.add(m); }
+    for (let v = 0; v < 4; v++) g.add(part(G.box, tm([16, 18, 26]), { out: false, pos: [0.06 + v * 0.045, 0.16 + r * 0.14, 0.282], scale: [0.02, 0.07, 0.006] }));
+  }
+  g.userData.anim = (t, now) => leds.forEach((m, i) => { const on = Math.sin(now / 230 + i * 1.7 + t.x * 3) > -0.25; m.material.color.setRGB(on ? 0.24 : 0.07, on ? 0.94 : 0.12, on ? 0.5 : 0.08); });
+  return g;
+}
+// Pylon: a cyan energy pylon on a steel base, the glow pulses.
+function mkPylon() {
+  const g = new THREE.Group();
+  g.add(part(G.cyl, tm([70, 78, 98]), { pos: [0, 0.06, 0], scale: [0.2, 0.12, 0.2] }));
+  g.add(part(G.cyl, tm([52, 58, 76]), { pos: [0, 0.4, 0], scale: [0.09, 0.6, 0.09] }));
+  const core = part(G.oct, glow([60, 220, 255]), { out: false, pos: [0, 0.9, 0], scale: [0.12, 0.2, 0.12] });
+  g.add(core, part(G.tor, tm([200, 210, 230]), { out: false, pos: [0, 0.9, 0], scale: [0.16, 0.16, 0.16], rot: [Math.PI / 2, 0, 0] }));
+  const halo = glowSprite([60, 220, 255], 0.9, 0.5); halo.position.y = 0.9; g.add(halo);
+  g.userData.anim = (t, now) => { const k = 1 + Math.sin(now / 260 + t.x * 4) * 0.12; core.scale.set(0.12 * k, 0.2 * k, 0.12 * k); core.rotation.y = now / 600; };
+  return g;
+}
+// Terminal: a monitor on a stand with scrolling green text.
+function mkTerminal() {
+  const g = new THREE.Group();
+  g.add(part(G.box, tm([60, 66, 84]), { pos: [0, 0.2, 0], scale: [0.4, 0.4, 0.34] }));
+  g.add(part(G.box, tm([70, 78, 98]), { pos: [0, 0.56, 0], scale: [0.5, 0.36, 0.1], rot: [-0.12, 0, 0] }));
+  const scr = part(G.box, glow([20, 60, 44]), { out: false, pos: [0, 0.56, 0.055], scale: [0.43, 0.29, 0.01], rot: [-0.12, 0, 0] }); g.add(scr);
+  const lines = []; for (let i = 0; i < 5; i++) { const l = part(G.box, glow([70, 255, 140]), { out: false, pos: [-0.1 + (i % 2) * 0.02, 0.64 - i * 0.05, 0.065], scale: [0.2 - i * 0.02, 0.014, 0.004], rot: [-0.12, 0, 0] }); lines.push(l); g.add(l); }
+  g.add(part(G.box, tm([30, 34, 44]), { pos: [0, 0.43, 0.2], scale: [0.36, 0.03, 0.12] }));
+  g.userData.anim = (t, now) => lines.forEach((l, i) => { l.visible = ((now / 300 + i * 1.3 + t.x) % 6) > 0.8; });
+  return g;
+}
+// Gatekeeper: a stout steel guard with a padlock shield held out front (hit it from behind).
+function mkKeeper() {
+  const g = new THREE.Group(), steel = [128, 138, 160], dark = [74, 82, 104], legs = [];
+  for (const sd of [-1, 1]) { const l = part(G.cap, tm(dark), { scale: [0.11, 0.12, 0.11], pos: [sd * 0.13, 0.16, 0] }); g.add(l); legs.push(l); }
+  g.add(part(G.cap, tm(steel), { scale: [0.24, 0.2, 0.18], pos: [0, 0.5, 0] }));
+  g.add(sph(0.17, steel, { pos: [0, 0.86, 0] }));
+  g.add(part(G.box, tm([20, 22, 30]), { out: false, pos: [0, 0.88, 0.15], scale: [0.2, 0.05, 0.03] }));
+  for (const sd of [-1, 1]) g.add(part(G.cone, tm([230, 190, 60]), { pos: [sd * 0.17, 1.02, 0], scale: [0.035, 0.12, 0.035], rot: [0, 0, -sd * 0.5] }));
+  const sh = new THREE.Group(); sh.position.set(0, 0.52, 0.27); g.add(sh);
+  sh.add(part(G.cyl, tm([88, 98, 124]), { scale: [0.3, 0.05, 0.34], rot: [Math.PI / 2, 0, 0] }));
+  sh.add(part(G.box, tm([236, 190, 60]), { pos: [0, -0.04, 0.05], scale: [0.18, 0.14, 0.05] }));
+  sh.add(part(G.tor, tm([200, 206, 220]), { pos: [0, 0.07, 0.05], scale: [0.065, 0.065, 0.065], rot: [0, 0, 0] }));
+  g.userData.k = 1.5;
+  g.userData.anim = (t, now) => { const w = Math.sin(now / 240 + (t.phase || 0)); legs[0].rotation.x = w * 0.4; legs[1].rotation.x = -w * 0.4; };
+  return g;
+}
+// Eye: a floating surveillance eye that fires a beam.
+function mkEye() {
+  const g = new THREE.Group(), ball = new THREE.Group(); ball.position.y = 0.55; g.add(ball);
+  ball.add(sph(0.26, [250, 250, 255]));
+  const iris = new THREE.Group(); iris.position.z = 0.2; ball.add(iris);
+  iris.add(part(G.sph, tm([220, 50, 70]), { scale: [0.13, 0.13, 0.05] }));
+  iris.add(part(G.sph, tm([16, 12, 24]), { out: false, pos: [0, 0, 0.04], scale: [0.065, 0.065, 0.03] }));
+  iris.add(part(G.sph, glow([255, 255, 255]), { out: false, pos: [-0.03, 0.03, 0.06], scale: [0.02, 0.02, 0.01] }));
+  for (const sd of [-1, 1]) g.add(part(G.cap, tm([200, 60, 80]), { scale: [0.012, 0.18, 0.012], pos: [sd * 0.14, 0.34, -0.04], rot: [0, 0, sd * 0.5] }));
+  g.userData.anim = (t, now) => { ball.position.y = 0.55 + Math.sin(now / 340 + (t.phase || 0)) * 0.05; iris.position.x = Math.sin(now / 900 + (t.phase || 0)) * 0.03; };
+  return g;
+}
+const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear, keeper: mkKeeper, eye: mkEye };
+const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom, cabinet: mkCabinet, pylon: mkPylon, terminal: mkTerminal };
 
 // ── Guns ──────────────────────────────────────────────────────────────────────────────────
 export const FINISHES = ["classic", "chrome", "gold", "holo", "neon", "camo"];
@@ -469,13 +595,20 @@ export function createToon(canvas) {
     texCache.set(key, m); return m;
   };
   const mats = {
-    wall: (ch, on) => ch === "E" ? wallMat("E" + on, (g, S) => PAINT.E(g, S, on)) : wallMat(ch, PAINT[ch] || PAINT["#"]),
-    floor: (ch) => wallMat("f" + (FLOOR_PAINT[ch] ? ch : "s"), FLOOR_PAINT[ch] || FLOOR_PAINT.s),
-    ceil: () => wallMat("cr", CEIL_PAINT.r),
+    wall: (ch, on) => {
+      const tech = curTheme === "tech" && TECH_PAINT[ch];
+      if (tech) return wallMat("t" + ch, TECH_PAINT[ch]);
+      if (curTheme === "tech" && (ch === "#" || !PAINT[ch])) return wallMat("t#", TECH_PAINT["#"]);
+      return ch === "E" ? wallMat("E" + on, (g, S) => PAINT.E(g, S, on)) : wallMat(ch, PAINT[ch] || PAINT["#"]);
+    },
+    floor: (ch) => curTheme === "tech" ? wallMat("tf" + (TECH_FLOOR[ch] ? ch : "r"), TECH_FLOOR[ch] || TECH_FLOOR.r) : wallMat("f" + (FLOOR_PAINT[ch] ? ch : "s"), FLOOR_PAINT[ch] || FLOOR_PAINT.s),
+    ceil: () => curTheme === "tech" ? wallMat("tcr", TECH_CEIL) : wallMat("cr", CEIL_PAINT.r),
   };
 
   // Build the static world from the sim's grid (rebuilt only when a secret / eye changes it).
+  let curTheme = "";
   function build(L) {
+    curTheme = L.theme || "";
     const { MW, MH, map, fh, roofH, blockH, isBlock } = L;
     const open = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && (map[y][x] === "." || DOOR_CHARS.has(map[y][x]) || isBlock[y * MW + x] === 1);
     const floorOf = (i) => (isBlock[i] ? blockH[i] : fh[i] || 0);
@@ -501,7 +634,7 @@ export function createToon(canvas) {
       if (ch === "O") return mats.wall("E", true);
       if (ch === "o") return mats.wall("E", false);
       const look = ch === "S" || ch === "U" ? lookOf(x, y) : ch;
-      return mats.wall(PAINT[look] ? look : "#");
+      return mats.wall(PAINT[look] || TECH_PAINT[look] ? look : "#");
     };
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       if (!open(x, y)) continue;
@@ -549,10 +682,10 @@ export function createToon(canvas) {
     rebuild();
     for (const [i, d] of L.doors) {
       const ch = L.map[d.y][d.x];
-      const mat = new THREE.MeshToonMaterial({ map: canvasTex((g, S) => PAINT.d(g, S, ch)), gradientMap: RAMP, color: 0xcccccc });
+      const mat = new THREE.MeshToonMaterial({ map: canvasTex((g, S) => (curTheme === "tech" ? blastDoor(g, S) : PAINT.d(g, S, ch))), gradientMap: RAMP, color: 0xcccccc });
       const m = new THREE.Mesh(G.box, mat); m.userData = { d, i }; entGroup.add(m); state.doorMeshes.set(i, m);
     }
-    scene.fog.color.setHex(L.theme === "jungle" || !L.theme ? 0x162426 : 0x161226);
+    scene.fog.color.setHex(L.theme === "jungle" || !L.theme ? 0x162426 : L.theme === "tech" ? 0x0e1a28 : 0x161226);
   }
   const shotPool = [], spitPool = [];
   function shotMesh(i) {
@@ -575,6 +708,7 @@ export function createToon(canvas) {
       state.haze = (state.haze ?? out) + (out - (state.haze ?? out)) * 0.06;
       scene.fog.color.setRGB(0.09 + state.haze * 0.55, 0.15 + state.haze * 0.62, 0.16 + state.haze * 0.66); scene.fog.near = 4 + state.haze * 6; scene.fog.far = 24 + state.haze * 18;
       scene.background = null;
+      sky.visible = L.theme !== "tech"; renderer.setClearColor(L.theme === "tech" ? 0x0b1420 : 0x000000, 1);
     }
     cam.position.set(p.x + (F.shakeX || 0), F.eye + (F.shakeY || 0), p.y);
     cam.rotation.order = "YXZ"; cam.rotation.set(F.pitch || 0, -Math.atan2(p.dy, p.dx) - Math.PI / 2, 0);
