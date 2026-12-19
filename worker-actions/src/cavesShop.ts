@@ -36,8 +36,8 @@ export const CATALOG: Sku[] = [
   { id: "clip_2", kind: "clip", name: "Banana Clip II", priceUsdCents: 199 },
   { id: "clip_3", kind: "clip", name: "Banana Clip III", priceUsdCents: 299 },
   // Cosmetics: $2.99 each (owner 2026-12-19). null would mean listed but not purchasable.
-  ...["chrome", "gold", "holo", "neon", "camo"].map((f): Sku => ({ id: `finish_${f}`, kind: "finish", name: `${f[0].toUpperCase()}${f.slice(1)} finish`, priceUsdCents: 299, soon: true })),
-  { id: "tracer_pack", kind: "tracer", name: "Tracer colours", priceUsdCents: 299, soon: true },
+  ...["chrome", "gold", "holo", "neon", "camo"].map((f): Sku => ({ id: `finish_${f}`, kind: "finish", name: `${f[0].toUpperCase()}${f.slice(1)} finish`, priceUsdCents: 299 })),
+  { id: "tracer_pack", kind: "tracer", name: "Tracer colours", priceUsdCents: 299 },
 ];
 const BY_ID = new Map(CATALOG.map((s) => [s.id, s]));
 export const skuById = (id: unknown): Sku | null => (typeof id === "string" ? BY_ID.get(id) ?? null : null);
@@ -104,6 +104,13 @@ export async function readEntitlements(kv: KV, wallet: string): Promise<Entitlem
 /** Banana Clips: the highest clip owned (0-3). Each tier is its own purchase and the best one counts. */
 export function clipLevel(ent: Entitlements): number {
   return ent.items.clip_3 ? 3 : ent.items.clip_2 ? 2 : ent.items.clip_1 ? 1 : 0;
+}
+
+export const FINISHES = ["chrome", "gold", "holo", "neon", "camo"] as const;
+/** Gun finishes and tracer colours this player may equip. The Founders Pack carries all of them. */
+export function looksFor(ent: Entitlements): { finishes: string[]; tracers: boolean } {
+  const all = "founders_pack" in ent.items;
+  return { finishes: FINISHES.filter((f) => all || `finish_${f}` in ent.items), tracers: all || "tracer_pack" in ent.items };
 }
 
 /** What this player may use. Holders (live tier) get the unlocks free; everyone else needs the purchase. */
@@ -182,7 +189,7 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   const ent = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
 
   if (path === "/api/caves/shop/me") {
-    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), catalog: publicCatalog(), treasury: TREASURY }, 200, origin);
+    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), looks: looksFor(ent), catalog: publicCatalog(), treasury: TREASURY }, 200, origin);
   }
 
   const text = await request.text();
@@ -214,8 +221,8 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   if (why) return reply({ error: why }, why.includes("not found") ? 202 : 402, origin);
   if (!(await useNonceOnce(env.DEVICE_INTEGRITY, PURPOSE + ":used:", nonce, exp, nowMs))) return reply({ error: "this payment was already used" }, 409, origin);
   const fresh = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
-  fresh.items[sku.id] = { at: Math.floor(nowMs / 1000), sig: signature, currency, amount, mint: "pending" };
+  fresh.items[sku.id] = { at: Math.floor(nowMs / 1000), sig: signature, currency, amount, mint: sku.kind === "finish" || sku.kind === "tracer" ? "none" : "pending" };
   await env.DEVICE_INTEGRITY.put(await walletKey(player.wallet), JSON.stringify(fresh));
-  await deps.afterGrant?.(player.wallet, sku.id).catch(() => {});
-  return reply({ ok: true, sku: sku.id, owned: Object.keys(fresh.items), clip: clipLevel(fresh), access: accessFor(player.tier, fresh) }, 200, origin);
+  if (sku.kind !== "finish" && sku.kind !== "tracer") await deps.afterGrant?.(player.wallet, sku.id).catch(() => {});
+  return reply({ ok: true, sku: sku.id, owned: Object.keys(fresh.items), clip: clipLevel(fresh), looks: looksFor(fresh), access: accessFor(player.tier, fresh) }, 200, origin);
 }
