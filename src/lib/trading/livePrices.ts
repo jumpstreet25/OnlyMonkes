@@ -2,14 +2,14 @@
  * My bags live prices (2026-12-05, phase 1 of "keep My bags live"). The bot's /portfolio snapshot
  * stays the truth for what is held (amounts, entry, targets); this only re-prices it between
  * snapshots. While the tab is on screen and the app is in front, the phone asks DexScreener for its
- * own coins every 5 s (free, no key, 30 mints per call, ~300 calls/min per IP) and each row is
+ * own coins every 30 s (free, no key, 30 mints per call, ~300 calls/min per IP) and each row is
  * scaled by how far the coin moved since the snapshot. Never touches the bot or XMTP.
  */
 import { useEffect, useState } from "react";
 import { AppState } from "react-native";
 import type { ParsedPortfolioPosition } from "@/lib/xmtp";
 
-export const LIVE_POLL_MS = 5_000;
+export const LIVE_POLL_MS = 30_000; // owner 2026-12-19: 5 s was more than bag prices need
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 
 export interface LiveQuote { priceUsd: number; solUsd: number; /** SOL per token from a SOL pair, 0 if none. */ priceSol: number }
@@ -77,7 +77,7 @@ async function fetchQuotes(mints: string[]): Promise<Record<string, LiveQuote>> 
 const MINT = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 /**
- * Live quotes for these mints while `active`, every 5 s, paused while the app is in the background.
+ * Live quotes for these mints while `active`, every 30 s, paused while the app is in the background.
  * (`_snapshotTs` is kept for callers; prices are SOL-native now, so there is no SOL/USD baseline to reset.)
  */
 export function useLivePrices(mints: string[], active: boolean, _snapshotTs?: number) {
