@@ -73,6 +73,8 @@ const BLURB = {
   clip_1: "Carry 25 more ammo, same damage",
   clip_2: "Carry 50 more ammo, same damage",
   clip_3: "Carry 100 more ammo, same damage",
+  tracer_pack: "Pick the colour of your shots",
+  finish_chrome: "Shiny chrome gun", finish_gold: "Golden gun", finish_holo: "Rainbow holographic gun", finish_neon: "Glowing neon gun", finish_camo: "Jungle camo gun",
 };
 
 async function call(path, body, method = "POST") {
@@ -96,8 +98,9 @@ function draw() {
   for (const [title, pick] of groups) {
     const items = me.catalog.filter(pick); if (!items.length) continue;
     const h = document.createElement("h2"); h.textContent = title; list.append(h);
+    if (title === "Looks") list.append(lookPanel());
     for (const s of items) {
-      const owned = me.owned.includes(s.id), free = s.holderFree && me.tier === "monke", soon = s.priceUsdCents == null || s.soon;
+      const lk = me.looks || { finishes: [], tracers: false }, owned = me.owned.includes(s.id) || (s.kind === "finish" && lk.finishes.includes(s.id.slice(7))) || (s.kind === "tracer" && lk.tracers), free = s.holderFree && me.tier === "monke", soon = s.priceUsdCents == null || s.soon;
       const row = document.createElement("div"); row.className = "row" + (owned || free ? " own" : "");
       const t = document.createElement("div"); t.className = "t";
       const b = document.createElement("b"); b.textContent = s.name;
@@ -110,6 +113,28 @@ function draw() {
       list.append(row);
     }
   }
+}
+
+const store = { get(k) { try { return localStorage.getItem(`caves:${k}`); } catch { return null; } }, set(k, v) { try { v ? localStorage.setItem(`caves:${k}`, v) : localStorage.removeItem(`caves:${k}`); } catch { /* blocked */ } } };
+const TRACERS = ["#ff3b3b", "#ff9f1c", "#ffe14a", "#4cff7a", "#2de2ff", "#4d7cff", "#c04dff", "#ff5fd0"];
+// Equip: the pick is saved on this device and the game only uses it for what the wallet owns.
+function lookPanel() {
+  const lk = me.looks || { finishes: [], tracers: false }, box = document.createElement("div"); box.className = "row"; box.style.display = "block";
+  const t = document.createElement("b"); t.textContent = "Your look"; box.append(t);
+  const mk = (txt, on, fn) => { const x = document.createElement("button"); x.type = "button"; x.textContent = txt; x.style.cssText = "margin:6px 6px 0 0;padding:8px 12px;font-size:15px;" + (on ? "outline:3px solid #ffd23f;" : ""); x.addEventListener("click", fn); return x; };
+  const fin = document.createElement("div"), cur = store.get("skin") || "classic";
+  for (const f of ["classic", ...lk.finishes]) fin.append(mk(f[0].toUpperCase() + f.slice(1), cur === f, () => { store.set("skin", f === "classic" ? "" : f); draw(); say(`Gun finish: ${f}`); }));
+  const fl = document.createElement("small"); fl.textContent = "Gun finish"; fl.style.display = "block"; fl.style.marginTop = "8px";
+  box.append(fl, fin);
+  const tl = document.createElement("small"); tl.textContent = lk.tracers ? "Shot colour" : "Shot colour (buy Tracer colours to unlock)"; tl.style.cssText = "display:block;margin-top:10px";
+  box.append(tl);
+  if (lk.tracers) {
+    const row = document.createElement("div"), ct = store.get("tracer") || "";
+    row.append(mk("Default", !ct, () => { store.set("tracer", ""); draw(); }));
+    for (const c of TRACERS) { const x = mk("", ct === c, () => { store.set("tracer", c); draw(); say("Shot colour set"); }); x.style.background = c; x.style.width = "44px"; x.style.height = "36px"; x.setAttribute("aria-label", c); row.append(x); }
+    box.append(row);
+  }
+  return box;
 }
 
 function pickWallet() {

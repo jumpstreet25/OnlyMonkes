@@ -582,6 +582,8 @@ let levelIx = 0;
 let seen = new Uint8Array(1); // map cells the player has seen (automap)
 
 // Daily Cave (2026-12-05): the day's arena while playing it, else null (caves-daily.js).
+// The Daily Cave is off (owner 2026-12-19: focus on the game, not daily caves). Flip to bring the button back.
+const DAILY_ON = false;
 let daily = null, dailyShare = "", dailyTop = null;
 const currentLevel = () => (ROYALE ? ARENAS[0] : daily ?? LEVELS[levelIx]);
 function loadLevel(keepStats = false) {
@@ -1002,7 +1004,7 @@ if (inApp || TESTER || APP) {
     let d = e.data;
     if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
     if (d?.type === "cavesRun" && d.ok) { showBoard(d); if (Number.isInteger(d.max)) noteBeaten(d.max); }
-    if (d?.type === "cavesProgress" && d.access) { appAccess = { ...d.access, clip: d.clip | 0 }; if (state === "title") titleCard(); }
+    if (d?.type === "cavesProgress" && d.access) { appAccess = { ...d.access, clip: d.clip | 0 }; if (d.looks) { appLooks = { finishes: Array.isArray(d.looks.finishes) ? d.looks.finishes : [], tracers: !!d.looks.tracers }; applyLooks(); } if (state === "title") titleCard(); }
     if (d?.type === "cavesProgress" && Number.isInteger(d.max)) noteBeaten(d.max);
     if (d?.type === "cavesLocked") say("LOCKED", d.locked === "clip" ? "Your Banana Clip isn't on this wallet" : `<a href="${SHOP_URL}" style="color:#ffc41e">Unlock the full game</a>`);
     if (d?.type === "cavesSignedOut") location.replace("/viewer/caves-app/");
@@ -1873,9 +1875,20 @@ function hudSync() {
 // The rules, replays and boards never see it. It takes over the picture for cave 1 (the slice);
 // everything else, and any phone without WebGL 2, stays on the classic renderer above.
 let T3 = null, T3loading = false, T3failed = false, T3level = -1, T3canvas = null, T3rect = "";
-const T3skin = (() => { const q = new URLSearchParams(location.search); const f = q.get("skin") || store.get("skin") || "classic"; const t = q.get("tracer") || store.get("tracer") || ""; return { finish: f, tracer: /^#[0-9a-f]{6}$/i.test(t) ? [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)) : null }; })();
+// Gun look. In the dApp it is only what this wallet owns (the shop page saves the pick, the worker says what is owned);
+// elsewhere the ?skin= / ?tracer= preview still works.
+const T3skin = { finish: "classic", tracer: null };
+let appLooks = { finishes: [], tracers: false };
+function applyLooks() {
+  const q = APP ? new URLSearchParams() : new URLSearchParams(location.search);
+  let f = q.get("skin") || store.get("skin") || "classic", t = q.get("tracer") || store.get("tracer") || "";
+  if (APP) { if (f !== "classic" && !appLooks.finishes.includes(f)) f = "classic"; if (!appLooks.tracers) t = ""; }
+  T3skin.finish = f; T3skin.tracer = /^#[0-9a-f]{6}$/i.test(t) ? [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)) : null;
+}
+applyLooks();
+addEventListener("pageshow", applyLooks);
 function toonWanted() {
-  return settings.toon && !T3failed && !ROYALE && !AUTO && !showMap && !window.__forceCPU && levelIx <= 1 && !daily && state !== "title-x";
+  return settings.toon && !T3failed && !ROYALE && !AUTO && !showMap && !window.__forceCPU && levelIx <= 3 && !daily && state !== "title-x";
 }
 function toonStart() {
   if (T3 || T3loading || T3failed) return;
@@ -2076,6 +2089,7 @@ function demoCard() {
 // Started from its button on the start card. Holders' times go on that day's board (the clear is
 // posted with cave = the date as a number, which every app already forwards); the demo plays it too.
 function dailyButton() {
+  if (!DAILY_ON) return "";
   const day = dailyDay(), best = parseInt(store.get(`daily:${DAILY_VERSION}:${day}`) || "0", 10), lead = dailyTop?.[0];
   const sub = [streakLine(day), best ? `your best ${fmtRun(best)}` : "new today", lead ? `#1 ${String(lead.name || "Monke").replace(/[&<>"']/g, "")} ${fmtRun(lead.t)}` : ""].filter(Boolean).join(" · ");
   return `<button class="daily" data-daily>DAILY CAVE #${dailyNumber(day)}<small>${sub}</small></button>`;
@@ -2139,7 +2153,7 @@ async function shareDaily() {
   try { await navigator.clipboard.writeText(dailyShare); if (btn) btn.textContent = "COPIED"; return; } catch { /* no clipboard in this view */ }
   if (pre) { pre.textContent = dailyShare; pre.hidden = false; }
 }
-if (!ROYALE) fetch(`/api/caves/daily?day=${dailyDay()}${TESTER ? "&board=testers" : ""}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+if (!ROYALE && DAILY_ON) fetch(`/api/caves/daily?day=${dailyDay()}${TESTER ? "&board=testers" : ""}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
   if (!Array.isArray(d?.top)) return;
   dailyTop = d.top;
   if (state === "title") { const b = msg.querySelector("button[data-daily]"); if (b) b.outerHTML = dailyButton(); wireDaily(); }
