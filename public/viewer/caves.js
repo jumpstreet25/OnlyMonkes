@@ -1888,7 +1888,7 @@ function applyLooks() {
 applyLooks();
 addEventListener("pageshow", applyLooks);
 function toonWanted() {
-  return settings.toon && !T3failed && !ROYALE && !AUTO && !showMap && !window.__forceCPU && levelIx <= 4 && !daily && state !== "title-x";
+  return settings.toon && !T3failed && !AUTO && !showMap && !window.__forceCPU && (ROYALE ? !!royale : levelIx <= 6 && !daily) && state !== "title-x";
 }
 function toonStart() {
   if (T3 || T3loading || T3failed) return;
@@ -1934,7 +1934,7 @@ function toonDraw(p, now, half, eye, mo) {
   try {
   T3.draw({
     p, now, simMs, eye, pitch, fov, dpr, w: Math.max(2, Math.round(r.width)), h: Math.max(2, Math.round(r.height)),
-    things, shots, spits, isFoe, floorH, weapon: WEAPON, weaponKey: WEAPON?.name || "", skin: T3skin, tracer: T3skin.tracer, shotColour: sc,
+    things: ROYALE ? royaleThings(now) : things, shots, spits, isFoe, floorH, weapon: WEAPON, weaponKey: WEAPON?.name || "", skin: T3skin, tracer: T3skin.tracer, shotColour: sc,
     flash: player.flash, kick: player.kick, bob: mo ? feel.bobZ : 0, fx: GFX,
     badgeColor: (b) => BADGES[b]?.c || [255, 210, 63], powerColor: (k) => POWERUPS[k]?.c || [255, 210, 63],
   });
@@ -2486,6 +2486,27 @@ function royaleTick(dt) {
     shots.push({ x: s.x, y: s.y, w: spr?.weapon, mask: spr?.mask });
   }
 }
+// What the 3D view draws in a match: the other fighters (stable objects, so each keeps its monke) and the pickups.
+const r3 = { map: new Map(), list: [] };
+function royaleThings(now) {
+  const out = r3.list; out.length = 0;
+  for (const f of royale.fighters) {
+    if (f === me || f.dead) continue;
+    if (f.shield > 0 && Math.floor(now / 90) % 2) continue;
+    let t = r3.map.get(f.id);
+    if (!t) { t = { kind: "fighter", id: f.id, px: f.x, py: f.y, speed: 0 }; r3.map.set(f.id, t); }
+    const dt = Math.max(0.001, (now - (t.at || now)) / 1000); t.at = now;
+    const sp = Math.hypot(f.x - t.px, f.y - t.py) / dt; t.speed += (Math.min(sp, 5) - t.speed) * 0.25; t.px = f.x; t.py = f.y;
+    t.x = f.x; t.y = f.y; t.a = f.a || 0; t.n = f.n; t.name = f.bot ? `${f.name}` : f.name; t.flash = f.flashT > 0; t.held = monkeSprites.get(f.n)?.weapon?.held;
+    out.push(t);
+  }
+  for (const k of royale.pickups) {
+    if (k.back > 0) continue;
+    let t = k.t3; if (!t) t = k.t3 = { kind: k.kind, big: !!k.big, x: k.x, y: k.y };
+    out.push(t);
+  }
+  return out;
+}
 function royaleSprites(sprites, now) {
   for (const f of royale.fighters) {
     if (f === me || f.dead) continue;
@@ -2584,7 +2605,15 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { floorH: (x, y) => floorH(x, y), start(i = 0) { levelIx = i; startCave(); }, setPos(x, y, a) { player.x = x; player.y = y; player.dx = Math.cos(a); player.dy = Math.sin(a); player.px = -Math.sin(a) * 0.66; player.py = Math.cos(a) * 0.66; }, get t3() { return T3; }, get t3failed() { return T3failed; }, addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; } };
+if (params.has("debug")) window.__caves = { floorH: (x, y) => floorH(x, y), start(i = 0) { levelIx = i; startCave(); }, setPos(x, y, a) { player.x = x; player.y = y; player.dx = Math.cos(a); player.dy = Math.sin(a); player.px = -Math.sin(a) * 0.66; player.py = Math.cos(a) * 0.66; }, get t3() { return T3; }, get t3failed() { return T3failed; }, addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; },
+  // Debug only: a pretend Royale match (no server) so the 3D arena can be looked at.
+  fakeMatch(list) {
+    net = { ws: { readyState: 3, send() {}, close() {} }, you: "me", closedByUs: true };
+    onServer({ t: "start", you: "me", fighters: list.map((q, i) => ({ id: i ? "b" + i : "me", n: q.n, name: q.name, bot: !!i })) });
+    return royale.fighters.map((f) => ({ id: f.id, spawns: royale.spawns?.length }));
+  },
+  snap(rows, ammo = 40) { takeSnapshot({ tm: 5, f: rows, ammo, s: [], e: [], p: "1".repeat(royale.pickups.length) }); },
+  get royale() { return royale; }, get me() { return me; } };
 let acc = 0, camPrev = null;
 const camNow = () => ({ x: player.x, y: player.y, a: Math.atan2(player.dy, player.dx), st: state, lv: levelIx, exact: { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py } });
 const smooth = () => camPrev && state === "play" && !paused && camPrev.st === "play" && camPrev.lv === levelIx && Math.abs(camPrev.x - player.x) + Math.abs(camPrev.y - player.y) < 1;
