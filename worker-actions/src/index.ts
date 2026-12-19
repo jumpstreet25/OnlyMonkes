@@ -126,6 +126,7 @@ import { handleWebMedia, isWebMediaPath, refreshMediaUsage } from "./webMedia";
 import { handleJupProxy, isJupProxyPath } from "./jupProxy";
 import { handleShareCard, isShareCardPath } from "./shareCard";
 import { handleReferral, isReferralPath } from "./referrals";
+import { handleStuntHook, isStuntHookPath } from "./stuntHook";
 import { handleLive, isLivePath } from "./liveEvent";
 import { handleCaves, isCavesPath } from "./caves";
 import { handleCavesAuth, isCavesAuthPath, monkeNumberFromName } from "./cavesAuth";
@@ -175,6 +176,9 @@ export interface Env {
   HELIUS_API_KEY_2?: string;
   JUP_API_KEY: string;
   BOT_HTTP_SECRET: string;
+  /** StuntMonke push hook (stuntHook.ts): webhook HMAC secret + fine-grained token (Actions: write on OnlyMonkes). */
+  STUNT_WEBHOOK_SECRET?: string;
+  STUNT_DISPATCH_TOKEN?: string;
   // Bot Express on the VPS (`AGENT_HTTP_PORT`, default 3001, BIND_HOST 0.0.0.0).
   /** Bot base URL — the Cloudflare Tunnel at bot.onlymonkes.app (wrangler.toml). Workers
    *  can't reach the bot's :3001 directly; the tunnel passes only the routes the worker uses. */
@@ -4091,6 +4095,7 @@ export default {
     }
     // Referrals: /api/referral/*, /r/<code>[/card.png], /referrals (referrals.ts).
     if (isReferralPath(path)) return handleReferral(path, request, env, ctx);
+    if (isStuntHookPath(path)) return handleStuntHook(request, env);
     if (isCavesPath(path)) return handleCaves(request, env, path);
     if (isRacerPath(path)) return handleRacer(request, env, path);
     if (isStuntPath(path)) return handleStunt(request, env, path);

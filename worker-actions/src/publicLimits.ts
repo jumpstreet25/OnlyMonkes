@@ -35,6 +35,7 @@ const ROUTES: [RegExp, string][] = [
   [/^\/api\/pass\/(redeem|link\/start|link\/complete)$/, "pass"], // Founder Pass: KV writes, signature checks
   [/^\/api\/pass\/link\/[0-9a-z]{24}$/, "passlink"], // link poll (KV read every 2 s for up to 5 min)
   [/^\/daily(\/\d{4}-\d{2}-\d{2})?\/?$/, "daily"], // KV reads: newspaper index + up to 5 issues
+  [/^\/api\/stunt\/hook$/, "stunthook"], // GitHub webhook: HMAC check, one GitHub API call per valid push
   [/^\/api\/games\/funnel$/, "gamefunnel"], // drop-off reports (in-memory sums, KV read on GET)
 ];
 
