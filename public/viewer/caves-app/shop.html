@@ -97,7 +97,7 @@ function draw() {
     const items = me.catalog.filter(pick); if (!items.length) continue;
     const h = document.createElement("h2"); h.textContent = title; list.append(h);
     for (const s of items) {
-      const owned = me.owned.includes(s.id), free = s.holderFree && me.tier === "monke", soon = s.priceUsdCents == null;
+      const owned = me.owned.includes(s.id), free = s.holderFree && me.tier === "monke", soon = s.priceUsdCents == null || s.soon;
       const row = document.createElement("div"); row.className = "row" + (owned || free ? " own" : "");
       const t = document.createElement("div"); t.className = "t";
       const b = document.createElement("b"); b.textContent = s.name;
