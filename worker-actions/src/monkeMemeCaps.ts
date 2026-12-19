@@ -8,7 +8,8 @@
  */
 export const DEFAULT_GLOBAL_DAILY_CAP = 80;
 export const MAX_GLOBAL_DAILY_CAP = 1000;
-export const PER_IP_DAILY_CAP = 6;
+// 6 -> 15 on 2026-12-19: the owner hit 6 draws on one IP while the whole worker had used 6 of 80 for the day.
+export const PER_IP_DAILY_CAP = 15;
 
 export function globalDailyCap(raw: unknown): number {
   const n = Math.floor(Number(raw));
