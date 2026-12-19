@@ -19,7 +19,7 @@ export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 // Banana Clips (MonkeCaves dApp shop, 2026-12-19): more ammo carried, nothing else. Index = clip level 0-3.
 // Level 0 is the game as it always was, so old replays and boards are untouched (no version bump).
-export const CLIP_BONUS = [0, 30, 60, 100];
+export const CLIP_BONUS = [0, 25, 50, 100];
 export const ammoMax = () => AMMO_MAX + (CLIP_BONUS[player.clip | 0] || 0);
 export const BADGES = { 1: { name: "BLUE", c: [60, 140, 255] }, 2: { name: "PINK", c: [233, 22, 113] }, 3: { name: "GOLD", c: [255, 210, 63] } };
 export const DOOR_BADGE = { 7: 1, 8: 2, 9: 3 };
