@@ -1341,6 +1341,8 @@
       "asOf": "Bot's snapshot from {{ago}} ago",
       "loading": "Asking the bot for your bags…",
       "none": "Tap Refresh to load the bags the bot holds for you.",
+      "net": "Net",
+      "vsEntry": "Price vs entry {{pct}}",
       "worth": "Worth {{value}} SOL · opened {{ago}} ago",
       "afterSwitch": "Bot trading (Bot buy, your bags, AutonoMonke) comes to this app on switch day. Quick Buy works now.",
       "houseMoney": "house money",

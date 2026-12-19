@@ -37,7 +37,7 @@ import { automonkeDmRoute, automonkeView, BOT_DM_OK } from "@/lib/automonkeView"
 import { BOT_INBOX_IDS } from "@/lib/constants";
 import type { ClosedTrade } from "@/lib/positions";
 import type { ParsedPortfolioPosition } from "@/lib/xmtp";
-import { liveBag, useLivePrices, type LiveBag } from "@/lib/trading/livePrices";
+import { liveBag, priceVsEntryPct, useLivePrices, type LiveBag } from "@/lib/trading/livePrices";
 import { quickTrade } from "@/lib/trading/quickTrade";
 import { useHotWalletBalance, needsFunding, minTradeSol, fmtSol } from "@/hooks/useHotWalletBalance";
 import { AutonoMonkeFundModal } from "@/components/AutonoMonkeFundModal";
@@ -457,7 +457,7 @@ function Bags({ tick, cardStyle, runBot, onChart, quickCap, onSold }: { tick: nu
         ? <Empty text={asking ? t("trading.bags.loading") : t("trading.bags.none")} />
         : bags.length === 0
           ? <Empty text={t("trading.empty.bags")} />
-          : bags.map((p) => <BagRow key={p.positionId} p={p} lv={liveBag(p, live.quotes[p.mint]?.priceUsd, live.solMove)} cardStyle={cardStyle} onChart={onChart} onTargets={setTargetsFor} quickCap={quickCap} onSold={onSold} />)}
+          : bags.map((p) => <BagRow key={p.positionId} p={p} lv={liveBag(p, live.quotes[p.mint]?.priceSol)} cardStyle={cardStyle} onChart={onChart} onTargets={setTargetsFor} quickCap={quickCap} onSold={onSold} />)}
       <Pressable onPress={() => router.push("/portfolio" as any)} style={styles.linkRow}>
         <Text style={styles.link}>{t("trading.bags.ownWallet")}</Text>
       </Pressable>
@@ -470,6 +470,7 @@ function BagRow({ p, lv, cardStyle, onChart, onTargets, quickCap, onSold }: { p:
   const { t } = useTranslation();
   const pnlPct = lv?.pnlPct ?? p.pnlPct, pnlSol = lv?.pnlSol ?? p.pnlSol, value = lv?.valueSol ?? p.currentSolValue;
   const up = pnlPct >= 0;
+  const entryMove = priceVsEntryPct(p, lv?.movePct ?? 0);
   const tp = (v: number | undefined) => (v && p.entryPriceUsd > 0 ? fmtPct(((v - p.entryPriceUsd) / p.entryPriceUsd) * 100, 0) : null);
   const t1 = tp(p.target1), t2 = tp(p.target2);
   return (
@@ -482,7 +483,10 @@ function BagRow({ p, lv, cardStyle, onChart, onTargets, quickCap, onSold }: { p:
         </Pressable>
         <View style={{ alignItems: "flex-end" }}>
           <Text style={[styles.bagPct, { color: up ? T.up : T.down }]}>{fmtPct(pnlPct)}</Text>
-          <Text style={styles.meta}>{pnlSol >= 0 ? "+" : ""}{pnlSol.toFixed(3)} SOL</Text>
+          <Text style={styles.meta}>{t("trading.bags.net")} {pnlSol >= 0 ? "+" : ""}{pnlSol.toFixed(3)} SOL</Text>
+          {entryMove != null ? (
+            <Text style={[styles.meta, { color: entryMove >= 0 ? T.up : T.down }]}>{t("trading.bags.vsEntry", { pct: fmtPct(entryMove, 1) })}</Text>
+          ) : null}
           {lv && Math.abs(lv.movePct) >= 0.05 ? (
             <Text style={[styles.meta, { color: lv.movePct >= 0 ? T.up : T.down }]}>{t("trading.bags.move", { pct: fmtPct(lv.movePct, 1) })}</Text>
           ) : null}
