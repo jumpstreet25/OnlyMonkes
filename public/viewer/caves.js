@@ -1517,7 +1517,7 @@ fit();
 
 // ── Start ──
 const params = new URLSearchParams(location.search);
-if (params.has("debug") && params.has("auto")) { AUTO = makeAutopilot(); AUTO_CAVE = Math.max(0, Math.min(LEVELS.length, parseInt(params.get("cave") || "0", 10) || 0)); }
+if (params.has("debug") && params.has("auto")) { AUTO = makeAutopilot({ phase: Math.max(0, parseInt(params.get("autophase") || "0", 10) || 0) }); AUTO_CAVE = Math.max(0, Math.min(LEVELS.length, parseInt(params.get("cave") || "0", 10) || 0)); }
 let n = TESTER?.n ?? parseInt(params.get("n") || "", 10);
 // Only a monke the app handed us (?n=) gets a share card, never the random stand-in (or a tester's look).
 const OWN_MONKE = !TESTER && !!imageFor(n);

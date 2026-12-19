@@ -87,8 +87,9 @@ function target() {
   return best;
 }
 
-export function makeAutopilot() {
-  let route = null, routeAt = -1, tick = 0, lastX = 0, lastY = 0, stuckFor = 0, wiggle = 0;
+// phase: start the strafe/wiggle clock elsewhere, so repeated runs differ (difficulty samples).
+export function makeAutopilot({ phase = 0 } = {}) {
+  let route = null, routeAt = -1, tick = phase, lastX = 0, lastY = 0, stuckFor = 0, wiggle = 0;
   const step = function (dt) {
     tick++;
     const p = player, face = Math.atan2(p.dy, p.dx);
