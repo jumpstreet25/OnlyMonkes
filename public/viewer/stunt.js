@@ -524,7 +524,7 @@ function newTrack() {
   return mode === "level" ? makeTrack(MAPS[mapId].locked || kindId === "classic" ? MAPS[mapId].ramps : KINDS[kindId].gen) : trainingTrack();
 }
 function restart() {
-  track = newTrack(); run = createRun(track, upgrades()); fall = null; paid = false;
+  track = newTrack(); run = createRun(track, upgrades()); fall = null; paid = false; clearDebris();
   syncRamps(track); lessonRamps = null;
   tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, 0); whip.rotation.set(0, 0, 0);
   if (rider.parent !== tilt) tilt.add(rider);
@@ -560,7 +560,7 @@ syncMusicBtn();
 // Pause → Main menu: ends the run (points and cash are paid like any run), then back to the map list.
 function toMainMenu() {
   if (mode === "level") payRun();
-  fall = null; copGroup.visible = false; siren(0);
+  fall = null; clearDebris(); copGroup.visible = false; siren(0);
   titleCard();
 }
 function crashOut() {
@@ -634,7 +634,7 @@ function payRun() {
   drawBoard();
   return out;
 }
-// ── Leaderboards (Ashman, 2026-12-17): HOLDERS (Saga Monke holders, signed in by the app or website) and TESTERS
+// ── Leaderboards (Ashman, 2026-12-17): HOLDERS (Saga Monke holders, signed in by the app or website) and NON-HOLDERS
 // (everyone else, under a name they choose, asked before their first ride). Records never reset. ──
 const inFrame = () => !!window.ReactNativeWebView || parent !== window;
 const isHolder = () => params.get("h") === "1" || store.get("holder", false);
@@ -654,7 +654,7 @@ function guestPost(pts, cash, secs, dist) {
       const { status, body } = await sendGuest(pts, cash, secs, dist);
       if (status === 409) { toast("That name is taken, pick another"); store.set("tname", ""); nameCard(() => titleCard()); return; }
       if (body.ok && body.world) onReply({ type: "stuntRun", map: boardKey(), world: body.world, guest: true });
-      if (body.ok && body.rank) toast(`🏆 Tester board: #${body.rank}`);
+      if (body.ok && body.rank) toast(`🏆 Non-Holders board: #${body.rank}`);
     } catch {}
   };
   hostReplied = false;
@@ -663,7 +663,7 @@ function guestPost(pts, cash, secs, dist) {
 function nameCard(then, msg = "") {
   state = "title";
   showCard(`<h1>Pick a <em>name</em></h1>
-    <p class="sub">You're not a Saga Monke holder, so you ride the <b>Testers</b> leaderboard. Pick the name that shows there. 2 to 16 letters or numbers.${msg ? `<br><b>${esc(msg)}</b>` : ""}</p>
+    <p class="sub">You're not a Saga Monke holder, so you ride the <b>Non-Holders</b> leaderboard. Pick the name that shows there. 2 to 16 letters or numbers.${msg ? `<br><b>${esc(msg)}</b>` : ""}</p>
     <input id="nameIn" class="nameIn" maxlength="16" autocomplete="off" spellcheck="false" placeholder="Your name" value="${esc(myName())}">
     <button class="go" id="nameGo">✅ That's me</button>`);
   const inp = $("nameIn"), go = () => {
@@ -679,16 +679,16 @@ let lbTab = "holders";
 async function leaderboardCard(tab = lbTab) {
   lbTab = tab; state = "title";
   const board = boardKey();
-  showCard(`<h1>🏆 <em>Leaderboard</em></h1><div class="tabs"><button data-lb="holders" class="${tab === "holders" ? "on" : ""}">🐵 Holders</button><button data-lb="testers" class="${tab === "testers" ? "on" : ""}">🧪 Testers</button></div>
+  showCard(`<h1>🏆 <em>Leaderboard</em></h1><div class="tabs"><button data-lb="holders" class="${tab === "holders" ? "on" : ""}">🐵 Holders</button><button data-lb="testers" class="${tab === "testers" ? "on" : ""}">🙈 Non-Holders</button></div>
     <div class="shopHead">${board === "inferno" ? "INFERNO LEVELS" : "ALL MAPS"} · best run per player · never resets</div><div id="lbList" class="lb"><p class="sub">Loading…</p></div>
-    <div class="acts">${tab === "testers" && !isHolder() ? `<button id="lbName">✏️ Change name</button>` : ""}<button id="lbBack">← Back</button></div>`);
+    <div class="acts">${!isHolder() ? `<button id="lbName">✏️ Change name</button>` : ""}<button id="lbBack">← Back</button></div>`);
   $("msg").querySelectorAll("[data-lb]").forEach((b) => (b.onclick = () => leaderboardCard(b.dataset.lb)));
   $("lbBack").onclick = () => titleCard();
-  if ($("lbName")) $("lbName").onclick = () => nameCard(() => leaderboardCard("testers"));
+  if ($("lbName")) $("lbName").onclick = () => nameCard(() => leaderboardCard(tab));
   try {
     const d = await (await fetch("/api/stunt/leaderboard?map=" + board)).json(), rows = d[tab] || [], el = $("lbList"); if (!el) return;
-    const mine = (r) => (tab === "testers" ? !isHolder() && r.name === myName() : isHolder() && r.n && r.n === n);
-    el.innerHTML = rows.length ? rows.map((r) => `<div class="${mine(r) ? "me" : ""}"><b>${r.rank <= 3 ? ["🥇", "🥈", "🥉"][r.rank - 1] : "#" + r.rank}</b><span>${esc(r.name)}</span><i>🍌 ${r.pts.toLocaleString()}</i></div>`).join("") : `<p class="sub">${tab === "holders" ? "No holder has posted a run yet. Be the first!" : "No testers yet. Be the first!"}</p>`;
+    const mine = (r) => tab === (isHolder() ? "holders" : "testers") && (isHolder() ? !!r.n && r.n === n : r.name === myName());
+    el.innerHTML = rows.length ? rows.map((r) => `<div class="${mine(r) ? "me" : ""}"><b>${r.rank <= 3 ? ["🥇", "🥈", "🥉"][r.rank - 1] : "#" + r.rank}</b><span>${esc(r.name)}</span><i>🍌 ${r.pts.toLocaleString()}</i></div>`).join("") : `<p class="sub">${tab === "holders" ? "No holders have posted a run yet. Be the first!" : "No non-holders have posted a run yet. Be the first!"}</p>`;
   } catch { const el = $("lbList"); if (el) el.innerHTML = `<p class="sub">Couldn't load the leaderboard. Try again in a moment.</p>`; }
 }
 function post(m) {
@@ -842,9 +842,39 @@ function bankLabel(e) {
 const ball = new THREE.Group(); scene.add(ball);
 const BALL_R = 8.5, BALL_C = 5.5;    // ball radius; ball middle above the hips
 const TUCK = { aLx: -1.1, aLz: -0.7, aRx: -1.1, aRz: 0.7, eL: -1.7, eR: -1.7, lLx: 2.3, lRx: 2.3, lLz: 0, lRz: 0, dx: 0, dy: 0, rot: 0 };
+// The bike blows up on a real crash (Ashman): a fireball, then both wheels and a few chunks fly off and bounce.
+const debris = [], chunkGeo = new THREE.BoxGeometry(1, 1, 1);
+function clearDebris() { while (debris.length) { const d = debris.pop(); scene.remove(d.o); } whip.visible = true; }
+function explodeBike(e) {
+  const pos = new THREE.Vector3(); rig.updateMatrixWorld(true); bike.g.getWorldPosition(pos);
+  const px = pos.x, py = Math.max(pos.y + 6, 6), power = 1 + Math.min(1.2, (e.speed || 10) / 40);
+  for (const [color, n, sp, sz] of [[0xfff2a0, 26, 150, 18], [0xff9a2e, 44, 230, 20], [0xff3d1e, 30, 300, 14]]) burst(px, py, color, Math.round(n * power), sp * power, sz);
+  for (let i = 0; i < 20; i++) emit(px, py, (Math.random() - 0.5) * 20, { vx: (Math.random() - 0.5) * 70, vy: 20 + Math.random() * 50, life: 0.9 + Math.random() * 0.7, size: 22 + Math.random() * 18, color: 0x8a6a4a, grow: 0.8, g: -10 });
+  const addPiece = (o, big) => { scene.add(o); debris.push({ o, vel: V((Math.random() - 0.3) * 190 * power, 120 + Math.random() * 150 * power, (Math.random() - 0.5) * 40), spin: V((Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16, (Math.random() - 0.5) * 16), r: big ? 7 : 2.2, bounces: 0 }); };
+  for (const w of [bike.front, bike.rear]) { if (!w) continue; w.updateWorldMatrix(true, false); const c = w.clone(); w.matrixWorld.decompose(c.position, c.quaternion, c.scale); addPiece(c, true); }
+  const cols = [0xffd23f, 0x2b2b2b, 0xff7a1a, 0x9aa0a6];
+  for (let i = 0; i < 9; i++) {
+    const m = new THREE.Mesh(chunkGeo, new THREE.MeshBasicMaterial({ color: cols[i % cols.length] })), sz = 2 + Math.random() * 3.5;
+    m.scale.set(sz * (1 + Math.random()), sz, sz); m.position.set(px + (Math.random() - 0.5) * 8, py + (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 8); addPiece(m, false);
+  }
+  whip.visible = false;
+}
+function stepDebris(dt) {
+  for (const d of debris) {
+    d.vel.y -= 520 * dt; d.o.position.addScaledVector(d.vel, dt);
+    d.o.rotation.x += d.spin.x * dt; d.o.rotation.y += d.spin.y * dt; d.o.rotation.z += d.spin.z * dt;
+    const g = groundY(d.o.position.x / S) * S;
+    if (d.o.position.y - d.r < g) {
+      d.o.position.y = g + d.r;
+      if (d.vel.y < 0) { d.vel.y = -d.vel.y * 0.45; if (d.vel.y < 25) d.vel.y = 0; d.bounces++; }
+      d.vel.x *= Math.exp(-2.2 * dt); d.spin.multiplyScalar(Math.exp(-3 * dt));
+    }
+  }
+}
 function startFall(e) {
   fall = { t: 0, deadly: e.deadly, kind: e.kind, info: e, x: run.x };
   if (e.kind === "toxic") burst(rig.position.x + 20, 6, 0x7dff3a, 60, 170, 14);
+  explodeBike(e);   // every crash blows the bike up; after a bail the monke remounts on a fresh one
   rider.updateMatrixWorld(true);
   const fwd = e.speed * S;
   if (e.deadly) {
@@ -895,7 +925,7 @@ function stepFall(dt) {
   if (f.t > 1.4) {
     const keep = { x: run.x, pts: run.pts, best: run.best, stats: run.stats, t: run.t, dist: run.dist, rideT: run.rideT };
     run = createRun(track, upgrades()); Object.assign(run, keep);
-    fall = null; tilt.rotation.set(0, 0, 0); tilt.add(rider); rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
+    fall = null; clearDebris(); tilt.rotation.set(0, 0, 0); tilt.add(rider); rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
     Object.assign(cur, basePose()); applyPose(monke, cur);
   }
 }
@@ -1021,7 +1051,7 @@ function frame(now) {
   bike.rear.rotation.z = wheelSpin;
   if (!(run.mode === "stoppie" && keys.brake)) bike.front.rotation.z = burning ? bike.front.rotation.z : wheelSpin;
   if (burning && state === "play" && Math.random() < dt * 30) puff(rig.position.x - 2, rig.position.y + 3);
-  stepPuffs(dt); stepFx(dt, rig.position.x); updateCop(dt); sparkTick(dt);
+  stepPuffs(dt); stepFx(dt, rig.position.x); stepDebris(dt); updateCop(dt); sparkTick(dt);
   // rider: tricks + lean
   if (rider.parent === tilt) {
     const target = trickPose(now / 1000, run.mode === "air");
