@@ -1,5 +1,5 @@
 import { generateKeyPairSync, webcrypto } from "crypto";
-import { handleCavesShop, amountFor, checkPayment, accessFor, clipLevel, readEntitlements, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
+import { handleCavesShop, amountFor, checkPayment, accessFor, clipLevel, looksFor, readEntitlements, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
 import { issueToken } from "../src/webAuth";
 import { CAVES_AUDIENCE } from "../src/cavesAuth";
 
@@ -136,12 +136,20 @@ describe("shop flow", () => {
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_2", currency: "skr" })).status).toBe(200);
   });
 
-  it("cosmetics are coming soon, not sellable; unknown items are refused", async () => {
+  it("finishes and tracers are on sale; unknown items are refused", async () => {
     const token = await tokenFor(W(), "free");
-    expect((await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "usdc" })).status).toBe(409); // coming soon
-    expect((await (await call("/api/caves/shop/me", token)).json() as any).catalog.find((x: any) => x.id === "finish_gold")).toMatchObject({ priceUsdCents: 299, soon: true });
+    expect((await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "usdc" })).status).toBe(200);
+    expect((await call("/api/caves/shop/quote", token, { sku: "tracer_pack", currency: "usdc" })).status).toBe(200);
+    expect((await (await call("/api/caves/shop/me", token)).json() as any).looks).toEqual({ finishes: [], tracers: false });
     expect((await call("/api/caves/shop/quote", token, { sku: "nope", currency: "sol" })).status).toBe(400);
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "btc" })).status).toBe(400);
+  });
+
+  it("looksFor: a finish unlocks itself, the tracer pack unlocks colours, the Founders Pack unlocks everything", () => {
+    const at = { at: 1, sig: "s", currency: "usdc" as const, amount: 1, mint: "none" };
+    expect(looksFor({ v: 1, items: {} })).toEqual({ finishes: [], tracers: false });
+    expect(looksFor({ v: 1, items: { finish_gold: at, tracer_pack: at } })).toEqual({ finishes: ["gold"], tracers: true });
+    expect(looksFor({ v: 1, items: { founders_pack: at } })).toEqual({ finishes: ["chrome", "gold", "holo", "neon", "camo"], tracers: true });
   });
 
   it("reports a busy network when the transaction can't be built", async () => {
