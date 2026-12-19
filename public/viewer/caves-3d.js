@@ -261,6 +261,43 @@ function mkGoblin() {
   g.userData.anim = (t, now) => { const w = Math.sin(now / 100 + t.phase); legs[0].rotation.x = w * 0.7; legs[1].rotation.x = -w * 0.7; };
   return g;
 }
+// Pop-up ad: a floating browser window (blue title bar, red X, a SALE banner, a green button).
+function mkAd() {
+  const g = new THREE.Group(), w = new THREE.Group(); g.add(w); w.position.y = 0.42;
+  const add = (geo, mat, o) => w.add(part(geo, mat, o));
+  add(G.box, tm([246, 246, 250]), { scale: [0.36, 0.28, 0.03] });
+  add(G.box, tm([52, 96, 214]), { pos: [0, 0.115, 0.018], scale: [0.36, 0.05, 0.03] });
+  add(G.box, tm([226, 52, 56]), { out: false, pos: [0.15, 0.115, 0.036], scale: [0.045, 0.036, 0.012] });
+  for (const k of [-1, 1]) add(G.box, tm([255, 255, 255]), { out: false, pos: [0.15, 0.115, 0.044], scale: [0.03, 0.006, 0.006], rot: [0, 0, k * 0.78] });
+  add(G.box, tm([255, 208, 60]), { out: false, pos: [0, 0.035, 0.02], scale: [0.3, 0.075, 0.014] });
+  for (let i = 0; i < 4; i++) add(G.box, tm([226, 60, 52]), { out: false, pos: [-0.105 + i * 0.07, 0.003, 0.03], scale: [0.04, 0.022, 0.008] });
+  add(G.box, tm([60, 196, 96]), { out: false, pos: [0, -0.07, 0.02], scale: [0.2, 0.05, 0.014] });
+  add(G.box, tm([255, 255, 255]), { out: false, pos: [0, -0.07, 0.03], scale: [0.12, 0.012, 0.006] });
+  for (const sd of [-1, 1]) { const e = eyeOf(0.034); e.position.set(sd * 0.07, 0.048, 0.05); w.add(e); }
+  g.userData.anim = (t, now) => { w.position.y = 0.42 + Math.sin(now / 320 + (t.phase || 0)) * 0.04; w.rotation.z = Math.sin(now / 460 + (t.phase || 0)) * 0.09; };
+  return g;
+}
+// Bear: big, brown, angry; it walks slowly, then rushes.
+function mkBear() {
+  const g = new THREE.Group(), fur = [128, 86, 56], dark = [92, 60, 38], legs = [], arms = [];
+  for (const sd of [-1, 1]) { const l = part(G.cap, tm(dark), { scale: [0.1, 0.14, 0.1], pos: [sd * 0.13, 0.16, 0] }); g.add(l); legs.push(l); }
+  const body = part(G.cap, tm(fur), { scale: [0.24, 0.2, 0.2], pos: [0, 0.5, 0] }); g.add(body);
+  g.add(sph(0.14, [236, 206, 162], { scale: [0.15, 0.17, 0.08], pos: [0, 0.48, 0.17] }));
+  for (const sd of [-1, 1]) { const a = part(G.cap, tm(fur), { scale: [0.07, 0.13, 0.07], pos: [sd * 0.3, 0.52, 0.02] }); g.add(a); arms.push(a); }
+  g.add(sph(0.2, fur, { pos: [0, 0.9, 0.03] }));
+  for (const sd of [-1, 1]) {
+    g.add(sph(0.075, fur, { pos: [sd * 0.16, 1.08, 0] }));
+    g.add(sph(0.04, [236, 170, 150], { out: false, pos: [sd * 0.16, 1.08, 0.04] }));
+    const e = eyeOf(0.05); e.position.set(sd * 0.085, 0.95, 0.17); g.add(e);
+    g.add(part(G.box, tm([60, 30, 24]), { out: false, pos: [sd * 0.085, 1.03, 0.19], scale: [0.1, 0.022, 0.02], rot: [0, 0, sd * 0.5] }));
+  }
+  g.add(sph(0.095, [236, 206, 162], { scale: [0.1, 0.075, 0.08], pos: [0, 0.84, 0.2] }));
+  g.add(sph(0.03, [30, 22, 26], { out: false, pos: [0, 0.865, 0.27] }));
+  g.add(part(G.box, tm([240, 240, 235]), { out: false, pos: [0, 0.78, 0.25], scale: [0.09, 0.02, 0.02] }));
+  g.userData.k = 1.9;
+  g.userData.anim = (t, now) => { const w = Math.sin(now / 150 + (t.phase || 0)); legs[0].rotation.x = w * 0.5; legs[1].rotation.x = -w * 0.5; arms[0].rotation.x = -w * 0.45; arms[1].rotation.x = w * 0.45; g.position.y += Math.abs(w) * 0.03; };
+  return g;
+}
 function mkBlob(c = [200, 90, 200], r = 0.22) {
   const g = new THREE.Group(); g.add(sph(r, c, { pos: [0, r, 0] }));
   for (const sd of [-1, 1]) { const e = eyeOf(r * 0.28); e.position.set(sd * r * 0.4, r * 1.2, r * 0.85); g.add(e); }
@@ -327,7 +364,7 @@ function mkMushroom() {
   return g;
 }
 const SHADOW_GEO = new THREE.CircleGeometry(1, 20), SHADOW_MAT = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.32, depthWrite: false });
-const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin };
+const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear };
 const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom };
 
 // ── Guns ──────────────────────────────────────────────────────────────────────────────────
@@ -565,7 +602,7 @@ export function createToon(canvas) {
       let e = state.ents.get(t);
       if (!e) {
         const obj = make();
-        if (F.isFoe(t)) obj.userData.k = 1.25;
+        if (F.isFoe(t) && !obj.userData.k) obj.userData.k = 1.25;
         const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; sh.scale.setScalar(t.kind === "tree" || t.d === "tree" ? 0.34 : 0.2); obj.add(sh);
         entGroup.add(obj); e = { obj, key }; state.ents.set(t, e);
       }
