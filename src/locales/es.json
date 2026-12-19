@@ -1263,6 +1263,8 @@
       "asOf": "Datos del bot de hace {{ago}}",
       "loading": "Pidiendo tus bolsas al bot…",
       "none": "Toca Actualizar para cargar las bolsas que el bot tiene por ti.",
+      "net": "Neto",
+      "vsEntry": "Precio vs entrada {{pct}}",
       "worth": "Vale {{value}} SOL · abierta hace {{ago}}",
       "houseMoney": "dinero de la casa",
       "inOrders": "parte en órdenes límite",

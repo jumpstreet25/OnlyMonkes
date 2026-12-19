@@ -1263,6 +1263,8 @@
       "asOf": "Bot's snapshot from {{ago}} ago",
       "loading": "Asking the bot for your bags…",
       "none": "Tap Refresh to load the bags the bot holds for you.",
+      "net": "Net",
+      "vsEntry": "Price vs entry {{pct}}",
       "worth": "Worth {{value}} SOL · opened {{ago}} ago",
       "houseMoney": "house money",
       "inOrders": "some in limit orders",
