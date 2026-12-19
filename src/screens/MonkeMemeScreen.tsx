@@ -34,6 +34,12 @@ import { useAppStore } from "@/store/appStore";
 import { WorldScreenShell, useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
 import { fetchWithTimeout } from "@/lib/fetchWithTimeout";
 import { shareImageToX } from "@/lib/shareToX";
+import { composeMemeJpeg } from "@/lib/monkeMeme/composeWeb";
+import { useXmtp } from "@/hooks/useXmtp";
+import { useChatStore } from "@/store/chatStore";
+import { REACTIONS } from "@/lib/constants";
+import { toast } from "sonner-native";
+import { captureError } from "@/lib/sentry";
 import { Monke3DSnap } from "@/components/Monke3DSnap";
 import type { OwnedNFT } from "@/types";
 import {
@@ -138,6 +144,8 @@ export default function MonkeMemeScreen({ onBack }: { onBack?: () => void } = {}
   const [snapFailed, setSnapFailed] = useState(false);
   const [pfpReady, setPfpReady] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [postedUrl, setPostedUrl] = useState<string | null>(null);
+  const { send } = useXmtp();
 
   const pfpRef = useRef<View>(null);
   const memeRef = useRef<View>(null);
@@ -260,6 +268,35 @@ export default function MonkeMemeScreen({ onBack }: { onBack?: () => void } = {}
       setSharing(false);
     }
   }, [resultLoaded, resultUrl, sharing, capture, shareText, t]);
+
+  // Web: the same IMAGE: message the phone sends — a 540px JPEG of the card, in Main Chat.
+  const onPostChat = useCallback(async () => {
+    if (!resultLoaded || sharing || !resultUrl || postedUrl === resultUrl) return;
+    setSharing(true);
+    try {
+      const payload = `IMAGE:${await composeMemeJpeg(resultUrl, caption, 540)}`;
+      const { myInboxId, username } = useAppStore.getState();
+      const id = `opt-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      if (myInboxId) {
+        const reactions = Object.fromEntries(
+          REACTIONS.map((emoji) => [emoji, { emoji, count: 0, reactedByMe: false, reactors: [] }]),
+        ) as never;
+        useChatStore.getState().addMessage({
+          id, senderAddress: myInboxId, senderUsername: username ?? undefined,
+          content: payload, sentAt: new Date(), reactions, status: "sending",
+        });
+      }
+      await send(payload);
+      if (myInboxId) useChatStore.getState().updateMessageStatus(id, "sent");
+      setPostedUrl(resultUrl);
+      toast.success(t("monkeMeme.posted"));
+    } catch (e) {
+      setError(t("monkeMeme.err.postFailed"));
+      captureError(e, { area: "monkememe", step: "post-chat" });
+    } finally {
+      setSharing(false);
+    }
+  }, [resultLoaded, resultUrl, postedUrl, sharing, caption, send, t]);
 
   const onShareMore = useCallback(async () => {
     if (!resultLoaded || sharing) return;
@@ -454,6 +491,15 @@ export default function MonkeMemeScreen({ onBack }: { onBack?: () => void } = {}
             </View>
             {!resultLoaded && <ActivityIndicator style={styles.resultSpinner} color={THEME.accent} />}
             <View style={styles.shareRow}>
+              {Platform.OS === "web" ? (
+                <Pressable
+                  style={[styles.shareBtnChat, (!resultLoaded || postedUrl === resultUrl) && styles.btnDisabled]}
+                  onPress={onPostChat}
+                  disabled={!resultLoaded || sharing || postedUrl === resultUrl}
+                >
+                  <Text style={styles.shareBtnText}>{postedUrl === resultUrl ? t("monkeMeme.postedShort") : t("monkeMeme.postChat")}</Text>
+                </Pressable>
+              ) : null}
               <Pressable style={[styles.shareBtn, !resultLoaded && styles.btnDisabled]} onPress={onShareX} disabled={!resultLoaded}>
                 <Text style={styles.shareBtnText}>{t("monkeMeme.shareX")}</Text>
               </Pressable>
@@ -569,6 +615,7 @@ const styles = StyleSheet.create({
   resultSpinner: { position: "absolute", top: "40%" },
   shareRow: { flexDirection: "row", gap: 10, marginTop: 14 },
   shareBtn: { backgroundColor: "#000", borderRadius: 12, paddingVertical: 12, paddingHorizontal: 22, borderWidth: 1, borderColor: "#333" },
+  shareBtnChat: { backgroundColor: THEME.accent, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 22 },
   shareBtnAlt: { backgroundColor: THEME.surfaceHigh, borderRadius: 12, paddingVertical: 12, paddingHorizontal: 22 },
   shareBtnText: { color: "#fff", fontFamily: FONTS.bodySemi, fontSize: 14 },
   footnote: { color: THEME.textFaint, fontFamily: FONTS.body, fontSize: 11, marginTop: 24, textAlign: "center" },
