@@ -355,11 +355,50 @@ function glassFloor(g, S) {
   g.strokeStyle = "#2b3a58"; g.lineWidth = 5; g.strokeRect(1, 1, S - 2, S - 2); g.beginPath(); g.moveTo(S / 2, 0); g.lineTo(S / 2, S); g.moveTo(0, S / 2); g.lineTo(S, S / 2); g.stroke();
 }
 const seaTex = () => canvasTex((g, S) => { g.fillStyle = "#8fc0ee"; g.fillRect(0, 0, S, S); const r = lcg(77); for (let i = 0; i < 26; i++) { const x = r() * S, y = r() * S, rad = 12 + r() * 20; for (const dx of [0, -S, S]) for (const dy of [0, -S, S]) { g.fillStyle = "rgba(255,255,255,.95)"; g.beginPath(); g.arc(x + dx, y + dy, rad, 0, TAU); g.fill(); g.fillStyle = "rgba(190,215,248,.6)"; g.beginPath(); g.arc(x + dx, y + dy + rad * 0.4, rad * 0.75, 0, TAU); g.fill(); } } });
+// ── Big Tech HQ (cave 10, theme "hq"): black glass tower, walnut boardrooms, cubicle farms, ad screens, marble and carpet, a night roof ──
+function hqGlass(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); const rnd = lcg(31);
+  for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) {
+    g.fillStyle = "#1b2a4a"; g.beginPath(); g.roundRect(x * S / 2 + 3, y * S / 2 + 3, S / 2 - 6, S / 2 - 6, 4); g.fill();
+    g.fillStyle = "rgba(140,190,255,.35)"; g.beginPath(); g.moveTo(x * S / 2 + 8, y * S / 2 + S / 2 - 10); g.lineTo(x * S / 2 + 24, y * S / 2 + 8); g.lineTo(x * S / 2 + 32, y * S / 2 + 8); g.lineTo(x * S / 2 + 14, y * S / 2 + S / 2 - 10); g.fill();
+    if (rnd() < 0.5) { g.fillStyle = "#ffd678"; g.fillRect(x * S / 2 + 10 + rnd() * 14, y * S / 2 + 12 + rnd() * 12, 5, 5); }
+  }
+}
+function hqWalnut(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 2; i++) { g.fillStyle = i ? "#8a5230" : "#9a5e38"; g.beginPath(); g.roundRect(i * S / 2 + 3, 3, S / 2 - 6, S - 6, 5); g.fill(); g.strokeStyle = "rgba(60,30,14,.5)"; g.lineWidth = 3; for (let y = 14; y < S; y += 18) { g.beginPath(); g.moveTo(i * S / 2 + 8, y); g.quadraticCurveTo(i * S / 2 + S / 4, y + 6, i * S / 2 + S / 2 - 8, y); g.stroke(); } }
+  g.fillStyle = "#f2c230"; g.fillRect(S / 2 - 3, S * 0.45, 6, 12);
+}
+function hqCubicle(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); g.fillStyle = "#8d96a8"; g.beginPath(); g.roundRect(4, 4, S - 8, S - 8, 6); g.fill();
+  g.fillStyle = "#c8ced9"; g.fillRect(4, 4, S - 8, 12); g.strokeStyle = "rgba(0,0,0,.18)"; g.lineWidth = 3; for (let x = 12; x < S; x += 16) { g.beginPath(); g.moveTo(x, 20); g.lineTo(x, S - 8); g.stroke(); }
+  g.fillStyle = "#fff6a8"; g.fillRect(S * 0.55, S * 0.42, 22, 18); g.fillStyle = "#e91671"; g.fillRect(S * 0.2, S * 0.55, 18, 12);
+}
+function hqScreen(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S); g.fillStyle = "#101428"; g.beginPath(); g.roundRect(4, 4, S - 8, S - 8, 6); g.fill();
+  g.fillStyle = "#e91671"; g.fillRect(8, 8, S - 16, 14); g.fillStyle = "#ffd23f"; for (let x = 8; x < S - 16; x += 24) g.fillRect(x, 8, 12, 14);
+  const bars = [0.25, 0.4, 0.35, 0.6, 0.8, 0.95]; bars.forEach((h, i) => { g.fillStyle = i % 2 ? "#3ee0a0" : "#3cc8ff"; g.fillRect(12 + i * 18, S - 10 - h * 70, 12, h * 70); });
+  g.strokeStyle = "#ffd23f"; g.lineWidth = 5; g.beginPath(); g.moveTo(10, S - 24); g.lineTo(S - 14, 34); g.stroke();
+}
+function hqElevator(g, S) {
+  g.fillStyle = INK; g.fillRect(0, 0, S, S);
+  for (let i = 0; i < 2; i++) { g.fillStyle = i ? "#a4adbd" : "#b4bccb"; g.beginPath(); g.roundRect(i * S / 2 + 3, 12, S / 2 - 6, S - 15, 4); g.fill(); }
+  g.fillStyle = "#ffd23f"; g.beginPath(); g.moveTo(S / 2, 3); g.lineTo(S / 2 + 8, 10); g.lineTo(S / 2 - 8, 10); g.fill();
+}
+const HQ_PAINT = { "#": hqGlass, S: hqGlass, T: hqScreen, V: hqWalnut, Z: hqCubicle, W: hqElevator, d: blastDoor };
+const HQ_FLOOR = {
+  u: (g, S) => { g.fillStyle = INK; g.fillRect(0, 0, S, S); for (const [x, y] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { g.fillStyle = (x + y) % 2 ? "#d9dbe3" : "#eceef4"; g.beginPath(); g.roundRect(x * S / 2 + 3, y * S / 2 + 3, S / 2 - 6, S / 2 - 6, 4); g.fill(); g.fillStyle = "rgba(255,255,255,.7)"; g.fillRect(x * S / 2 + 8, y * S / 2 + 8, 14, 4); } },
+  t: (g, S) => { g.fillStyle = "#5d6577"; g.fillRect(0, 0, S, S); g.fillStyle = "#6a7388"; for (let y = 0; y < S; y += 8) for (let x = (y / 8 % 2) * 8; x < S; x += 16) g.fillRect(x, y, 8, 8); g.strokeStyle = INK; g.lineWidth = 4; g.strokeRect(1, 1, S - 2, S - 2); },
+  y: (g, S) => { g.fillStyle = INK; g.fillRect(0, 0, S, S); for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? "#8a5230" : "#a06238"; g.beginPath(); g.roundRect(3, i * S / 4 + 2, S - 6, S / 4 - 4, 3); g.fill(); } },
+  z: (g, S) => { g.fillStyle = "#555a66"; g.fillRect(0, 0, S, S); g.fillStyle = "#f2c230"; g.fillRect(0, S - 12, S, 7); g.strokeStyle = INK; g.lineWidth = 4; g.strokeRect(1, 1, S - 2, S - 2); },
+};
+const HQ_CEIL = (g, S) => { g.fillStyle = "#d4d8e2"; g.fillRect(0, 0, S, S); g.strokeStyle = INK; g.lineWidth = 4; g.strokeRect(2, 2, S - 4, S - 4); g.fillStyle = "#fffbe0"; g.beginPath(); g.roundRect(S * 0.2, S * 0.38, S * 0.6, S * 0.24, 6); g.fill(); g.stroke(); };
 const THEMES = {
   tech: { wall: TECH_PAINT, floor: TECH_FLOOR, floorDef: "r", ceil: TECH_CEIL, door: (g, S) => blastDoor(g, S), fog: 0x0e1a28, clear: 0x0b1420, noSky: true },
   feed: { wall: FEED_PAINT, floor: FEED_FLOOR, floorDef: "v", ceil: FEED_CEIL, door: (g, S) => swipeDoor(g, S), fog: 0x150c26, clear: 0x100a1e, noSky: true },
   factory: { wall: FACTORY_PAINT, floor: FACTORY_FLOOR, floorDef: "h", ceil: FACTORY_CEIL, door: (g, S) => shutterDoor(g, S), fog: 0x4a3326, clear: 0x4a3326, noSky: false, sky: 0xd8a070 },
   cloud: { wall: TECH_PAINT, floor: { n: cloudDeck, i: glassFloor, r: TECH_FLOOR.r }, floorDef: "n", ceil: TECH_CEIL, door: (g, S) => blastDoor(g, S), fog: 0xcfe4fa, clear: 0xbcd8f4, noSky: false, glass: "i" },
+  hq: { wall: HQ_PAINT, floor: HQ_FLOOR, floorDef: "t", ceil: HQ_CEIL, door: (g, S) => blastDoor(g, S), fog: 0x1a1838, clear: 0x14122e, noSky: false, sky: 0x6a6cc0 },
   garden: { wall: GARDEN_PAINT, floor: GARDEN_FLOOR, floorDef: "p", ceil: GARDEN_CEIL, door: (g, S) => glassDoor(g, S), fog: 0xb9d6ee, clear: 0xb9d6ee, noSky: false },
 };
 const FLOOR_PAINT = {
@@ -532,6 +571,30 @@ function mkBear() {
   g.add(part(G.box, tm([240, 240, 235]), { out: false, pos: [0, 0.78, 0.25], scale: [0.09, 0.02, 0.02] }));
   g.userData.k = 1.9;
   g.userData.anim = (t, now) => { const w = Math.sin(now / 150 + (t.phase || 0)); legs[0].rotation.x = w * 0.5; legs[1].rotation.x = -w * 0.5; arms[0].rotation.x = -w * 0.45; arms[1].rotation.x = w * 0.45; g.position.y += Math.abs(w) * 0.03; };
+  return g;
+}
+function mkBananaPhone() {
+  const g = new THREE.Group(), yel = [255, 214, 56], dk = [34, 36, 50];
+  const segs = [[-0.11, 0.38, 0.38], [0, 0.66, 0], [0.11, 0.94, -0.38]];
+  for (const [x, y, r] of segs) g.add(part(G.cap, tm(yel), { scale: [0.19, 0.17, 0.15], pos: [x, y, 0], rot: [0, 0, r] }));
+  g.add(part(G.sph, tm([96, 70, 30]), { pos: [0.2, 1.22, 0], scale: [0.06, 0.06, 0.06] }));
+  g.add(part(G.cyl, tm(dk), { pos: [0.16, 1.14, 0], scale: [0.09, 0.07, 0.09], rot: [0, 0, -0.38] }));
+  g.add(part(G.cyl, tm(dk), { pos: [-0.17, 0.12, 0], scale: [0.08, 0.06, 0.08], rot: [0, 0, 0.38] }));
+  const scr = part(G.box, tm([20, 22, 36]), { pos: [0, 0.66, 0.15], scale: [0.19, 0.34, 0.03] }); g.add(scr);
+  const eyes = [];
+  for (const sd of [-1, 1]) { const e = part(G.box, glow([255, 60, 70]), { out: false, pos: [sd * 0.06, 0.74, 0.18], scale: [0.045, 0.03, 0.01], rot: [0, 0, sd * -0.35] }); g.add(e); eyes.push(e); }
+  const mouth = part(G.box, glow([255, 60, 70]), { out: false, pos: [0, 0.56, 0.18], scale: [0.12, 0.02, 0.01] }); g.add(mouth);
+  const cord = part(G.ring, tm(dk), { pos: [-0.17, 0.05, 0.02], scale: [0.1, 0.1, 0.1], rot: [Math.PI / 2, 0, 0] }); g.add(cord);
+  const arm = new THREE.Group();
+  for (const [x, y, z, w, h] of [[0.24, 0.9, 0, 0.05, 0.3], [-0.24, 0.42, 0, 0.05, 0.3], [0, 0.66, -0.17, 0.3, 0.5], [0, 1.1, 0.04, 0.2, 0.05], [0, 0.22, 0.04, 0.2, 0.05]]) arm.add(part(G.box, tm([92, 98, 116]), { pos: [x, y, z], scale: [w, h, 0.17] }));
+  for (const [x, y] of [[0.2, 1.08], [-0.2, 0.26], [0.26, 0.66], [-0.26, 0.66]]) arm.add(part(G.sph, tm([242, 194, 48]), { out: false, pos: [x, y, 0.14], scale: [0.03, 0.03, 0.03] }));
+  g.add(arm);
+  g.userData.k = 1.7;
+  g.userData.anim = (t, now) => {
+    const rage = t.armour > 0 ? 0 : 1;
+    g.position.y += 0.02 + Math.sin(now / 300) * 0.03; g.rotation.z = Math.sin(now / (rage ? 90 : 240)) * (rage ? 0.1 : 0.04); g.rotation.y = Math.sin(now / 500) * 0.15;
+    arm.visible = t.armour > 0; for (const e of eyes) e.scale.y = 0.03 * (1 + (rage ? Math.sin(now / 60) * 0.4 : 0));
+  };
   return g;
 }
 function mkBlob(c = [200, 90, 200], r = 0.22) {
@@ -878,7 +941,7 @@ function mkFighter(t) {
   };
   return g;
 }
-const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear, keeper: mkKeeper, eye: mkEye, video: mkVideo, hub: mkHub, heart: mkHeart };
+const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear, keeper: mkKeeper, eye: mkEye, video: mkVideo, hub: mkHub, heart: mkHeart, phone: mkBananaPhone };
 const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom, cabinet: mkCabinet, pylon: mkPylon, terminal: mkTerminal, topiary: mkTopiary, lamppost: mkLamppost, flowers: mkFlowers, phonepole: mkPhonePole, drum: mkDrum, worklamp: mkWorkLamp, cones: mkCones, ringlight: mkRingLight, likes: mkLikes };
 
 // ── Guns ──────────────────────────────────────────────────────────────────────────────────
