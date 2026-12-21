@@ -532,6 +532,38 @@ function crownStrands(k, p, d, l) {
     });
   }
 }
+/**
+ * Flow lines over the whole head (2026-12-21, owner: "the flatness around all the Mullet hair"): thin
+ * wavy strands in the dark and light pinks that run from the crown down over the sides and back like
+ * combed, rippling hair. They lie close to the skin of the hair so they read as waves of shadow and
+ * highlight, not as extra locks. Keeps the face clear, and stays above the neck.
+ */
+function hairFlow(k, p, d, l, x) {
+  const N = 26;
+  for (let i = 0; i < N; i++) {
+    const lon0 = 0.6 + (i / (N - 1)) * (2 * Math.PI - 1.2);          // everywhere but the face
+    const sh = [d, x, l, p, d, l][i % 6], ph = i * 1.7;
+    const side = Math.min(lon0, 2 * Math.PI - lon0), a0 = 1.2 - 0.08 * Math.sin(i * 2.3), a1 = side < 2.1 ? 0.5 : -0.1 - 0.25 * ((i * 37) % 10) / 10;
+    const pts = [];
+    for (let j = 0; j <= 10; j++) {
+      const t = j / 10;
+      const lon = lon0 + 0.16 * Math.sin(t * Math.PI * 2.6 + ph) * (0.4 + t);
+      const el = a0 + (a1 - a0) * Math.pow(t, 0.9);
+      pts.push(headPt(el, lon, 0.42 + 0.3 * Math.sin(t * Math.PI) + (j === 10 ? 0.5 : 0)).p);
+    }
+    hairLock(k, pts, sh, { r0: 0.5, wave: 0.28, waves: 2.2, seg: 44, ring: 6, tip: 0.1, taper: 0.5, outline: false });
+  }
+}
+/** A swirl: a spiral curl lying on the hair at (a, lon), turning outward, like a ringlet. */
+function hairSwirl(k, a, lon, mat, rad = 0.95, dir = 1) {
+  const { p, n } = headPt(a, lon, 0.55), u = V().crossVectors(n, V(0, 1, 0)).normalize(), v = V().crossVectors(n, u).normalize();
+  const pts = [];
+  for (let j = 0; j <= 14; j++) {
+    const t = j / 14, th = dir * t * Math.PI * 2.6, r = rad * (0.15 + 0.85 * t);
+    pts.push(p.clone().addScaledVector(u, Math.cos(th) * r).addScaledVector(v, Math.sin(th) * r).addScaledVector(n, 0.25 * t));
+  }
+  hairLock(k, pts, mat, { r0: 0.4, wave: 0, waves: 1, seg: 40, ring: 6, tip: 0.1, taper: 0.35 });
+}
 function mulletGang(k) {
   const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false }), x = k.toon([150, 12, 72], { metal: false });
   hairShell(k, p);
@@ -544,7 +576,11 @@ function mulletGang(k) {
     const { p: pt, n } = headPt(a, sx * lon, 0.1);
     k.head.add(spike(k, pt, n.clone().multiplyScalar(0.4).add(V(sx * 0.05, -0.5, -0.8)).normalize(), 1.15, h, col, { flat: 0.6 }));
   }
+  hairFlow(k, p, d, l, x);
   crownStrands(k, p, d, l);
+  for (const sx of [-1, 1]) {
+    [[0.8, 0.95, 1], [0.35, 1.55, -1], [0.95, 2.05, 1], [0.5, 2.55, -1], [0.85, 2.95, 1]].forEach(([a, lon, dir], i) => hairSwirl(k, a, sx * lon, [l, d, p, l, d][i], 0.8, dir * sx));
+  }
   sideLocks(k, p, d, l);
   // the tail: three tiers of wavy spiked hair, narrower toward the neck, all above the top of the shoulders (head-space y -5)
   hairBand(k, p, { y0: 0.2, len: 3.9, arc: 1.15, spikes: 6, wave: 0.2 });
