@@ -11,7 +11,7 @@
  * encoder below uses the runtime's native deflate, so a card costs a few
  * milliseconds of CPU (rows are built once per art row and copied).
  */
-import { PhotonImage } from "@cf-wasm/photon/workerd";
+import { PhotonImage, SamplingFilter, resize } from "@cf-wasm/photon/workerd";
 
 const SITE = "https://onlymonkes.app";
 const BASE_A = "https://arweave.net/8bJFg1KcX8M_ahz3wJplqdG4-8we_Ts1pTSi5wephHE";
@@ -193,12 +193,45 @@ export async function readArt(url: string): Promise<RGB[][] | null> {
   }
 }
 
-async function buildCard(n: number, art: RGB[][] | null): Promise<Uint8Array> {
+/**
+ * The Monke 3D bust (2026-12-21): head and shoulders, transparent 512px PNG rendered once per monke
+ * (scripts/web/monke3d-busts.mjs) and kept in R2 at media.onlymonkes.app. Returns the 528×528 panel
+ * pixels (bust over a dark panel), or null when this monke has no bust yet: callers then draw the
+ * on-chain pixel art, so a card never breaks.
+ */
+export const BUST_VERSION = "v1";
+export async function readBust(n: number): Promise<Uint8Array | null> {
+  let img: PhotonImage | undefined, small: PhotonImage | undefined;
+  try {
+    const res = await fetch(`https://media.onlymonkes.app/monke3d/bust/${BUST_VERSION}/${n}.png`, { signal: AbortSignal.timeout(8_000) });
+    if (!res.ok) return null;
+    img = PhotonImage.new_from_byteslice(new Uint8Array(await res.arrayBuffer()));
+    small = resize(img, 528, 528, SamplingFilter.Lanczos3);
+    const raw = small.get_raw_pixels(), out = new Uint8Array(528 * 528 * 3);
+    for (let y = 0; y < 528; y++) for (let x = 0; x < 528; x++) {
+      const i = (y * 528 + x) * 4, o = (y * 528 + x) * 3, a = raw[i + 3] / 255;
+      const t = y / 528, bg: RGB = [Math.round(52 - 20 * t), Math.round(44 - 18 * t), Math.round(76 - 24 * t)];
+      out[o] = Math.round(raw[i] * a + bg[0] * (1 - a)); out[o + 1] = Math.round(raw[i + 1] * a + bg[1] * (1 - a)); out[o + 2] = Math.round(raw[i + 2] * a + bg[2] * (1 - a));
+    }
+    return out;
+  } catch { return null; } finally { img?.free(); small?.free(); }
+}
+
+/** Paints a 528×528 panel (bust pixels) at ax, ay. */
+export function drawPanel(c: Canvas, ax: number, ay: number, px: Uint8Array) {
+  for (let y = 0; y < 528; y++) {
+    const yy = ay + y; if (yy < 0 || yy >= H) continue;
+    c.px.set(px.subarray(y * 528 * 3, (y + 1) * 528 * 3), (yy * W + ax) * 3);
+  }
+}
+
+async function buildCard(n: number, art: RGB[][] | null, bust: Uint8Array | null = null): Promise<Uint8Array> {
   const c = new Canvas(BG);
   // Art panel: 16 × 33 px = 528, square pixels, on the left.
   const cell = 33, ax = 51, ay = 51;
   c.rect(ax - 6, ay - 6, 16 * cell + 12, 16 * cell + 12, ACCENT);
-  if (art) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) c.rect(ax + x * cell, ay + y * cell, cell, cell, art[y][x]);
+  if (bust) drawPanel(c, ax, ay, bust);
+  else if (art) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) c.rect(ax + x * cell, ay + y * cell, cell, cell, art[y][x]);
   else c.rect(ax, ay, 16 * cell, 16 * cell, [30, 30, 40]);
   // Caption, right column, in the same pixel style.
   const tx = 648;
@@ -411,16 +444,16 @@ export async function handleShareCard(path: string, request: Request, ctx: { wai
   if (!CARD_PATH.test(path)) return head(sharePage(n));
 
   const cache = (caches as unknown as { default: Cache }).default;
-  const key = new Request(`${SITE}/monke/${n}/card.png`, { method: "GET" });
+  const key = new Request(`${SITE}/monke/${n}/card.png?3d=${BUST_VERSION}`, { method: "GET" });
   const hit = await cache.match(key);
   if (hit) return head(hit);
-  const art = await readArt(url);
-  const png = await buildCard(n, art);
+  const [bust, art] = await Promise.all([readBust(n), readArt(url)]);
+  const png = await buildCard(n, art, bust);
   // Without the art (Arweave hiccup, or one of the 3 animated 1/1s) the card
   // is a placeholder: cache it briefly so the real one replaces it.
   const res = new Response(png, {
-    headers: { "Content-Type": "image/png", "Cache-Control": art ? "public, max-age=31536000, immutable" : "public, max-age=300", "X-Content-Type-Options": "nosniff" },
+    headers: { "Content-Type": "image/png", "Cache-Control": art && bust ? "public, max-age=31536000, immutable" : "public, max-age=300", "X-Content-Type-Options": "nosniff" },
   });
-  if (art) ctx.waitUntil(cache.put(key, res.clone()).catch(() => {}));
+  if (art && bust) ctx.waitUntil(cache.put(key, res.clone()).catch(() => {}));
   return head(res);
 }
