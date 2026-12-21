@@ -11,6 +11,7 @@ import {
   grnd, dsin, dcos, dhypot, datan2, fh, floorH, simLoad, simPre, simPlay, movePlayer, turn, hurtPlayer, wallAt, solidAt, doorAt, isFoe, dmg,
   lineOfSight, hearing, assistTarget, flowAt, chase, stateSum, replayReader, cleanCarry,
 } from "/viewer/caves-sim.js";
+import { createFace3D } from "/viewer/caves-face3d.js";
 import { S as FACE_S, faceShape, createFaceLife, faceHit, stepFace, paintFace2 } from "/viewer/caves-face.js";
 import { makeAutopilot } from "/viewer/caves-auto.js";
 import { perfMeter } from "/viewer/perf.js";
@@ -873,7 +874,24 @@ function setFace(g) {
   faceEl.width = faceEl.height = n * FACE_S;
   faceImg = face.createImageData(n * FACE_S, n * FACE_S);
 }
+// The corner face in Monke 3D (caves-face3d.js); the pixel face above is the fallback when this monke has no cartoon.
+let face3d = null, face3dFor = 0, face3dT = 0;
+function startFace3D(num) {
+  face3dFor = num;
+  createFace3D(document.getElementById("face3d"), num).then((f) => {
+    if (!f || face3dFor !== num) { f?.dispose(); return; }
+    face3d?.dispose(); face3d = f; document.body.classList.add("face3d");
+  }).catch(() => { /* the pixel face stays */ });
+}
 function drawFace() {
+  if (face3d) {
+    const now = performance.now(), p = player, dt = Math.min(0.1, face3dT ? (now - face3dT) / 1000 : 0.034);
+    if (face3dT && dt < 0.03) return;
+    face3dT = now;
+    face3d.step(dt, { hp: p.hp, firing: p.kick > 0.05, grin: p.grin, look: now < p.lookUntil ? p.look : 0 });
+    face3d.render();
+    return;
+  }
   if (!facePx || !faceImg) return;
   const now = performance.now(), p = player, dt = Math.min(0.1, faceT ? (now - faceT) / 1000 : 0);
   faceT = now;
@@ -897,6 +915,7 @@ Object.assign(fx, {
     let side = 0;
     if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx), d = Math.atan2(Math.sin(a), Math.cos(a)); side = Math.abs(d) < 0.35 ? 0 : d > 0 ? 1 : -1; }
     if (shape) faceHit(life, shape, hit, side);
+    face3d?.hit(hit, side);
     grunt(player.hp <= 0 ? "die" : hit >= 20 ? "big" : "hit");
     feel.shake = Math.max(feel.shake, Math.min(0.35, amount / 60)); feel.shakeMag = amount >= 20 ? 3 : 1.5;
     if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx); feel.hurtDir = { ang: Math.atan2(Math.sin(a), Math.cos(a)), t: performance.now(), big: amount >= 20 }; }
@@ -2022,6 +2041,7 @@ const monkeOf = () => n;
 const OWN_MONKE = !TESTER && !!imageFor(n);
 if (!imageFor(n)) { do n = 1 + Math.floor(Math.random() * 8888); while (!imageFor(n)); }
 loadImage(imageFor(n)).then(readGrid).then(setFace).catch(() => { /* face stays blank */ });
+startFace3D(n);
 equip(n);
 loadLevel();
 const swatch = (c) => c === "rainbow" ? "linear-gradient(90deg,#f44,#fd4,#4f6,#4cf,#a4f)" : c;
@@ -2363,7 +2383,7 @@ function connect(proof) {
 }
 function onServer(d) {
   if (d.t === "err") { net.closedByUs = true; state = "over"; say("CAN'T JOIN", `${d.msg}${APP && /unlock/i.test(d.msg) ? `<br><a href="${SHOP_URL}" style="color:#ffc41e">Unlock Jungle Royale</a>` : ""}<br>${isTouch ? "Tap FIRE" : "Space"} to try again`); net = null; return; }
-  if (d.t === "welcome" && d.n !== n) { n = d.n; equip(n); loadImage(imageFor(n)).then(readGrid).then(setFace).catch(() => {}); }
+  if (d.t === "welcome" && d.n !== n) { n = d.n; equip(n); loadImage(imageFor(n)).then(readGrid).then(setFace).catch(() => {}); startFace3D(n); }
   else if (d.t === "wait") say("FINDING MONKES", `${d.holders} holder${d.holders === 1 ? "" : "s"} in · bots fill the rest in ${d.startsIn}s`);
   else if (d.t === "start") {
     loadLevel();

@@ -21,8 +21,11 @@
   #view { image-rendering: pixelated; image-rendering: crisp-edges; display: block; background: #000; }
   #hud { display: flex; align-items: center; gap: 14px; padding: 6px 10px; background: #15121c; border-top: 2px solid #2a2436; box-sizing: border-box; }
   #face { width: 64px; height: 64px; image-rendering: pixelated; background: #2a2436; border: 2px solid #3a3150; }
+  #face3d { display: none; width: 64px; height: 64px; background: #2a2436; border: 2px solid #3a3150; }
+  body.face3d #face { display: none; }
+  body.face3d #face3d { display: block; }
   /* Short screens (phone landscape): a smaller face and tighter bar so the HUD stays within its 64 px. */
-  @media (max-height: 520px) { #face { width: 52px; height: 52px; } #hud { padding-top: 4px; padding-bottom: 4px; } }
+  @media (max-height: 520px) { #face, #face3d { width: 52px; height: 52px; } #hud { padding-top: 4px; padding-bottom: 4px; } }
   .stat { display: grid; justify-items: center; min-width: 52px; }
   .stat b { font-size: 20px; letter-spacing: 1px; }
   .stat span { font-size: 10px; color: var(--muted); text-transform: uppercase; }
@@ -148,7 +151,7 @@
   <canvas id="view3d"></canvas>
   <canvas id="view" width="320" height="200"></canvas>
   <div id="hud">
-    <canvas id="face" width="16" height="16"></canvas>
+    <canvas id="face" width="16" height="16"></canvas><canvas id="face3d" width="128" height="128"></canvas>
     <div class="stat" id="hp"><b>100</b><span>health</span></div>
     <div class="stat" id="ammo"><b>50</b><span>ammo</span></div>
     <div class="stat" id="bananas"><b>0</b><span>bananas</span></div>

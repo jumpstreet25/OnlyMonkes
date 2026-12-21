@@ -32,7 +32,7 @@ import { create as qrCreate } from "qrcode/lib/core/qrcode";
 import { holderClaimsFromToken } from "./webAuth";
 import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
-import { ACCENT, BG, Canvas, MUTED, TEXT, W, encodePng, esc, monkeImageForNumber, readArt, textWidth } from "./shareCard";
+import { ACCENT, BG, Canvas, MUTED, TEXT, W, encodePng, esc, drawPanel, monkeImageForNumber, readArt, readBust, textWidth } from "./shareCard";
 
 const SITE = "https://onlymonkes.app";
 export const REFERRER_BANANAS = 250;
@@ -244,8 +244,10 @@ async function inviteCard(code: string, rec: CodeRec): Promise<{ png: Uint8Array
   const c = new Canvas(BG);
   const cell = 33, ax = 51, ay = 51;
   c.rect(ax - 6, ay - 6, 16 * cell + 12, 16 * cell + 12, ACCENT);
-  const art = rec.p ? await readArt(monkeImageForNumber(rec.p)!) : null;
-  if (art) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) c.rect(ax + x * cell, ay + y * cell, cell, cell, art[y][x]);
+  const bust = rec.p ? await readBust(rec.p) : null;
+  const art = rec.p && !bust ? await readArt(monkeImageForNumber(rec.p)!) : null;
+  if (bust) drawPanel(c, ax, ay, bust);
+  else if (art) for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) c.rect(ax + x * cell, ay + y * cell, cell, cell, art[y][x]);
   else { c.rect(ax, ay, 16 * cell, 16 * cell, [30, 30, 40]); c.text("?", ax + 8 * cell - 45, ay + 8 * cell - 63, 18, MUTED); }
 
   const tx = 648, maxW = W - tx - 40;
@@ -264,7 +266,7 @@ async function inviteCard(code: string, rec: CodeRec): Promise<{ png: Uint8Array
   c.text("TO JOIN", tx + size + 30, qy + 90, 5, TEXT);
   const short = `ONLYMONKES.APP/R/${code}`;
   c.text(short, tx, qy + size + 24, Math.min(3, Math.floor((maxW + 3) / (short.length * 6))), MUTED);
-  return { png: await encodePng(c.px), complete: !rec.p || !!art };
+  return { png: await encodePng(c.px), complete: !rec.p || !!art || !!bust };
 }
 
 function page(title: string, desc: string, path: string, image: string, inner: string): Response {

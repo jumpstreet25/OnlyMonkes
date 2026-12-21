@@ -14,6 +14,22 @@ export function imageFor(n) {
   return `${n >= 8989 ? BASE_B : BASE_A}/${n}.${GIFS.has(n) ? "gif" : "png"}`;
 }
 
+/**
+ * The Monke 3D portrait of a Saga Monke (2026-12-21): a head-and-shoulders bust rendered with the
+ * cartoon monke (scripts/web/monke3d-busts.mjs), transparent, 512px. Games, boards and share cards
+ * show this; only the chats keep the NFT picture. A monke without a 3D bust (burned, a Wave 2 1/1
+ * not modelled yet) 404s: use bustImg() so the NFT art stands in.
+ */
+export const BUST_VERSION = "v1";
+export function bustFor(n) {
+  return imageFor(n) ? `https://media.onlymonkes.app/monke3d/bust/${BUST_VERSION}/${n}.png` : null;
+}
+/** An <img> tag for the 3D bust that falls back to the NFT art if the bust isn't there. */
+export function bustImg(n, attrs = "") {
+  const b = bustFor(n);
+  return b ? `<img src="${b}" onerror="this.onerror=null;this.src='${imageFor(n)}'" ${attrs}>` : "";
+}
+
 export function loadImage(url) {
   return new Promise((resolve, reject) => {
     const img = new Image();

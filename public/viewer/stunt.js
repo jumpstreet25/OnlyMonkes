@@ -15,7 +15,7 @@ import { buildPipe } from "/viewer/stunt-pipe.js";
 import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
-import { imageFor } from "/viewer/monkeModel.js";
+import { imageFor, bustImg } from "/viewer/monkeModel.js";
 
 const params = new URLSearchParams(location.search);
 const $ = (id) => document.getElementById(id);
@@ -589,7 +589,7 @@ function titleCard() {
   const trained = store.get("trained", false), b1 = bestOf();
   const mapBtn = (id) => `<button class="map${MAPS[id].holiday ? " holi" : ""}${MAPS[id].locked ? " hot " + id : ""}${id === mapId ? " on" : ""}" data-map="${id}"><b>${MAPS[id].emoji} ${esc(MAPS[id].name)}${MAPS[id].locked && mapLocked(id) ? " 🔒" : ""}</b><span>${MAPS[id].holiday ? `Holiday map · ${esc(MAPS[id].holiday)}!` : MAPS[id].locked ? `${esc(MAPS[id].blurb)} · 🔥 Inferno rides only` : esc(MAPS[id].blurb)}</span></button>`;
   showCard(`<h1>Stunt<em>Monke</em></h1>
-    <div class="talk"><img src="${imageFor(n)}" alt=""><p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
+    <div class="talk">${bustImg(n, 'alt=""')}<p>I'm Monke #${n}. Pick a map and don't flip me! (Unless it's on purpose.)</p></div>
     <div class="shopHead">PICK A MAP</div>
     <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}</div>
     <div class="shopHead">🔥 INFERNO LEVELS · Storm Kong, Ultra Ape, Big Banana, Magma Deck, Hellfire Kick</div>
@@ -787,7 +787,7 @@ function nextLesson(skipped) {
     store.set("trained", true); store.set("lesson", 0); lesson = 0;
     state = "done";
     showCard(`<h1>Training <em>passed!</em></h1>
-      <div class="talk"><img src="${imageFor(n)}" alt=""><p>Look at you! You're ready for Banana Boulevard. Don't embarrass me out there.</p></div>
+      <div class="talk">${bustImg(n, 'alt=""')}<p>Look at you! You're ready for Banana Boulevard. Don't embarrass me out there.</p></div>
       <button class="go" id="goL1">🏁 RIDE LEVEL 1</button><div class="acts"><button id="home">Home</button></div>`);
     $("goL1").onclick = () => start("level"); $("home").onclick = titleCard;
     return;
@@ -936,7 +936,7 @@ function deadCard() {
   state = "dead";
   const e = fall.info, kind = e.kind === "whip" && onBoard() ? "kickflip" : e.kind, line = pickLine(kind, e), pay = payRun() || { earned: 0 };
   showCard(`<h1>${CRASH_TITLE[kind] || "WIPEOUT!"}</h1>
-    <div class="talk"><img src="${imageFor(n)}" alt=""><p>${esc(line.text)}</p></div>
+    <div class="talk">${bustImg(n, 'alt=""')}<p>${esc(line.text)}</p></div>
     <div class="mood">Monke is feeling ${line.mood}</div>
     <div class="stats big">
       <div><b>🍌 ${run.pts.toLocaleString()}</b><span>BananaPoints${pay.bestPts ? " · NEW BEST!" : ""}</span></div>
