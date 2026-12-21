@@ -430,14 +430,15 @@ function hairBand(k, mat, { y0, len, arc, spikes, wave = 0.1, off = 0, rows = 10
   k.head.add(k.part(build(0, 0), mat, { outline: false }));
 }
 /** A hair shell over the cranium, cut to a hairline: high at the front with a widow's peak down the forehead, down over the temples, above the ear at the sides, to the nape at the back. */
-function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, peak = 1.1, temple = 1.3 } = {}) {
+function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, peak = 1.1, temple = 1.3, sideburn = 0 } = {}) {
   const g = new THREE.SphereGeometry(1, 96, 56); g.scale(HR[0] * size, HR[1] * (size + 0.02), HR[2] * size);
   const pos = g.attributes.position, idx = g.index.array, keep = [];
   const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const lineAt = (x, z) => {
     const zn = z / (HR[2] * size), hs = side + (back - side) * (1 - ss(-0.55, -0.05, zn)), f = ss(0.12, 0.5, zn);
     // a widow's peak of hair down the middle of the forehead, and the hair coming down over the temples
-    const dip = f * (peak * Math.exp(-Math.pow(x / 1.5, 2)) + temple * ss(2.6, 4.6, Math.abs(x)));
+    const band = ss(0.08, 0.22, zn) * (1 - ss(0.52, 0.66, zn));
+    const dip = f * (peak * Math.exp(-Math.pow(x / 1.5, 2)) + temple * ss(2.6, 4.6, Math.abs(x))) + sideburn * band * ss(3.6, 5.0, Math.abs(x));
     return hs + (front - hs) * f - dip;
   };
   // vertices under the hairline are slid up onto it (staying on the ellipsoid) so the edge is smooth; triangles wholly under it are dropped
@@ -580,7 +581,7 @@ function backSpikes(k, p, d, l, x) {
 }
 function mulletGang(k) {
   const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false }), x = k.toon([150, 12, 72], { metal: false });
-  hairShell(k, p);
+  hairShell(k, p, { sideburn: 3.4 });
   [[0.75, 3.0, l], [1.05, 3.8, p], [1.35, 4.2, d], [1.65, 4.2, p], [1.95, 3.8, d], [2.3, 3.0, p]].forEach(([s, h, col], i) => {
     const { p: pt, n } = midline(s, 0.1);
     k.head.add(spike(k, pt, n.clone().add(V(0, -0.1, -1.0)).normalize(), 1.45, h, col, { flat: 0.6 }));
