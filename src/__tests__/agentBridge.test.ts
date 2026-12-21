@@ -22,14 +22,15 @@ describe("relayEvent", () => {
     expect(f).not.toHaveBeenCalled();
   });
 
-  test("POSTs a Bearer-authed JSON body, priority false by default", async () => {
+  test("POSTs a signed JSON body, priority false by default", async () => {
     const f = jest.fn().mockResolvedValue(res(200));
     global.fetch = f as never;
     expect(await relayEvent(ENV, { type: "holders_change", data: { holders: 900, delta: 3 } }, tick())).toBe(true);
     const [url, init] = f.mock.calls[0];
     expect(url).toBe(ENV.GROK_RELAY_URL);
     expect(init.method).toBe("POST");
-    expect(init.headers.Authorization).toBe("Bearer k3y");
+    expect(init.headers.Authorization).toBeUndefined();
+    expect(init.headers["X-OnlyMonkes-Signature"]).toMatch(/^t=\d+,v1=[0-9a-f]{64}$/);
     const body = JSON.parse(init.body);
     expect(body).toMatchObject({ source: "onlymonkes-actions", type: "holders_change", priority: false, data: { holders: 900, delta: 3 } });
   });
