@@ -488,11 +488,11 @@ function sideLocks(k, p, d, l) {
   for (const sx of [-1, 1]) {
     const pick = (i) => [p, d, l, d, p][(i + (sx < 0 ? 1 : 0)) % 5];
     [
-      { y: 4.3, z: 0.5, x: 4.0, ear: 6.2, back: -2.8, drop: -3.1, r: 0.9, w: 0.6, n: 2.0, curl: 0.6 },
-      { y: 4.0, z: -0.2, x: 4.6, ear: 6.4, back: -3.1, drop: -3.3, r: 0.85, w: 0.7, n: 2.4, curl: 0.65 },
-      { y: 3.7, z: -0.8, x: 5.0, ear: 6.5, back: -3.4, drop: -3.5, r: 0.8, w: 0.65, n: 2.2, curl: 0.65 },
-      { y: 3.4, z: -1.4, x: 5.2, ear: 6.5, back: -3.7, drop: -3.6, r: 0.75, w: 0.7, n: 2.5, curl: 0.6 },
-      { y: 3.1, z: -2.0, x: 5.2, ear: 6.4, back: -4.0, drop: -3.7, r: 0.7, w: 0.65, n: 2.2, curl: 0.55 },
+      { y: 4.3, z: 0.5, x: 4.0, ear: 5.7, back: -2.8, drop: -3.1, r: 0.9, w: 0.6, n: 2.0, curl: 0.6 },
+      { y: 4.0, z: -0.2, x: 4.6, ear: 5.8, back: -3.1, drop: -3.3, r: 0.85, w: 0.7, n: 2.4, curl: 0.65 },
+      { y: 3.7, z: -0.8, x: 5.0, ear: 5.9, back: -3.4, drop: -3.5, r: 0.8, w: 0.65, n: 2.2, curl: 0.65 },
+      { y: 3.4, z: -1.4, x: 5.2, ear: 5.9, back: -3.7, drop: -3.6, r: 0.75, w: 0.7, n: 2.5, curl: 0.6 },
+      { y: 3.1, z: -2.0, x: 5.2, ear: 5.8, back: -4.0, drop: -3.7, r: 0.7, w: 0.65, n: 2.2, curl: 0.55 },
     ].forEach((o, i) => {
       const lobe = V(sx * (o.ear - 2.0), o.drop, o.back + 0.5);
       hairLock(k, [
@@ -569,12 +569,13 @@ function hairSwirl(k, a, lon, mat, rad = 0.95, dir = 1) {
 function backSpikes(k, p, d, l, x) {
   const rows = [[1.0, 3.6, 0.42], [0.65, 3.4, 0.4], [0.3, 3.2, 0.38], [-0.05, 2.9, 0.36], [-0.4, 2.5, 0.34]];
   rows.forEach(([a, h, step], r) => {
-    const span = 1.45 + (r < 2 ? 0.2 : 0);
+    const span = r < 2 ? 1.65 : 0.95; // the lower rows stop behind the ears so they show from the back
     const n = Math.round((2 * span) / step);
     for (let i = 0; i <= n; i++) {
       const lon = Math.PI - span + (i / n) * 2 * span + (r % 2 ? step / 2 : 0) * 0.0, col = [p, d, l, d, x][(i + r) % 5];
       const { p: pt, n: nm } = headPt(a, lon + (r % 2) * step * 0.5, 0.15);
-      const dir = nm.clone().multiplyScalar(0.55).add(V(0, -0.55 - r * 0.08, 0)).normalize();
+      const out = 0.55 * (1 - 0.85 * Math.abs(Math.sin(lon))); // toward the sides they hang down instead of out, so the ears stay clear
+      const dir = nm.clone().multiplyScalar(out).add(V(0, -0.55 - r * 0.08, 0)).normalize();
       k.head.add(spike(k, pt, dir, 1.05, h * (0.85 + 0.3 * ((i * 7 + r * 3) % 5) / 4), col, { flat: 0.6 }));
     }
   });
@@ -599,9 +600,9 @@ function mulletGang(k) {
   }
   sideLocks(k, p, d, l);
   // the tail: three tiers of wavy spiked hair, narrower toward the neck, all above the top of the shoulders (head-space y -5)
-  hairBand(k, p, { y0: 0.2, len: 3.9, arc: 1.15, spikes: 6, wave: 0.2 });
-  hairBand(k, d, { y0: -0.9, len: 3.9, arc: 0.85, spikes: 5, wave: 0.24, off: 0.5 });
-  hairBand(k, x, { y0: -2.0, len: 2.9, arc: 0.58, spikes: 3, wave: 0.28, off: 1.0 });
+  hairBand(k, p, { y0: 0.2, len: 3.9, arc: 0.85, spikes: 6, wave: 0.2 });
+  hairBand(k, d, { y0: -0.9, len: 3.9, arc: 0.68, spikes: 5, wave: 0.24, off: 0.5 });
+  hairBand(k, x, { y0: -2.0, len: 2.9, arc: 0.5, spikes: 3, wave: 0.28, off: 1.0 });
 }
 
 const HEAD = {
