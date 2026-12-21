@@ -486,18 +486,18 @@ const HEAD = {
     k.tuft.forEach((t) => (t.visible = false));
     const r = k.toon([232, 12, 12], { metal: false }), w = k.toon([244, 252, 252], { metal: false }), d = k.toon([190, 10, 10], { metal: false });
     const cap = new THREE.Group(); cap.position.y = 1.7; cap.rotation.set(-0.1, -1.15, 0.08); k.head.add(cap);
-    const domeG = new THREE.SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, 0.5 * Math.PI); domeG.scale(6.35, 4.3, 6.0);
+    const domeG = new THREE.SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, 0.5 * Math.PI); domeG.scale(6.6, 6.2, 6.25);
     cap.add(k.part(domeG, r));
-    const panelG = new THREE.SphereGeometry(1, 24, 14, 1.5 * Math.PI - 0.85, 1.7, 0.08 * Math.PI, 0.42 * Math.PI); panelG.scale(6.42, 4.36, 6.07);
+    const panelG = new THREE.SphereGeometry(1, 24, 14, 1.5 * Math.PI - 0.85, 1.7, 0.08 * Math.PI, 0.42 * Math.PI); panelG.scale(6.67, 6.28, 6.32);
     cap.add(k.part(panelG, w, { outline: false }));
     const seam = k.toon([150, 8, 8], { metal: false });
     for (const a of [0.35, -0.35, Math.PI / 2 + 0.2, -Math.PI / 2 - 0.2]) {
-      const sg = new THREE.TorusGeometry(1, 0.025, 4, 24, Math.PI / 2); sg.rotateY(Math.PI / 2); sg.rotateX(0); sg.scale(1, 4.32, 6.02);
-      const sm = new THREE.Mesh(sg, seam); sm.rotation.y = a + Math.PI; sm.scale.x = 6.36; cap.add(sm);
+      const sg = new THREE.TorusGeometry(1, 0.025, 4, 24, Math.PI / 2); sg.rotateY(Math.PI / 2); sg.rotateX(0); sg.scale(1, 6.22, 6.27);
+      const sm = new THREE.Mesh(sg, seam); sm.rotation.y = a + Math.PI; sm.scale.x = 6.62; cap.add(sm);
     }
     const brimG = new THREE.CylinderGeometry(3.6, 3.6, 0.32, 28, 1, false, Math.PI / 2, Math.PI); brimG.scale(1, 1, 1.45);
-    const brim = k.part(brimG, d); brim.position.set(0, -0.15, -5.2); brim.rotation.x = 0.14; cap.add(brim);
-    const btn = k.part(k.sphere(0.5, 1, 0.6, 1, 12), r); btn.position.set(0, 4.3, 0); cap.add(btn);
+    const brim = k.part(brimG, d); brim.position.set(0, -0.15, -5.45); brim.rotation.x = 0.14; cap.add(brim);
+    const btn = k.part(k.sphere(0.5, 1, 0.6, 1, 12), r); btn.position.set(0, 6.2, 0); cap.add(btn);
   },
   Headphones(k) { headphones(k, [224, 242, 234], [160, 206, 188]); },
   SquatchBeats(k) { headphones(k, [40, 38, 44], [74, 72, 80], { tube: 0.62, cup: 2.8 }); },
@@ -542,18 +542,18 @@ const HEAD = {
     // silver cyber plating over the back half of the head, two fins on top, a status light
     k.tuft.forEach((t) => (t.visible = false));
     const s = k.toon([152, 152, 140], { metal: false }), d = k.toon([108, 108, 100], { metal: false });
-    const g = new THREE.SphereGeometry(1, 40, 24, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, 0.62 * Math.PI); g.scale(HR[0] * 1.05, HR[1] * 1.06, HR[2] * 1.05);
+    const g = new THREE.SphereGeometry(1, 40, 24, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, 0.62 * Math.PI); g.scale(HR[0] * 1.12, HR[1] * 1.42, HR[2] * 1.12);
     k.head.add(k.part(g, k.toon([152, 152, 140], { metal: false, side: true })));
     for (const a of [0.2, 0.7]) {
       const L = Math.PI * 2 - 1.9, ring = new THREE.TorusGeometry(Math.cos(a), 0.02, 6, 48, L);
-      ring.rotateX(Math.PI / 2); ring.rotateY(L / 2 - 1.5 * Math.PI); ring.scale(HR[0] * 1.065, 1, HR[2] * 1.065);
-      const m = new THREE.Mesh(ring, d); m.position.y = HR[1] * 1.065 * Math.sin(a); k.head.add(m);
+      ring.rotateX(Math.PI / 2); ring.rotateY(L / 2 - 1.5 * Math.PI); ring.scale(HR[0] * 1.125, 1, HR[2] * 1.125);
+      const m = new THREE.Mesh(ring, d); m.position.y = HR[1] * 1.43 * Math.sin(a); k.head.add(m);
     }
     for (const sx of [-1, 1]) {
       const { p, n } = headPt(1.0, sx * 2.3, -0.2);
-      k.head.add(spike(k, p, n.clone().add(V(0, 0.8, 0)), 1.25, 3.2, sx < 0 ? d : s, { flat: 0.4 }));
+      k.head.add(spike(k, p.clone().add(V(0, 2.1, 0)), n.clone().add(V(0, 0.8, 0)), 1.25, 3.2, sx < 0 ? d : s, { flat: 0.4 }));
     }
-    const led = k.part(k.sphere(0.32, 1, 1, 1, 10), unlit([80, 230, 255]), { outline: false }); led.position.copy(headPt(0.5, 1.75, 0.35).p); k.head.add(led);
+    const led = k.part(k.sphere(0.32, 1, 1, 1, 10), unlit([80, 230, 255]), { outline: false }); led.position.copy(headPt(0.5, 1.75, 0.35).p).multiply(V(1.14, 1.3, 1.14)); k.head.add(led);
   },
 };
 
