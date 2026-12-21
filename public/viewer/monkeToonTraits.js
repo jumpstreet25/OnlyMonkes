@@ -455,7 +455,7 @@ function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, 
  * A loose, tapered lock of hair along the points pts (head space): a tube that thins to a flick, with
  * a gentle S-wave across its path. Open at both ends, so it gets the normal ink outline.
  */
-function hairLock(k, pts, mat, { r0 = 0.9, wave = 0.5, waves = 1.5, seg = 36, ring = 10, tip = 0.06, taper = 0.75 } = {}) {
+function hairLock(k, pts, mat, { r0 = 0.9, wave = 0.5, waves = 1.5, seg = 36, ring = 10, tip = 0.06, taper = 0.75, outline = true } = {}) {
   const curve = new THREE.CatmullRomCurve3(pts), pos = [], idx = [];
   const up = V(0, 0, 1), P = V(), T = V(), N = V(), B = V();
   for (let i = 0; i <= seg; i++) {
@@ -474,7 +474,7 @@ function hairLock(k, pts, mat, { r0 = 0.9, wave = 0.5, waves = 1.5, seg = 36, ri
     idx.push(p0, p1, p2, p1, p3, p2);
   }
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  const m = k.part(g, mat); k.head.add(m); return m;
+  const m = k.part(g, mat, { outline }); k.head.add(m); return m;
 }
 /** A curl: a loop in the y-z plane at x that closes on itself, centred c, turning forward (dz = 1) or back (dz = -1). */
 function curlPts(c, rad, dz, turns = 0.85) {
@@ -487,11 +487,11 @@ function sideLocks(k, p, d, l) {
   for (const sx of [-1, 1]) {
     const pick = (i) => [p, d, l, d, p][(i + (sx < 0 ? 1 : 0)) % 5];
     [
-      { y: 4.2, z: 3.6, x: 3.6, ear: 6.6, back: -2.1, drop: -3.2, r: 0.95, w: 0.7, n: 2.0, curl: 0.8 },
-      { y: 3.9, z: 2.4, x: 4.6, ear: 6.9, back: -2.6, drop: -3.7, r: 0.9, w: 0.8, n: 2.5, curl: 0.95 },
-      { y: 3.6, z: 1.3, x: 5.2, ear: 7.1, back: -3.1, drop: -4.0, r: 0.85, w: 0.75, n: 2.2, curl: 0.9 },
-      { y: 3.3, z: 0.3, x: 5.6, ear: 7.3, back: -3.6, drop: -4.2, r: 0.8, w: 0.85, n: 2.6, curl: 1.0 },
-      { y: 3.0, z: -0.8, x: 5.9, ear: 7.5, back: -4.1, drop: -4.4, r: 0.75, w: 0.8, n: 2.3, curl: 0.85 },
+      { y: 4.2, z: 3.6, x: 3.6, ear: 6.6, back: -2.1, drop: -3.1, r: 0.95, w: 0.7, n: 2.0, curl: 0.65 },
+      { y: 3.9, z: 2.4, x: 4.6, ear: 6.9, back: -2.6, drop: -3.3, r: 0.9, w: 0.8, n: 2.5, curl: 0.75 },
+      { y: 3.6, z: 1.3, x: 5.2, ear: 7.1, back: -3.1, drop: -3.5, r: 0.85, w: 0.75, n: 2.2, curl: 0.7 },
+      { y: 3.3, z: 0.3, x: 5.6, ear: 7.3, back: -3.6, drop: -3.6, r: 0.8, w: 0.85, n: 2.6, curl: 0.75 },
+      { y: 3.0, z: -0.8, x: 5.9, ear: 7.5, back: -4.1, drop: -3.7, r: 0.75, w: 0.8, n: 2.3, curl: 0.65 },
     ].forEach((o, i) => {
       const lobe = V(sx * (o.ear - 2.0), o.drop, o.back + 0.9);
       hairLock(k, [
@@ -504,24 +504,34 @@ function sideLocks(k, p, d, l) {
         ...curlPts(V(sx * (o.ear - 2.6), o.drop - 0.2, o.back + 2.2), o.curl, 1, 0.9),
       ], pick(i), { r0: o.r, wave: o.w, waves: o.n, seg: 64, tip: 0.14, taper: 0.55 });
     });
-    // back, after the spikes: longer S-locks hanging over the tail tiers and curling out
-    [
-      { x: 1.6, y: 2.6, z: -5.0, out: 3.0, len: 5.0, r: 0.95, curl: 0.95 },
-      { x: 3.2, y: 2.0, z: -4.5, out: 4.4, len: 4.4, r: 0.9, curl: 0.85 },
-      { x: 4.5, y: 1.2, z: -3.7, out: 5.7, len: 3.8, r: 0.8, curl: 0.8 },
-    ].forEach((o, i) => {
-      hairLock(k, [
-        V(sx * o.x, o.y, o.z),
-        V(sx * (o.x + 0.3), o.y - 1.6, o.z - 2.1),
-        V(sx * o.out, o.y - 3.4, o.z - 2.6),
-        V(sx * (o.out - 0.8), o.y - 5.0, o.z - 2.4),
-        V(sx * (o.out + 0.4), o.y - o.len + 0.4, o.z - 2.3),
-        ...curlPts(V(sx * (o.out + 1.0), o.y - o.len - 0.2, o.z - 2.2), o.curl, -1, 0.9),
-      ], pick(i + 2), { r0: o.r, wave: 0.55, waves: 1.8, seg: 64, tip: 0.14, taper: 0.55 });
-    });
   }
 }
 
+/**
+ * Strands lying on the crown around the spikes: swept back from the hairline over the temple, in layered
+ * waves with a light highlight streak on top (like the reference's white wave lines), thin flicked tips
+ * with a slight curl. Follows the skull so the hair is never flat.
+ */
+function crownStrands(k, p, d, l) {
+  for (const sx of [-1, 1]) {
+    const cols = sx < 0 ? [d, p, l, p] : [p, d, l, d];
+    [
+      { a: 1.1, lon: 0.4, sweep: 1.0, down: 0.5, w: 0.5 }, { a: 0.95, lon: 0.65, sweep: 1.15, down: 0.5, w: 0.6 },
+      { a: 0.8, lon: 0.9, sweep: 1.2, down: 0.45, w: 0.55 }, { a: 0.62, lon: 1.15, sweep: 1.1, down: 0.35, w: 0.5 },
+      { a: 1.22, lon: 0.15, sweep: 0.85, down: 0.45, w: 0.45 },
+    ].forEach((o, i) => {
+      const pts = [];
+      for (let j = 0; j <= 8; j++) {
+        const t = j / 8, lon = sx * (o.lon + t * o.sweep), el = o.a - t * o.down;
+        const lift = 0.5 + 0.55 * Math.sin(t * Math.PI) + (j === 8 ? 0.9 : 0);
+        pts.push(headPt(Math.max(0.1, el), lon, lift).p);
+      }
+      hairLock(k, pts, cols[i % cols.length], { r0: 0.95, wave: o.w, waves: 1.6 + (i % 3) * 0.4, seg: 40, ring: 8, tip: 0.15, taper: 0.45 });
+      // a thin light highlight streak riding on it
+      hairLock(k, pts.map((q) => q.clone().multiplyScalar(1.03).add(V(0, 0.2, 0))), l, { r0: 0.3, wave: o.w, waves: 1.6 + (i % 3) * 0.4, seg: 40, ring: 6, tip: 0.06, taper: 0.4, outline: false });
+    });
+  }
+}
 function mulletGang(k) {
   const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false }), x = k.toon([150, 12, 72], { metal: false });
   hairShell(k, p);
@@ -534,6 +544,7 @@ function mulletGang(k) {
     const { p: pt, n } = headPt(a, sx * lon, 0.1);
     k.head.add(spike(k, pt, n.clone().multiplyScalar(0.4).add(V(sx * 0.05, -0.5, -0.8)).normalize(), 1.15, h, col, { flat: 0.6 }));
   }
+  crownStrands(k, p, d, l);
   sideLocks(k, p, d, l);
   // the tail: three tiers of wavy spiked hair, narrower toward the neck, all above the top of the shoulders (head-space y -5)
   hairBand(k, p, { y0: 0.2, len: 3.9, arc: 1.15, spikes: 6, wave: 0.2 });
