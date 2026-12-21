@@ -10,6 +10,7 @@ module.exports = function (api) {
         safe: false,
         allowUndefined: true,
       }],
+      ...(process.env.NODE_ENV === 'production' ? [require.resolve('./scripts/babel/removeConsoleLog')] : []),
       ['module-resolver', {
         alias: {
           '@': './src',
