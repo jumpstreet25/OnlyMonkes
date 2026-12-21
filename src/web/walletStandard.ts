@@ -73,7 +73,7 @@ async function registerMobileWalletsOnce(): Promise<void> {
   _mobileRegistered = true;
   if (!isAndroidBrowser() || isInAppBrowser()) return;
   try {
-    const mwa = await import("@solana-mobile/wallet-standard-mobile");
+    const { mwa } = await import("./mobileWallets");
     mwa.registerMwa({
       appIdentity: APP_IDENTITY,
       authorizationCache: mwa.createDefaultAuthorizationCache(),
@@ -87,7 +87,7 @@ async function registerMobileWalletsOnce(): Promise<void> {
   }
   if (!SEEKER_CONNECT_ENABLED) return;
   try {
-    const { registerSeekerConnect } = await import("@solana-mobile/seeker-connect-wallet-standard");
+    const { registerSeekerConnect } = await import("./mobileWallets");
     registerSeekerConnect({ identity: APP_IDENTITY, relayDomain: SOLANA_MOBILE_RELAY } as any);
   } catch (e) {
     console.warn("[wallet] Seeker Connect unavailable:", (e as Error)?.message);
