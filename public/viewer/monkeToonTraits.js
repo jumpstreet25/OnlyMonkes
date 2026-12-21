@@ -430,14 +430,15 @@ function hairBand(k, mat, { y0, len, arc, spikes, wave = 0.1, off = 0, rows = 10
   k.head.add(k.part(build(0, 0), mat, { outline: false }));
 }
 /** A hair shell over the cranium, cut to a hairline: high at the front with a widow's peak down the forehead, down over the temples, above the ear at the sides, to the nape at the back. */
-function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, peak = 1.1, temple = 1.3 } = {}) {
+function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, peak = 1.1, temple = 1.3, sideburn = 0 } = {}) {
   const g = new THREE.SphereGeometry(1, 96, 56); g.scale(HR[0] * size, HR[1] * (size + 0.02), HR[2] * size);
   const pos = g.attributes.position, idx = g.index.array, keep = [];
   const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
   const lineAt = (x, z) => {
     const zn = z / (HR[2] * size), hs = side + (back - side) * (1 - ss(-0.55, -0.05, zn)), f = ss(0.12, 0.5, zn);
     // a widow's peak of hair down the middle of the forehead, and the hair coming down over the temples
-    const dip = f * (peak * Math.exp(-Math.pow(x / 1.5, 2)) + temple * ss(2.6, 4.6, Math.abs(x)));
+    const band = ss(0.46, 0.56, zn) * (1 - ss(0.8, 0.92, zn));
+    const dip = f * (peak * Math.exp(-Math.pow(x / 1.5, 2)) + temple * ss(2.6, 4.6, Math.abs(x))) + sideburn * band * ss(3.6, 5.0, Math.abs(x));
     return hs + (front - hs) * f - dip;
   };
   // vertices under the hairline are slid up onto it (staying on the ellipsoid) so the edge is smooth; triangles wholly under it are dropped
@@ -451,9 +452,137 @@ function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, 
   const m = k.part(g, mat); k.head.add(m); return m;
 }
 /** Mullet Gang (the NFT's hot-pink hair): all-pink head with a widow's peak, swept-back spiky tufts and the light tuft at the front, and a tail of three wavy spiked tiers that stops above the shoulders. */
+/**
+ * A loose, tapered lock of hair along the points pts (head space): a tube that thins to a flick, with
+ * a gentle S-wave across its path. Open at both ends, so it gets the normal ink outline.
+ */
+function hairLock(k, pts, mat, { r0 = 0.9, wave = 0.5, waves = 1.5, seg = 36, ring = 10, tip = 0.06, taper = 0.75, outline = true } = {}) {
+  const curve = new THREE.CatmullRomCurve3(pts), pos = [], idx = [];
+  const up = V(0, 0, 1), P = V(), T = V(), N = V(), B = V();
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg;
+    curve.getPointAt(t, P); curve.getTangentAt(t, T);
+    N.crossVectors(T, up); if (N.lengthSq() < 1e-4) N.set(1, 0, 0); N.normalize(); B.crossVectors(T, N).normalize();
+    const w = wave * Math.sin(t * Math.PI * 2 * waves) * Math.min(1, t * 3) * (0.4 + t);
+    const r = Math.max(tip, r0 * Math.pow(1 - t, taper) * (t < 0.08 ? 0.6 + t * 5 : 1));
+    for (let j = 0; j < ring; j++) {
+      const q = (j / ring) * Math.PI * 2, c = Math.cos(q) * r, sn = Math.sin(q) * r * 0.55;
+      pos.push(P.x + N.x * (c + w) + B.x * sn, P.y + N.y * (c + w) + B.y * sn, P.z + N.z * (c + w) + B.z * sn);
+    }
+  }
+  for (let i = 0; i < seg; i++) for (let j = 0; j < ring; j++) {
+    const p0 = i * ring + j, p1 = i * ring + (j + 1) % ring, p2 = p0 + ring, p3 = p1 + ring;
+    idx.push(p0, p1, p2, p1, p3, p2);
+  }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  const m = k.part(g, mat, { outline }); k.head.add(m); return m;
+}
+/** A curl: a loop in the y-z plane at x that closes on itself, centred c, turning forward (dz = 1) or back (dz = -1). */
+function curlPts(c, rad, dz, turns = 0.85) {
+  const out = [];
+  for (let i = 1; i <= 6; i++) { const t = i / 6, th = -Math.PI / 2 + t * turns * Math.PI * 2, r = rad * (1 - 0.45 * t); out.push(V(c.x + 0.25 * t, c.y + Math.sin(th) * r + rad, c.z + dz * Math.cos(th) * r)); }
+  return out;
+}
+/** Loose flowing, wavy locks: down each side over the top of the ear, behind it and curling round under the lobe, plus a few down the back after the spikes. */
+function sideLocks(k, p, d, l) {
+  for (const sx of [-1, 1]) {
+    const pick = (i) => [p, d, l, d, p][(i + (sx < 0 ? 1 : 0)) % 5];
+    [
+      { y: 4.3, z: 0.5, x: 4.0, ear: 5.7, back: -2.8, drop: -3.1, r: 0.9, w: 0.6, n: 2.0, curl: 0.6 },
+      { y: 4.0, z: -0.2, x: 4.6, ear: 5.8, back: -3.1, drop: -3.3, r: 0.85, w: 0.7, n: 2.4, curl: 0.65 },
+      { y: 3.7, z: -0.8, x: 5.0, ear: 5.9, back: -3.4, drop: -3.5, r: 0.8, w: 0.65, n: 2.2, curl: 0.65 },
+      { y: 3.4, z: -1.4, x: 5.2, ear: 5.9, back: -3.7, drop: -3.6, r: 0.75, w: 0.7, n: 2.5, curl: 0.6 },
+      { y: 3.1, z: -2.0, x: 5.2, ear: 5.8, back: -4.0, drop: -3.7, r: 0.7, w: 0.65, n: 2.2, curl: 0.55 },
+    ].forEach((o, i) => {
+      const lobe = V(sx * (o.ear - 2.0), o.drop, o.back + 0.5);
+      hairLock(k, [
+        V(sx * o.x, o.y, o.z),
+        V(sx * (o.ear - 0.4), 3.0 - i * 0.1, o.z - 0.6),
+        V(sx * (o.ear - 0.3), 0.9, Math.min(o.back + 0.4, -2.5)),
+        V(sx * (o.ear - 0.7), -0.9, o.back - 0.2),
+        V(sx * (o.ear - 1.2), o.drop + 1.2, o.back - 0.4),
+        lobe,
+        ...curlPts(V(sx * (o.ear - 2.6), o.drop - 0.2, o.back + 1.5), o.curl, 1, 0.9),
+      ], pick(i), { r0: o.r, wave: o.w, waves: o.n, seg: 64, tip: 0.14, taper: 0.55 });
+    });
+  }
+}
+
+/**
+ * Strands lying on the crown around the spikes: swept back from the hairline over the temple, in layered
+ * waves with a light highlight streak on top (like the reference's white wave lines), thin flicked tips
+ * with a slight curl. Follows the skull so the hair is never flat.
+ */
+function crownStrands(k, p, d, l) {
+  for (const sx of [-1, 1]) {
+    const cols = sx < 0 ? [d, p, l, p] : [p, d, l, d];
+    [
+      { a: 1.1, lon: 0.4, sweep: 1.0, down: 0.5, w: 0.5 }, { a: 0.95, lon: 0.65, sweep: 1.15, down: 0.5, w: 0.6 },
+      { a: 0.8, lon: 0.9, sweep: 1.2, down: 0.45, w: 0.55 }, { a: 0.62, lon: 1.15, sweep: 1.1, down: 0.35, w: 0.5 },
+      { a: 1.22, lon: 0.15, sweep: 0.85, down: 0.45, w: 0.45 },
+    ].forEach((o, i) => {
+      const pts = [];
+      for (let j = 0; j <= 8; j++) {
+        const t = j / 8, lon = sx * (o.lon + t * o.sweep), el = o.a - t * o.down;
+        const lift = 0.5 + 0.55 * Math.sin(t * Math.PI) + (j === 8 ? 0.9 : 0);
+        pts.push(headPt(Math.max(0.1, el), lon, lift).p);
+      }
+      hairLock(k, pts, cols[i % cols.length], { r0: 0.95, wave: o.w, waves: 1.6 + (i % 3) * 0.4, seg: 40, ring: 8, tip: 0.15, taper: 0.45 });
+      // a thin light highlight streak riding on it
+      hairLock(k, pts.map((q) => q.clone().multiplyScalar(1.03).add(V(0, 0.2, 0))), l, { r0: 0.3, wave: o.w, waves: 1.6 + (i % 3) * 0.4, seg: 40, ring: 6, tip: 0.06, taper: 0.4, outline: false });
+    });
+  }
+}
+/**
+ * Flow lines over the whole head (2026-12-21, owner: "the flatness around all the Mullet hair"): thin
+ * wavy strands in the dark and light pinks that run from the crown down over the sides and back like
+ * combed, rippling hair. They lie close to the skin of the hair so they read as waves of shadow and
+ * highlight, not as extra locks. Keeps the face clear, and stays above the neck.
+ */
+function hairFlow(k, p, d, l, x) {
+  const N = 26;
+  for (let i = 0; i < N; i++) {
+    const lon0 = 0.6 + (i / (N - 1)) * (2 * Math.PI - 1.2);          // everywhere but the face
+    const sh = [d, x, l, p, d, l][i % 6], ph = i * 1.7;
+    const side = Math.min(lon0, 2 * Math.PI - lon0), a0 = 1.2 - 0.08 * Math.sin(i * 2.3), a1 = side < 2.1 ? 0.5 : -0.1 - 0.25 * ((i * 37) % 10) / 10;
+    const pts = [];
+    for (let j = 0; j <= 10; j++) {
+      const t = j / 10;
+      const lon = lon0 + 0.16 * Math.sin(t * Math.PI * 2.6 + ph) * (0.4 + t);
+      const el = a0 + (a1 - a0) * Math.pow(t, 0.9);
+      pts.push(headPt(el, lon, 0.42 + 0.3 * Math.sin(t * Math.PI) + (j === 10 ? 0.5 : 0)).p);
+    }
+    hairLock(k, pts, sh, { r0: 0.5, wave: 0.28, waves: 2.2, seg: 44, ring: 6, tip: 0.1, taper: 0.5, outline: false });
+  }
+}
+/** A swirl: a spiral curl lying on the hair at (a, lon), turning outward, like a ringlet. */
+function hairSwirl(k, a, lon, mat, rad = 0.95, dir = 1) {
+  const { p, n } = headPt(a, lon, 0.55), u = V().crossVectors(n, V(0, 1, 0)).normalize(), v = V().crossVectors(n, u).normalize();
+  const pts = [];
+  for (let j = 0; j <= 14; j++) {
+    const t = j / 14, th = dir * t * Math.PI * 2.6, r = rad * (0.15 + 0.85 * t);
+    pts.push(p.clone().addScaledVector(u, Math.cos(th) * r).addScaledVector(v, Math.sin(th) * r).addScaledVector(n, 0.25 * t));
+  }
+  hairLock(k, pts, mat, { r0: 0.4, wave: 0, waves: 1, seg: 40, ring: 6, tip: 0.1, taper: 0.35 });
+}
+/** Spiky flicks over the back and back-sides of the head, like the crown spikes: rows from the crown down toward the nape, every spike swept down and back. */
+function backSpikes(k, p, d, l, x) {
+  const rows = [[1.0, 3.6, 0.42], [0.65, 3.4, 0.4], [0.3, 3.2, 0.38], [-0.05, 2.9, 0.36], [-0.4, 2.5, 0.34]];
+  rows.forEach(([a, h, step], r) => {
+    const span = r < 2 ? 1.65 : 0.95; // the lower rows stop behind the ears so they show from the back
+    const n = Math.round((2 * span) / step);
+    for (let i = 0; i <= n; i++) {
+      const lon = Math.PI - span + (i / n) * 2 * span + (r % 2 ? step / 2 : 0) * 0.0, col = [p, d, l, d, x][(i + r) % 5];
+      const { p: pt, n: nm } = headPt(a, lon + (r % 2) * step * 0.5, 0.15);
+      const out = 0.55 * (1 - 0.85 * Math.abs(Math.sin(lon))); // toward the sides they hang down instead of out, so the ears stay clear
+      const dir = nm.clone().multiplyScalar(out).add(V(0, -0.55 - r * 0.08, 0)).normalize();
+      k.head.add(spike(k, pt, dir, 1.05, h * (0.85 + 0.3 * ((i * 7 + r * 3) % 5) / 4), col, { flat: 0.6 }));
+    }
+  });
+}
 function mulletGang(k) {
   const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false }), x = k.toon([150, 12, 72], { metal: false });
-  hairShell(k, p);
+  hairShell(k, p, { sideburn: 3.4 });
   [[0.75, 3.0, l], [1.05, 3.8, p], [1.35, 4.2, d], [1.65, 4.2, p], [1.95, 3.8, d], [2.3, 3.0, p]].forEach(([s, h, col], i) => {
     const { p: pt, n } = midline(s, 0.1);
     k.head.add(spike(k, pt, n.clone().add(V(0, -0.1, -1.0)).normalize(), 1.45, h, col, { flat: 0.6 }));
@@ -463,10 +592,17 @@ function mulletGang(k) {
     const { p: pt, n } = headPt(a, sx * lon, 0.1);
     k.head.add(spike(k, pt, n.clone().multiplyScalar(0.4).add(V(sx * 0.05, -0.5, -0.8)).normalize(), 1.15, h, col, { flat: 0.6 }));
   }
+  hairFlow(k, p, d, l, x);
+  backSpikes(k, p, d, l, x);
+  crownStrands(k, p, d, l);
+  for (const sx of [-1, 1]) {
+    [[0.8, 0.95, 1], [0.85, 1.75, -1], [0.95, 2.1, 1]].forEach(([a, lon, dir], i) => hairSwirl(k, a, sx * lon, [l, d, p][i], 0.8, dir * sx));
+  }
+  sideLocks(k, p, d, l);
   // the tail: three tiers of wavy spiked hair, narrower toward the neck, all above the top of the shoulders (head-space y -5)
-  hairBand(k, p, { y0: 0.2, len: 3.9, arc: 1.15, spikes: 6, wave: 0.2 });
-  hairBand(k, d, { y0: -0.9, len: 3.9, arc: 0.85, spikes: 5, wave: 0.24, off: 0.5 });
-  hairBand(k, x, { y0: -2.0, len: 2.9, arc: 0.58, spikes: 3, wave: 0.28, off: 1.0 });
+  hairBand(k, p, { y0: 0.2, len: 3.9, arc: 0.85, spikes: 6, wave: 0.2 });
+  hairBand(k, d, { y0: -0.9, len: 3.9, arc: 0.68, spikes: 5, wave: 0.24, off: 0.5 });
+  hairBand(k, x, { y0: -2.0, len: 2.9, arc: 0.5, spikes: 3, wave: 0.28, off: 1.0 });
 }
 
 const HEAD = {
@@ -486,18 +622,18 @@ const HEAD = {
     k.tuft.forEach((t) => (t.visible = false));
     const r = k.toon([232, 12, 12], { metal: false }), w = k.toon([244, 252, 252], { metal: false }), d = k.toon([190, 10, 10], { metal: false });
     const cap = new THREE.Group(); cap.position.y = 1.7; cap.rotation.set(-0.1, -1.15, 0.08); k.head.add(cap);
-    const domeG = new THREE.SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, 0.5 * Math.PI); domeG.scale(6.35, 4.3, 6.0);
+    const domeG = new THREE.SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, 0.5 * Math.PI); domeG.scale(6.6, 6.2, 6.25);
     cap.add(k.part(domeG, r));
-    const panelG = new THREE.SphereGeometry(1, 24, 14, 1.5 * Math.PI - 0.85, 1.7, 0.08 * Math.PI, 0.42 * Math.PI); panelG.scale(6.42, 4.36, 6.07);
+    const panelG = new THREE.SphereGeometry(1, 24, 14, 1.5 * Math.PI - 0.85, 1.7, 0.08 * Math.PI, 0.42 * Math.PI); panelG.scale(6.67, 6.28, 6.32);
     cap.add(k.part(panelG, w, { outline: false }));
     const seam = k.toon([150, 8, 8], { metal: false });
     for (const a of [0.35, -0.35, Math.PI / 2 + 0.2, -Math.PI / 2 - 0.2]) {
-      const sg = new THREE.TorusGeometry(1, 0.025, 4, 24, Math.PI / 2); sg.rotateY(Math.PI / 2); sg.rotateX(0); sg.scale(1, 4.32, 6.02);
-      const sm = new THREE.Mesh(sg, seam); sm.rotation.y = a + Math.PI; sm.scale.x = 6.36; cap.add(sm);
+      const sg = new THREE.TorusGeometry(1, 0.025, 4, 24, Math.PI / 2); sg.rotateY(Math.PI / 2); sg.rotateX(0); sg.scale(1, 6.22, 6.27);
+      const sm = new THREE.Mesh(sg, seam); sm.rotation.y = a + Math.PI; sm.scale.x = 6.62; cap.add(sm);
     }
     const brimG = new THREE.CylinderGeometry(3.6, 3.6, 0.32, 28, 1, false, Math.PI / 2, Math.PI); brimG.scale(1, 1, 1.45);
-    const brim = k.part(brimG, d); brim.position.set(0, -0.15, -5.2); brim.rotation.x = 0.14; cap.add(brim);
-    const btn = k.part(k.sphere(0.5, 1, 0.6, 1, 12), r); btn.position.set(0, 4.3, 0); cap.add(btn);
+    const brim = k.part(brimG, d); brim.position.set(0, -0.15, -5.45); brim.rotation.x = 0.14; cap.add(brim);
+    const btn = k.part(k.sphere(0.5, 1, 0.6, 1, 12), r); btn.position.set(0, 6.2, 0); cap.add(btn);
   },
   Headphones(k) { headphones(k, [224, 242, 234], [160, 206, 188]); },
   SquatchBeats(k) { headphones(k, [40, 38, 44], [74, 72, 80], { tube: 0.62, cup: 2.8 }); },
@@ -542,18 +678,18 @@ const HEAD = {
     // silver cyber plating over the back half of the head, two fins on top, a status light
     k.tuft.forEach((t) => (t.visible = false));
     const s = k.toon([152, 152, 140], { metal: false }), d = k.toon([108, 108, 100], { metal: false });
-    const g = new THREE.SphereGeometry(1, 40, 24, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, 0.62 * Math.PI); g.scale(HR[0] * 1.05, HR[1] * 1.06, HR[2] * 1.05);
+    const g = new THREE.SphereGeometry(1, 40, 24, Math.PI / 2 + 0.95, Math.PI * 2 - 1.9, 0, 0.62 * Math.PI); g.scale(HR[0] * 1.12, HR[1] * 1.42, HR[2] * 1.12);
     k.head.add(k.part(g, k.toon([152, 152, 140], { metal: false, side: true })));
     for (const a of [0.2, 0.7]) {
       const L = Math.PI * 2 - 1.9, ring = new THREE.TorusGeometry(Math.cos(a), 0.02, 6, 48, L);
-      ring.rotateX(Math.PI / 2); ring.rotateY(L / 2 - 1.5 * Math.PI); ring.scale(HR[0] * 1.065, 1, HR[2] * 1.065);
-      const m = new THREE.Mesh(ring, d); m.position.y = HR[1] * 1.065 * Math.sin(a); k.head.add(m);
+      ring.rotateX(Math.PI / 2); ring.rotateY(L / 2 - 1.5 * Math.PI); ring.scale(HR[0] * 1.125, 1, HR[2] * 1.125);
+      const m = new THREE.Mesh(ring, d); m.position.y = HR[1] * 1.43 * Math.sin(a); k.head.add(m);
     }
     for (const sx of [-1, 1]) {
       const { p, n } = headPt(1.0, sx * 2.3, -0.2);
-      k.head.add(spike(k, p, n.clone().add(V(0, 0.8, 0)), 1.25, 3.2, sx < 0 ? d : s, { flat: 0.4 }));
+      k.head.add(spike(k, p.clone().add(V(0, 2.1, 0)), n.clone().add(V(0, 0.8, 0)), 1.25, 3.2, sx < 0 ? d : s, { flat: 0.4 }));
     }
-    const led = k.part(k.sphere(0.32, 1, 1, 1, 10), unlit([80, 230, 255]), { outline: false }); led.position.copy(headPt(0.5, 1.75, 0.35).p); k.head.add(led);
+    const led = k.part(k.sphere(0.32, 1, 1, 1, 10), unlit([80, 230, 255]), { outline: false }); led.position.copy(headPt(0.5, 1.75, 0.35).p).multiply(V(1.14, 1.3, 1.14)); k.head.add(led);
   },
 };
 
@@ -587,39 +723,57 @@ function glowEyes(k, c, { narrow = false } = {}) {
     halo.position.copy(e.eye.position).add(V(0, 0, 0.25)); halo.rotation.y = e.eye.rotation.y; k.head.add(halo);
   }
 }
-const EYES = {
-  Wayfarers(k) {
-    const black = k.toon([16, 14, 22], { metal: false }), shine = unlit([150, 150, 165]);
-    const sh = new THREE.Shape();
+/**
+ * The Wayfarer frame: one shape for Wayfarers and the colour-lens sunglasses (SolShades, Drywall
+ * Missiles). lens(sx) gives each side's lens material, rod the temple arms, bridge the nose piece.
+ */
+function wayfarerFrame(k, { lens, rod: rodM, bridge, bridgeR = 0.2, shine = unlit([150, 150, 165]), glare = true }) {
+  const sh = new THREE.Shape();
     const P = [[-1.45, 0.8], [1.45, 0.8], [1.15, -0.78], [-1.05, -0.82]], rC = 0.32;
     sh.moveTo(P[0][0] + rC, P[0][1]); sh.lineTo(P[1][0] - rC, P[1][1]); sh.quadraticCurveTo(P[1][0], P[1][1], P[1][0] - 0.04, P[1][1] - rC);
     sh.lineTo(P[2][0] + 0.06, P[2][1] + rC); sh.quadraticCurveTo(P[2][0], P[2][1], P[2][0] - rC, P[2][1]); sh.lineTo(P[3][0] + rC, P[3][1]);
     sh.quadraticCurveTo(P[3][0], P[3][1], P[3][0] - 0.06, P[3][1] + rC); sh.lineTo(P[0][0] + 0.04, P[0][1] - rC); sh.quadraticCurveTo(P[0][0], P[0][1], P[0][0] + rC, P[0][1]);
     for (const sx of [-1, 1]) {
       const g = new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2 });
-      if (sx < 0) g.scale(-1, 1, 1);
-      const lens = k.part(g, black); lens.position.set(sx * 2.2, 0.95, 5.75); lens.rotation.y = sx * 0.3; k.head.add(lens);
-      const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.1), shine); gl.position.set(sx * 0.55, -0.05, 0.42); gl.rotation.z = -0.6; lens.add(gl);
-      const gl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.6), shine); gl2.position.set(sx * 0.85, -0.2, 0.42); gl2.rotation.z = -0.6; lens.add(gl2);
-      k.head.add(rod(k, V(sx * 3.55, 1.5, 5.1), V(sx * 6.0, 1.2, 0.9), 0.15, black));
+      if (sx < 0) {
+        g.scale(-1, 1, 1); // a mirror turns the faces inside out: flip them back
+        const ix = g.index; if (ix) for (let i = 0; i < ix.count; i += 3) { const t = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, t); } else { const p = g.attributes.position; for (let i = 0; i < p.count; i += 3) for (const at of Object.values(g.attributes)) { const n = at.itemSize; for (let c = 0; c < n; c++) { const t = at.array[(i + 1) * n + c]; at.array[(i + 1) * n + c] = at.array[(i + 2) * n + c]; at.array[(i + 2) * n + c] = t; } } }
+        g.computeVertexNormals();
+      }
+      const lensM = k.part(g, lens(sx, g)); lensM.position.set(sx * 2.2, 0.95, 5.75); lensM.rotation.y = sx * 0.3; k.head.add(lensM);
+      const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.1), shine); gl.position.set(sx * 0.55, -0.05, 0.42); gl.rotation.z = -0.6; if (glare) lensM.add(gl);
+      const gl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.6), shine); gl2.position.set(sx * 0.85, -0.2, 0.42); gl2.rotation.z = -0.6; if (glare) lensM.add(gl2);
+      k.head.add(rod(k, V(sx * 3.55, 1.5, 5.1), V(sx * 6.0, 1.2, 0.9), 0.15, rodM));
     }
-    k.head.add(rod(k, V(-0.85, 1.55, 6.15), V(0.85, 1.55, 6.15), 0.2, black));
+    k.head.add(rod(k, V(-0.85, 1.55, 6.15), V(0.85, 1.55, 6.15), bridgeR, bridge));
+}
+/** A lens that fades from the nose colour (inner edge) out to the temple colour. */
+function gradLens(stops) {
+  const map = canvasTex(256, 4, (g, W, H) => { const gr = g.createLinearGradient(0, 0, W, 0); stops.forEach(([o, col]) => gr.addColorStop(o, col)); g.fillStyle = gr; g.fillRect(0, 0, W, H); });
+  const mat = new THREE.MeshBasicMaterial({ map });
+  return (sx, g) => {
+    const p = g.attributes.position, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { uv[i * 2] = Math.max(0, Math.min(1, (sx * p.getX(i) + 1.45) / 2.9)); uv[i * 2 + 1] = 0.5; }
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    return mat;
+  };
+}
+const EYES = {
+  Wayfarers(k) {
+    const black = k.toon([16, 14, 22], { metal: false });
+    wayfarerFrame(k, { lens: () => black, rod: black, bridge: black });
   },
   "Drywall Missiles"(k) {
-    visor(k, visorMat((g, W, H) => {
-      const gr = g.createLinearGradient(0, 0, W, 0);
-      [["#f4f4f4", 0], ["#ff2a2a", 0.12], ["#ff7a1a", 0.27], ["#ffd21a", 0.4], ["#b8ff2a", 0.5], ["#ffd21a", 0.6], ["#ff7a1a", 0.73], ["#ff2a2a", 0.88], ["#f4f4f4", 1]].forEach(([c, o]) => gr.addColorStop(o, c));
-      g.fillStyle = gr; g.fillRect(0, 0, W, H); g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(0, 8, W, 8);
-    }));
+    wayfarerFrame(k, {
+      lens: gradLens([[0, "#b8ff2a"], [0.3, "#ffd21a"], [0.62, "#ff7a1a"], [1, "#ff2a2a"]]),
+      bridgeR: 0.36, rod: k.toon([255, 42, 42], { metal: false }), bridge: k.toon([184, 255, 42], { metal: false }),
+    });
   },
   SolShades(k) {
-    visor(k, visorMat((g, W, H) => {
-      const gr = g.createLinearGradient(0, 0, W, 0);
-      [["#9945ff", 0], ["#5f8cf0", 0.25], ["#14d6a0", 0.42], ["#14f195", 0.5], ["#14d6a0", 0.58], ["#5f8cf0", 0.75], ["#9945ff", 1]].forEach(([c, o]) => gr.addColorStop(o, c));
-      g.fillStyle = gr; g.fillRect(0, 0, W, H);
-      g.fillStyle = INK; for (let y = 12; y < H; y += 14) g.fillRect(0, y, W, 5);
-      g.fillRect(W / 2 - 6, 0, 12, H);
-    }), { h: 1.9 });
+    wayfarerFrame(k, {
+      lens: gradLens([[0, "#14f195"], [0.3, "#14d6a0"], [0.62, "#5f8cf0"], [1, "#9945ff"]]),
+      bridgeR: 0.36, rod: k.toon([153, 69, 255], { metal: false }), bridge: k.toon([20, 241, 149], { metal: false }),
+    });
   },
   Terminal(k) {
     visor(k, visorMat((g, W, H) => {

@@ -6,7 +6,7 @@
 // RV 5: air tricks, banana peels + oil slicks, the week cup (2026-12-04: six tracks Mon–Sat, all open
 // until Monday 3am New York, ?day= picks one) and the garage (wheels / trails / horns bought with bananas in the app).
 import * as THREE from "three";
-import { imageFor, loadImage, readGrid, buildMonke } from "/viewer/monkeModel.js";
+import { imageFor, bustImg, loadImage, readGrid, buildMonke } from "/viewer/monkeModel.js";
 import { weaponFor } from "/viewer/caves-weapons.js";
 import { perfMeter } from "/viewer/perf.js";
 import { funnelMeter } from "/viewer/funnel.js";
@@ -1840,10 +1840,10 @@ function renderBoard(top, rank, best) {
   if (!top.length) { rows.innerHTML = `<div class="lbmsg">No times yet on this track, you're the first</div>`; return; }
   const row = (r, i, me) => {
     const img = imageFor(r.n);
-    return `<div class="lbrow p${i + 1}${me ? " me" : ""}" style="animation-delay:${Math.min(i, 10) * 40}ms"><span class="rk">${i + 1}</span>${img ? `<img src="${img}" alt="" loading="lazy">` : `<span class="av"></span>`}<span class="nm">${esc(r.name || `Monke #${r.n || "?"}`)}</span><span class="tm">${fmt(r.t)}</span></div>`;
+    return `<div class="lbrow p${i + 1}${me ? " me" : ""}" style="animation-delay:${Math.min(i, 10) * 40}ms"><span class="rk">${i + 1}</span>${img ? bustImg(r.n, 'alt="" loading="lazy"') : `<span class="av"></span>`}<span class="nm">${esc(r.name || `Monke #${r.n || "?"}`)}</span><span class="tm">${fmt(r.t)}</span></div>`;
   };
   let html = top.slice(0, 10).map((r, i) => row(r, i, rank === i + 1)).join("");
-  if (!rank && best) html += `<div class="lbgap">···</div><div class="lbrow me"><span class="rk">—</span>${imageFor(n) ? `<img src="${imageFor(n)}" alt="">` : `<span class="av"></span>`}<span class="nm">Your best</span><span class="tm">${fmt(best)}</span></div>`;
+  if (!rank && best) html += `<div class="lbgap">···</div><div class="lbrow me"><span class="rk">—</span>${imageFor(n) ? bustImg(n, 'alt=""') : `<span class="av"></span>`}<span class="nm">Your best</span><span class="tm">${fmt(best)}</span></div>`;
   rows.innerHTML = html;
   const me = document.getElementById("lbme"); if (me) me.textContent = rank ? `YOU #${rank}` : best ? "TOP 10 MAKE IT" : "";
 }

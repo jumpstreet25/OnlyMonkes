@@ -7,7 +7,7 @@
  */
 import * as THREE from "three";
 // Image helpers live in monkeImage.js (no three.js), so MonkeCaves can use them without loading three (2026-12-06).
-export { imageFor, loadImage, readGrid } from "/viewer/monkeImage.js";
+export { imageFor, bustFor, bustImg, loadImage, readGrid } from "/viewer/monkeImage.js";
 import { blockFaces, DIRS, FRONT, BLOCK_SHAPE, BLOCK_LIMITS, neckPivot, clampTilt, toWorld } from "/viewer/blockShape.js";
 
 const STYLE = typeof location !== "undefined" && new URLSearchParams(location.search).get("style") === "smooth" ? "smooth" : "block";

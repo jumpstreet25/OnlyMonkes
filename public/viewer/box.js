@@ -3,7 +3,7 @@
  * scaled by whole device pixels, touch controls from box-input.js, sounds made in WebAudio,
  * optional vibration. See box.html for the controls and URL flags.
  */
-import { imageFor, loadImage, readGrid } from "/viewer/monkeImage.js";
+import { imageFor, bustFor, loadImage, readGrid } from "/viewer/monkeImage.js";
 import { solidFromPx } from "/viewer/blockShape.js";
 import { landscapeButton } from "/viewer/landscape.js";
 import { createRecognizer } from "/viewer/box-input.js";
@@ -811,7 +811,7 @@ let zonesT = 0;
 function showZones(on) { const z = $("zones"); clearTimeout(zonesT); z.classList.toggle("gone", !on); if (on) zonesT = setTimeout(() => z.classList.add("gone"), 25000); }
 
 // ── Cards: title, end, pause ──
-const pic = (num) => (num === n && toonPics.me) || imageFor(num) || "";
+const pic = (num) => (num === n && toonPics.me) || bustFor(num) || imageFor(num) || "";
 const castPic = {};
 const foePic = (id) => castPic[id] || (castPic[id] = toonPics.foes[FOES[id].cast] || rowsCanvas(portraitRows(CAST[FOES[id].cast])).toDataURL());
 function rosterStrip() {
