@@ -410,17 +410,49 @@ function headphones(k, shellC, padC, { tube = 0.48, cup = 2.5 } = {}) {
     const cap = k.part(new THREE.CylinderGeometry(cup * 0.55, cup * 0.55, 0.3, 24).rotateZ(Math.PI / 2), p, { outline: false }); cap.position.set(sx * 7.8, -0.7, 0.4); k.head.add(cap);
   }
 }
-/** A hair shell over the cranium: a sphere with everything under the hairline cut away (high on the forehead, above the ear at the sides, down to the nape at the back). */
-function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -3.4 } = {}) {
-  const g = new THREE.SphereGeometry(1, 72, 44); g.scale(HR[0] * size, HR[1] * (size + 0.02), HR[2] * size);
+/** A soft hair lock: a flat tube swept along pts, widest at the root, tapering to a point. */
+function lock(k, pts, { w = 1.3, thick = 0.5, mat, tip = 1.0, ref = V(0, 1, 0), seg = 14, round = 8 }) {
+  const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.5), pos = [], idx = [];
+  for (let i = 0; i <= seg; i++) {
+    const t = i / seg, c = curve.getPoint(t), tg = curve.getTangent(t);
+    let s = V().crossVectors(tg, ref); if (s.lengthSq() < 1e-6) s = V(1, 0, 0); s.normalize();
+    const nn = V().crossVectors(s, tg).normalize(), wd = w * Math.max(Math.pow(Math.max(0, 1 - Math.pow(t, 1.6)), tip), 0.001), th = wd * thick * 2;
+    for (let j = 0; j < round; j++) { const a = (j / round) * Math.PI * 2, cs = wd * Math.cos(a), sn = th * Math.sin(a); pos.push(c.x + s.x * cs + nn.x * sn, c.y + s.y * cs + nn.y * sn, c.z + s.z * cs + nn.z * sn); }
+  }
+  for (let i = 0; i < seg; i++) for (let j = 0; j < round; j++) { const a = i * round + j, b = i * round + ((j + 1) % round), c = a + round, d = b + round; idx.push(a, c, b, b, c, d); }
+  const c0 = curve.getPoint(0), ci = pos.length / 3; pos.push(c0.x, c0.y, c0.z);
+  for (let j = 0; j < round; j++) idx.push(ci, (j + 1) % round, j);
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return k.part(g, mat);
+}
+/** A wavy, pointed lock hanging from (x0, y0, z0): sways side to side as it falls. */
+function waveLock(k, x0, y0, z0, len, amp, phase, mat, w = 1.3) {
+  const pts = [];
+  for (let i = 0; i <= 6; i++) { const t = i / 6; pts.push(V(x0 + amp * Math.sin(t * Math.PI * 2 + phase) * Math.min(1, t * 2.2), y0 - len * t, z0 - 1.1 * Math.sin(Math.min(1, t * 1.4) * Math.PI * 0.5) + 0.25 * t)); }
+  return lock(k, pts, { w, thick: 0.4, mat, ref: V(0, 0, 1) });
+}
+/** A hair shell over the cranium, cut to a hairline: high at the front with a widow's peak down the forehead, down over the temples, above the ear at the sides, to the nape at the back. */
+function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -3.4, peak = 1.1, temple = 1.3 } = {}) {
+  const g = new THREE.SphereGeometry(1, 96, 56); g.scale(HR[0] * size, HR[1] * (size + 0.02), HR[2] * size);
   const pos = g.attributes.position, idx = g.index.array, keep = [];
   const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-  const lineAt = (z) => { const zn = z / (HR[2] * size), hs = side + (back - side) * (1 - ss(-0.55, -0.05, zn)); return hs + (front - hs) * ss(0.12, 0.5, zn); };
-  for (let i = 0; i < idx.length; i += 3) if ([0, 1, 2].every((j) => pos.getY(idx[i + j]) >= lineAt(pos.getZ(idx[i + j])))) keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  const lineAt = (x, z) => {
+    const zn = z / (HR[2] * size), hs = side + (back - side) * (1 - ss(-0.55, -0.05, zn)), f = ss(0.12, 0.5, zn);
+    // a widow's peak of hair down the middle of the forehead, and the hair coming down over the temples
+    const dip = f * (peak * Math.exp(-Math.pow(x / 1.5, 2)) + temple * ss(2.6, 4.6, Math.abs(x)));
+    return hs + (front - hs) * f - dip;
+  };
+  // vertices under the hairline are slid up onto it (staying on the ellipsoid) so the edge is smooth; triangles wholly under it are dropped
+  const RX = HR[0] * size, RY = HR[1] * (size + 0.02), RZ = HR[2] * size, below = new Uint8Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const X = pos.getX(i), Y = pos.getY(i), Z = pos.getZ(i), L = lineAt(X, Z);
+    if (Y < L) { below[i] = 1; const sc = Math.sqrt(Math.max(1e-4, 1 - (L / RY) ** 2)) / Math.sqrt(Math.max(1e-4, 1 - (Y / RY) ** 2)); pos.setXYZ(i, X * sc, L, Z * sc); }
+  }
+  for (let i = 0; i < idx.length; i += 3) if (!(below[idx[i]] && below[idx[i + 1]] && below[idx[i + 2]])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
   g.setIndex(keep); g.computeVertexNormals();
   const m = k.part(g, mat); k.head.add(m); return m;
 }
-/** Mullet Gang (the NFT's hot-pink hair): all-pink top with swept-back spiky tufts and the light tuft at the front, hair hanging behind each ear, and a long stepped tail down the back. */
+/** Mullet Gang (the NFT's hot-pink hair): all-pink head with a widow's peak, swept-back spiky tufts and the light tuft at the front, hair behind each ear, and a shorter tail of wavy spiked locks in three tiers. */
 function mulletGang(k) {
   const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false }), x = k.toon([150, 12, 72], { metal: false });
   hairShell(k, p);
@@ -429,22 +461,25 @@ function mulletGang(k) {
     k.head.add(spike(k, pt, n.clone().add(V(0, -0.1, -1.0)).normalize(), 1.45, h, col, { flat: 0.6 }));
     for (const sx of [-1, 1]) k.head.add(spike(k, pt.clone().add(V(sx * 1.6, -0.2, 0)), n.clone().add(V(sx * 0.35, -0.1, -0.9)).normalize(), 1.2, h * 0.8, sx < 0 ? d : (i % 2 ? p : l), { flat: 0.6 }));
   });
-  for (const sx of [-1, 1]) for (const [a, lon, col, h] of [[0.75, 1.0, sx < 0 ? d : p, 2.4], [0.4, 1.55, sx < 0 ? p : d, 2.8], [0.05, 2.1, sx < 0 ? d : x, 3.2]]) {
+  for (const sx of [-1, 1]) for (const [a, lon, col, h] of [[0.75, 1.0, sx < 0 ? d : p, 2.4], [0.4, 1.55, sx < 0 ? p : d, 2.8], [0.05, 2.1, sx < 0 ? d : x, 3.0]]) {
     const { p: pt, n } = headPt(a, sx * lon, 0.1);
     k.head.add(spike(k, pt, n.clone().multiplyScalar(0.4).add(V(sx * 0.05, -0.5, -0.8)).normalize(), 1.15, h, col, { flat: 0.6 }));
   }
+  // behind each ear: a shorter hanging mass that ends in two wavy points
   for (const sx of [-1, 1]) {
-    const cur = k.part(k.sphere(1, 1.25, 4.6, 2.4), sx < 0 ? d : p); cur.position.set(sx * 5.1, -2.6, -3.0); cur.rotation.set(0.05, sx * 0.25, sx * -0.08); k.head.add(cur);
-    k.head.add(spike(k, V(sx * 5.2, -5.6, -3.0), V(sx * 0.1, -1, -0.25).normalize(), 1.2, 3.2, sx < 0 ? x : d, { flat: 0.6 }));
+    const cur = k.part(k.sphere(1, 1.25, 3.5, 2.4), sx < 0 ? d : p); cur.position.set(sx * 5.1, -2.0, -3.0); cur.rotation.set(0.05, sx * 0.25, sx * -0.08); k.head.add(cur);
+    waveLock(k, sx * 5.0, -3.6, -3.0, 3.8, 0.5 * sx, 0, sx < 0 ? x : d, 1.05);
   }
-  const mass = k.part(k.sphere(1, 3.7, 6.0, 2.3), d); mass.position.set(0, -4.4, -4.2); mass.rotation.x = 0.12; k.head.add(mass);
-  [[-1.8, 0.9, 5, 3.8, p], [-4.8, 0.68, 4, 4.6, d], [-8.0, 0.4, 3, 5.4, x]].forEach(([y, wide, cnt, len, col], ri) => {
+  // the tail: a shorter mass, then three tiers of wavy spiked locks (outer ones shorter)
+  const mass = k.part(k.sphere(1, 3.7, 4.6, 2.3), d); mass.position.set(0, -3.4, -4.2); mass.rotation.x = 0.12; k.head.add(mass);
+  [[-1.4, 5, 4.4, p, 0.9], [-3.8, 4, 4.8, d, 0.68], [-6.0, 3, 4.6, x, 0.42]].forEach(([y, cnt, len, col, wide], ri) => {
     for (let i = 0; i < cnt; i++) {
-      const bx = (i / (cnt - 1) - 0.5) * 8.2 * wide, c = (i + ri) % 2 ? col : (ri === 1 ? p : d);
-      k.head.add(spike(k, V(bx, y, -5.0 - 0.1 * ri), V(bx * 0.05, -1, -0.3 - 0.06 * ri).normalize(), 1.45 - ri * 0.18, len, c, { flat: 0.55 }));
+      const f = i / (cnt - 1) - 0.5, bx = f * 8.2 * wide, c = (i + ri) % 2 ? col : (ri === 1 ? p : d), shorter = 1 - Math.abs(f) * 0.35;
+      k.head.add(waveLock(k, bx, y, -5.0 - 0.1 * ri, len * shorter, 0.7 * (i % 2 ? 1 : -1), i * 1.3 + ri, c, 1.5 - ri * 0.18));
     }
   });
 }
+
 const HEAD = {
   Rufio(k) { k.tuft.forEach((t) => (t.visible = false)); mohawk(k, [k.toon([156, 80, 92], { metal: false }), k.toon([128, 62, 74], { metal: false })], { h: 3.0 }); },
   "Solana Punk"(k) {
