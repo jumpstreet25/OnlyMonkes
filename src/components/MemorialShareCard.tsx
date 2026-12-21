@@ -14,6 +14,7 @@ import { View, Text, StyleSheet, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { THEME, FONTS } from '@/lib/constants';
 import type { BurntMonke, RarityTier } from '@/lib/nftVerification';
+import { Monke3dPortrait } from '@/components/Monke3dPortrait';
 
 interface MemorialShareCardProps {
   monkes: BurntMonke[];
@@ -92,7 +93,7 @@ export const MemorialShareCard = forwardRef<React.ComponentRef<typeof View>, Mem
                 {items.map((m) => (
                   <View key={m.mint} style={{ width: thumbSize, alignItems: 'center' }}>
                     {m.image ? (
-                      <Image source={{ uri: m.image }} style={[styles.thumb, { width: thumbSize, height: thumbSize }]} />
+                      <Monke3dPortrait nftImage={m.image} style={[styles.thumb, { width: thumbSize, height: thumbSize }]} />
                     ) : (
                       <View style={[styles.thumb, styles.thumbFallback, { width: thumbSize, height: thumbSize }]}>
                         <Text style={{ fontSize: thumbSize * 0.45 }}>💀</Text>
