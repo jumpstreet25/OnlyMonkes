@@ -564,6 +564,20 @@ function hairSwirl(k, a, lon, mat, rad = 0.95, dir = 1) {
   }
   hairLock(k, pts, mat, { r0: 0.4, wave: 0, waves: 1, seg: 40, ring: 6, tip: 0.1, taper: 0.35 });
 }
+/** Spiky flicks over the back and back-sides of the head, like the crown spikes: rows from the crown down toward the nape, every spike swept down and back. */
+function backSpikes(k, p, d, l, x) {
+  const rows = [[1.0, 3.6, 0.42], [0.65, 3.4, 0.4], [0.3, 3.2, 0.38], [-0.05, 2.9, 0.36], [-0.4, 2.5, 0.34]];
+  rows.forEach(([a, h, step], r) => {
+    const span = 1.45 + (r < 2 ? 0.2 : 0);
+    const n = Math.round((2 * span) / step);
+    for (let i = 0; i <= n; i++) {
+      const lon = Math.PI - span + (i / n) * 2 * span + (r % 2 ? step / 2 : 0) * 0.0, col = [p, d, l, d, x][(i + r) % 5];
+      const { p: pt, n: nm } = headPt(a, lon + (r % 2) * step * 0.5, 0.15);
+      const dir = nm.clone().multiplyScalar(0.55).add(V(0, -0.55 - r * 0.08, 0)).normalize();
+      k.head.add(spike(k, pt, dir, 1.05, h * (0.85 + 0.3 * ((i * 7 + r * 3) % 5) / 4), col, { flat: 0.6 }));
+    }
+  });
+}
 function mulletGang(k) {
   const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false }), x = k.toon([150, 12, 72], { metal: false });
   hairShell(k, p);
@@ -577,9 +591,10 @@ function mulletGang(k) {
     k.head.add(spike(k, pt, n.clone().multiplyScalar(0.4).add(V(sx * 0.05, -0.5, -0.8)).normalize(), 1.15, h, col, { flat: 0.6 }));
   }
   hairFlow(k, p, d, l, x);
+  backSpikes(k, p, d, l, x);
   crownStrands(k, p, d, l);
   for (const sx of [-1, 1]) {
-    [[0.8, 0.95, 1], [0.35, 1.55, -1], [0.95, 2.05, 1], [0.5, 2.55, -1], [0.85, 2.95, 1]].forEach(([a, lon, dir], i) => hairSwirl(k, a, sx * lon, [l, d, p, l, d][i], 0.8, dir * sx));
+    [[0.8, 0.95, 1], [0.35, 1.55, -1], [0.95, 2.05, 1]].forEach(([a, lon, dir], i) => hairSwirl(k, a, sx * lon, [l, d, p][i], 0.8, dir * sx));
   }
   sideLocks(k, p, d, l);
   // the tail: three tiers of wavy spiked hair, narrower toward the neck, all above the top of the shoulders (head-space y -5)
