@@ -1,5 +1,14 @@
 import { runInNewContext } from "vm";
-import { isBuildChunk, STALE_CHUNK_JS } from "../../scripts/web/site-router";
+import { isBuildChunk, isBuildFolderAsset, STALE_CHUNK_JS } from "../../scripts/web/site-router";
+
+describe("immutable build folder", () => {
+  it("covers only the per-deploy folder", () => {
+    expect(isBuildFolderAsset("/_expo/static/js/e955011-1797890418/entry-e6b59de1ce90f88ba1e97e135402a4f3.js")).toBe(true);
+    expect(isBuildFolderAsset("/_expo/static/js/web/entry-abc.js")).toBe(false);
+    expect(isBuildFolderAsset("/_expo/static/js/e955011-1797890418/../web/x.js")).toBe(false);
+    expect(isBuildFolderAsset("/_expo/static/css/web-1.css")).toBe(false);
+  });
+});
 
 describe("stale build chunks", () => {
   it("matches only JS in a build folder", () => {

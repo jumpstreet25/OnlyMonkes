@@ -55,7 +55,7 @@ import { getOrExtractNftColor } from "@/lib/nftColor";
 import { setLatestBubbleHeight } from "@/lib/chatViewport";
 import { Image as ExpoImage } from "expo-image";
 import * as Haptics from "expo-haptics";
-import { format } from "date-fns";
+import { format } from "date-fns/format";
 import { THEME, FONTS } from "@/lib/constants";
 import { shortenAddress } from "@/lib/nftVerification";
 import { useAppStore } from "@/store/appStore";

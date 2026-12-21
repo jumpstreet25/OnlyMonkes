@@ -22,6 +22,7 @@ const path = require('path');
 const WEB_ALIASES = {
   '@xmtp/react-native-sdk': 'src/web/xmtpCompat.ts',
   '@solana-mobile/mobile-wallet-adapter-protocol-web3js': 'src/web/mwaCompat.ts',
+  'text-encoding': 'src/web/shims/textEncoding.ts',
   'expo-secure-store': 'src/web/shims/secureStore.ts',
   'freerasp-react-native': 'src/web/shims/freerasp.ts',
   '@react-native-firebase/analytics': 'src/web/shims/firebaseAnalytics.ts',

@@ -115,6 +115,11 @@ function isSitePath(path: string): boolean {
 // public/_headers isn't applied once this worker runs first, so the app's
 // responses get the same security headers here. The 3D viewer may be framed
 // by our own pages only.
+/** A file in the per-deploy build folder (_expo/static/js/<sha>-<timestamp>/); the old shared `web` folder is not. */
+export function isBuildFolderAsset(path: string): boolean {
+  return /^\/_expo\/static\/js\/[0-9a-f]{6,}-\d{9,}\/[\w.-]+\.js$/.test(path);
+}
+
 function withSecurityHeaders(res: Response, path: string): Response {
   const out = new Response(res.body, res);
   out.headers.set("X-Content-Type-Options", "nosniff");
@@ -128,7 +133,12 @@ function withSecurityHeaders(res: Response, path: string): Response {
   // Images/fonts under /assets/ and canvaskit-<version>.wasm really are
   // versioned by name and stay immutable; the legacy canvaskit.wasm keeps an hour.
   // /viewer/build/ holds the bundled games, named by content hash (build-games.mjs).
-  if (path.startsWith("/_expo/static/")) {
+  // Since 2026-12-05 deploy-site.sh moves the JS into a folder named <sha>-<timestamp> per deploy,
+  // so a URL there is never reused and holds the same bytes forever: immutable. A folder that
+  // answered with the index.html fallback (a chunk that no longer exists) is never cached long.
+  if (isBuildFolderAsset(path) && !(out.headers.get("Content-Type") ?? "").includes("text/html")) {
+    out.headers.set("Cache-Control", "public, max-age=31536000, immutable");
+  } else if (path.startsWith("/_expo/static/")) {
     out.headers.set("Cache-Control", "no-cache");
   } else if (path.startsWith("/assets/") || path.startsWith("/viewer/build/") || /^\/canvaskit-[0-9][\w.-]*\.wasm$/.test(path)) {
     out.headers.set("Cache-Control", "public, max-age=31536000, immutable");

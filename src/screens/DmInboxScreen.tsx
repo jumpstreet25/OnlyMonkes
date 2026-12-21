@@ -23,7 +23,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
-import { formatDistanceToNowStrict } from 'date-fns';
+import { formatDistanceToNowStrict } from 'date-fns/formatDistanceToNowStrict';
 import { THEME, FONTS } from '@/lib/constants';
 import { useThemeColor } from '@/lib/shopTheme';
 import { useDmInbox } from '@/hooks/useDmInbox';
