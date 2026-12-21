@@ -455,7 +455,7 @@ function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, 
  * A loose, tapered lock of hair along the points pts (head space): a tube that thins to a flick, with
  * a gentle S-wave across its path. Open at both ends, so it gets the normal ink outline.
  */
-function hairLock(k, pts, mat, { r0 = 0.9, wave = 0.5, waves = 1.5, seg = 36, ring = 10, tip = 0.06 } = {}) {
+function hairLock(k, pts, mat, { r0 = 0.9, wave = 0.5, waves = 1.5, seg = 36, ring = 10, tip = 0.06, taper = 0.75 } = {}) {
   const curve = new THREE.CatmullRomCurve3(pts), pos = [], idx = [];
   const up = V(0, 0, 1), P = V(), T = V(), N = V(), B = V();
   for (let i = 0; i <= seg; i++) {
@@ -463,7 +463,7 @@ function hairLock(k, pts, mat, { r0 = 0.9, wave = 0.5, waves = 1.5, seg = 36, ri
     curve.getPointAt(t, P); curve.getTangentAt(t, T);
     N.crossVectors(T, up); if (N.lengthSq() < 1e-4) N.set(1, 0, 0); N.normalize(); B.crossVectors(T, N).normalize();
     const w = wave * Math.sin(t * Math.PI * 2 * waves) * Math.min(1, t * 3) * (0.4 + t);
-    const r = Math.max(tip, r0 * Math.pow(1 - t, 0.75) * (t < 0.08 ? 0.6 + t * 5 : 1));
+    const r = Math.max(tip, r0 * Math.pow(1 - t, taper) * (t < 0.08 ? 0.6 + t * 5 : 1));
     for (let j = 0; j < ring; j++) {
       const q = (j / ring) * Math.PI * 2, c = Math.cos(q) * r, sn = Math.sin(q) * r * 0.55;
       pos.push(P.x + N.x * (c + w) + B.x * sn, P.y + N.y * (c + w) + B.y * sn, P.z + N.z * (c + w) + B.z * sn);
@@ -476,24 +476,48 @@ function hairLock(k, pts, mat, { r0 = 0.9, wave = 0.5, waves = 1.5, seg = 36, ri
   const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
   const m = k.part(g, mat); k.head.add(m); return m;
 }
-/** Loose flowing locks down each side: over the top of the ear, behind it, and curling round under the lobe. */
+/** A curl: a loop in the y-z plane at x that closes on itself, centred c, turning forward (dz = 1) or back (dz = -1). */
+function curlPts(c, rad, dz, turns = 0.85) {
+  const out = [];
+  for (let i = 1; i <= 6; i++) { const t = i / 6, th = -Math.PI / 2 + t * turns * Math.PI * 2, r = rad * (1 - 0.45 * t); out.push(V(c.x + 0.25 * t, c.y + Math.sin(th) * r + rad, c.z + dz * Math.cos(th) * r)); }
+  return out;
+}
+/** Loose flowing, wavy locks: down each side over the top of the ear, behind it and curling round under the lobe, plus a few down the back after the spikes. */
 function sideLocks(k, p, d, l) {
   for (const sx of [-1, 1]) {
-    const col = (i) => [[p, d, l], [d, p, d]][sx < 0 ? 1 : 0][i % 3];
+    const pick = (i) => [p, d, l, d, p][(i + (sx < 0 ? 1 : 0)) % 5];
     [
-      { y: 3.9, z: 3.0, x: 4.4, ear: 6.8, back: -2.3, drop: -4.4, r: 1.0, c: 0 },
-      { y: 3.6, z: 1.6, x: 5.2, ear: 7.1, back: -3.0, drop: -4.7, r: 0.9, c: 1 },
-      { y: 3.2, z: 0.2, x: 5.7, ear: 7.3, back: -3.7, drop: -4.9, r: 0.8, c: 2 },
-    ].forEach((o) => {
+      { y: 4.2, z: 3.6, x: 3.6, ear: 6.6, back: -2.1, drop: -3.2, r: 0.95, w: 0.7, n: 2.0, curl: 0.8 },
+      { y: 3.9, z: 2.4, x: 4.6, ear: 6.9, back: -2.6, drop: -3.7, r: 0.9, w: 0.8, n: 2.5, curl: 0.95 },
+      { y: 3.6, z: 1.3, x: 5.2, ear: 7.1, back: -3.1, drop: -4.0, r: 0.85, w: 0.75, n: 2.2, curl: 0.9 },
+      { y: 3.3, z: 0.3, x: 5.6, ear: 7.3, back: -3.6, drop: -4.2, r: 0.8, w: 0.85, n: 2.6, curl: 1.0 },
+      { y: 3.0, z: -0.8, x: 5.9, ear: 7.5, back: -4.1, drop: -4.4, r: 0.75, w: 0.8, n: 2.3, curl: 0.85 },
+    ].forEach((o, i) => {
+      const lobe = V(sx * (o.ear - 2.0), o.drop, o.back + 0.9);
       hairLock(k, [
         V(sx * o.x, o.y, o.z),
-        V(sx * (o.ear - 0.4), o.y - 1.0, o.z * 0.45),
+        V(sx * (o.ear - 0.5), o.y - 1.0, o.z * 0.45),
         V(sx * o.ear, 0.9, -0.8),
         V(sx * (o.ear - 0.2), -0.9, o.back),
         V(sx * (o.ear - 0.9), o.drop + 1.3, o.back - 0.4),
-        V(sx * (o.ear - 2.0), o.drop, o.back + 0.9),
-        V(sx * (o.ear - 3.2), o.drop - 0.5, o.back + 2.4),
-      ], col(o.c), { r0: o.r, wave: 0.55, waves: 1.5 });
+        lobe,
+        ...curlPts(V(sx * (o.ear - 2.6), o.drop - 0.2, o.back + 2.2), o.curl, 1, 0.9),
+      ], pick(i), { r0: o.r, wave: o.w, waves: o.n, seg: 64, tip: 0.14, taper: 0.55 });
+    });
+    // back, after the spikes: longer S-locks hanging over the tail tiers and curling out
+    [
+      { x: 1.6, y: 2.6, z: -5.0, out: 3.0, len: 5.0, r: 0.95, curl: 0.95 },
+      { x: 3.2, y: 2.0, z: -4.5, out: 4.4, len: 4.4, r: 0.9, curl: 0.85 },
+      { x: 4.5, y: 1.2, z: -3.7, out: 5.7, len: 3.8, r: 0.8, curl: 0.8 },
+    ].forEach((o, i) => {
+      hairLock(k, [
+        V(sx * o.x, o.y, o.z),
+        V(sx * (o.x + 0.3), o.y - 1.6, o.z - 2.1),
+        V(sx * o.out, o.y - 3.4, o.z - 2.6),
+        V(sx * (o.out - 0.8), o.y - 5.0, o.z - 2.4),
+        V(sx * (o.out + 0.4), o.y - o.len + 0.4, o.z - 2.3),
+        ...curlPts(V(sx * (o.out + 1.0), o.y - o.len - 0.2, o.z - 2.2), o.curl, -1, 0.9),
+      ], pick(i + 2), { r0: o.r, wave: 0.55, waves: 1.8, seg: 64, tip: 0.14, taper: 0.55 });
     });
   }
 }
