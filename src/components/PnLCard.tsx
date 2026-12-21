@@ -5,6 +5,7 @@ import { THEME, FONTS } from '@/lib/constants';
 import { useAppStore } from '@/store/appStore';
 import { ConfettiView } from '@/components/ConfettiView';
 import type { ClosedTrade } from '@/lib/positions';
+import { Monke3dPortrait } from '@/components/Monke3dPortrait';
 
 interface PnLCardProps {
   trade: ClosedTrade;
@@ -168,7 +169,7 @@ export const PnLCard = forwardRef<React.ComponentRef<typeof View>, PnLCardProps>
         <View style={styles.userRow}>
           <View style={[styles.pfpRing, { borderColor: glow + '66' }]}>
             {verifiedNft?.image ? (
-              <Image source={{ uri: verifiedNft.image }} style={styles.pfp} />
+              <Monke3dPortrait nftImage={verifiedNft.image} style={styles.pfp} />
             ) : (
               <View style={[styles.pfp, styles.pfpFallback]}><Text style={{ fontSize: 18 }}>🐒</Text></View>
             )}

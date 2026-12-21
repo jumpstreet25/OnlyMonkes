@@ -12,6 +12,7 @@ import { View, Text, StyleSheet, Image } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { THEME, FONTS, getWorldAccent } from '@/lib/constants';
 import { useAppStore } from '@/store/appStore';
+import { Monke3dPortrait } from '@/components/Monke3dPortrait';
 import { getRankDisplay, getCloutTier, type CloutProfile } from '@/lib/monkeClout';
 
 interface MonkeCloutCardProps {
@@ -135,7 +136,7 @@ export const MonkeCloutCard = forwardRef<React.ComponentRef<typeof View>, MonkeC
           <View style={styles.footerRow}>
             {pfpUri ? (
               <View style={[styles.pfpRing, { borderColor: usernameColor }]}>
-                <Image source={{ uri: pfpUri }} style={styles.pfpImg} />
+                <Monke3dPortrait nftImage={pfpUri} style={styles.pfpImg} />
               </View>
             ) : null}
             <View style={styles.footerTextCol}>

@@ -18,6 +18,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { THEME, FONTS, getWorldAccent } from '@/lib/constants';
 import { useAppStore } from '@/store/appStore';
 import type { ClosedTrade } from '@/lib/positions';
+import { Monke3dPortrait } from '@/components/Monke3dPortrait';
 
 interface ShareablePnLCardProps {
   trade: ClosedTrade;
@@ -204,7 +205,7 @@ export const ShareablePnLCard = forwardRef<React.ComponentRef<typeof View>, Shar
           <View style={styles.footerRow}>
             {pfpUri ? (
               <View style={[styles.pfpRing, { borderColor: usernameColor }]}>
-                <Image source={{ uri: pfpUri }} style={styles.pfpImg} />
+                <Monke3dPortrait nftImage={pfpUri} style={styles.pfpImg} />
               </View>
             ) : null}
             <View style={styles.footerTextCol}>
