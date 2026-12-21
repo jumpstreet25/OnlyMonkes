@@ -587,39 +587,57 @@ function glowEyes(k, c, { narrow = false } = {}) {
     halo.position.copy(e.eye.position).add(V(0, 0, 0.25)); halo.rotation.y = e.eye.rotation.y; k.head.add(halo);
   }
 }
-const EYES = {
-  Wayfarers(k) {
-    const black = k.toon([16, 14, 22], { metal: false }), shine = unlit([150, 150, 165]);
-    const sh = new THREE.Shape();
+/**
+ * The Wayfarer frame: one shape for Wayfarers and the colour-lens sunglasses (SolShades, Drywall
+ * Missiles). lens(sx) gives each side's lens material, rod the temple arms, bridge the nose piece.
+ */
+function wayfarerFrame(k, { lens, rod: rodM, bridge, bridgeR = 0.2, shine = unlit([150, 150, 165]), glare = true }) {
+  const sh = new THREE.Shape();
     const P = [[-1.45, 0.8], [1.45, 0.8], [1.15, -0.78], [-1.05, -0.82]], rC = 0.32;
     sh.moveTo(P[0][0] + rC, P[0][1]); sh.lineTo(P[1][0] - rC, P[1][1]); sh.quadraticCurveTo(P[1][0], P[1][1], P[1][0] - 0.04, P[1][1] - rC);
     sh.lineTo(P[2][0] + 0.06, P[2][1] + rC); sh.quadraticCurveTo(P[2][0], P[2][1], P[2][0] - rC, P[2][1]); sh.lineTo(P[3][0] + rC, P[3][1]);
     sh.quadraticCurveTo(P[3][0], P[3][1], P[3][0] - 0.06, P[3][1] + rC); sh.lineTo(P[0][0] + 0.04, P[0][1] - rC); sh.quadraticCurveTo(P[0][0], P[0][1], P[0][0] + rC, P[0][1]);
     for (const sx of [-1, 1]) {
       const g = new THREE.ExtrudeGeometry(sh, { depth: 0.3, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.08, bevelSegments: 2 });
-      if (sx < 0) g.scale(-1, 1, 1);
-      const lens = k.part(g, black); lens.position.set(sx * 2.2, 0.95, 5.75); lens.rotation.y = sx * 0.3; k.head.add(lens);
-      const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.1), shine); gl.position.set(sx * 0.55, -0.05, 0.42); gl.rotation.z = -0.6; lens.add(gl);
-      const gl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.6), shine); gl2.position.set(sx * 0.85, -0.2, 0.42); gl2.rotation.z = -0.6; lens.add(gl2);
-      k.head.add(rod(k, V(sx * 3.55, 1.5, 5.1), V(sx * 6.0, 1.2, 0.9), 0.15, black));
+      if (sx < 0) {
+        g.scale(-1, 1, 1); // a mirror turns the faces inside out: flip them back
+        const ix = g.index; if (ix) for (let i = 0; i < ix.count; i += 3) { const t = ix.getX(i + 1); ix.setX(i + 1, ix.getX(i + 2)); ix.setX(i + 2, t); } else { const p = g.attributes.position; for (let i = 0; i < p.count; i += 3) for (const at of Object.values(g.attributes)) { const n = at.itemSize; for (let c = 0; c < n; c++) { const t = at.array[(i + 1) * n + c]; at.array[(i + 1) * n + c] = at.array[(i + 2) * n + c]; at.array[(i + 2) * n + c] = t; } } }
+        g.computeVertexNormals();
+      }
+      const lensM = k.part(g, lens(sx, g)); lensM.position.set(sx * 2.2, 0.95, 5.75); lensM.rotation.y = sx * 0.3; k.head.add(lensM);
+      const gl = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 1.1), shine); gl.position.set(sx * 0.55, -0.05, 0.42); gl.rotation.z = -0.6; if (glare) lensM.add(gl);
+      const gl2 = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.6), shine); gl2.position.set(sx * 0.85, -0.2, 0.42); gl2.rotation.z = -0.6; if (glare) lensM.add(gl2);
+      k.head.add(rod(k, V(sx * 3.55, 1.5, 5.1), V(sx * 6.0, 1.2, 0.9), 0.15, rodM));
     }
-    k.head.add(rod(k, V(-0.85, 1.55, 6.15), V(0.85, 1.55, 6.15), 0.2, black));
+    k.head.add(rod(k, V(-0.85, 1.55, 6.15), V(0.85, 1.55, 6.15), bridgeR, bridge));
+}
+/** A lens that fades from the nose colour (inner edge) out to the temple colour. */
+function gradLens(stops) {
+  const map = canvasTex(256, 4, (g, W, H) => { const gr = g.createLinearGradient(0, 0, W, 0); stops.forEach(([o, col]) => gr.addColorStop(o, col)); g.fillStyle = gr; g.fillRect(0, 0, W, H); });
+  const mat = new THREE.MeshBasicMaterial({ map });
+  return (sx, g) => {
+    const p = g.attributes.position, uv = new Float32Array(p.count * 2);
+    for (let i = 0; i < p.count; i++) { uv[i * 2] = Math.max(0, Math.min(1, (sx * p.getX(i) + 1.45) / 2.9)); uv[i * 2 + 1] = 0.5; }
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    return mat;
+  };
+}
+const EYES = {
+  Wayfarers(k) {
+    const black = k.toon([16, 14, 22], { metal: false });
+    wayfarerFrame(k, { lens: () => black, rod: black, bridge: black });
   },
   "Drywall Missiles"(k) {
-    visor(k, visorMat((g, W, H) => {
-      const gr = g.createLinearGradient(0, 0, W, 0);
-      [["#f4f4f4", 0], ["#ff2a2a", 0.12], ["#ff7a1a", 0.27], ["#ffd21a", 0.4], ["#b8ff2a", 0.5], ["#ffd21a", 0.6], ["#ff7a1a", 0.73], ["#ff2a2a", 0.88], ["#f4f4f4", 1]].forEach(([c, o]) => gr.addColorStop(o, c));
-      g.fillStyle = gr; g.fillRect(0, 0, W, H); g.fillStyle = "rgba(255,255,255,0.35)"; g.fillRect(0, 8, W, 8);
-    }));
+    wayfarerFrame(k, {
+      lens: gradLens([[0, "#b8ff2a"], [0.3, "#ffd21a"], [0.62, "#ff7a1a"], [1, "#ff2a2a"]]),
+      bridgeR: 0.36, rod: k.toon([255, 42, 42], { metal: false }), bridge: k.toon([184, 255, 42], { metal: false }),
+    });
   },
   SolShades(k) {
-    visor(k, visorMat((g, W, H) => {
-      const gr = g.createLinearGradient(0, 0, W, 0);
-      [["#9945ff", 0], ["#5f8cf0", 0.25], ["#14d6a0", 0.42], ["#14f195", 0.5], ["#14d6a0", 0.58], ["#5f8cf0", 0.75], ["#9945ff", 1]].forEach(([c, o]) => gr.addColorStop(o, c));
-      g.fillStyle = gr; g.fillRect(0, 0, W, H);
-      g.fillStyle = INK; for (let y = 12; y < H; y += 14) g.fillRect(0, y, W, 5);
-      g.fillRect(W / 2 - 6, 0, 12, H);
-    }), { h: 1.9 });
+    wayfarerFrame(k, {
+      lens: gradLens([[0, "#14f195"], [0.3, "#14d6a0"], [0.62, "#5f8cf0"], [1, "#9945ff"]]),
+      bridgeR: 0.36, rod: k.toon([153, 69, 255], { metal: false }), bridge: k.toon([20, 241, 149], { metal: false }),
+    });
   },
   Terminal(k) {
     visor(k, visorMat((g, W, H) => {
