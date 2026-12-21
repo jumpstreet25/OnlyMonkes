@@ -14,6 +14,7 @@ import { verifyEd25519, base58ToBytes } from "./cryptoVerify";
 import { CORS_HEADERS } from "./index";
 import type { Env } from "./index";
 import { readConfigObject } from "./index";
+import { relayEvent, upgradeEvent } from "./agentBridge";
 
 const REPO = "jumpstreet25/OnlyMonkes";
 const BRANCH = "master";
@@ -103,10 +104,12 @@ export async function handlePublishAppConfig(request: Request, env: Env): Promis
   try {
     // Safety guard mirrors the old app-side behavior: refuse to overwrite a
     // working config unless explicitly forced.
+    let existingCfg: Record<string, unknown> | null = null;
     if (!force) {
       const rawRes = await readConfigObject(env, FILE); // R2 first: GitHub raw 404s while the account is hidden
       if (rawRes.ok) {
         const existing = (await rawRes.json()) as Partial<AppRemoteConfig>;
+        existingCfg = existing as Record<string, unknown>;
         if (existing.globalGroupId && existing.botChannels?.trades) {
           return jsonResponse({
             ok: false,
@@ -150,6 +153,9 @@ export async function handlePublishAppConfig(request: Request, env: Env): Promis
       return jsonResponse({ ok: false, error: err.message ?? `Publish failed: ${putRes.status}` }, 502);
     }
 
+    const next = (body.config ?? {}) as Record<string, unknown>;
+    const names = Object.keys(next).filter((k) => !existingCfg || JSON.stringify(next[k]) !== JSON.stringify(existingCfg[k]));
+    await relayEvent(env, upgradeEvent("app_config_published", names));
     return jsonResponse({ ok: true });
   } catch (err) {
     return jsonResponse({ ok: false, error: (err as Error).message ?? "Publish failed" }, 500);
