@@ -410,29 +410,27 @@ function headphones(k, shellC, padC, { tube = 0.48, cup = 2.5 } = {}) {
     const cap = k.part(new THREE.CylinderGeometry(cup * 0.55, cup * 0.55, 0.3, 24).rotateZ(Math.PI / 2), p, { outline: false }); cap.position.set(sx * 7.8, -0.7, 0.4); k.head.add(cap);
   }
 }
-/** A soft hair lock: a flat tube swept along pts, widest at the root, tapering to a point. */
-function lock(k, pts, { w = 1.3, thick = 0.5, mat, tip = 1.0, ref = V(0, 1, 0), seg = 14, round = 8 }) {
-  const curve = new THREE.CatmullRomCurve3(pts, false, "catmullrom", 0.5), pos = [], idx = [];
-  for (let i = 0; i <= seg; i++) {
-    const t = i / seg, c = curve.getPoint(t), tg = curve.getTangent(t);
-    let s = V().crossVectors(tg, ref); if (s.lengthSq() < 1e-6) s = V(1, 0, 0); s.normalize();
-    const nn = V().crossVectors(s, tg).normalize(), wd = w * Math.max(Math.pow(Math.max(0, 1 - Math.pow(t, 1.6)), tip), 0.001), th = wd * thick * 2;
-    for (let j = 0; j < round; j++) { const a = (j / round) * Math.PI * 2, cs = wd * Math.cos(a), sn = th * Math.sin(a); pos.push(c.x + s.x * cs + nn.x * sn, c.y + s.y * cs + nn.y * sn, c.z + s.z * cs + nn.z * sn); }
-  }
-  for (let i = 0; i < seg; i++) for (let j = 0; j < round; j++) { const a = i * round + j, b = i * round + ((j + 1) % round), c = a + round, d = b + round; idx.push(a, c, b, b, c, d); }
-  const c0 = curve.getPoint(0), ci = pos.length / 3; pos.push(c0.x, c0.y, c0.z);
-  for (let j = 0; j < round; j++) idx.push(ci, (j + 1) % round, j);
-  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
-  return k.part(g, mat);
-}
-/** A wavy, pointed lock hanging from (x0, y0, z0): sways side to side as it falls. */
-function waveLock(k, x0, y0, z0, len, amp, phase, mat, w = 1.3) {
-  const pts = [];
-  for (let i = 0; i <= 6; i++) { const t = i / 6; pts.push(V(x0 + amp * Math.sin(t * Math.PI * 2 + phase) * Math.min(1, t * 2.2), y0 - len * t, z0 - 1.1 * Math.sin(Math.min(1, t * 1.4) * Math.PI * 0.5) + 0.25 * t)); }
-  return lock(k, pts, { w, thick: 0.4, mat, ref: V(0, 0, 1) });
+/** One tier of the mullet: a band of hair wrapped round the back of the skull (arc = half-angle from straight back), its hem a row of spikes that sway as they hang (wave) and taper toward the neck. The lowest point is y0 - len. off pushes it out from the skull so tiers step. */
+function hairBand(k, mat, { y0, len, arc, spikes, wave = 0.1, off = 0, rows = 10, cols = 72 }) {
+  const build = (grow, extra) => {
+    const pos = [], idx = [];
+    for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) {
+      const u = c / cols, v = r / rows, ph = u * spikes, f = ph - Math.floor(ph), tri = 1 - Math.abs(2 * f - 1);
+      const th = (u * 2 - 1) * arc + wave * Math.sin(v * Math.PI * 1.5 + ph * Math.PI) * v;
+      const y = y0 - v * (len * (0.25 + 0.75 * tri) + extra * v), g = Math.max(0.8, Math.sqrt(Math.max(0.02, 1 - Math.pow(Math.max(y, -4.9) / (HR[1] * 1.14), 2))));
+      const rx = HR[0] * 1.12 * g + off + grow + 0.9 * v * v, rz = HR[2] * 1.12 * g + off + grow + 1.6 * v * v;
+      pos.push(Math.sin(th) * rx, y, -Math.cos(th) * rz);
+    }
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const a = r * (cols + 1) + c, b = a + 1, d = a + cols + 1, e = d + 1; idx.push(a, b, d, b, e, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  };
+  // an ink-coloured copy just behind and a touch longer shows as the outline round the spiky hem
+  k.head.add(k.part(build(-0.12, 0.35), k.toon([23, 16, 31], { metal: false }), { outline: false }));
+  k.head.add(k.part(build(0, 0), mat, { outline: false }));
 }
 /** A hair shell over the cranium, cut to a hairline: high at the front with a widow's peak down the forehead, down over the temples, above the ear at the sides, to the nape at the back. */
-function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -3.4, peak = 1.1, temple = 1.3 } = {}) {
+function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, peak = 1.1, temple = 1.3 } = {}) {
   const g = new THREE.SphereGeometry(1, 96, 56); g.scale(HR[0] * size, HR[1] * (size + 0.02), HR[2] * size);
   const pos = g.attributes.position, idx = g.index.array, keep = [];
   const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -452,7 +450,7 @@ function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -3.4, 
   g.setIndex(keep); g.computeVertexNormals();
   const m = k.part(g, mat); k.head.add(m); return m;
 }
-/** Mullet Gang (the NFT's hot-pink hair): all-pink head with a widow's peak, swept-back spiky tufts and the light tuft at the front, hair behind each ear, and a shorter tail of wavy spiked locks in three tiers. */
+/** Mullet Gang (the NFT's hot-pink hair): all-pink head with a widow's peak, swept-back spiky tufts and the light tuft at the front, and a tail of three wavy spiked tiers that stops above the shoulders. */
 function mulletGang(k) {
   const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false }), x = k.toon([150, 12, 72], { metal: false });
   hairShell(k, p);
@@ -465,19 +463,10 @@ function mulletGang(k) {
     const { p: pt, n } = headPt(a, sx * lon, 0.1);
     k.head.add(spike(k, pt, n.clone().multiplyScalar(0.4).add(V(sx * 0.05, -0.5, -0.8)).normalize(), 1.15, h, col, { flat: 0.6 }));
   }
-  // behind each ear: a shorter hanging mass that ends in two wavy points
-  for (const sx of [-1, 1]) {
-    const cur = k.part(k.sphere(1, 1.25, 3.5, 2.4), sx < 0 ? d : p); cur.position.set(sx * 5.1, -2.0, -3.0); cur.rotation.set(0.05, sx * 0.25, sx * -0.08); k.head.add(cur);
-    waveLock(k, sx * 5.0, -3.6, -3.0, 3.8, 0.5 * sx, 0, sx < 0 ? x : d, 1.05);
-  }
-  // the tail: a shorter mass, then three tiers of wavy spiked locks (outer ones shorter)
-  const mass = k.part(k.sphere(1, 3.7, 4.6, 2.3), d); mass.position.set(0, -3.4, -4.2); mass.rotation.x = 0.12; k.head.add(mass);
-  [[-1.4, 5, 4.4, p, 0.9], [-3.8, 4, 4.8, d, 0.68], [-6.0, 3, 4.6, x, 0.42]].forEach(([y, cnt, len, col, wide], ri) => {
-    for (let i = 0; i < cnt; i++) {
-      const f = i / (cnt - 1) - 0.5, bx = f * 8.2 * wide, c = (i + ri) % 2 ? col : (ri === 1 ? p : d), shorter = 1 - Math.abs(f) * 0.35;
-      k.head.add(waveLock(k, bx, y, -5.0 - 0.1 * ri, len * shorter, 0.7 * (i % 2 ? 1 : -1), i * 1.3 + ri, c, 1.5 - ri * 0.18));
-    }
-  });
+  // the tail: three tiers of wavy spiked hair, narrower toward the neck, all above the top of the shoulders (head-space y -5)
+  hairBand(k, p, { y0: 0.2, len: 3.9, arc: 1.15, spikes: 6, wave: 0.2 });
+  hairBand(k, d, { y0: -0.9, len: 3.9, arc: 0.85, spikes: 5, wave: 0.24, off: 0.5 });
+  hairBand(k, x, { y0: -2.0, len: 2.9, arc: 0.58, spikes: 3, wave: 0.28, off: 1.0 });
 }
 
 const HEAD = {
