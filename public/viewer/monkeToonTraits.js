@@ -410,6 +410,65 @@ function headphones(k, shellC, padC, { tube = 0.48, cup = 2.5 } = {}) {
     const cap = k.part(new THREE.CylinderGeometry(cup * 0.55, cup * 0.55, 0.3, 24).rotateZ(Math.PI / 2), p, { outline: false }); cap.position.set(sx * 7.8, -0.7, 0.4); k.head.add(cap);
   }
 }
+/** One tier of the mullet: a band of hair wrapped round the back of the skull (arc = half-angle from straight back), its hem a row of spikes that sway as they hang (wave) and taper toward the neck. The lowest point is y0 - len. off pushes it out from the skull so tiers step. */
+function hairBand(k, mat, { y0, len, arc, spikes, wave = 0.1, off = 0, rows = 10, cols = 72 }) {
+  const build = (grow, extra) => {
+    const pos = [], idx = [];
+    for (let r = 0; r <= rows; r++) for (let c = 0; c <= cols; c++) {
+      const u = c / cols, v = r / rows, ph = u * spikes, f = ph - Math.floor(ph), tri = 1 - Math.abs(2 * f - 1);
+      const th = (u * 2 - 1) * arc + wave * Math.sin(v * Math.PI * 1.5 + ph * Math.PI) * v;
+      const y = y0 - v * (len * (0.25 + 0.75 * tri) + extra * v), g = Math.max(0.8, Math.sqrt(Math.max(0.02, 1 - Math.pow(Math.max(y, -4.9) / (HR[1] * 1.14), 2))));
+      const rx = HR[0] * 1.12 * g + off + grow + 0.9 * v * v, rz = HR[2] * 1.12 * g + off + grow + 1.6 * v * v;
+      pos.push(Math.sin(th) * rx, y, -Math.cos(th) * rz);
+    }
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) { const a = r * (cols + 1) + c, b = a + 1, d = a + cols + 1, e = d + 1; idx.push(a, b, d, b, e, d); }
+    const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+    return g;
+  };
+  // an ink-coloured copy just behind and a touch longer shows as the outline round the spiky hem
+  k.head.add(k.part(build(-0.12, 0.35), k.toon([23, 16, 31], { metal: false }), { outline: false }));
+  k.head.add(k.part(build(0, 0), mat, { outline: false }));
+}
+/** A hair shell over the cranium, cut to a hairline: high at the front with a widow's peak down the forehead, down over the temples, above the ear at the sides, to the nape at the back. */
+function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, peak = 1.1, temple = 1.3 } = {}) {
+  const g = new THREE.SphereGeometry(1, 96, 56); g.scale(HR[0] * size, HR[1] * (size + 0.02), HR[2] * size);
+  const pos = g.attributes.position, idx = g.index.array, keep = [];
+  const ss = (a, b, x) => { const t = Math.max(0, Math.min(1, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+  const lineAt = (x, z) => {
+    const zn = z / (HR[2] * size), hs = side + (back - side) * (1 - ss(-0.55, -0.05, zn)), f = ss(0.12, 0.5, zn);
+    // a widow's peak of hair down the middle of the forehead, and the hair coming down over the temples
+    const dip = f * (peak * Math.exp(-Math.pow(x / 1.5, 2)) + temple * ss(2.6, 4.6, Math.abs(x)));
+    return hs + (front - hs) * f - dip;
+  };
+  // vertices under the hairline are slid up onto it (staying on the ellipsoid) so the edge is smooth; triangles wholly under it are dropped
+  const RX = HR[0] * size, RY = HR[1] * (size + 0.02), RZ = HR[2] * size, below = new Uint8Array(pos.count);
+  for (let i = 0; i < pos.count; i++) {
+    const X = pos.getX(i), Y = pos.getY(i), Z = pos.getZ(i), L = lineAt(X, Z);
+    if (Y < L) { below[i] = 1; const sc = Math.sqrt(Math.max(1e-4, 1 - (L / RY) ** 2)) / Math.sqrt(Math.max(1e-4, 1 - (Y / RY) ** 2)); pos.setXYZ(i, X * sc, L, Z * sc); }
+  }
+  for (let i = 0; i < idx.length; i += 3) if (!(below[idx[i]] && below[idx[i + 1]] && below[idx[i + 2]])) keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  g.setIndex(keep); g.computeVertexNormals();
+  const m = k.part(g, mat); k.head.add(m); return m;
+}
+/** Mullet Gang (the NFT's hot-pink hair): all-pink head with a widow's peak, swept-back spiky tufts and the light tuft at the front, and a tail of three wavy spiked tiers that stops above the shoulders. */
+function mulletGang(k) {
+  const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false }), x = k.toon([150, 12, 72], { metal: false });
+  hairShell(k, p);
+  [[0.75, 3.0, l], [1.05, 3.8, p], [1.35, 4.2, d], [1.65, 4.2, p], [1.95, 3.8, d], [2.3, 3.0, p]].forEach(([s, h, col], i) => {
+    const { p: pt, n } = midline(s, 0.1);
+    k.head.add(spike(k, pt, n.clone().add(V(0, -0.1, -1.0)).normalize(), 1.45, h, col, { flat: 0.6 }));
+    for (const sx of [-1, 1]) k.head.add(spike(k, pt.clone().add(V(sx * 1.6, -0.2, 0)), n.clone().add(V(sx * 0.35, -0.1, -0.9)).normalize(), 1.2, h * 0.8, sx < 0 ? d : (i % 2 ? p : l), { flat: 0.6 }));
+  });
+  for (const sx of [-1, 1]) for (const [a, lon, col, h] of [[0.75, 1.0, sx < 0 ? d : p, 2.4], [0.4, 1.55, sx < 0 ? p : d, 2.8], [0.05, 2.1, sx < 0 ? d : x, 3.0]]) {
+    const { p: pt, n } = headPt(a, sx * lon, 0.1);
+    k.head.add(spike(k, pt, n.clone().multiplyScalar(0.4).add(V(sx * 0.05, -0.5, -0.8)).normalize(), 1.15, h, col, { flat: 0.6 }));
+  }
+  // the tail: three tiers of wavy spiked hair, narrower toward the neck, all above the top of the shoulders (head-space y -5)
+  hairBand(k, p, { y0: 0.2, len: 3.9, arc: 1.15, spikes: 6, wave: 0.2 });
+  hairBand(k, d, { y0: -0.9, len: 3.9, arc: 0.85, spikes: 5, wave: 0.24, off: 0.5 });
+  hairBand(k, x, { y0: -2.0, len: 2.9, arc: 0.58, spikes: 3, wave: 0.28, off: 1.0 });
+}
+
 const HEAD = {
   Rufio(k) { k.tuft.forEach((t) => (t.visible = false)); mohawk(k, [k.toon([156, 80, 92], { metal: false }), k.toon([128, 62, 74], { metal: false })], { h: 3.0 }); },
   "Solana Punk"(k) {
@@ -420,22 +479,7 @@ const HEAD = {
     k.tuft.forEach((t) => (t.visible = false));
     mohawk(k, [k.toon([172, 255, 0], { metal: false }), k.toon([120, 210, 0], { metal: false })], { from: 0.75, to: 2.3, n: 6, h: 4.6, grow: 0.7, sweep: -0.45, r: 1.25 });
   },
-  "Mullet Gang"(k) {
-    k.tuft.forEach((t) => (t.visible = false));
-    const p = k.toon([232, 28, 112], { metal: false }), d = k.toon([186, 18, 88], { metal: false }), l = k.toon([244, 120, 170], { metal: false });
-    const cap = new THREE.SphereGeometry(1, 36, 18, 0, Math.PI * 2, 0, 0.5 * Math.PI); cap.scale(HR[0] * 1.07, HR[1] * 1.1, HR[2] * 1.07);
-    const c = k.part(cap, p); c.rotation.x = -0.62; c.position.y = 0.2; k.head.add(c);
-    for (const [s, h, col] of [[0.95, 2.8, l], [1.3, 3.4, p], [1.65, 3.6, d], [2.0, 3.2, p], [2.35, 2.6, d]]) {
-      const { p: pt, n } = midline(s, 0.2);
-      k.head.add(spike(k, pt, n.clone().add(V(0, -0.2, -0.9)).normalize(), 1.3, h, col, { flat: 0.6 }));
-    }
-    for (const sx of [-1, 1]) for (const [a, lon] of [[0.65, 1.0], [0.3, 1.7]]) {
-      const { p: pt, n } = headPt(a, sx * lon, 0.1);
-      k.head.add(spike(k, pt, n.clone().add(V(0, -0.1, -0.8)).normalize(), 1.05, 2.6, sx < 0 ? d : p, { flat: 0.6 }));
-    }
-    const back = k.part(k.sphere(1, 4.2, 4.6, 2.0), p); back.position.set(0, -2.2, -4.3); back.rotation.x = 0.22; k.head.add(back);
-    for (const x of [-2.2, 0, 2.2]) k.head.add(spike(k, V(x, -5.4, -4.6), V(x * 0.15, -1, -0.5), 1.2, 2.4, x ? d : p, { flat: 0.6 }));
-  },
+  "Mullet Gang"(k) { k.tuft.forEach((t) => (t.visible = false)); mulletGang(k); },
   "Trainer Cap"(k) {
     // worn backwards like the NFT (red crown, white front panel, red brim), turned a little to the
     // side so the brim shows from the front
