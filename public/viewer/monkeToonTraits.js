@@ -437,7 +437,7 @@ function hairShell(k, mat, { size = 1.12, front = 2.5, side = 1.4, back = -0.2, 
   const lineAt = (x, z) => {
     const zn = z / (HR[2] * size), hs = side + (back - side) * (1 - ss(-0.55, -0.05, zn)), f = ss(0.12, 0.5, zn);
     // a widow's peak of hair down the middle of the forehead, and the hair coming down over the temples
-    const band = ss(0.08, 0.22, zn) * (1 - ss(0.52, 0.66, zn));
+    const band = ss(0.46, 0.56, zn) * (1 - ss(0.8, 0.92, zn));
     const dip = f * (peak * Math.exp(-Math.pow(x / 1.5, 2)) + temple * ss(2.6, 4.6, Math.abs(x))) + sideburn * band * ss(3.6, 5.0, Math.abs(x));
     return hs + (front - hs) * f - dip;
   };
@@ -488,21 +488,21 @@ function sideLocks(k, p, d, l) {
   for (const sx of [-1, 1]) {
     const pick = (i) => [p, d, l, d, p][(i + (sx < 0 ? 1 : 0)) % 5];
     [
-      { y: 4.2, z: 3.6, x: 3.6, ear: 6.6, back: -2.1, drop: -3.1, r: 0.95, w: 0.7, n: 2.0, curl: 0.65 },
-      { y: 3.9, z: 2.4, x: 4.6, ear: 6.9, back: -2.6, drop: -3.3, r: 0.9, w: 0.8, n: 2.5, curl: 0.75 },
-      { y: 3.6, z: 1.3, x: 5.2, ear: 7.1, back: -3.1, drop: -3.5, r: 0.85, w: 0.75, n: 2.2, curl: 0.7 },
-      { y: 3.3, z: 0.3, x: 5.6, ear: 7.3, back: -3.6, drop: -3.6, r: 0.8, w: 0.85, n: 2.6, curl: 0.75 },
-      { y: 3.0, z: -0.8, x: 5.9, ear: 7.5, back: -4.1, drop: -3.7, r: 0.75, w: 0.8, n: 2.3, curl: 0.65 },
+      { y: 4.3, z: 0.5, x: 4.0, ear: 6.2, back: -2.8, drop: -3.1, r: 0.9, w: 0.6, n: 2.0, curl: 0.6 },
+      { y: 4.0, z: -0.2, x: 4.6, ear: 6.4, back: -3.1, drop: -3.3, r: 0.85, w: 0.7, n: 2.4, curl: 0.65 },
+      { y: 3.7, z: -0.8, x: 5.0, ear: 6.5, back: -3.4, drop: -3.5, r: 0.8, w: 0.65, n: 2.2, curl: 0.65 },
+      { y: 3.4, z: -1.4, x: 5.2, ear: 6.5, back: -3.7, drop: -3.6, r: 0.75, w: 0.7, n: 2.5, curl: 0.6 },
+      { y: 3.1, z: -2.0, x: 5.2, ear: 6.4, back: -4.0, drop: -3.7, r: 0.7, w: 0.65, n: 2.2, curl: 0.55 },
     ].forEach((o, i) => {
-      const lobe = V(sx * (o.ear - 2.0), o.drop, o.back + 0.9);
+      const lobe = V(sx * (o.ear - 2.0), o.drop, o.back + 0.5);
       hairLock(k, [
         V(sx * o.x, o.y, o.z),
-        V(sx * (o.ear - 0.5), o.y - 1.0, o.z * 0.45),
-        V(sx * o.ear, 0.9, -0.8),
-        V(sx * (o.ear - 0.2), -0.9, o.back),
-        V(sx * (o.ear - 0.9), o.drop + 1.3, o.back - 0.4),
+        V(sx * (o.ear - 0.4), 3.0 - i * 0.1, o.z - 0.6),
+        V(sx * (o.ear - 0.3), 0.9, Math.min(o.back + 0.4, -2.5)),
+        V(sx * (o.ear - 0.7), -0.9, o.back - 0.2),
+        V(sx * (o.ear - 1.2), o.drop + 1.2, o.back - 0.4),
         lobe,
-        ...curlPts(V(sx * (o.ear - 2.6), o.drop - 0.2, o.back + 2.2), o.curl, 1, 0.9),
+        ...curlPts(V(sx * (o.ear - 2.6), o.drop - 0.2, o.back + 1.5), o.curl, 1, 0.9),
       ], pick(i), { r0: o.r, wave: o.w, waves: o.n, seg: 64, tip: 0.14, taper: 0.55 });
     });
   }
@@ -595,7 +595,7 @@ function mulletGang(k) {
   backSpikes(k, p, d, l, x);
   crownStrands(k, p, d, l);
   for (const sx of [-1, 1]) {
-    [[0.8, 0.95, 1], [0.35, 1.55, -1], [0.95, 2.05, 1]].forEach(([a, lon, dir], i) => hairSwirl(k, a, sx * lon, [l, d, p][i], 0.8, dir * sx));
+    [[0.8, 0.95, 1], [0.85, 1.75, -1], [0.95, 2.1, 1]].forEach(([a, lon, dir], i) => hairSwirl(k, a, sx * lon, [l, d, p][i], 0.8, dir * sx));
   }
   sideLocks(k, p, d, l);
   // the tail: three tiers of wavy spiked hair, narrower toward the neck, all above the top of the shoulders (head-space y -5)
