@@ -6,14 +6,14 @@
  * POST <GROK_RELAY_URL>, `Authorization: Bearer <GROK_RELAY_KEY>`, body
  * `{ source, type, priority, ts, data }`. `priority` is false unless the event is urgent
  * (bot down, fatal crash). Events: Sentry error alerts, daily sales stats, holder-count
- * changes, bot health failures. No DMs and no wallet-private data: payloads are built from
+ * changes, bot health failures, notable signal changes, config/rollout changes. No DMs and no wallet-private data: payloads are built from
  * allowlisted fields and scrubbed again before sending (no addresses, inbox IDs, wallets).
  *
  * Never throws and never blocks a response: unset secrets → no-op; per-type rate limit;
  * one retry with a short timeout on network errors / 429 / 5xx.
  */
 
-export type AgentEventType = "sentry_error" | "sales_daily" | "holders_change" | "bot_health" | "newspaper_x_draft";
+export type AgentEventType = "sentry_error" | "sales_daily" | "holders_change" | "bot_health" | "newspaper_x_draft" | "signal_event" | "upgrade_event";
 
 export interface AgentEvent {
   type: AgentEventType;
@@ -196,4 +196,39 @@ export async function probeBot(baseUrl: string): Promise<{ up: boolean; detail: 
   } catch (err) {
     return { up: false, detail: (err as Error)?.name === "TimeoutError" ? "timeout" : "unreachable" };
   }
+}
+
+// ─── Signals and upgrades (2026-12-21) ───────────────────────────────────────
+
+export interface SignalToken { symbol: string; composite: number; regime: string; alignedTFs: number }
+
+const HIGH_CONVICTION = 70;
+const SHARP_SHIFT = 25;
+
+/**
+ * New high-conviction signals and sharp score shifts between two /api/signals snapshots.
+ * Info only (no trade calls). Null on the first snapshot (nothing to compare), when nothing
+ * notable changed, or when the snapshot is empty.
+ */
+export function signalEvent(prev: SignalToken[] | null, next: SignalToken[]): AgentEvent | null {
+  if (!prev || !next.length) return null;
+  const before = new Map(prev.map((t) => [t.symbol, t.composite]));
+  const fresh = next
+    .filter((t) => Math.abs(t.composite) >= HIGH_CONVICTION && !(before.has(t.symbol) && Math.abs(before.get(t.symbol)!) >= HIGH_CONVICTION))
+    .sort((a, b) => Math.abs(b.composite) - Math.abs(a.composite))
+    .slice(0, 5)
+    .map((t) => ({ symbol: t.symbol.slice(0, 20), composite: Math.round(t.composite), regime: t.regime.slice(0, 20), alignedTFs: t.alignedTFs }));
+  const freshSyms = new Set(fresh.map((f) => f.symbol));
+  const shifts = next
+    .filter((t) => before.has(t.symbol) && !freshSyms.has(t.symbol) && Math.abs(t.composite - before.get(t.symbol)!) >= SHARP_SHIFT)
+    .sort((a, b) => Math.abs(b.composite - before.get(b.symbol)!) - Math.abs(a.composite - before.get(a.symbol)!))
+    .slice(0, 5)
+    .map((t) => ({ symbol: t.symbol.slice(0, 20), from: Math.round(before.get(t.symbol)!), to: Math.round(t.composite) }));
+  if (!fresh.length && !shifts.length) return null;
+  return { type: "signal_event", data: { newHighConviction: fresh, sharpShifts: shifts, tokensTracked: next.length } };
+}
+
+/** A config or rollout change, with only the names of what changed (never values). */
+export function upgradeEvent(kind: string, changed: string[]): AgentEvent {
+  return { type: "upgrade_event", data: { kind: kind.slice(0, 40), changed: changed.slice(0, 30).map((c) => c.slice(0, 60)) } };
 }

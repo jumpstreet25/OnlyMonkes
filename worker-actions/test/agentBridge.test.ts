@@ -1,0 +1,65 @@
+/** @jest-environment node */
+import { relayEvent, scrubPrivate, signalEvent, upgradeEvent, type SignalToken } from "../src/agentBridge";
+
+const tok = (symbol: string, composite: number): SignalToken => ({ symbol, composite, regime: "trend", alignedTFs: 3 });
+
+describe("signalEvent", () => {
+  it("is null with no earlier snapshot or an empty one", () => {
+    expect(signalEvent(null, [tok("AAA", 90)])).toBeNull();
+    expect(signalEvent([tok("AAA", 90)], [])).toBeNull();
+  });
+  it("reports a symbol that newly crossed high conviction, not one that was already there", () => {
+    const e = signalEvent([tok("OLD", 80), tok("NEW", 40)], [tok("OLD", 82), tok("NEW", 75)])!;
+    expect(e.type).toBe("signal_event");
+    expect(e.priority).toBeFalsy();
+    expect((e.data.newHighConviction as Array<{ symbol: string }>).map((x) => x.symbol)).toEqual(["NEW"]);
+  });
+  it("reports sharp shifts and nothing when quiet", () => {
+    const e = signalEvent([tok("A", 10)], [tok("A", 45)])!;
+    expect(e.data.sharpShifts).toEqual([{ symbol: "A", from: 10, to: 45 }]);
+    expect(signalEvent([tok("A", 10)], [tok("A", 15)])).toBeNull();
+  });
+  it("carries no mint or price, and survives scrubbing", () => {
+    const e = signalEvent([tok("A", 10)], [tok("B", 90)])!;
+    const out = JSON.stringify(scrubPrivate(e.data));
+    expect(out).not.toMatch(/mint|price|liquidity/);
+    expect(out).toContain("B");
+  });
+});
+
+describe("upgradeEvent", () => {
+  it("keeps only names, capped", () => {
+    const e = upgradeEvent("app_config_published", Array.from({ length: 40 }, (_, i) => `k${i}`));
+    expect(e.type).toBe("upgrade_event");
+    expect((e.data.changed as string[]).length).toBe(30);
+  });
+});
+
+describe("scrubPrivate", () => {
+  it("drops private keys and redacts addresses and inbox ids", () => {
+    const out = scrubPrivate({ wallet: "x", note: "BzyaYyd7ew7SRqC1P9Q6z61ebfYmdXRFU6UfKjHzcQ2o and " + "a".repeat(64), ok: 1 }) as Record<string, unknown>;
+    expect(out.wallet).toBeUndefined();
+    expect(out.note).toBe("[redacted] and [redacted]");
+    expect(out.ok).toBe(1);
+  });
+});
+
+describe("relayEvent", () => {
+  it("does nothing, and never throws, without a URL or key", async () => {
+    const spy = jest.spyOn(globalThis, "fetch");
+    expect(await relayEvent({}, upgradeEvent("x", []))).toBe(false);
+    expect(await relayEvent({ GROK_RELAY_URL: "https://example.com" }, upgradeEvent("x", []))).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+    spy.mockRestore();
+  });
+  it("posts the scrubbed contract when configured", async () => {
+    const spy = jest.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok", { status: 200 }));
+    const ok = await relayEvent({ GROK_RELAY_URL: "https://relay.example/x", GROK_RELAY_KEY: "k" }, upgradeEvent("rollout", ["a"]));
+    expect(ok).toBe(true);
+    const init = spy.mock.calls[0][1] as RequestInit;
+    const body = JSON.parse(init.body as string);
+    expect(body).toMatchObject({ source: "onlymonkes-actions", type: "upgrade_event", priority: false });
+    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer k");
+    spy.mockRestore();
+  });
+});

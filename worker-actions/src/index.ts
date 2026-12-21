@@ -38,7 +38,7 @@
  */
 
 import { bearerOk } from "./botAuth";
-import { botHealthEvent, holdersChangeEvent, newspaperDraftEvent, probeBot, relayEvent, salesDailyEvent, sentryEvent } from "./agentBridge";
+import { botHealthEvent, holdersChangeEvent, newspaperDraftEvent, probeBot, relayEvent, salesDailyEvent, sentryEvent, signalEvent, type SignalToken } from "./agentBridge";
 import {
   MAX_BODY_BYTES as NEWSPAPER_MAX_BODY,
   handleDailyPage,
@@ -2743,6 +2743,10 @@ async function handleSignalsPost(request: Request, env: Env): Promise<Response> 
     }
   } catch { /* unreadable old snapshot: overwrite it */ }
   await env.FRAME_ALERTS.put(SIGNALS_KV_KEY, JSON.stringify(body));
+  let before: SignalToken[] | null = null;
+  try { before = prev ? ((JSON.parse(prev) as SignalsSnapshot).tokens ?? null) : null; } catch { before = null; }
+  const sig = signalEvent(before, body.tokens);
+  if (sig) await relayEvent(env, sig);
   return jsonResponse({ ok: true, count: body.tokens.length });
 }
 
