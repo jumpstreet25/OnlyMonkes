@@ -183,6 +183,8 @@ describe("all-time board (2026-11-30)", () => {
   test("first touch folds in the stored weekly boards: each holder's best, replay copied", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
     const now = T + 10 * 86_400_000;
+    const clock = jest.spyOn(Date, "now").mockReturnValue(now); // board() seeds from the real clock's last 6 weeks
+    try {
     const thisWk = isoWeek(now), lastWk = isoWeek(now - 7 * 86_400_000);
     const m = env.COMMUNITY_DATA.m;
     m.set(`caves:top:${lastWk}:c1v16`, JSON.stringify([{ id: "a", t: 40_000, n: 1, name: "fast", at: 1, rp: true }, { id: "b", t: 70_000, n: 2, name: "slow", at: 2 }]));
@@ -193,6 +195,7 @@ describe("all-time board (2026-11-30)", () => {
     // a seeded holder's slower run doesn't overwrite their all-time best
     m.set(`caves:top:${lastWk}:c1v16`, JSON.stringify([])); // seeding runs once
     expect((await board(env))[1][0].t).toBe(40_000);
+    } finally { clock.mockRestore(); }
   });
   test("a slower run than your seeded best is not an improvement", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
