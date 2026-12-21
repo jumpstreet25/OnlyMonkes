@@ -98,6 +98,8 @@ function setTypingTimeout(key: string, timer: ReturnType<typeof setTimeout>) {
 }
 // Throttle own typing broadcasts (one signal per 2.5 s max)
 let _lastTypingSent = 0;
+import { markOwnStickerPending, clearOwnStickerPending, shouldApplyStickerReaction } from "@/lib/stickerReactionEcho";
+import { Image as ExpoImage } from "expo-image";
 import { showLocalNotification, showLocalNotificationWithJoinAction, showLocalNotificationWithReactions, detectMention, getCachedPushToken, registerForExpoPushToken, CH_ALL, CH_MENTIONS, CH_BOT, CH_LIVE, CH_MARKET, CH_SOCIAL } from "@/lib/notifications";
 
 import { loadCachedMessages, saveCachedMessages, appendCachedMessage, getLastReadTimestamp } from "@/lib/messageCache";
@@ -1449,12 +1451,14 @@ export function useXmtp() {
         }
 
         if (typeof content === "string" && content.startsWith("STICKER_REACT:")) {
+          if (!shouldApplyStickerReaction(raw, content, _myInboxId)) return;
           applyWithRetry(m => applyStickerReaction(m, raw, _myInboxId), applyReactionUpdateFn);
           // STICKER_REACT format: STICKER_REACT:<url>:<targetId>. URL contains
           // colons (https://) so split on LAST colon to get targetId.
           const withoutPrefix = content.slice("STICKER_REACT:".length);
           const lastColon = withoutPrefix.lastIndexOf(":");
           const targetId = lastColon >= 0 ? withoutPrefix.slice(lastColon + 1) : "";
+          if (lastColon > 0) ExpoImage.prefetch(withoutPrefix.slice(0, lastColon)).catch(() => {});
           notifyMyMessageReaction(targetId, raw.senderInboxId as string, "(MonkeSticker)");
           return;
         }
@@ -2646,7 +2650,13 @@ export function useXmtp() {
       const { messages } = useChatStore.getState();
       applyReactionUpdate(applyStickerReaction(messages, fakeRaw, _myInboxId));
 
-      await sendStickerReaction(_group, url, targetMessageId);
+      markOwnStickerPending(url, targetMessageId);
+      try {
+        await sendStickerReaction(_group, url, targetMessageId);
+      } catch (err) {
+        clearOwnStickerPending(url, targetMessageId);
+        throw err;
+      }
     },
     [initialize, applyReactionUpdate]
   );
