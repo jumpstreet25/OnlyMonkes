@@ -1,5 +1,6 @@
 /** @jest-environment node */
-import { relayEvent, scrubPrivate, signalEvent, upgradeEvent, type SignalToken } from "../src/agentBridge";
+import { createHmac } from "crypto";
+import { relayEvent, scrubPrivate, signRelayBody, signalEvent, upgradeEvent, type SignalToken } from "../src/agentBridge";
 
 const tok = (symbol: string, composite: number): SignalToken => ({ symbol, composite, regime: "trend", alignedTFs: 3 });
 
@@ -59,7 +60,19 @@ describe("relayEvent", () => {
     const init = spy.mock.calls[0][1] as RequestInit;
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({ source: "onlymonkes-actions", type: "upgrade_event", priority: false });
-    expect((init.headers as Record<string, string>).Authorization).toBe("Bearer k");
+    const h = init.headers as Record<string, string>;
+    expect(h.Authorization).toBeUndefined();
+    const m = /^t=(\d+),v1=([0-9a-f]{64})$/.exec(h["X-OnlyMonkes-Signature"])!;
+    expect(m).not.toBeNull();
+    expect(m[2]).toBe(createHmac("sha256", "k").update(`${m[1]}.${init.body as string}`).digest("hex"));
     spy.mockRestore();
+  });
+});
+
+describe("signRelayBody", () => {
+  it("matches an independent HMAC of `${t}.${body}`", async () => {
+    const body = '{"a":1}';
+    const sig = await signRelayBody("secret", body, 1_700_000_123_456);
+    expect(sig).toBe(`t=1700000123,v1=${createHmac("sha256", "secret").update(`1700000123.${body}`).digest("hex")}`);
   });
 });

@@ -3,7 +3,7 @@
  * and draft for the owner's approval — this module only pushes facts out; nothing in
  * the worker lets an agent act, post, trade or spend.
  *
- * POST <GROK_RELAY_URL>, `Authorization: Bearer <GROK_RELAY_KEY>`, body
+ * POST <GROK_RELAY_URL>, header `X-OnlyMonkes-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<raw body>" keyed with GROK_RELAY_KEY>`, body
  * `{ source, type, priority, ts, data }`. `priority` is false unless the event is urgent
  * (bot down, fatal crash). Events: Sentry error alerts, daily sales stats, holder-count
  * changes, bot health failures, notable signal changes, config/rollout changes. No DMs and no wallet-private data: payloads are built from
@@ -67,6 +67,14 @@ export function scrubPrivate(value: unknown, depth = 0): unknown {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Stripe-style signature header value for a raw JSON body: `t=<seconds>,v1=<hex HMAC-SHA256("<t>.<body>")>`. */
+export async function signRelayBody(secret: string, body: string, nowMs: number): Promise<string> {
+  const t = String(Math.floor(nowMs / 1000));
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(`${t}.${body}`)));
+  return `t=${t},v1=${Array.from(mac, (b) => b.toString(16).padStart(2, "0")).join("")}`;
+}
+
 /** Sends one event. Resolves true when the relay accepted it; never throws. */
 export async function relayEvent(env: AgentBridgeEnv, event: AgentEvent, now = Date.now()): Promise<boolean> {
   try {
@@ -88,7 +96,7 @@ export async function relayEvent(env: AgentBridgeEnv, event: AgentEvent, now = D
       try {
         const res = await fetch(url, {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+          headers: { "Content-Type": "application/json", "X-OnlyMonkes-Signature": await signRelayBody(key, body, Date.now()) },
           body,
           signal: AbortSignal.timeout(RELAY_TIMEOUT_MS),
         });
