@@ -4,9 +4,9 @@
  *   GET  /api/caves/founders/status  [Bearer caves token] → { left, slots, claimed? }
  *   POST /api/caves/founders/claim   Bearer caves token, { n } → { ok, left, access, clip }
  *
- * Free to the first 50 Saga Monke holders to sign in to the MonkeCaves app and claim (one claim per wallet
+ * Free to the first 25 Saga Monke holders to sign in to the MonkeCaves app and claim (one claim per wallet
  * and per monke number, the holder status re-checked live). The owner's team wallets (hashed allowlist in the
- * FOUNDERS_TEAM_HASHES secret, never public) get the pack without using one of the 50. OnlyTreasury pays the
+ * FOUNDERS_TEAM_HASHES secret, never public) get the pack without using one of the 25. OnlyTreasury pays the
  * network fee for every Founders mint (the claimer pays nothing).
  *
  * The pack is one soulbound cNFT ("founders_pack", which stands for the Founder gun, finishes, tracers and the
@@ -56,7 +56,7 @@ export async function handleFounders(path: string, request: Request, env: Founde
     const hash = player ? await walletHash(player.wallet) : "";
     const r = await deps.ledger("/founders/status", { hash });
     const eligible = player ? player.tier === "monke" || (await isTeam(env, player.wallet)) : false;
-    return reply({ left: r.body?.left ?? null, slots: 50, ...(player ? { claimed: !!r.body?.claimed, eligible } : {}) }, 200, origin);
+    return reply({ left: r.body?.left ?? null, slots: 25, ...(player ? { claimed: !!r.body?.claimed, eligible } : {}) }, 200, origin);
   }
 
   if (!player) return reply({ error: "sign in again" }, 401, origin);

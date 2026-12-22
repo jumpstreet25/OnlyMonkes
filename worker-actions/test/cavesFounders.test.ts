@@ -10,7 +10,7 @@ if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
 
 describe("claimFounders", () => {
   const c = (hash: string, n: number | null, team = false) => ({ hash, n, team, at: 1 });
-  it("takes the first 50, one per wallet and per monke", () => {
+  it("takes the first 25, one per wallet and per monke", () => {
     const st = emptyFounders();
     for (let i = 1; i <= FOUNDERS_SLOTS; i++) expect(claimFounders(st, c("w" + i, i))).toMatchObject({ ok: true, already: false, left: FOUNDERS_SLOTS - i });
     expect(claimFounders(st, c("w51", 51))).toMatchObject({ ok: false, left: 0 });
@@ -55,14 +55,14 @@ describe("Founders claim endpoint", () => {
   }), env, deps);
 
   it("status is public and shows slots left", async () => {
-    expect(await (await call("/api/caves/founders/status", null)).json()).toMatchObject({ left: 50, slots: 50 });
+    expect(await (await call("/api/caves/founders/status", null)).json()).toMatchObject({ left: 25, slots: 25 });
   });
   it("a holder claims once; the pack and the clips are granted; a repeat is harmless", async () => {
     const w = "HolderA", t = await tok(w, "monke");
     const r = await call("/api/caves/founders/claim", t, { n: 8982 });
     expect(r.status).toBe(200);
     const d = await r.json() as any;
-    expect(d).toMatchObject({ ok: true, already: false, left: 49, clip: 3 });
+    expect(d).toMatchObject({ ok: true, already: false, left: 24, clip: 3 });
     const ent = await readEntitlements(store, w);
     expect(ent.items.founders_pack.mint).toBe("pending");
     expect(ent.items.clip_2.mint).toBe("none");
