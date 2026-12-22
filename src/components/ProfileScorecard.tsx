@@ -22,6 +22,7 @@ import { MenuIcon } from "@/components/MenuIcon";
 import { BadgeGlyph } from "@/components/BadgeGlyph";
 import { CaveChips, LEGEND_GOLD } from "@/components/CaveChips";
 import { isCaveLegend } from "@/lib/caveChips";
+import { CaveCardBackdrop } from "@/components/CaveCardBackdrop";
 import { fetchCavesProgress } from "@/lib/cavesRun";
 
 // Banana glyph stays brand-yellow regardless of world tinting (per user
@@ -245,6 +246,7 @@ export function ProfileScorecard({ onEditProfile, onPressPfp, onClose }: Profile
       ) : cardSize.w > 0 ? (
         <SkiaGlassCard width={cardSize.w} height={cardSize.h} glowColor={glowColor} worldId={worldId} />
       ) : null}
+      {!worldGlass ? <CaveCardBackdrop max={cavesMax} /> : null}
 
       {/* Top-right: Edit + Close buttons */}
       <View style={st.topActions}>
