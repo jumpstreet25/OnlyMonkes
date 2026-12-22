@@ -198,3 +198,9 @@ class_name = "CavesLedger"
 [[migrations]]
 tag = "v3-caves-ledger"
 new_sqlite_classes = ["CavesLedger"]
+
+# Workers Logs (2026-12-22): keeps the "[kv-write] <binding> <op> <key shape>" lines from kvLog.ts so KV write
+# counts can be broken down by key. Free plan keeps up to 200k log events a day; shapes only, never keys.
+[observability]
+enabled = true
+head_sampling_rate = 1

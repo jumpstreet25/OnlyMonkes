@@ -36,6 +36,7 @@ import {
 import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import type { Env } from "./index";
 import { rpcUrl, getJupiterBuild, buildSwapTransaction, fetchWithTimeout, SOL_MINT, ACTION_ICON, CORS_HEADERS } from "./index";
+import { shouldRememberPrice, shouldWriteSnapshot } from "./kvThrottle";
 
 // ─── Local response helpers (mirrors index.ts's, kept local to avoid a churny export) ──────
 function jsonResponse(data: unknown, status = 200, actionHeaders = false): Response {
@@ -126,8 +127,13 @@ export async function fetchSolUsdPrice(env: Env): Promise<number | null> {
 // instead of silently dropping most of the treasury's displayed value.
 export async function fetchSkrUsdPrice(env: Env): Promise<number | null> {
   const KV_KEY = `${TREASURY_KV_PREFIX}lastSkrPriceUsd`;
+  // Last-known-good only: skip the write while the stored price is within 1% (2026-12-22, KV writes).
   const remember = async (price: number) => {
-    try { await env.FRAME_ALERTS.put(KV_KEY, String(price)); } catch { /* non-fatal */ }
+    try {
+      const prev = Number(await env.FRAME_ALERTS.get(KV_KEY));
+      if (!shouldRememberPrice(prev, price)) return;
+      await env.FRAME_ALERTS.put(KV_KEY, String(price));
+    } catch { /* non-fatal */ }
   };
 
   try {
@@ -386,6 +392,8 @@ type CachedTreasurySnapshot = Awaited<ReturnType<typeof readTreasurySnapshot>> e
   : never;
 
 async function cacheSnapshot(env: Env, data: Omit<CachedTreasurySnapshot, "cachedAtMs">): Promise<void> {
+  const prev = await readCachedSnapshot(env);
+  if (!shouldWriteSnapshot(prev?.cachedAtMs, Date.now())) return;
   await env.FRAME_ALERTS.put(TREASURY_SNAPSHOT_KV_KEY, JSON.stringify({ ...data, cachedAtMs: Date.now() }));
 }
 
