@@ -29,8 +29,10 @@ async function playId(wallet: string): Promise<string> {
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
 }
 
-const cleanName = (v: unknown) => (typeof v === "string" ? v.replace(/[^\p{L}\p{N} ._'-]/gu, "").trim().slice(0, 24) : "");
 const cleanMonke = (v: unknown) => (Number.isInteger(v) && (v as number) >= 1 && (v as number) <= 10014 ? (v as number) : null);
+
+/** Board names are never typed (dApp Store rule on user-generated content, 2026-12-22): the Monke's number, else a short code from the player id. */
+export const boardName = (n: number | null, holder: string) => (n ? `Monke #${n}` : `Player ${holder.slice(0, 4)}`);
 
 export interface PlayWho { wallet?: string; tester?: string; name?: unknown; n?: unknown }
 
@@ -46,11 +48,11 @@ export async function recordPlay(env: Env, game: Game, who: PlayWho, now = Date.
     const tester = !!who.tester;
     const holder = tester ? String(who.tester) : who.wallet ? await playId(who.wallet) : "";
     if (!holder) return;
-    const day = utcDay(now), name = cleanName(who.name), monke = cleanMonke(who.n);
+    const day = utcDay(now), monke = cleanMonke(who.n);
     await db.batch([
       db.prepare("INSERT INTO plays (holder, game, day, n) VALUES (?1, ?2, ?3, 1) ON CONFLICT (holder, game, day) DO UPDATE SET n = MIN(n + 1, ?4)").bind(holder, game, day, DAY_CAP),
       db.prepare("INSERT INTO players (holder, name, monke, tester, seen) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (holder) DO UPDATE SET name = COALESCE(NULLIF(?2, ''), name), monke = COALESCE(?3, monke), seen = ?5")
-        .bind(holder, name, monke, tester ? 1 : 0, day),
+        .bind(holder, "", monke, tester ? 1 : 0, day),
     ]);
   } catch { /* a play that isn't counted must never fail a run */ }
 }
@@ -85,11 +87,11 @@ export async function streakBoard(env: Env, book: "" | "t", now = Date.now()): P
   if (!db) return [];
   const since = utcDay(now - WINDOW_DAYS * 86_400_000);
   const { results } = await db.prepare(
-    "SELECT p.holder AS holder, p.day AS day, pl.name AS name, pl.monke AS monke FROM (SELECT DISTINCT holder, day FROM plays WHERE day >= ?1) p JOIN players pl ON pl.holder = p.holder WHERE pl.tester = ?2 ORDER BY p.holder LIMIT 30000",
-  ).bind(since, book ? 1 : 0).all<{ holder: string; day: string; name: string | null; monke: number | null }>();
+    "SELECT p.holder AS holder, p.day AS day, pl.monke AS monke FROM (SELECT DISTINCT holder, day FROM plays WHERE day >= ?1) p JOIN players pl ON pl.holder = p.holder WHERE pl.tester = ?2 ORDER BY p.holder LIMIT 30000",
+  ).bind(since, book ? 1 : 0).all<{ holder: string; day: string; monke: number | null }>();
   const by = new Map<string, { name: string; n: number | null; days: string[] }>();
   for (const r of results ?? []) {
-    const e = by.get(r.holder) ?? { name: r.name || "Monke", n: r.monke, days: [] };
+    const e = by.get(r.holder) ?? { name: boardName(r.monke, r.holder), n: r.monke, days: [] };
     e.days.push(r.day);
     by.set(r.holder, e);
   }
