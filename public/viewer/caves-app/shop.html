@@ -95,7 +95,7 @@ async function load() {
 }
 
 function draw() {
-  $("who").textContent = me.tier === "monke" ? "Saga Monke holder" : "";
+  $("who").textContent = me.tier === "monke" ? "Saga Monke holder" : me.testPass ? "Test pass: everything free until " + new Date(me.testPass.until).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : "";
   const list = $("list"); list.textContent = "";
   const LOOK_KINDS = ["finish", "tracer", "gun", "flash", "spark", "kill", "cross", "hud"];
   const groups = [["Unlocks", (s) => s.kind === "unlock"], ["Banana Clips", (s) => s.kind === "clip"], ["Sets", (s) => s.kind === "bundle"], ["Looks", (s) => LOOK_KINDS.includes(s.kind) && s.kind !== "bundle"]];
