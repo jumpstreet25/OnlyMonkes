@@ -27,6 +27,7 @@ await page.goto(`http://127.0.0.1:${port}/`);
 await page.waitForFunction(() => window.__ready, null, { timeout: 30000 });
 fs.mkdirSync(outDir, { recursive: true });
 for (const n of names.length ? names : ALL) {
+  if (n === "tracer_pack") { const out = await page.evaluate(() => window.__tracerSet()); const w = (f, u) => fs.writeFileSync(path.join(outDir, f), Buffer.from(u.split(",")[1], "base64")); w("tracer_pack.jpg", out.collage); out.tiles.forEach((u, i) => w(`tracer_${i + 1}.jpg`, u)); console.log("wrote tracer_pack.jpg + 8 tiles"); continue; }
   await page.evaluate((n) => window.__shot(n), n);
   await page.locator("canvas").screenshot({ path: path.join(outDir, `${n}.png`) });
   console.log("wrote", n);
