@@ -1263,9 +1263,13 @@
       "asOf": "Datos del bot de hace {{ago}}",
       "loading": "Pidiendo tus bolsas al bot…",
       "none": "Toca Actualizar para cargar las bolsas que el bot tiene por ti.",
+      "net": "Neto",
+      "vsEntry": "Precio vs entrada {{pct}}",
       "worth": "Vale {{value}} SOL · abierta hace {{ago}}",
       "houseMoney": "dinero de la casa",
-      "inOrders": "parte en órdenes límite"
+      "inOrders": "parte en órdenes límite",
+      "live": "● Precios en vivo · hace {{s}}s · bolsas de hace {{ago}}",
+      "move": "{{pct}} desde los datos"
     },
     "history": {
       "trades": "TRADES",
@@ -1385,5 +1389,15 @@
     "koSub": "Sube por el circuito cripto a puñetazos. Toca para golpear, desliza para esquivar.",
     "stunt": "StuntMonke",
     "stuntSub": "Caballitos, stoppies, mortales y tailwhips en la Banana Bike. Aterriza trucos para ganar BananaPoints."
+  },
+  "dailyMonke": {
+    "readPaper": "Leer el periódico · {{count}} páginas",
+    "edition": "Edición de hoy",
+    "reader": {
+      "title": "The Daily Monke",
+      "close": "Cerrar",
+      "failed": "El periódico no cargó. Revisa tu conexión e inténtalo de nuevo.",
+      "retry": "Reintentar"
+    }
   }
 }

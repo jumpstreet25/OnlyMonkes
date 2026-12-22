@@ -13,6 +13,7 @@
  * DM from the bot.
  */
 
+import { priceVsEntryPct } from '@/lib/trading/livePrices';
 import React from 'react';
 import { View, Text, Pressable, StyleSheet } from 'react-native';
 import { THEME, FONTS } from '@/lib/constants';
@@ -174,6 +175,14 @@ export function PortfolioResponseBubble({ response, onPressPosition, onPressClos
                   ) : (
                     <Text style={styles.posDetail}>
                       {pos.entrySolAmount.toFixed(3)} SOL · {formatDuration(pos.durationMs)}
+                    </Text>
+                  )}
+                  {priceVsEntryPct(pos) != null && (
+                    <Text style={styles.posDetail}>
+                      Price vs entry{' '}
+                      <Text style={{ color: priceVsEntryPct(pos)! >= 0 ? THEME.gold : THEME.error }}>
+                        {priceVsEntryPct(pos)! >= 0 ? '+' : ''}{priceVsEntryPct(pos)!.toFixed(1)}%
+                      </Text>
                     </Text>
                   )}
                   <Text style={styles.posTargets}>
