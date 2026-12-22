@@ -26,6 +26,12 @@ export const ITEM_NAMES: Record<string, string> = {
   clip_1: "Banana Clip I",
   clip_2: "Banana Clip II",
   clip_3: "Banana Clip III",
+  finish_chrome: "MonkeCaves Chrome Finish",
+  finish_gold: "MonkeCaves Gold Finish",
+  finish_holo: "MonkeCaves Holo Finish",
+  finish_neon: "MonkeCaves Neon Finish",
+  finish_camo: "MonkeCaves Camo Finish",
+  tracer_pack: "MonkeCaves Tracer Colours",
 };
 /** Items that become an NFT. Anything else an entitlement holds (granted clips in a pack) is access only. */
 export const MINTABLE = new Set(Object.keys(ITEM_NAMES));
