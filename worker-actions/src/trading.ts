@@ -68,12 +68,15 @@ function parseHermes(v: unknown): Hermes | undefined {
   if (r.dead === true) h.dead = true;
   return Object.keys(h).length ? h : undefined;
 }
+/** Top traders (bot alpha/topTraders): shortened wallets only, research only. */
+export type TraderCard = { id: string; label?: string; coins: number; green: number; days: number; pnlUsd: number };
+export type TradersFeed = { cards: TraderCard[]; status: { days: number; wallets: number; qualified: number } };
 export type PaperRecord = { kind: "shadow" | "copy"; set?: CopySet; closed: number; wins: number; winRate: number | null; avgPct: number | null };
 /** paper: research-only paper trades (TA shadow, copy study) — never carries a buy action. */
 export type Feed = {
   at: number; signals: Signal[];
   record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow>; realFills?: { d7: RecordWindow; d30: RecordWindow; curve?: number[] } };
-  paper?: PaperCard[]; paperRecord?: PaperRecord[]; status?: FeedStatus;
+  paper?: PaperCard[]; paperRecord?: PaperRecord[]; traders?: TradersFeed; status?: FeedStatus;
 };
 const MAX_PAPER = 80;
 
@@ -145,9 +148,25 @@ function parsePaperRecord(r: Record<string, unknown>): PaperRecord | null {
   };
 }
 
+const B58 = "[1-9A-HJ-NP-Za-km-z]";
+const SHORT_ADDR = new RegExp(`^${B58}{4}…${B58}{4}$`);
+/** Shortened addresses only (first4…last4): a full wallet in the body is dropped. */
+export function parseTraders(v: unknown): TradersFeed | undefined {
+  const r = v as { cards?: unknown; status?: Record<string, unknown> } | null;
+  if (!r || typeof r !== "object" || !r.status || typeof r.status !== "object") return undefined;
+  const cards: TraderCard[] = [];
+  for (const c of Array.isArray(r.cards) ? (r.cards.slice(0, 8) as Record<string, unknown>[]) : []) {
+    if (typeof c?.id !== "string" || !SHORT_ADDR.test(c.id)) continue;
+    const label = typeof c.label === "string" && /^(#\d{1,4}|[BC]\d{1,3})$/.test(c.label) ? c.label : undefined;
+    cards.push({ id: c.id, ...(label ? { label } : {}), coins: Math.round(num(c.coins, 0, 1000) ?? 0), green: Math.round(num(c.green, 0, 1000) ?? 0), days: Math.round(num(c.days, 0, 400) ?? 0), pnlUsd: Math.round(num(c.pnlUsd, -1e9, 1e9) ?? 0) });
+  }
+  const st = r.status;
+  return { cards, status: { days: Math.round(num(st.days, 0, 400) ?? 0), wallets: Math.round(num(st.wallets, 0, 1e6) ?? 0), qualified: Math.round(num(st.qualified, 0, 1e5) ?? 0) } };
+}
+
 /** Only known fields, clamped; anything else in the body is dropped. */
 export function parseFeed(body: unknown): Feed | null {
-  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown>; paper?: unknown; paperRecord?: unknown; status?: Record<string, unknown> } | null;
+  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown>; paper?: unknown; paperRecord?: unknown; traders?: unknown; status?: Record<string, unknown> } | null;
   if (!b || !Array.isArray(b.signals)) return null;
   const signals = (b.signals.slice(0, MAX_SIGNALS) as Record<string, unknown>[]).map(parseSignal).filter((s): s is Signal => !!s);
   const byBookIn = (b.record?.byBook ?? {}) as Record<string, unknown>;
@@ -162,10 +181,11 @@ export function parseFeed(body: unknown): Feed | null {
   }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, Math.round(v as number)])) : undefined;
   const paper = Array.isArray(b.paper) ? (b.paper.slice(0, MAX_PAPER) as Record<string, unknown>[]).map(parsePaper).filter((c): c is PaperCard => !!c) : undefined;
   const paperRecord = Array.isArray(b.paperRecord) ? (b.paperRecord.slice(0, 4) as Record<string, unknown>[]).map(parsePaperRecord).filter((x): x is PaperRecord => !!x) : undefined;
+  const traders = parseTraders(b.traders);
   return {
     at: num(b.at, 0, 1e14) ?? Date.now(), signals,
     record: { d7: parseWindow(b.record?.d7), d30: parseWindow(b.record?.d30), byBook, ...(realFills ? { realFills } : {}) },
-    ...(paper ? { paper } : {}), ...(paperRecord ? { paperRecord } : {}), ...(status ? { status } : {}),
+    ...(paper ? { paper } : {}), ...(paperRecord ? { paperRecord } : {}), ...(traders ? { traders } : {}), ...(status ? { status } : {}),
   };
 }
 

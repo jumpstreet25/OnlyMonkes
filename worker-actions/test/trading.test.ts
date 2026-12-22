@@ -107,3 +107,31 @@ describe("agent signals (Grok, read-only)", () => {
     expect(agentSignals("{}", now)).toEqual([]);
   });
 });
+
+describe("top traders", () => {
+  test("keeps shortened wallets and labels, drops full addresses and junk", () => {
+    const full = "7tLrAbCdEfGhJkMnPqRsTuVwXyZ23456789abcdefgh";
+    const f = parseFeed({
+      signals: [],
+      traders: {
+        status: { days: 3, wallets: 120, qualified: 2, extra: 1 },
+        cards: [
+          { id: "AbCd…WxYz", coins: 4, green: 3, days: 3, pnlUsd: 2200.4, wallet: full },
+          { id: full, coins: 1, green: 1, days: 1, pnlUsd: 1 },
+          { id: "EfGh…JkMn", label: "#31", coins: 3, green: 3, days: 2, pnlUsd: 800 },
+          { id: "PqRs…TuVw", label: "<b>x</b>", coins: 3, green: 2, days: 2, pnlUsd: 500 },
+        ],
+      },
+    })!;
+    expect(f.traders!.status).toEqual({ days: 3, wallets: 120, qualified: 2 });
+    expect(f.traders!.cards.map((c) => c.id)).toEqual(["AbCd…WxYz", "EfGh…JkMn", "PqRs…TuVw"]);
+    expect(f.traders!.cards[1].label).toBe("#31");
+    expect(f.traders!.cards[2].label).toBeUndefined();
+    expect(f.traders!.cards[0].pnlUsd).toBe(2200);
+    expect(JSON.stringify(f)).not.toContain(full);
+  });
+  test("no traders field, no section", () => {
+    expect(parseFeed({ signals: [] })!.traders).toBeUndefined();
+    expect(parseFeed({ signals: [], traders: "x" })!.traders).toBeUndefined();
+  });
+});
