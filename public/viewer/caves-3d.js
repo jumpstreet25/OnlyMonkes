@@ -500,6 +500,7 @@ function mkCookie() {
   const feet = [];
   for (const sd of [-1, 1]) { const f = sph(0.05, [150, 98, 52], { scale: [0.055, 0.035, 0.07], pos: [sd * 0.08, 0.035, 0.03] }); g.add(f); feet.push(f); }
   g.userData.anim = (t, now) => { const w = Math.sin(now / 90 + t.phase); feet[0].position.z = 0.03 + w * 0.05; feet[1].position.z = 0.03 - w * 0.05; body.rotation.z = Math.sin(now / 130 + t.phase) * 0.08; };
+  g.userData.keep = [body, ...feet];
   return g;
 }
 function mkBat() {
@@ -509,6 +510,7 @@ function mkBat() {
   const wings = [];
   for (const sd of [-1, 1]) { const w = new THREE.Group(); w.position.set(sd * 0.1, 0.22, 0); w.add(part(G.sph, tm([70, 72, 140]), { scale: [0.17, 0.02, 0.1], pos: [sd * 0.15, 0, 0] })); g.add(w); wings.push([w, sd]); }
   g.userData.anim = (t, now) => { const f = Math.sin(now / 55 + t.phase); for (const [w, sd] of wings) w.rotation.z = sd * f * 0.8; };
+  g.userData.keep = wings.map((w) => w[0]);
   return g;
 }
 function mkJeet() {
@@ -522,6 +524,7 @@ function mkJeet() {
   const hands = [];
   for (const sd of [-1, 1]) { const h = part(G.box, tm([250, 250, 244]), { scale: [0.02, 0.1, 0.085], pos: [sd * 0.2, 0.36, 0.06] }); g.add(h); hands.push([h, sd]); }
   g.userData.anim = (t, now) => { const w = Math.sin(now / 110 + t.phase); legs[0].rotation.x = w * 0.7; legs[1].rotation.x = -w * 0.7; for (const [h, sd] of hands) { h.rotation.z = sd * (0.3 + Math.sin(now / 70 + t.phase + sd) * 0.25); h.position.z = 0.06 + (sd > 0 ? w : -w) * 0.05; } };
+  g.userData.keep = [...legs, ...hands.map((h) => h[0])];
   return g;
 }
 function mkGoblin() {
@@ -534,6 +537,7 @@ function mkGoblin() {
   g.add(part(G.cyl, tm([196, 56, 70]), { pos: [-0.03, 0.46, -0.13], scale: [0.065, 0.2, 0.065], rot: [0, 0, 1.15] }));
   g.add(part(G.cyl, tm([255, 214, 90]), { out: false, pos: [-0.03, 0.46, -0.13], scale: [0.068, 0.04, 0.068], rot: [0, 0, 1.15] }));
   g.userData.anim = (t, now) => { const w = Math.sin(now / 100 + t.phase); legs[0].rotation.x = w * 0.7; legs[1].rotation.x = -w * 0.7; };
+  g.userData.keep = legs;
   return g;
 }
 // Pop-up ad: a floating browser window (blue title bar, red X, a SALE banner, a green button).
@@ -571,6 +575,7 @@ function mkBear() {
   g.add(part(G.box, tm([240, 240, 235]), { out: false, pos: [0, 0.78, 0.25], scale: [0.09, 0.02, 0.02] }));
   g.userData.k = 1.9;
   g.userData.anim = (t, now) => { const w = Math.sin(now / 150 + (t.phase || 0)); legs[0].rotation.x = w * 0.5; legs[1].rotation.x = -w * 0.5; arms[0].rotation.x = -w * 0.45; arms[1].rotation.x = w * 0.45; g.position.y += Math.abs(w) * 0.03; };
+  g.userData.keep = [...legs, ...arms];
   return g;
 }
 function mkBananaPhone() {
@@ -607,6 +612,7 @@ function mkBanana() {
   const g = new THREE.Group();
   const b = part(G.tor, tm([255, 218, 70]), { scale: [0.17, 0.17, 0.17], rot: [0, 0, 0.3], pos: [0, 0.2, 0] }); b.scale.z = 0.55; g.add(b);
   g.userData.anim = (t, now) => { g.rotation.y = now / 600; g.position.y += 0.06 + Math.sin(now / 320 + t.x) * 0.03; };
+  g.userData.keep = [];
   return g;
 }
 function mkHealth(big) {
@@ -615,6 +621,7 @@ function mkHealth(big) {
   g.add(part(G.box, tm([230, 40, 60]), { out: false, scale: [0.12 * s, 0.04 * s, 0.145 * s], pos: [0, 0.12 * s, 0] }));
   g.add(part(G.box, tm([230, 40, 60]), { out: false, scale: [0.04 * s, 0.12 * s, 0.145 * s], pos: [0, 0.12 * s, 0] }));
   g.userData.anim = (t, now) => { g.position.y += 0.04 + Math.sin(now / 400 + t.x) * 0.02; };
+  g.userData.keep = [];
   return g;
 }
 function mkAmmo(big) {
@@ -622,6 +629,7 @@ function mkAmmo(big) {
   g.add(part(G.cap, tm(big ? [40, 44, 58] : [60, 220, 170]), { scale: [0.07 * s, 0.1 * s, 0.07 * s], pos: [0, 0.14 * s, 0] }));
   g.add(part(G.box, tm([255, 245, 120]), { out: false, scale: [0.045 * s, 0.1 * s, 0.075 * s], pos: [0, 0.14 * s, 0] }));
   g.userData.anim = (t, now) => { g.rotation.y = now / 700; g.position.y += 0.04 + Math.sin(now / 380 + t.y) * 0.02; };
+  g.userData.keep = [];
   return g;
 }
 function mkIdol() {
@@ -630,6 +638,7 @@ function mkIdol() {
   for (const sd of [-1, 1]) { g.add(sph(0.05, gold, { pos: [sd * 0.13, 0.3, 0] })); const e = eyeOf(0.035); e.position.set(sd * 0.05, 0.33, 0.1); g.add(e); }
   g.add(part(G.cyl, tm([160, 120, 50]), { pos: [0, 0.08, 0], scale: [0.1, 0.08, 0.1] }));
   g.userData.anim = (t, now) => { g.rotation.y = now / 500; g.position.y += 0.05 + Math.sin(now / 350) * 0.03; };
+  g.userData.keep = [];
   return g;
 }
 function mkGem(c) {
@@ -714,6 +723,7 @@ function mkKeeper() {
   sh.add(part(G.tor, tm([200, 206, 220]), { pos: [0, 0.07, 0.05], scale: [0.065, 0.065, 0.065], rot: [0, 0, 0] }));
   g.userData.k = 1.5;
   g.userData.anim = (t, now) => { const w = Math.sin(now / 240 + (t.phase || 0)); legs[0].rotation.x = w * 0.4; legs[1].rotation.x = -w * 0.4; };
+  g.userData.keep = legs;
   return g;
 }
 // Eye: a floating surveillance eye that fires a beam.
@@ -747,6 +757,7 @@ function mkLamppost() {
   const bulb = part(G.sph, glow([255, 240, 170]), { out: false, pos: [0, 1.25, 0], scale: [0.11, 0.11, 0.11] }); g.add(bulb);
   const halo = glowSprite([255, 240, 170], 0.7, 0.35); halo.position.y = 1.25; g.add(halo);
   g.userData.anim = (t, now) => { const k = 1 + Math.sin(now / 500 + t.x * 3) * 0.05; bulb.scale.set(0.11 * k, 0.11 * k, 0.11 * k); };
+  g.userData.keep = [bulb, halo];
   return g;
 }
 function mkFlowers() {
@@ -942,6 +953,53 @@ function mkFighter(t) {
   return g;
 }
 const FOE_MODELS = { cookie: mkCookie, bat: mkBat, jeet: mkJeet, goblin: mkGoblin, ad: mkAd, bear: mkBear, keeper: mkKeeper, eye: mkEye, video: mkVideo, hub: mkHub, heart: mkHeart, phone: mkBananaPhone };
+// ── Static decor, baked: a prop built from 10–30 little parts (each with its own outline mesh) was 20–60 draw calls
+// per prop. Once built, a prop that never animates is merged into one coloured mesh plus one outline mesh. The outline
+// geometry is pushed out along its normals in the part's own space, exactly what outlineMat's shader does.
+let PUFF_GEO = null, BAKED_OUTLINE = null;
+const BAKED = new Map();
+function bakeParts(root, kept) {
+  root.updateMatrixWorld(true);
+  const body = { pos: [], nor: [], col: [], idx: [] }, line = { pos: [], nor: [], col: [], idx: [] }, done = [];
+  const nm = new THREE.Matrix3(), v = new THREE.Vector3(), n = new THREE.Vector3();
+  const add = (acc, geo, matrix, color, inflate) => {
+    const p = geo.attributes.position, nr = geo.attributes.normal, base = acc.pos.length / 3;
+    nm.getNormalMatrix(matrix);
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i); n.fromBufferAttribute(nr, i);
+      if (inflate) v.addScaledVector(n, 0.022);
+      v.applyMatrix4(matrix); n.applyMatrix3(nm).normalize();
+      acc.pos.push(v.x, v.y, v.z); acc.nor.push(n.x, n.y, n.z); acc.col.push(color.r, color.g, color.b);
+    }
+    if (geo.index) for (let i = 0; i < geo.index.count; i++) acc.idx.push(base + geo.index.getX(i)); else for (let i = 0; i < p.count; i++) acc.idx.push(base + i);
+  };
+  const OUT = outlineMat();
+  root.traverse((m) => {
+    if (!m.isMesh || m === root || m.material === OUT) return;
+    for (let a = m; a && a !== root; a = a.parent) if (kept.has(a)) return;
+    const mat = m.material;
+    if (!(mat instanceof THREE.MeshToonMaterial) || mat.map || mat.transparent || mat.vertexColors || !m.geometry.attributes.normal) return;
+    add(body, m.geometry, m.matrixWorld, mat.color, false);
+    for (const c of m.children) if (c.isMesh && c.material === OUT) add(line, c.geometry, m.matrixWorld, mat.color, true);
+    done.push(m);
+  });
+  if (!done.length) return null;
+  const make = (acc) => { const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(acc.pos, 3)); g.setAttribute("normal", new THREE.Float32BufferAttribute(acc.nor, 3)); g.setAttribute("color", new THREE.Float32BufferAttribute(acc.col, 3)); g.setIndex(acc.idx); return g; };
+  return { done, body: make(body), line: line.pos.length ? make(line) : null };
+}
+const BAKED_BODY_MAT = () => (BAKED_BODY ||= new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: RAMP }));
+let BAKED_BODY = null;
+function bakeStatic(root, key) {
+  const kept = new Set(root.userData.keep || []);
+  if (!root.userData.keep) { let hasAnim = false; root.traverse((o) => { if (o.userData.anim) hasAnim = true; }); if (hasAnim) return; }
+  const fresh = bakeParts(root, kept); if (!fresh) return;
+  let b = BAKED.get(key);
+  if (!b) { b = { body: fresh.body, line: fresh.line }; BAKED.set(key, b); } else { fresh.body.dispose(); fresh.line?.dispose(); }
+  for (const m of fresh.done) m.parent?.remove(m);
+  root.add(new THREE.Mesh(b.body, BAKED_BODY_MAT()));
+  if (b.line) root.add(new THREE.Mesh(b.line, BAKED_OUTLINE ||= new THREE.MeshBasicMaterial({ color: 0x14101c, side: THREE.BackSide })));
+}
+
 const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom, cabinet: mkCabinet, pylon: mkPylon, terminal: mkTerminal, topiary: mkTopiary, lamppost: mkLamppost, flowers: mkFlowers, phonepole: mkPhonePole, drum: mkDrum, worklamp: mkWorkLamp, cones: mkCones, ringlight: mkRingLight, likes: mkLikes };
 
 // ── Guns ──────────────────────────────────────────────────────────────────────────────────
@@ -1222,7 +1280,7 @@ export function createToon(canvas) {
     if (curTheme === "cloud") {
       const sea = new THREE.Mesh(new THREE.PlaneGeometry(260, 260), new THREE.MeshBasicMaterial({ map: seaTex(), fog: false }));
       sea.rotation.x = -Math.PI / 2; sea.position.set(MW / 2, -5.5, MH / 2); sea.material.map.repeat.set(10, 10); sea.userData.sea = true; g.add(sea);
-      const puffs = new THREE.InstancedMesh(G.sph, new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: RAMP }), 320), mtx = new THREE.Matrix4(), r = lcg(5);
+      const puffs = new THREE.InstancedMesh(PUFF_GEO ||= new THREE.SphereGeometry(1, 10, 6), new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: RAMP }), 320), mtx = new THREE.Matrix4(), r = lcg(5);
       for (let i = 0; i < 320; i++) { const sc = 1.4 + r() * 2.6; mtx.compose(new THREE.Vector3(-20 + r() * (MW + 40), -4.6 + r() * 1.2, -20 + r() * (MH + 40)), new THREE.Quaternion(), new THREE.Vector3(sc * 1.5, sc * 0.75, sc * 1.5)); puffs.setMatrixAt(i, mtx); }
       puffs.userData.puffs = true; g.add(puffs);
     }
@@ -1317,6 +1375,7 @@ export function createToon(canvas) {
       let e = state.ents.get(t);
       if (!e) {
         const obj = make();
+        bakeStatic(obj, key + (t.big ? ":big" : ""));
         if (F.isFoe(t) && !obj.userData.k) obj.userData.k = 1.25;
         const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; sh.scale.setScalar(t.kind === "tree" || t.d === "tree" ? 0.34 : 0.2); obj.add(sh);
         entGroup.add(obj); e = { obj, key }; state.ents.set(t, e);
@@ -1371,7 +1430,7 @@ export function createToon(canvas) {
     renderer.autoClear = false; renderer.clearDepth(); cam.layers.set(1); renderer.render(scene, cam); renderer.autoClear = true;
     cam.layers.set(0);
   }
-  return { ok: true, canvas, load, draw, rebuild, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures }), dispose() { renderer.dispose(); } };
+  return { ok: true, canvas, load, draw, rebuild, scene, info: () => ({ calls: renderer.info.render.calls, tris: renderer.info.render.triangles, geos: renderer.info.memory.geometries, tex: renderer.info.memory.textures }), dispose() { renderer.dispose(); } };
 }
 
 // For the cNFT art tool (scripts/web/cnft-art): the same toon parts and guns the game draws.
