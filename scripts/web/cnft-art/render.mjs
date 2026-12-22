@@ -9,7 +9,7 @@ const { chromium } = await import(process.env.PLAYWRIGHT_CORE || "playwright-cor
 
 const here = path.dirname(fileURLToPath(import.meta.url)), root = path.resolve(here, "../../..");
 const outDir = path.resolve(process.argv[2] || "cnft-art-out"), names = process.argv.slice(3);
-const ALL = ["founders_pack", "unlock_full", "unlock_royale", "clip_1", "clip_2", "clip_3", "collection", "finish_chrome", "finish_gold", "finish_holo", "finish_neon", "finish_camo", "tracer_pack"];
+const ALL = ["founders_pack", "unlock_full", "unlock_royale", "clip_1", "clip_2", "clip_3", "collection", "finish_chrome", "finish_gold", "finish_holo", "finish_neon", "finish_camo", "tracer_pack", "gun_pistol", "gun_rifle", "gun_cannon", "gun_staff", "gun_tube", "gun_blade", "flash_pack", "spark_pack", "kill_pack", "cross_pack", "hud_pack", "bundle_jungle", "bundle_neon"];
 const MIME = { ".js": "text/javascript", ".html": "text/html", ".png": "image/png", ".json": "application/json", ".webp": "image/webp" };
 const server = http.createServer((req, res) => {
   const u = decodeURIComponent(new URL(req.url, "http://x").pathname);

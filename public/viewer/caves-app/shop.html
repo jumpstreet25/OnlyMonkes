@@ -74,6 +74,9 @@ const BLURB = {
   clip_2: "Carry 50 more ammo, same damage",
   clip_3: "Carry 100 more ammo, same damage",
   tracer_pack: "Pick the colour of your shots",
+  gun_pistol: "Wear the pistol, whatever monke you are", gun_rifle: "Wear the rifle", gun_cannon: "Wear the cannon", gun_staff: "Wear the staff", gun_tube: "Wear the tube launcher", gun_blade: "Wear the blade",
+  flash_pack: "Pick the colour of your muzzle flash", spark_pack: "Pick the colour of impact sparks", kill_pack: "Four sounds for taking a foe down", cross_pack: "Four crosshair styles", hud_pack: "Four frames for the bottom bar",
+  bundle_jungle: "Camo finish + tracer colours + muzzle flash colours, cheaper together", bundle_neon: "Neon finish + impact sparks + crosshairs + HUD frames, cheaper together",
   finish_chrome: "Shiny chrome gun", finish_gold: "Golden gun", finish_holo: "Rainbow holographic gun", finish_neon: "Glowing neon gun", finish_camo: "Jungle camo gun",
 };
 
@@ -94,13 +97,14 @@ async function load() {
 function draw() {
   $("who").textContent = me.tier === "monke" ? "Saga Monke holder" : "";
   const list = $("list"); list.textContent = "";
-  const groups = [["Unlocks", (s) => s.kind === "unlock"], ["Banana Clips", (s) => s.kind === "clip"], ["Looks", (s) => s.kind === "finish" || s.kind === "tracer"]];
+  const LOOK_KINDS = ["finish", "tracer", "gun", "flash", "spark", "kill", "cross", "hud"];
+  const groups = [["Unlocks", (s) => s.kind === "unlock"], ["Banana Clips", (s) => s.kind === "clip"], ["Sets", (s) => s.kind === "bundle"], ["Looks", (s) => LOOK_KINDS.includes(s.kind) && s.kind !== "bundle"]];
   for (const [title, pick] of groups) {
-    const items = me.catalog.filter(pick); if (!items.length) continue;
+    const items = me.catalog.filter((s) => s.priceUsdCents != null && !s.soon).filter(pick); if (!items.length) continue;
     const h = document.createElement("h2"); h.textContent = title; list.append(h);
     if (title === "Looks") list.append(lookPanel());
     for (const s of items) {
-      const lk = me.looks || { finishes: [], tracers: false }, owned = me.owned.includes(s.id) || (s.kind === "finish" && lk.finishes.includes(s.id.slice(7))) || (s.kind === "tracer" && lk.tracers), free = s.holderFree && me.tier === "monke", soon = s.priceUsdCents == null || s.soon;
+      const lk = looksOf(), owned = me.owned.includes(s.id) || (s.kind === "finish" && lk.finishes.includes(s.id.slice(7))) || (s.kind === "tracer" && lk.tracers), free = s.holderFree && me.tier === "monke", soon = s.priceUsdCents == null || s.soon;
       const row = document.createElement("div"); row.className = "row" + (owned || free ? " own" : "");
       const t = document.createElement("div"); t.className = "t";
       const b = document.createElement("b"); b.textContent = s.name;
@@ -115,28 +119,41 @@ function draw() {
   }
 }
 
+const looksOf = () => ({ finishes: [], tracers: false, guns: [], flash: false, sparks: false, kills: false, cross: false, hud: false, ...(me.looks || {}) });
 const store = { get(k) { try { return localStorage.getItem(`caves:${k}`); } catch { return null; } }, set(k, v) { try { v ? localStorage.setItem(`caves:${k}`, v) : localStorage.removeItem(`caves:${k}`); } catch { /* blocked */ } } };
 const TRACERS = ["#ff3b3b", "#ff9f1c", "#ffe14a", "#4cff7a", "#2de2ff", "#4d7cff", "#c04dff", "#ff5fd0"];
 // Equip: the pick is saved on this device and the game only uses it for what the wallet owns.
+const FLASH = ["#fff2a0", "#ff7a1c", "#ff3b3b", "#4cff7a", "#2de2ff", "#c04dff", "#ff5fd0", "#ffffff"];
+const SPARK = ["#ffd23f", "#ff3bd0", "#2de2ff", "#7cff6b", "#ff6a3d", "#ffffff"];
+const cap = (t) => t[0].toUpperCase() + t.slice(1);
 function lookPanel() {
-  const lk = me.looks || { finishes: [], tracers: false }, box = document.createElement("div"); box.className = "row"; box.style.display = "block";
+  const lk = looksOf(), box = document.createElement("div"); box.className = "row"; box.style.display = "block";
   const t = document.createElement("b"); t.textContent = "Your look"; box.append(t);
   const mk = (txt, on, fn) => { const x = document.createElement("button"); x.type = "button"; x.textContent = txt; x.style.cssText = "margin:6px 6px 0 0;padding:8px 12px;font-size:15px;" + (on ? "outline:3px solid #ffd23f;" : ""); x.addEventListener("click", fn); return x; };
-  const fin = document.createElement("div"), cur = store.get("skin") || "classic";
-  for (const f of ["classic", ...lk.finishes]) fin.append(mk(f[0].toUpperCase() + f.slice(1), cur === f, () => { store.set("skin", f === "classic" ? "" : f); draw(); say(`Gun finish: ${f}`); }));
-  const fl = document.createElement("small"); fl.textContent = "Gun finish"; fl.style.display = "block"; fl.style.marginTop = "8px";
-  box.append(fl, fin);
-  const tl = document.createElement("small"); tl.textContent = lk.tracers ? "Shot colour" : "Shot colour (buy Tracer colours to unlock)"; tl.style.cssText = "display:block;margin-top:10px";
-  box.append(tl);
-  if (lk.tracers) {
-    const row = document.createElement("div"), ct = store.get("tracer") || "";
-    row.append(mk("Default", !ct, () => { store.set("tracer", ""); draw(); }));
-    for (const c of TRACERS) { const x = mk("", ct === c, () => { store.set("tracer", c); draw(); say("Shot colour set"); }); x.style.background = c; x.style.width = "44px"; x.style.height = "36px"; x.setAttribute("aria-label", c); row.append(x); }
+  const label = (txt) => { const l = document.createElement("small"); l.textContent = txt; l.style.cssText = "display:block;margin-top:10px"; box.append(l); };
+  // One row of choices saved on this device; the game only uses what the wallet owns.
+  const choices = (key, title, owned, lockedText, options, say_) => {
+    label(owned ? title : `${title} (${lockedText})`);
+    if (!owned) return;
+    const row = document.createElement("div"), cur = store.get(key) || "";
+    row.append(mk("Default", !cur, () => { store.set(key, ""); draw(); }));
+    for (const o of options) row.append(o.color ? swatch(o.color, cur === o.id, () => { store.set(key, o.id); draw(); say(say_); }) : mk(cap(o.id), cur === o.id, () => { store.set(key, o.id); draw(); say(`${title}: ${cap(o.id)}`); }));
     box.append(row);
-  }
+  };
+  const swatch = (c, on, fn) => { const x = mk("", on, fn); x.style.background = c; x.style.width = "44px"; x.style.height = "36px"; x.setAttribute("aria-label", c); return x; };
+  const fin = document.createElement("div"), cur = store.get("skin") || "classic";
+  label("Gun finish");
+  for (const f of ["classic", ...lk.finishes]) fin.append(mk(cap(f), cur === f, () => { store.set("skin", f === "classic" ? "" : f); draw(); say(`Gun finish: ${f}`); }));
+  box.append(fin);
+  choices("tracer", "Shot colour", lk.tracers, "buy Tracer colours to unlock", TRACERS.map((c) => ({ id: c, color: c })), "Shot colour set");
+  choices("gun", "Gun shape", lk.guns.length > 0, "buy a gun look to unlock", lk.guns.map((id) => ({ id })), "Gun shape set");
+  choices("flash", "Muzzle flash", lk.flash, "buy Muzzle flash colours", FLASH.map((c) => ({ id: c, color: c })), "Muzzle flash set");
+  choices("spark", "Impact sparks", lk.sparks, "buy Impact sparks", SPARK.map((c) => ({ id: c, color: c })), "Impact sparks set");
+  choices("kill", "Kill sound", lk.kills, "buy Kill sounds", ["coin", "boing", "chime", "zap"].map((id) => ({ id })), "Kill sound set");
+  choices("cross", "Crosshair", lk.cross, "buy Crosshair styles", ["dot", "ring", "diamond", "chevron"].map((id) => ({ id })), "Crosshair set");
+  choices("hud", "HUD frame", lk.hud, "buy HUD frames", ["jungle", "gold", "neon", "chrome"].map((id) => ({ id })), "HUD frame set");
   return box;
 }
-
 function pickWallet() {
   const ws = getWallets().get().filter((w) => w.features["solana:signAndSendTransaction"] && w.chains.some((c) => c.startsWith("solana:")));
   return ws.find((w) => /mobile wallet adapter/i.test(w.name)) || ws[0] || null;

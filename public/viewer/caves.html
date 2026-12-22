@@ -20,6 +20,11 @@
   body.toon #view { background: transparent; position: relative; z-index: 2; image-rendering: auto; }
   #view { image-rendering: pixelated; image-rendering: crisp-edges; display: block; background: #000; }
   #hud { display: flex; align-items: center; gap: 14px; padding: 6px 10px; background: #15121c; border-top: 2px solid #2a2436; box-sizing: border-box; }
+  /* Bought HUD frames (shop hud_pack); the bar keeps its size and text, only the colours change. */
+  body[data-hud="jungle"] #hud { background: #12261a; border-top: 3px solid #3f9b55; }
+  body[data-hud="gold"] #hud { background: #261d0a; border-top: 3px solid #ffc41e; box-shadow: 0 -2px 10px rgba(255,196,30,.35); }
+  body[data-hud="neon"] #hud { background: #14081f; border-top: 3px solid #ff2bd6; box-shadow: 0 -2px 12px rgba(45,226,255,.55); }
+  body[data-hud="chrome"] #hud { background: linear-gradient(#2a2f38, #14171c); border-top: 3px solid #d6e6ff; }
   #face { width: 64px; height: 64px; image-rendering: pixelated; background: #2a2436; border: 2px solid #3a3150; }
   #face3d { display: none; width: 64px; height: 64px; background: #2a2436; border: 2px solid #3a3150; }
   body.face3d #face { display: none; }
