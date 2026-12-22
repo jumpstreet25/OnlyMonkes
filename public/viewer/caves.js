@@ -2282,11 +2282,13 @@ function titleCard() {
     dailyButton(),
     weeklyButton(),
     `<div class="pick${open > 5 ? " wide" : ""}">${caves}</div>`,
+    APPMODE ? `<div class="pick"><button data-shopmenu>SHOP · guns, ammo, looks</button></div>` : "",
     `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>${TESTER ? "Your times go on the TESTERS board" : "Clears pay bananas once per cave a day"}</div>`,
     boardHtml(),
     `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to play cave ${levelIx + 1}</div>`,
   ]);
   msg.querySelector("button[data-shop]")?.addEventListener("click", (e) => { e.stopPropagation(); location.href = SHOP_URL; });
+  msg.querySelector("button[data-shopmenu]")?.addEventListener("click", (e) => { e.stopPropagation(); location.href = SHOP_URL; });
   msg.querySelectorAll("button[data-cave]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); pickCave(+b.dataset.cave); }));
   wireDaily(); wireWeekly();
 }
@@ -2656,6 +2658,12 @@ const showSound = () => { soundBtn.textContent = muted ? "Sound: off" : "Sound: 
 showSound();
 soundBtn.addEventListener("click", () => { muted = !muted; store.set("muted", muted ? "1" : "0"); showSound(); });
 document.getElementById("m-resume").addEventListener("click", () => setPaused(false));
+// In the MonkeCaves dApp the shop and the start screen are one tap from the pause menu (they were only on the start screen).
+if (APPMODE) {
+  const go = (id, href) => { const b = document.getElementById(id); b.hidden = false; b.addEventListener("click", () => { location.href = href; }); };
+  go("m-shop", SHOP_URL);
+  go("m-home", "/viewer/caves-app/");
+}
 document.getElementById("m-restart").addEventListener("click", () => { setPaused(false); startCave(levelIx > 0); });
 
 let last = performance.now();
