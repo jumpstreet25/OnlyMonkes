@@ -1399,5 +1399,21 @@
       "failed": "El periódico no cargó. Revisa tu conexión e inténtalo de nuevo.",
       "retry": "Reintentar"
     }
+  },
+  "quests": {
+    "title": "MISIONES DE LA SEMANA",
+    "q": {
+      "caves": "Supera {{n}} cuevas",
+      "kart": "Termina {{n}} carreras de Kart",
+      "arena": "Juega StuntMonke o una partida de Royale"
+    },
+    "reward": "{{n}} 🍌",
+    "bonus": "Las tres: bono",
+    "claim": "Reclamar {{n}} 🍌",
+    "claimed": "+{{n}} bananas de tus misiones",
+    "claimFailed": "No se pudo reclamar ahora. Inténtalo de nuevo.",
+    "claimOnPhone": "{{n}} 🍌 esperando: reclámalas en la app OnlyMonkes de tu teléfono",
+    "allDone": "Todo listo esta semana. Misiones nuevas el lunes.",
+    "resets": "Misiones nuevas cada lunes (UTC)."
   }
 }
