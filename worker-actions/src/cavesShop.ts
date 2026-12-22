@@ -219,8 +219,11 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   if (exp == null) return reply({ error: "quote expired or does not match, get a new one" }, 410, origin);
   const why = checkPayment(await deps.getTx(signature), { wallet: player.wallet, nonce, currency, amount });
   if (why) return reply({ error: why }, why.includes("not found") ? 202 : 402, origin);
-  if (!(await useNonceOnce(env.DEVICE_INTEGRITY, PURPOSE + ":used:", nonce, exp, nowMs))) return reply({ error: "this payment was already used" }, 409, origin);
+  const firstUse = await useNonceOnce(env.DEVICE_INTEGRITY, PURPOSE + ":used:", nonce, exp, nowMs);
   const fresh = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
+  // A used nonce is only a replay if the item was granted. If the write after the marker failed, the buyer paid and owns
+  // nothing: this verified payment (memo, wallet, item and amount all bound to the quote) grants it on retry.
+  if (!firstUse && sku.id in fresh.items) return reply({ error: "this payment was already used" }, 409, origin);
   fresh.items[sku.id] = { at: Math.floor(nowMs / 1000), sig: signature, currency, amount, mint: sku.kind === "finish" || sku.kind === "tracer" ? "none" : "pending" };
   await env.DEVICE_INTEGRITY.put(await walletKey(player.wallet), JSON.stringify(fresh));
   if (sku.kind !== "finish" && sku.kind !== "tracer") await deps.afterGrant?.(player.wallet, sku.id).catch(() => {});
