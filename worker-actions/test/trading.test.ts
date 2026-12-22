@@ -79,7 +79,7 @@ describe("screen v2 fields (2026-12-03)", () => {
     expect((f.signals[0] as Record<string, unknown>).why).toBeUndefined();
     expect(f.record.realFills!.curve).toEqual([0, 2.5, 0, -3]);
     expect(f.status).toEqual({ lastSignalTs: 123, watching: 3, mood: 100 });
-    expect(f.paper![0]).toMatchObject({ walletLabels: ["C4"], set: "C" });
+    expect(f.paper![0]).toMatchObject({ walletLabels: ["C4", "D1"], set: "C" });
     expect(f.paper![1].set).toBeUndefined();
     expect(f.paperRecord!.map((r) => r.set ?? "-")).toEqual(["-", "A", "B", "C"]);
   });
@@ -109,28 +109,29 @@ describe("agent signals (Grok, read-only)", () => {
 });
 
 describe("top traders", () => {
-  test("keeps shortened wallets and labels, drops full addresses and junk", () => {
+  test("keeps anonymous names, counts and the paper record; drops addresses and other labels", () => {
     const full = "7tLrAbCdEfGhJkMnPqRsTuVwXyZ23456789abcdefgh";
     const f = parseFeed({
       signals: [],
       traders: {
-        status: { days: 3, wallets: 120, qualified: 2, extra: 1 },
+        status: { days: 3, wallets: 120, qualified: 2, inD: 2, extra: 1 },
         cards: [
-          { id: "AbCd…WxYz", coins: 4, green: 3, days: 3, pnlUsd: 2200.4, wallet: full },
-          { id: full, coins: 1, green: 1, days: 1, pnlUsd: 1 },
-          { id: "EfGh…JkMn", label: "#31", coins: 3, green: 3, days: 2, pnlUsd: 800 },
-          { id: "PqRs…TuVw", label: "<b>x</b>", coins: 3, green: 2, days: 2, pnlUsd: 500 },
+          { name: "Trader A", days: 3, wr: 70.4, pnlUsd: 5000.6, trades: 120, coins: 30, wallet: full, paper: { wins: 3, losses: 1, open: 2, avgPct: 4.2, addr: full } },
+          { name: full, days: 1, wr: 70, pnlUsd: 1, trades: 1, coins: 1 },
+          { name: "#31", days: 1, wr: 70, pnlUsd: 1, trades: 1, coins: 1 },
+          { name: "Trader B", days: 2, wr: 66, pnlUsd: 2500, trades: 80, coins: 14 },
+          { name: "<b>Trader C</b>", days: 2, wr: 66, pnlUsd: 2500, trades: 80, coins: 14 },
         ],
       },
     })!;
-    expect(f.traders!.status).toEqual({ days: 3, wallets: 120, qualified: 2 });
-    expect(f.traders!.cards.map((c) => c.id)).toEqual(["AbCd…WxYz", "EfGh…JkMn", "PqRs…TuVw"]);
-    expect(f.traders!.cards[1].label).toBe("#31");
-    expect(f.traders!.cards[2].label).toBeUndefined();
-    expect(f.traders!.cards[0].pnlUsd).toBe(2200);
+    expect(f.traders!.status).toEqual({ days: 3, wallets: 120, qualified: 2, inD: 2 });
+    expect(f.traders!.cards.map((c) => c.name)).toEqual(["Trader A", "Trader B"]);
+    expect(f.traders!.cards[0]).toEqual({ name: "Trader A", days: 3, wr: 70, pnlUsd: 5001, trades: 120, coins: 30, paper: { wins: 3, losses: 1, open: 2, avgPct: 4.2 } });
+    expect(f.traders!.cards[1].paper).toBeUndefined();
     expect(JSON.stringify(f)).not.toContain(full);
   });
-  test("no traders field, no section", () => {
+  test("set D paper cards pass; no traders field, no section", () => {
+    expect(parseFeed({ signals: [], paper: [{ id: "x", kind: "copy", set: "D", symbol: "S", mint: "m".repeat(44), ts: 1, open: true, walletLabels: ["D1"] }] })!.paper?.[0]?.set).toBe("D");
     expect(parseFeed({ signals: [] })!.traders).toBeUndefined();
     expect(parseFeed({ signals: [], traders: "x" })!.traders).toBeUndefined();
   });

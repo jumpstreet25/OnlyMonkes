@@ -52,8 +52,8 @@ export type PaperCard = {
   legs?: { delayS: number; pct: number | null }[]; entry?: number; t1?: number; t2?: number; stop?: number; last?: number; status?: Status;
   scoreNote?: "curve" | "nochart"; hermes?: Hermes; set?: CopySet;
 };
-type CopySet = "A" | "B" | "C";
-const SETS = new Set<CopySet>(["A", "B", "C"]);
+type CopySet = "A" | "B" | "C" | "D";
+const SETS = new Set<CopySet>(["A", "B", "C", "D"]);
 export type Hermes = { buyers?: number; buys1h?: number; sells1h?: number; ageMin?: number; chg1h?: number; peakX?: number; nowX?: number; dead?: boolean; devBuySol?: number; gradMin?: number };
 
 function parseHermes(v: unknown): Hermes | undefined {
@@ -68,9 +68,9 @@ function parseHermes(v: unknown): Hermes | undefined {
   if (r.dead === true) h.dead = true;
   return Object.keys(h).length ? h : undefined;
 }
-/** Top traders (bot alpha/topTraders): shortened wallets only, research only. */
-export type TraderCard = { id: string; label?: string; coins: number; green: number; days: number; pnlUsd: number };
-export type TradersFeed = { cards: TraderCard[]; status: { days: number; wallets: number; qualified: number } };
+/** Top traders (bot alpha/topTraders): anonymous names only ("Trader A"), research only. */
+export type TraderCard = { name: string; days: number; wr: number; pnlUsd: number; trades: number; coins: number; paper?: { wins: number; losses: number; open: number; avgPct: number | null } };
+export type TradersFeed = { cards: TraderCard[]; status: { days: number; wallets: number; qualified: number; inD: number } };
 export type PaperRecord = { kind: "shadow" | "copy"; set?: CopySet; closed: number; wins: number; winRate: number | null; avgPct: number | null };
 /** paper: research-only paper trades (TA shadow, copy study) — never carries a buy action. */
 export type Feed = {
@@ -128,7 +128,7 @@ function parsePaper(r: Record<string, unknown>): PaperCard | null {
   if (typeof r.book === "string" && BOOKS.has(r.book)) c.book = r.book;
   if (typeof r.status === "string" && STATUSES.has(r.status as Status)) c.status = r.status as Status;
   if (typeof r.exitReason === "string") c.exitReason = r.exitReason.replace(/[^\w %+.\-]/g, "").slice(0, 40);
-  if (Array.isArray(r.walletLabels)) c.walletLabels = r.walletLabels.filter((l): l is string => typeof l === "string" && /^(#\d{1,4}|[BC]\d{1,3})$/.test(l)).slice(0, 3);
+  if (Array.isArray(r.walletLabels)) c.walletLabels = r.walletLabels.filter((l): l is string => typeof l === "string" && /^(#\d{1,4}|[BCD]\d{1,3})$/.test(l)).slice(0, 3);
   if (typeof r.set === "string" && SETS.has(r.set as CopySet)) c.set = r.set as CopySet;
   if (r.scoreNote === "curve" || r.scoreNote === "nochart") c.scoreNote = r.scoreNote;
   const hermes = parseHermes(r.hermes);
@@ -148,20 +148,20 @@ function parsePaperRecord(r: Record<string, unknown>): PaperRecord | null {
   };
 }
 
-const B58 = "[1-9A-HJ-NP-Za-km-z]";
-const SHORT_ADDR = new RegExp(`^${B58}{4}…${B58}{4}$`);
-/** Shortened addresses only (first4…last4): a full wallet in the body is dropped. */
+const TRADER_NAME = /^Trader [A-Z]{1,2}$/;
+/** Names only: anything that is not "Trader A"…"Trader ZZ" (an address, a label) is dropped. */
 export function parseTraders(v: unknown): TradersFeed | undefined {
   const r = v as { cards?: unknown; status?: Record<string, unknown> } | null;
   if (!r || typeof r !== "object" || !r.status || typeof r.status !== "object") return undefined;
   const cards: TraderCard[] = [];
   for (const c of Array.isArray(r.cards) ? (r.cards.slice(0, 8) as Record<string, unknown>[]) : []) {
-    if (typeof c?.id !== "string" || !SHORT_ADDR.test(c.id)) continue;
-    const label = typeof c.label === "string" && /^(#\d{1,4}|[BC]\d{1,3})$/.test(c.label) ? c.label : undefined;
-    cards.push({ id: c.id, ...(label ? { label } : {}), coins: Math.round(num(c.coins, 0, 1000) ?? 0), green: Math.round(num(c.green, 0, 1000) ?? 0), days: Math.round(num(c.days, 0, 400) ?? 0), pnlUsd: Math.round(num(c.pnlUsd, -1e9, 1e9) ?? 0) });
+    if (typeof c?.name !== "string" || !TRADER_NAME.test(c.name)) continue;
+    const p = c.paper && typeof c.paper === "object" ? (c.paper as Record<string, unknown>) : null;
+    const paper = p ? { wins: Math.round(num(p.wins, 0, 1e5) ?? 0), losses: Math.round(num(p.losses, 0, 1e5) ?? 0), open: Math.round(num(p.open, 0, 1e5) ?? 0), avgPct: num(p.avgPct, -100, 1e6) ?? null } : undefined;
+    cards.push({ name: c.name, days: Math.round(num(c.days, 0, 400) ?? 0), wr: Math.round(num(c.wr, 0, 100) ?? 0), pnlUsd: Math.round(num(c.pnlUsd, -1e9, 1e9) ?? 0), trades: Math.round(num(c.trades, 0, 1e6) ?? 0), coins: Math.round(num(c.coins, 0, 1e5) ?? 0), ...(paper ? { paper } : {}) });
   }
   const st = r.status;
-  return { cards, status: { days: Math.round(num(st.days, 0, 400) ?? 0), wallets: Math.round(num(st.wallets, 0, 1e6) ?? 0), qualified: Math.round(num(st.qualified, 0, 1e5) ?? 0) } };
+  return { cards, status: { days: Math.round(num(st.days, 0, 400) ?? 0), wallets: Math.round(num(st.wallets, 0, 1e6) ?? 0), qualified: Math.round(num(st.qualified, 0, 1e5) ?? 0), inD: Math.round(num(st.inD, 0, 100) ?? 0) } };
 }
 
 /** Only known fields, clamped; anything else in the body is dropped. */
@@ -180,7 +180,7 @@ export function parseFeed(body: unknown): Feed | null {
     lastSignalTs: num(st.lastSignalTs, 0, 1e14), watching: num(st.watching, 0, 1000), mood: num(st.mood, 0, 100),
   }).filter(([, v]) => v !== undefined).map(([k, v]) => [k, Math.round(v as number)])) : undefined;
   const paper = Array.isArray(b.paper) ? (b.paper.slice(0, MAX_PAPER) as Record<string, unknown>[]).map(parsePaper).filter((c): c is PaperCard => !!c) : undefined;
-  const paperRecord = Array.isArray(b.paperRecord) ? (b.paperRecord.slice(0, 4) as Record<string, unknown>[]).map(parsePaperRecord).filter((x): x is PaperRecord => !!x) : undefined;
+  const paperRecord = Array.isArray(b.paperRecord) ? (b.paperRecord.slice(0, 6) as Record<string, unknown>[]).map(parsePaperRecord).filter((x): x is PaperRecord => !!x) : undefined;
   const traders = parseTraders(b.traders);
   return {
     at: num(b.at, 0, 1e14) ?? Date.now(), signals,
