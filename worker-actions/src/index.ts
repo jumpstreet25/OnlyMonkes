@@ -38,6 +38,7 @@
  */
 
 import { bearerOk } from "./botAuth";
+import { withKvWriteLog } from "./kvLog";
 import { botHealthEvent, holdersChangeEvent, newspaperDraftEvent, probeBot, relayEvent, salesDailyEvent, sentryEvent, signalEvent, type SignalToken } from "./agentBridge";
 import {
   MAX_BODY_BYTES as NEWSPAPER_MAX_BODY,
@@ -3651,7 +3652,8 @@ async function checkBotHealthForAgents(env: Env): Promise<void> {
 }
 
 export default {
-  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+  async fetch(request: Request, rawEnv: Env, ctx: ExecutionContext): Promise<Response> {
+    const env = withKvWriteLog(rawEnv);
     // CORS preflight
     if (request.method === "OPTIONS") {
       return new Response(null, { headers: CORS_HEADERS });
@@ -4342,7 +4344,8 @@ export default {
   // a fast KV read instead of making live Helius/CoinGecko calls per page
   // view. Runs independently of the bot process — see the section comment
   // above SAGA_COLLECTION_MINT for why that matters.
-  async scheduled(event: ScheduledEvent, env: Env, ctx: ExecutionContext): Promise<void> {
+  async scheduled(event: ScheduledEvent, rawEnv: Env, ctx: ExecutionContext): Promise<void> {
+    const env = withKvWriteLog(rawEnv);
     if (event.cron === "0 * * * *") {
       // Hourly: close the previous hour's sentiment epoch (Data Oracle Phase 1), and proactively
       // warm the treasury snapshot cache so /api/treasury/status has fresh-ish data to serve even
