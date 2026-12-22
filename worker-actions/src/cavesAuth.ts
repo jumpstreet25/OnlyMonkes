@@ -15,7 +15,8 @@
  */
 
 import { base58ToBytes, verifyEd25519 } from "./cryptoVerify";
-import { checkNonce, mintNonce, useNonceOnce } from "./challengeNonce";
+import { checkNonce, mintNonce } from "./challengeNonce";
+import { firstUse } from "./cavesState";
 import { allowedOrigin, issueToken, readOwnToken, type WebAuthEnv } from "./webAuth";
 
 export const CAVES_AUDIENCE = "om-caves";
@@ -141,7 +142,7 @@ export async function handleCavesAuth(path: string, request: Request, env: WebAu
     if ("error" in r) return reply({ error: r.error }, 401, origin);
     const holds = await monke(r.wallet);
     if (holds === "uncertain") return reply({ error: "could not check your wallet, try again shortly" }, 503, origin);
-    if (!(await useNonceOnce(env.DEVICE_INTEGRITY, PURPOSE + ":used:", r.nonce, r.exp))) return reply({ error: "sign-in expired, try again" }, 401, origin);
+    if (!(await firstUse(env, env.DEVICE_INTEGRITY, PURPOSE + ":used:", r.nonce, r.exp))) return reply({ error: "sign-in expired, try again" }, 401, origin);
     return reply(await issue(env, r.wallet, holds), 200, origin);
   }
 

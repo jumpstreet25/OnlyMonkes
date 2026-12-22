@@ -21,7 +21,8 @@
  * so the soulbound cNFT minter (a later step, needs the tree authority key) can find unminted items.
  */
 
-import { checkNonce, mintNonce, useNonceOnce } from "./challengeNonce";
+import { checkNonce, mintNonce } from "./challengeNonce";
+import { firstUse as nonceFirstUse } from "./cavesState";
 import { allowedOrigin, type WebAuthEnv } from "./webAuth";
 import { cavesPlayerFromToken, type CavesTier } from "./cavesAuth";
 
@@ -219,7 +220,7 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   if (exp == null) return reply({ error: "quote expired or does not match, get a new one" }, 410, origin);
   const why = checkPayment(await deps.getTx(signature), { wallet: player.wallet, nonce, currency, amount });
   if (why) return reply({ error: why }, why.includes("not found") ? 202 : 402, origin);
-  const firstUse = await useNonceOnce(env.DEVICE_INTEGRITY, PURPOSE + ":used:", nonce, exp, nowMs);
+  const firstUse = await nonceFirstUse(env, env.DEVICE_INTEGRITY, PURPOSE + ":used:", nonce, exp, nowMs);
   const fresh = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
   // A used nonce is only a replay if the item was granted. If the write after the marker failed, the buyer paid and owns
   // nothing: this verified payment (memo, wallet, item and amount all bound to the quote) grants it on retry.
