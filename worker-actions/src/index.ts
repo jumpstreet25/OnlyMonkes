@@ -276,6 +276,8 @@ export interface Env {
   CAVES_ITEM_TREE?: string;
   CAVES_ITEM_COLLECTION?: string;
   FOUNDERS_TEAM_HASHES?: string;
+  /** hashes of the founders (Nifty, KRTV) whose test-pass seats are held for them */
+  TEST_PASS_RESERVED?: string;
   // Web sign-in (webAuth.ts): Ed25519 PKCS8 (base64) signing the XMTP access
   // JWTs; the self-hosted XMTP backend holds the matching public key.
   XMTP_JWT_PRIVATE_KEY?: string;

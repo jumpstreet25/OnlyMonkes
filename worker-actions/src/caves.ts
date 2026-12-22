@@ -51,6 +51,7 @@ import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
 import { cavesPlayerFromToken } from "./cavesAuth";
 import { accessFor, clipLevel, looksFor, readEntitlements } from "./cavesShop";
+import { testPassUntil, withTestPass } from "./cavesTestPass";
 import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
 import { playWho, recordPlay } from "./play";
@@ -228,7 +229,8 @@ async function who(env: Env, proof: any, action: string): Promise<Who | { error:
   if (proof?.kind === "caves") {
     const p = await cavesPlayerFromToken(env as any, typeof proof.token === "string" ? proof.token : "");
     if (!p) return { error: "sign in again", status: 401 };
-    const ent = await readEntitlements(env.DEVICE_INTEGRITY, p.wallet);
+    let ent = await readEntitlements(env.DEVICE_INTEGRITY, p.wallet);
+    if (await testPassUntil(env, p.wallet, p.tier)) ent = withTestPass(ent);
     return { wallet: p.wallet, access: accessFor(p.tier, ent), clip: clipLevel(ent), looks: looksFor(ent) };
   }
   if (proof?.kind === "device") {

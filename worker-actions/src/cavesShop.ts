@@ -25,6 +25,7 @@ import { checkNonce, mintNonce } from "./challengeNonce";
 import { firstUse as nonceFirstUse } from "./cavesState";
 import { allowedOrigin, type WebAuthEnv } from "./webAuth";
 import { cavesPlayerFromToken, type CavesTier } from "./cavesAuth";
+import { testPassUntil, withTestPass } from "./cavesTestPass";
 
 export type Currency = "sol" | "usdc" | "skr";
 export type SkuKind = "unlock" | "finish" | "tracer" | "clip" | "gun" | "flash" | "spark" | "kill" | "cross" | "hud" | "bundle";
@@ -208,10 +209,12 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   const auth = request.headers.get("Authorization") ?? "";
   const player = await cavesPlayerFromToken(env, auth.startsWith("Bearer ") ? auth.slice(7).trim() : "", Math.floor(nowMs / 1000));
   if (!player) return reply({ error: "sign in again" }, 401, origin);
-  const ent = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
+  let ent = await readEntitlements(env.DEVICE_INTEGRITY, player.wallet);
+  const passUntil = await testPassUntil(env, player.wallet, player.tier, nowMs);
+  if (passUntil) ent = withTestPass(ent);
 
   if (path === "/api/caves/shop/me") {
-    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), looks: looksFor(ent), catalog: publicCatalog(), treasury: TREASURY }, 200, origin);
+    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), looks: looksFor(ent), catalog: publicCatalog(), treasury: TREASURY, ...(passUntil ? { testPass: { until: passUntil } } : {}) }, 200, origin);
   }
 
   const text = await request.text();
