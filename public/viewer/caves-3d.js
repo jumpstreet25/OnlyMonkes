@@ -962,6 +962,8 @@ const matcaps = () => MATCAPS ||= {
     const v = g.createRadialGradient(S / 2, S / 2, S * 0.27, S / 2, S / 2, S / 2); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.5)"); g.fillStyle = v; g.fillRect(0, 0, S, S);
   }),
   gold: matcap([[0, "#fffbe0"], [0.28, "#ffdc6a"], [0.55, "#d79a1e"], [0.8, "#6d430a"], [1, "#e9b64a"]]),
+  bronze: matcap([[0, "#ffe9cf"], [0.2, "#e9a566"], [0.5, "#b8692c"], [0.8, "#5c2e10"], [1, "#d98c4a"]]),
+  silver: matcap([[0, "#ffffff"], [0.2, "#eef1f6"], [0.5, "#b4bcca"], [0.8, "#58627a"], [1, "#dde3ee"]]),
   // holo: a pastel pink / lilac / ice-blue sheen; neon: a near-black gun lit at the edges in magenta and cyan.
   holo: matcap([[0, "#ffe9fb"], [0.25, "#ffb0e8"], [0.5, "#b9a0ff"], [0.75, "#8fe0ff"], [1, "#ff9fe0"]]),
   neon: matcap([[0, "#6a2a8c"], [0.3, "#1a1030"], [0.7, "#0d0a1c"], [0.9, "#ff2bd6"], [1, "#2de2ff"]]),
@@ -1007,6 +1009,74 @@ const RB = () => RBOX ||= (() => {
   }
   return g;
 })();
+// ── The richer pistol / rifle / cannon (also used by the cNFT art, so art = game) ──
+function rbox(w, h, d, r = 0.06, bevel = 0.025) {
+  const sh = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001);
+  sh.moveTo(x + r, y); sh.lineTo(x + w - r, y); sh.quadraticCurveTo(x + w, y, x + w, y + r); sh.lineTo(x + w, y + h - r); sh.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  sh.lineTo(x + r, y + h); sh.quadraticCurveTo(x, y + h, x, y + h - r); sh.lineTo(x, y + r); sh.quadraticCurveTo(x, y, x + r, y);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 6 });
+  g.translate(0, 0, -(d - bevel * 2) / 2); return g;
+}
+const cylX = (r, len) => { const g = new THREE.CylinderGeometry(r, r, len, 24); g.rotateZ(Math.PI / 2); return g; };
+function bananaMag(h = 1, metal) {
+  const g = new THREE.Group(), dark = tm([40, 34, 58]);
+  const pts = [[0, 0.5], [0.02, 0.25], [0.08, 0], [0.18, -0.25], [0.32, -0.5]].map(([x, y]) => new THREE.Vector3(x * h, y * h, 0));
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const tubeAt = (t0, t1, r, mat, out = true) => { const sub = []; for (let k = 0; k <= 14; k++) sub.push(curve.getPoint(t0 + (t1 - t0) * k / 14)); const m = part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sub), 16, r, 14, false), mat, { out }); m.scale.z = 0.82; g.add(m); return m; };
+  tubeAt(0.04, 0.97, 0.17, metal);
+  const top = curve.getPoint(0.02), bot = curve.getPoint(1.0);
+  g.add(part(rbox(0.33, 0.06, 0.26, 0.03, 0.015), metal, { pos: [top.x, top.y + 0.01, 0] }));   // feed lip
+  for (const dz of [-0.06, 0.06]) g.add(part(G.cyl, tm([232, 178, 60]), { pos: [top.x + 0.02, top.y + 0.1, dz], scale: [0.04, 0.09, 0.04] }));
+  const tg = curve.getTangent(1), ang = Math.atan2(tg.y, tg.x) + Math.PI / 2;   // end cap squared to the curve
+  g.add(part(rbox(0.38, 0.09, 0.3, 0.035, 0.015), metal, { pos: [bot.x + tg.x * 0.02, bot.y + tg.y * 0.02, 0], rot: [0, 0, ang] }));
+  g.add(part(G.sph, tm([110, 72, 20]), { pos: [bot.x + tg.x * 0.1, bot.y + tg.y * 0.1, 0], scale: [0.06, 0.06, 0.05] }));   // banana stem tip
+  return g;
+}
+function heroGun(type, { bodyM, dark, wood, magM }) {
+  const g = new THREE.Group();
+  const add = (geo, mat, pos, rot, out = true) => { const m = part(geo, mat, { pos, rot, out }); g.add(m); return m; };
+  const gem = (x, y, z, c = [90, 220, 255]) => { const m = part(G.sph, new THREE.MeshBasicMaterial({ color: col3(c) }), { pos: [x, y, z], scale: [0.075, 0.075, 0.075], out: false }); g.add(m); const l = glowSprite(c, 0.5, 0.7); l.position.set(x, y, z + 0.12); g.add(l); };
+  if (type === "pistol") {
+    add(rbox(1.25, 0.34, 0.3, 0.12), bodyM, [0.05, 0.2, 0]);                 // slide
+    add(rbox(0.9, 0.2, 0.28, 0.08), dark, [-0.12, 0.0, 0]);                  // frame
+    add(cylX(0.1, 0.62), bodyM, [0.98, 0.2, 0]);                             // barrel
+    for (const x of [0.78, 1.0, 1.2]) add(cylX(0.135, 0.06), dark, [x, 0.2, 0]);
+    add(cylX(0.12, 0.14), bodyM, [1.3, 0.2, 0]);
+    for (const x of [-0.42, -0.3, -0.18, -0.06]) add(rbox(0.05, 0.22, 0.32, 0.02, 0.01), dark, [x, 0.22, 0], null, false);
+    add(rbox(0.1, 0.07, 0.08, 0.02), dark, [0.62, 0.42, 0]);                 // sights
+    add(rbox(0.1, 0.09, 0.08, 0.02), dark, [-0.5, 0.42, 0]);
+    add(rbox(0.38, 0.72, 0.27, 0.12), wood, [-0.52, -0.26, 0], [0, 0, 0.28]);  // grip
+    for (const y of [-0.12, -0.26, -0.4]) add(rbox(0.3, 0.035, 0.29, 0.015, 0.008), dark, [-0.52 + (y + 0.26) * -0.27, y, 0], [0, 0, 0.28], false);
+    add(new THREE.TorusGeometry(0.15, 0.035, 8, 20, Math.PI * 1.1), dark, [-0.02, -0.12, 0], [0, 0, Math.PI * 0.95], false);
+    add(rbox(0.05, 0.16, 0.06, 0.02, 0.01), dark, [-0.04, -0.07, 0], null, false);
+    gem(0.2, 0.22, 0.16);
+    const m = bananaMag(0.62, magM); m.position.set(-0.33, -0.9, 0); m.rotation.z = 0.28; g.add(m);
+  } else if (type === "rifle") {
+    add(rbox(1.9, 0.3, 0.28, 0.1), bodyM, [0.1, 0.18, 0]);
+    add(rbox(0.9, 0.22, 0.26, 0.08), dark, [0.55, -0.04, 0]);                // handguard
+    add(cylX(0.075, 1.0), bodyM, [1.55, 0.2, 0]);
+    for (const x of [1.2, 1.5, 1.8]) add(cylX(0.11, 0.07), dark, [x, 0.2, 0]);
+    add(cylX(0.1, 0.16), bodyM, [2.12, 0.2, 0]);
+    add(rbox(0.8, 0.34, 0.26, 0.1), wood, [-1.2, 0.04, 0], [0, 0, -0.12]);   // stock
+    add(rbox(0.3, 0.12, 0.24, 0.05), dark, [-1.62, -0.06, 0], [0, 0, -0.12]);
+    add(cylX(0.1, 0.62), dark, [0.1, 0.5, 0]); add(cylX(0.13, 0.14), bodyM, [0.42, 0.5, 0]); add(cylX(0.13, 0.14), bodyM, [-0.22, 0.5, 0]);
+    add(rbox(0.12, 0.2, 0.08, 0.03), dark, [0.1, 0.36, 0]);
+    add(rbox(0.3, 0.58, 0.24, 0.1), wood, [-0.45, -0.34, 0], [0, 0, 0.3]);
+    gem(0.5, 0.2, 0.15, [255, 120, 140]);
+    const m = bananaMag(0.75, magM); m.position.set(0.0, -0.55, 0); m.rotation.z = 0.18; g.add(m);
+  } else {
+    add(cylX(0.3, 1.6), bodyM, [0.5, 0.1, 0]);
+    for (const x of [0.0, 0.5, 1.0]) add(cylX(0.36, 0.12), dark, [x, 0.1, 0]);
+    add(cylX(0.42, 0.28), bodyM, [1.4, 0.1, 0]); add(cylX(0.3, 0.1), dark, [1.55, 0.1, 0]);
+    add(new THREE.SphereGeometry(0.4, 22, 16), bodyM, [-0.4, 0.1, 0]);
+    add(rbox(0.36, 0.7, 0.3, 0.1), wood, [-0.1, -0.5, 0], [0, 0, 0.12]);
+    gem(0.5, 0.42, 0.0, [255, 150, 60]);
+    const m = bananaMag(0.7, magM); m.position.set(0.5, -0.55, 0.0); m.rotation.z = 0.05; g.add(m);
+  }
+  return g;
+}
+
+
 function gunModel(weapon, skin, { hands = true } = {}) {
   const h = weapon?.held || { t: "pistol", body: "#ffd23f", accent: "#6b4a1a", hand: "#7a5034" };
   const body = hex(h.body), accent = hex(h.accent), handC = hex(h.hand || "#7a5034");
@@ -1016,20 +1086,14 @@ function gunModel(weapon, skin, { hands = true } = {}) {
   const P = (geo, mat, o) => { const m = part(mat.map === CAMO && CAMO ? camoGeo(geo, o?.scale) : geo, mat, o); gun.add(m); return m; };
   const hand = (x, y, z, s = 1) => hands && P(G.sph, tm(handC), { pos: [x, y, z], scale: [0.045 * s, 0.045 * s, 0.05 * s] });
   const t = h.t, muzzle = new THREE.Object3D();
-  if (t === "pistol") {
-    P(RB(), bm, { pos: [0, 0.02, -0.14], scale: [0.07, 0.075, 0.3] });
-    P(G.cyl, am, { pos: [0, 0.03, -0.32], scale: [0.026, 0.1, 0.026], rot: [Math.PI / 2, 0, 0] });
-    P(RB(), am, { pos: [0, -0.06, -0.02], scale: [0.055, 0.12, 0.07], rot: [0.25, 0, 0] }); hand(0, -0.07, 0.0);
-    P(RB(), am, { out: false, pos: [0, 0.062, -0.14], scale: [0.02, 0.018, 0.2] }); muzzle.position.set(0, 0.03, -0.43);
-  } else if (t === "rifle") {
-    P(RB(), bm, { pos: [0, 0.02, -0.2], scale: [0.07, 0.085, 0.5] });
-    P(G.cyl, am, { pos: [0, 0.03, -0.5], scale: [0.02, 0.25, 0.02], rot: [Math.PI / 2, 0, 0] });
-    P(RB(), am, { pos: [0, 0.0, 0.1], scale: [0.06, 0.11, 0.2] }); P(RB(), am, { pos: [0, -0.08, -0.08], scale: [0.045, 0.1, 0.06], rot: [0.2, 0, 0] });
-    P(RB(), am, { pos: [0, 0.095, -0.2], scale: [0.04, 0.045, 0.16] }); hand(0, -0.1, -0.08); hand(0.01, -0.02, -0.4, 0.9); muzzle.position.set(0, 0.03, -0.64);
-  } else if (t === "cannon") {
-    P(G.cyl, bm, { pos: [0, 0.01, -0.2], scale: [0.095, 0.5, 0.095], rot: [Math.PI / 2, 0, 0] });
-    P(G.cyl, am, { pos: [0, 0.01, -0.42], scale: [0.115, 0.07, 0.115], rot: [Math.PI / 2, 0, 0] });
-    P(G.cyl, am, { pos: [0, 0.01, 0.0], scale: [0.11, 0.06, 0.11], rot: [Math.PI / 2, 0, 0] }); P(RB(), am, { pos: [0, -0.1, -0.02], scale: [0.06, 0.14, 0.08] }); hand(0, -0.12, 0.0, 1.1); muzzle.position.set(0, 0.01, -0.5);
+  if (t === "pistol" || t === "rifle" || t === "cannon") {
+    const dark = fin ? tm([40, 34, 58]) : am, wood = fin ? bm : am;
+    const hg = heroGun(t, { bodyM: bm, dark, wood, magM: matcaps().bronze });
+    // art units are x-forward and ~2 long; the held gun is z-forward (−z) and ~0.8 long. gx,gy = the grip, kept near the hand.
+    const [s, gx, gy, mx, my, f2] = { pistol: [0.27, -0.52, -0.26, 1.4, 0.2, null], rifle: [0.2, -0.45, -0.34, 2.25, 0.2, [0.6, -0.15]], cannon: [0.2, -0.1, -0.5, 1.7, 0.1, [0.7, -0.2]] }[t];
+    const wrap = new THREE.Group(); wrap.add(hg); wrap.scale.setScalar(s); wrap.rotation.y = Math.PI / 2; wrap.position.set(0, -0.07 - gy * s, gx * s); gun.add(wrap);
+    hand(0, -0.07, 0.0, 1.1); if (f2) hand(0.0, f2[1] * s + wrap.position.y, -(f2[0] - gx) * s, 0.95);
+    muzzle.position.set(0, my * s + wrap.position.y, -(mx - gx) * s);
   } else if (t === "staff") {
     P(G.cyl, bm, { pos: [0, -0.02, -0.14], scale: [0.026, 0.62, 0.026], rot: [Math.PI / 2 + 0.35, 0, 0] });
     P(G.sph, am, { pos: [0, 0.2, -0.38], scale: [0.065, 0.065, 0.065] }); P(G.tor, am, { out: false, pos: [0, 0.2, -0.38], scale: [0.1, 0.1, 0.1], rot: [Math.PI / 2, 0, 0] });
@@ -1311,4 +1375,4 @@ export function createToon(canvas) {
 }
 
 // For the cNFT art tool (scripts/web/cnft-art): the same toon parts and guns the game draws.
-export const ART = { THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };
+export const ART = { THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, heroGun, bananaMag, matcaps, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };

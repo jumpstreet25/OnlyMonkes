@@ -126,65 +126,11 @@ const CYL = new THREE.CylinderGeometry(1, 1, 1, 24);
 const cylX = (r, len) => { const g = new THREE.CylinderGeometry(r, r, len, 24); g.rotateZ(Math.PI / 2); return g; };
 function bananaTube(pts, r = 0.17) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 28, r, 14, false); }
 const TIER = { 1: "bronze", 2: "silver", 3: "gold" };
-function bananaMag(h = 1, level = 1) {
-  // A metal magazine in the shape of a banana: the tier sets the metal (I bronze, II silver, III gold), a yellow
-  // banana-peel band wraps the middle, the foot ends in a little brown stem. Top (y = +0.5h) is the part that
-  // slots into a gun; the curve bends forward (+x) as it goes down.
-  const g = new THREE.Group(), metal = mcMat(TIER[level] || "bronze"), dark = tm([40, 34, 58]);
-  const pts = [[0, 0.5], [0.02, 0.25], [0.08, 0], [0.18, -0.25], [0.32, -0.5]].map(([x, y]) => new THREE.Vector3(x * h, y * h, 0));
-  const curve = new THREE.CatmullRomCurve3(pts);
-  const tubeAt = (t0, t1, r, mat, out = true) => { const sub = []; for (let k = 0; k <= 14; k++) sub.push(curve.getPoint(t0 + (t1 - t0) * k / 14)); const m = part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sub), 16, r, 14, false), mat, { out }); m.scale.z = 0.82; g.add(m); return m; };
-  tubeAt(0.04, 0.97, 0.17, metal);
-  const top = curve.getPoint(0.02), bot = curve.getPoint(1.0);
-  g.add(part(rbox(0.33, 0.06, 0.26, 0.03, 0.015), metal, { pos: [top.x, top.y + 0.01, 0] }));   // feed lip
-  for (const dz of [-0.06, 0.06]) g.add(part(G.cyl, tm([232, 178, 60]), { pos: [top.x + 0.02, top.y + 0.1, dz], scale: [0.04, 0.09, 0.04] }));
-  const tg = curve.getTangent(1), ang = Math.atan2(tg.y, tg.x) + Math.PI / 2;   // end cap squared to the curve
-  g.add(part(rbox(0.38, 0.09, 0.3, 0.035, 0.015), metal, { pos: [bot.x + tg.x * 0.02, bot.y + tg.y * 0.02, 0], rot: [0, 0, ang] }));
-  g.add(part(G.sph, tm([110, 72, 20]), { pos: [bot.x + tg.x * 0.1, bot.y + tg.y * 0.1, 0], scale: [0.06, 0.06, 0.05] }));   // banana stem tip
-  return g;
-}
+// The hero guns and banana magazines live in the game (caves-3d.js); the art draws the very same models.
+const bananaMag = (h = 1, level = 1) => ART.bananaMag(h, mcMat(TIER[level] || "bronze"));
 function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
-  const bodyM = mcMat(fin), dark = tm([40, 34, 58]), wood = bodyM, g = new THREE.Group();
-  const add = (geo, mat, pos, rot, out = true) => { const m = part(geo, mat, { pos, rot, out }); g.add(m); return m; };
-  const gem = (x, y, z, c = [90, 220, 255]) => { const m = part(G.sph, new THREE.MeshBasicMaterial({ color: col(c) }), { pos: [x, y, z], scale: [0.075, 0.075, 0.075], out: false }); g.add(m); const l = glow(c, 0.5, 0.7); l.position.set(x, y, z + 0.12); g.add(l); };
-  if (type === "pistol") {
-    add(rbox(1.25, 0.34, 0.3, 0.12), bodyM, [0.05, 0.2, 0]);                 // slide
-    add(rbox(0.9, 0.2, 0.28, 0.08), dark, [-0.12, 0.0, 0]);                  // frame
-    add(cylX(0.1, 0.62), bodyM, [0.98, 0.2, 0]);                             // barrel
-    for (const x of [0.78, 1.0, 1.2]) add(cylX(0.135, 0.06), dark, [x, 0.2, 0]);
-    add(cylX(0.12, 0.14), bodyM, [1.3, 0.2, 0]);
-    for (const x of [-0.42, -0.3, -0.18, -0.06]) add(rbox(0.05, 0.22, 0.32, 0.02, 0.01), dark, [x, 0.22, 0], null, false);
-    add(rbox(0.1, 0.07, 0.08, 0.02), dark, [0.62, 0.42, 0]);                 // sights
-    add(rbox(0.1, 0.09, 0.08, 0.02), dark, [-0.5, 0.42, 0]);
-    add(rbox(0.38, 0.72, 0.27, 0.12), wood, [-0.52, -0.26, 0], [0, 0, 0.28]);  // grip
-    for (const y of [-0.12, -0.26, -0.4]) add(rbox(0.3, 0.035, 0.29, 0.015, 0.008), dark, [-0.52 + (y + 0.26) * -0.27, y, 0], [0, 0, 0.28], false);
-    add(new THREE.TorusGeometry(0.15, 0.035, 8, 20, Math.PI * 1.1), dark, [-0.02, -0.12, 0], [0, 0, Math.PI * 0.95], false);
-    add(rbox(0.05, 0.16, 0.06, 0.02, 0.01), dark, [-0.04, -0.07, 0], null, false);
-    gem(0.2, 0.22, 0.16);
-    const m = bananaMag(0.62, magLevel); m.position.set(-0.33, -0.9, 0); m.rotation.z = 0.28; g.add(m);
-  } else if (type === "rifle") {
-    add(rbox(1.9, 0.3, 0.28, 0.1), bodyM, [0.1, 0.18, 0]);
-    add(rbox(0.9, 0.22, 0.26, 0.08), dark, [0.55, -0.04, 0]);                // handguard
-    add(cylX(0.075, 1.0), bodyM, [1.55, 0.2, 0]);
-    for (const x of [1.2, 1.5, 1.8]) add(cylX(0.11, 0.07), dark, [x, 0.2, 0]);
-    add(cylX(0.1, 0.16), bodyM, [2.12, 0.2, 0]);
-    add(rbox(0.8, 0.34, 0.26, 0.1), wood, [-1.2, 0.04, 0], [0, 0, -0.12]);   // stock
-    add(rbox(0.3, 0.12, 0.24, 0.05), dark, [-1.62, -0.06, 0], [0, 0, -0.12]);
-    add(cylX(0.1, 0.62), dark, [0.1, 0.5, 0]); add(cylX(0.13, 0.14), bodyM, [0.42, 0.5, 0]); add(cylX(0.13, 0.14), bodyM, [-0.22, 0.5, 0]);
-    add(rbox(0.12, 0.2, 0.08, 0.03), dark, [0.1, 0.36, 0]);
-    add(rbox(0.3, 0.58, 0.24, 0.1), wood, [-0.45, -0.34, 0], [0, 0, 0.3]);
-    gem(0.5, 0.2, 0.15, [255, 120, 140]);
-    const m = bananaMag(0.75, magLevel); m.position.set(0.0, -0.55, 0); m.rotation.z = 0.18; g.add(m);
-  } else {
-    add(cylX(0.3, 1.6), bodyM, [0.5, 0.1, 0]);
-    for (const x of [0.0, 0.5, 1.0]) add(cylX(0.36, 0.12), dark, [x, 0.1, 0]);
-    add(cylX(0.42, 0.28), bodyM, [1.4, 0.1, 0]); add(cylX(0.3, 0.1), dark, [1.55, 0.1, 0]);
-    add(new THREE.SphereGeometry(0.4, 22, 16), bodyM, [-0.4, 0.1, 0]);
-    add(rbox(0.36, 0.7, 0.3, 0.1), wood, [-0.1, -0.5, 0], [0, 0, 0.12]);
-    gem(0.5, 0.42, 0.0, [255, 150, 60]);
-    const m = bananaMag(0.7, magLevel); m.position.set(0.5, -0.55, 0.0); m.rotation.z = 0.05; g.add(m);
-  }
-  return g;
+  const bodyM = mcMat(fin);
+  return ART.heroGun(type, { bodyM, dark: tm([40, 34, 58]), wood: bodyM, magM: mcMat(TIER[magLevel] || "bronze") });
 }
 
 const TRACER_COLS_IDX = [0, 1, 2, 3, 4, 5, 6, 7];
@@ -244,7 +190,7 @@ const GUN_DEF = { held: { t: "rifle", body: "#ffd23f", accent: "#6b4a1a", hand: 
 function gameGun(type, finish, scale, x, y, yaw = -0.25) {
   const w = { held: { ...GUN_DEF.held, t: type } }, g = gunModel(w, { finish }, { hands: false });
   g.scale.setScalar(scale); g.rotation.set(0.05, -Math.PI / 2 - yaw, 0.04); g.position.set(x, y, 0);
-  g.updateMatrixWorld(true); const m = new THREE.Vector3(); g.userData.muzzle.getWorldPosition(m);
+  g.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g); g.position.x += x - (bb.min.x + bb.max.x) / 2; g.updateMatrixWorld(true); const m = new THREE.Vector3(); g.userData.muzzle.getWorldPosition(m);
   return { g, muzzle: m };
 }
 // A shot as the game draws it: a bright core and a soft glow (a ring for holo). No streak: that is the tracer's job.
@@ -258,7 +204,7 @@ function ammoShot(scene, f, i, x, y, z, r) {
 }
 function finishShot(f) {
   const st = FINISH_STAGE[f], scene = stage({ top: st.top, mid: st.mid, bottom: st.bottom, ray: st.ray, seed: 40 + f.length, sparkle: f === "neon" || f === "holo" ? 70 : 36, podiumR: 0 });
-  const { g, muzzle } = gameGun("rifle", f, 6.4, -3.7, 1.1);
+  const { g, muzzle } = gameGun("rifle", f, 5.3, -2.7, 1.1);
   scene.add(g);
   if (f === "neon") scene.add(atp(glow(st.glow, 8, 0.4), 0.2, 2.0, -1.4));
   [0, 1, 2].forEach((i) => ammoShot(scene, f, i, muzzle.x + 0.9 + i * 1.15, muzzle.y + 0.05 + i * 0.08, 0.4, 0.3 - i * 0.035));
@@ -270,8 +216,8 @@ const mixc = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 function tracerTile(i) {
   const c = TRACER_COLS[i], type = ["pistol", "rifle", "cannon"][i % 3];
   const scene = stage({ top: mixc(c, [255, 255, 255], 0.35), mid: c.map((v) => Math.round(v * 0.42)), bottom: c.map((v) => Math.round(v * 0.08)), ray: c, seed: 90 + i, sparkle: 34, podiumR: 0 });
-  const sc = { pistol: 7.4, rifle: 5.6, cannon: 6.6 }[type];
-  const { g, muzzle } = gameGun(type, "chrome", sc, -3.9, 0.45);
+  const sc = { pistol: 6.2, rifle: 5.0, cannon: 5.4 }[type];
+  const { g, muzzle } = gameGun(type, "chrome", sc, -2.7, 0.45);
   scene.add(g);
   const bx = 3.4, by = muzzle.y + 0.15, r = 0.5;
   trailCone(scene, bx - 0.3, by, 0.2, bx - muzzle.x, r * 0.8, c, 0.85); trailCone(scene, bx - 0.3, by, 0.22, (bx - muzzle.x) * 0.9, r * 0.35, [255, 255, 255]);
@@ -281,7 +227,7 @@ function tracerTile(i) {
 }
 function tracerShot() { // the middle tile of the pack image: all eight colours fanned from one muzzle
   const scene = stage({ top: [90, 70, 150], mid: [34, 28, 78], bottom: [8, 6, 22], ray: [255, 160, 240], seed: 77, sparkle: 80, podiumR: 0 });
-  const { g: gn, muzzle: mz } = gameGun("pistol", "chrome", 6.4, -4.4, 0.25); scene.add(gn);
+  const { g: gn, muzzle: mz } = gameGun("pistol", "chrome", 6.0, -3.4, 0.25); scene.add(gn);
   TRACER_COLS.forEach((c, i) => { const a = (i - 3.5) * 0.17, len = 6.8, x0 = mz.x + 0.2, y0 = mz.y; const cx = x0 + Math.cos(a) * len / 2, cy = y0 + Math.sin(a) * len / 2;
     scene.add(part(G.cyl, basic(c), { out: false, pos: [cx, cy, 0.3], rot: [0, 0, Math.PI / 2 + a], scale: [0.2, len, 0.2] }));
     scene.add(atp(glow(c, 2.2, 0.6), x0 + Math.cos(a) * len, y0 + Math.sin(a) * len, 0.2)); });
