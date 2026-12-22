@@ -51,7 +51,6 @@ import { cavesPlayerFromToken } from "./cavesAuth";
 import { accessFor, clipLevel, looksFor, readEntitlements } from "./cavesShop";
 import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
-import { cleanName } from "./referrals";
 import { playWho, recordPlay } from "./play";
 import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
@@ -267,7 +266,10 @@ const caveSlot = (cave: number) => `c${cave}v16`;
 type Book = "" | "t";
 const topKey = (week: string, cave: number, book: Book = "") => `caves:${book}top:${week}:${caveSlot(cave)}`;
 const entryKey = (week: string, cave: number, holder: string, book: Book = "") => `caves:${book}wk:${week}:${caveSlot(cave)}:${holder}`;
-const shown = (r: Entry) => ({ name: r.name || (r.n ? `Monke #${r.n}` : "A Saga Monke holder"), n: r.n, t: r.t, ...(r.rp ? { rp: true as const } : {}) });
+/** Board names are never typed (dApp Store rule on user-generated content, owner 2026-12-22): a Monke's own number, else a short code from the player's id. Rows stored before that with a typed name show as the plain fallback. */
+const GENERATED_NAME = /^Player [a-z0-9]{4}$/;
+const boardName = (n: number | null, holder: string) => (n ? `Monke #${n}` : `Player ${holder.slice(0, 4)}`);
+const shown = (r: Entry) => ({ name: r.n ? `Monke #${r.n}` : GENERATED_NAME.test(r.name) ? r.name : "A Saga Monke holder", n: r.n, t: r.t, ...(r.rp ? { rp: true as const } : {}) });
 const replayKey = (week: string, cave: number, holder: string, book: Book = "") => `caves:${book}rp:${week}:${caveSlot(cave)}:${holder}`;
 
 async function readTop(env: Env, week: string, cave: number, book: Book = ""): Promise<TopRow[]> {
@@ -375,7 +377,7 @@ async function submitDaily(env: Env, body: any, day: string, now: number): Promi
   };
   if (prev && prev.t <= t) return reply(prev.t, false);
   const n = tester ? (id as Tester).n : monkeImageForNumber(Number(body.n)) ? Number(body.n) : null;
-  const entry: Entry = { t, n, name: tester ? (id as Tester).name : cleanName(body.name), at: now };
+  const entry: Entry = { t, n, name: boardName(n, holder), at: now };
   await kv.put(dailyEntryKey(day, holder, book), JSON.stringify(entry), { expirationTtl: DAILY_TTL });
   const before = top;
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
@@ -432,7 +434,7 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   if (body.replay === "checkpoint") return reply(prev?.t ?? 0, false);
   if (prev && prev.t <= t) return reply(prev.t, false);
   const replay = replayFor(body);
-  const entry: Entry = { t, n, name: tester ? (id as Tester).name : cleanName(body.name), at: now, ...(replay ? { rp: true as const } : {}) };
+  const entry: Entry = { t, n, name: boardName(n, holder), at: now, ...(replay ? { rp: true as const } : {}) };
   // All-time: no expiry. The replay goes first so a board row never points at a missing one.
   if (replay) await kv.put(replayKey(week, cave, holder, book), replay);
   await kv.put(key, JSON.stringify(entry));

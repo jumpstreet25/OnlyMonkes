@@ -163,9 +163,13 @@ describe("submit", () => {
     expect(await (await __test.submit(env, run({ timeMs: 70_000 }), T + 20_000)).json()).toMatchObject({ improved: false, best: 60_000 });
     expect(await (await __test.submit(env, run({ timeMs: 50_000 }), T + 40_000)).json()).toMatchObject({ improved: true, best: 50_000, rank: 1 });
     const other = await (await __test.submit(env, run({ proof: { kind: "holder", token: "other" }, timeMs: 55_000, n: 99999, name: "<b>x</b>" }), T)).json();
-    expect(other).toMatchObject({ rank: 2, top: [{ name: "Jump.skr", n: 8982, t: 50_000 }, { name: "bxb", n: null, t: 55_000 }] });
+    expect(other).toMatchObject({ rank: 2, top: [{ name: "Monke #8982", n: 8982, t: 50_000 }, { name: "Player 158d", n: null, t: 55_000 }] });
+    // Typed names are never stored or shown (dApp Store UGC rule); a row stored before that with a typed name and no monke shows the plain fallback.
+    expect(JSON.stringify([...env.COMMUNITY_DATA.m.values()])).not.toMatch(/Jump\.skr|<b>|bxb/);
+    env.COMMUNITY_DATA.m.set(`caves:top:${ALL_TIME}:c4v16`, JSON.stringify([{ id: "old", t: 90_000, n: null, name: "BadWord", at: 1 }]));
+    expect((await board(env))[4]).toEqual([{ name: "A Saga Monke holder", n: null, t: 90_000 }]);
     const b = await board(env);
-    expect(b[1]).toEqual([{ name: "Jump.skr", n: 8982, t: 50_000 }, { name: "bxb", n: null, t: 55_000 }]);
+    expect(b[1]).toEqual([{ name: "Monke #8982", n: 8982, t: 50_000 }, { name: "Player 158d", n: null, t: 55_000 }]);
     expect(b[2]).toEqual([]);
     expect([...env.COMMUNITY_DATA.m.keys()].join()).not.toContain(HOLDER);
     expect(JSON.stringify(other)).not.toContain('"id"');
@@ -175,7 +179,7 @@ describe("submit", () => {
     const week = isoWeek(T);
     env.COMMUNITY_DATA.m.set(`caves:top:${week}:c2`, JSON.stringify([{ id: "old", t: 14_000, n: 1, name: "old map", at: T }]));
     expect(await (await __test.submit(env, run({ cave: 2, timeMs: 95_000 }), T)).json()).toMatchObject({ improved: true, rank: 1 });
-    expect((await board(env))[2]).toEqual([{ name: "Jump.skr", n: 8982, t: 95_000 }]);
+    expect((await board(env))[2]).toEqual([{ name: "Monke #8982", n: 8982, t: 95_000 }]);
   });
 });
 
@@ -190,7 +194,7 @@ describe("all-time board (2026-11-30)", () => {
     m.set(`caves:top:${lastWk}:c1v16`, JSON.stringify([{ id: "a", t: 40_000, n: 1, name: "fast", at: 1, rp: true }, { id: "b", t: 70_000, n: 2, name: "slow", at: 2 }]));
     m.set(`caves:top:${thisWk}:c1v16`, JSON.stringify([{ id: "b", t: 65_000, n: 2, name: "slow", at: 3 }, { id: "a", t: 45_000, n: 1, name: "fast", at: 4 }]));
     m.set(`caves:rp:${lastWk}:c1v16:a`, "REPLAY-A");
-    expect((await board(env))[1]).toEqual([{ name: "fast", n: 1, t: 40_000, rp: true }, { name: "slow", n: 2, t: 65_000 }]);
+    expect((await board(env))[1]).toEqual([{ name: "Monke #1", n: 1, t: 40_000, rp: true }, { name: "Monke #2", n: 2, t: 65_000 }]);
     expect(m.get(`caves:rp:${ALL_TIME}:c1v16:a`)).toBe("REPLAY-A");
     // a seeded holder's slower run doesn't overwrite their all-time best
     m.set(`caves:top:${lastWk}:c1v16`, JSON.stringify([])); // seeding runs once
@@ -228,7 +232,7 @@ describe("Daily Cave (2026-12-05)", () => {
     expect(env.COMMUNITY_DATA.m.has(`caves:prog:${"x"}`)).toBe(false);
     expect([...env.COMMUNITY_DATA.m.keys()].some((k: string) => k.startsWith("caves:prog:"))).toBe(false);
     const res = await handleCaves(new Request(`https://x/api/caves/daily?day=${today}`), env, "/api/caves/daily");
-    expect((await res.json()).top).toEqual([{ name: "Jump.skr", n: 8982, t: 70_000 }]);
+    expect((await res.json()).top).toEqual([{ name: "Monke #8982", n: 8982, t: 70_000 }]);
     expect((await __test.submit(env, run({ cave: id, timeMs: 5_000 }), T + 40_000)).status).toBe(400);
   });
 });
@@ -248,7 +252,7 @@ describe("checkpoint runs (v15, 2026-12-05)", () => {
     m.set(`caves:top:${ALL_TIME}:c7v16`, JSON.stringify([{ id: "other", t: 200_000, n: 7, name: "slow", at: 1 }]));
     await __test.submit(env, run({ cave: 7, timeMs: 150_000 }), T);
     const ev = JSON.parse(m.get("games:beaten:v1"));
-    expect(ev).toEqual([expect.objectContaining({ game: "caves", where: "7", id: "other", by: "Jump.skr", n: 8982, rank: 2 })]);
+    expect(ev).toEqual([expect.objectContaining({ game: "caves", where: "7", id: "other", by: "Monke #8982", n: 8982, rank: 2 })]);
   });
 });
 
@@ -302,7 +306,7 @@ describe("GET /api/caves/board", () => {
     await __test.submit(env, run(), Date.now());
     const res = await get(env);
     expect(res.status).toBe(200);
-    expect((await res.json()).caves[1]).toEqual([{ name: "Jump.skr", n: 8982, t: 60_000 }]);
+    expect((await res.json()).caves[1]).toEqual([{ name: "Monke #8982", n: 8982, t: 60_000 }]);
   });
 });
 
