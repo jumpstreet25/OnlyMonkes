@@ -41,7 +41,7 @@ describe("recordPlay", () => {
     expect(plays.args.slice(1)).toEqual(["caves", "2026-12-22", 50]);
     expect(String(plays.args[0])).toMatch(/^[0-9a-f]{40}$/);
     expect(JSON.stringify(db.batches)).not.toContain("WalletAddr1111");
-    expect(player.args.slice(1)).toEqual(["Ana b", 252, 0, "2026-12-22"]);
+    expect(player.args.slice(1)).toEqual(["", 252, 0, "2026-12-22"]); // typed names are never stored
   });
   test("a tester keeps its own key and is marked", async () => {
     const db = fakeDb();
@@ -71,13 +71,13 @@ describe("recordPlay", () => {
 describe("streakBoard", () => {
   test("ranks live streaks, drops 1-day players, caps at ten", async () => {
     const rows = [
-      ...["2026-12-20", "2026-12-21", "2026-12-22"].map((day) => ({ holder: "a", day, name: "Ana", monke: 252 })),
-      ...["2026-12-21", "2026-12-22"].map((day) => ({ holder: "b", day, name: "Bo", monke: null })),
-      { holder: "c", day: "2026-12-22", name: "Cy", monke: 1 },
-      ...["2026-12-01", "2026-12-02", "2026-12-03"].map((day) => ({ holder: "d", day, name: "Dee", monke: 2 })),
+      ...["2026-12-20", "2026-12-21", "2026-12-22"].map((day) => ({ holder: "a1b2c3", day, monke: 252 })),
+      ...["2026-12-21", "2026-12-22"].map((day) => ({ holder: "b2c3d4", day, monke: null })),
+      { holder: "c3d4e5", day: "2026-12-22", monke: 1 },
+      ...["2026-12-01", "2026-12-02", "2026-12-03"].map((day) => ({ holder: "d4e5f6", day, monke: 2 })),
     ];
     const top = await streakBoard(env(fakeDb(rows)), "", NOW);
-    expect(top.map((r) => [r.name, r.streak, r.best])).toEqual([["Ana", 3, 3], ["Bo", 2, 2]]);
+    expect(top.map((r) => [r.name, r.streak, r.best])).toEqual([["Monke #252", 3, 3], ["Player b2c3", 2, 2]]); // generated names only
   });
   test("no binding is an empty board", async () => {
     expect(await streakBoard({} as any, "", NOW)).toEqual([]);

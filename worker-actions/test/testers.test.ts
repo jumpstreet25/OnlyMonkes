@@ -119,7 +119,7 @@ describe("tester boards", () => {
     const d = await body(r);
     expect(d).toMatchObject({ ok: true, rank: 1, max: 3, tester: true });
     expect(d.bananas).toBeUndefined();
-    expect(d.top[0]).toMatchObject({ name: "Jo", n, t: 70_000 }); // seat's name + look, not the page's
+    expect(d.top[0]).toMatchObject({ name: `Monke #${n}`, n, t: 70_000 }); // the seat's look (its Monke number), never the typed name (dApp Store rule, #541)
     const keys = [...e.COMMUNITY_DATA.m.keys()] as string[];
     expect(keys.some((k) => k.startsWith("caves:ttop:all:c3v16"))).toBe(true);
     expect(keys.some((k) => k.startsWith("caves:top:"))).toBe(false);
@@ -128,7 +128,7 @@ describe("tester boards", () => {
     expect(holders.caves[3]).toEqual([]);
     const testers = await body(await handleCaves(new Request("https://x/api/caves/board?board=testers"), e, "/api/caves/board"));
     expect(testers.board).toBe("testers");
-    expect(testers.caves[3][0].name).toBe("Jo");
+    expect(testers.caves[3][0].name).toBe(`Monke #${n}`);
     const prog = await body(await caves.progress(e, { proof: { kind: "tester", token } }, NOW));
     expect(prog.max).toBe(3);
     expect(await body(await caves.collect(e, { proof: { kind: "tester", token } }, NOW))).toEqual({ bananas: 0 });
