@@ -1,13 +1,13 @@
 /**
  * MonkeCaves ledger (2026-12-19): the one place that must be strictly serial.
  *
- *  - Founders Pack claims: the first 50 Saga Monke holders, one claim per wallet AND per monke number.
- *    The owner's team wallets (hashed allowlist) get the pack without using one of the 50.
+ *  - Founders Pack claims: the first 25 Saga Monke holders, one claim per wallet AND per monke number.
+ *    The owner's team wallets (hashed allowlist) get the pack without using one of the 25.
  *  - Item mints: one at a time, because the minter reads the tree's next leaf index before sending. Purchases and
  *    claims queue an item here (the wallet is kept only until it is minted); the queue drains at once and hourly.
  *
  * A Durable Object (single instance, SQLite-backed) so two people claiming the same instant can't both take
- * slot 50, and two mints can't race for a leaf. Wallets only ever arrive here as hashes.
+ * slot 25, and two mints can't race for a leaf. Wallets only ever arrive here as hashes.
  */
 
 import { heliusKey } from "./heliusKeys";

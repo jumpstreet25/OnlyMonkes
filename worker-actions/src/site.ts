@@ -628,12 +628,12 @@ ${foot()}`;
   return html(body);
 }
 
-// ── /founders: the MonkeCaves Founders Pack (owner 2026-12-12). 50 free soulbound packs for the first
-// Saga Monke holders who sign in to the MonkeCaves dApp, plus 6 Founding Team copies outside the 50
+// ── /founders: the MonkeCaves Founders Pack (owner 2026-12-12). 25 free soulbound packs for the first
+// Saga Monke holders who sign in to the MonkeCaves dApp, plus 6 Founding Team copies outside the 25
 // (owner, Nifty, KRTV, Rug, WickedMonke).
 // Claims aren't built yet; `claimed` and `open` come from KV (founders:status) so the page needs no
 // deploy when claims open.
-export const FOUNDERS_TOTAL = 50;
+export const FOUNDERS_TOTAL = 25;
 export interface FoundersStatus { total: number; claimed: number; open: boolean }
 
 export function foundersStatusFrom(raw: string | null): FoundersStatus {
@@ -660,14 +660,14 @@ const FOUNDERS_ITEMS: [string, string, string][] = [
   ["✨", "3 finishes", "Founders Gold, Chrome Peel and Jungle Camo. Put them on any gun, your monke's own trait gun too."],
   ["💥", "3 tracers", "Founders-only shot colours with their own trail and hit flash."],
   ["🍌", "The biggest Banana Clip", "Carry the most ammo. Same damage as every other gun, everywhere you play."],
-  ["🏆", "Golden Monkegun badge", "A golden Monkegun with a Banana Clip next to your name across OnlyMonkes, MonkeCaves and everything we build next, numbered #1–#50."],
+  ["🏆", "Golden Monkegun badge", "A golden Monkegun with a Banana Clip next to your name across OnlyMonkes, MonkeCaves and everything we build next, numbered #1–#25."],
 ];
 
 export function renderFounders(s: FoundersStatus): Response {
   const left = s.total - s.claimed, pct = Math.round((100 * s.claimed) / s.total);
-  const desc = "Only 50 will ever exist. The first 50 Saga Monke holders to sign in to the MonkeCaves dApp get the Founders Pack free, locked to their wallet forever.";
+  const desc = "Only 25 will ever exist. The first 25 Saga Monke holders to sign in to the MonkeCaves dApp get the Founders Pack free, locked to their wallet forever.";
   const items = FOUNDERS_ITEMS.map(([ic, t, d]) => `<div class="item"><div class="ic">${ic}</div><div><b>${esc(t)}</b><p>${esc(d)}</p></div></div>`).join("");
-  const body = `${head("MonkeCaves Founders Pack · only 50", desc, "/founders", PAGE_CSS + FOUNDERS_CSS)}
+  const body = `${head("MonkeCaves Founders Pack · only 25", desc, "/founders", PAGE_CSS + FOUNDERS_CSS)}
 <main class="page founders">
   <img class="mascot" src="/site/icon-512.png" alt="">
   <div class="pill">MONKECAVES · FOUNDERS PACK</div>
