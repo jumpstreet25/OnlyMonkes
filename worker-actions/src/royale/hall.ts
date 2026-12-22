@@ -33,6 +33,7 @@ export class Hall {
   constructor(
     private now: () => number = () => Date.now(),
     private onEarned: (sock: Sock, wallet: string, bananas: number) => void = () => {},
+    private onResult: (wallet: string, r: { won: boolean; kills: number; deaths: number }) => void = () => {},
   ) {}
 
   get playerCount() { return this.bySock.size; }
@@ -127,6 +128,8 @@ export class Hall {
           const bananas = matchBananas(r.m, p.id);
           send(p.sock, { t: "over", winner: r.m.winner, standings, bananas });
           if (bananas > 0) this.onEarned(p.sock, p.wallet, bananas);
+          const me = r.m.fighters.find((x) => x.id === p.id);
+          this.onResult(p.wallet, { won: r.m.winner === p.id, kills: me?.kills ?? 0, deaths: me?.deaths ?? 0 });
         }
       }
     }

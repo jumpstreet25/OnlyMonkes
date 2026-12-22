@@ -11,7 +11,7 @@
  */
 import type { Env } from "./index";
 
-export const GAMES = ["caves", "kart", "ko", "stunt"] as const;
+export const GAMES = ["caves", "kart", "ko", "stunt", "royale"] as const;
 export type Game = (typeof GAMES)[number];
 export const isPlayPath = (path: string) => path === "/api/play/streaks";
 
@@ -53,6 +53,21 @@ export async function recordPlay(env: Env, game: Game, who: PlayWho, now = Date.
         .bind(holder, name, monke, tester ? 1 : 0, day),
     ]);
   } catch { /* a play that isn't counted must never fail a run */ }
+}
+
+/** A finished Royale match for one human: a play, plus lifetime wins/matches/kills. Never throws. */
+export async function recordRoyale(env: Env, wallet: string, r: { won: boolean; kills: number; deaths: number }, now = Date.now()): Promise<void> {
+  const db = env.PLAY_DB;
+  if (!db || !wallet) return;
+  try {
+    const holder = await playId(wallet), day = utcDay(now);
+    const kills = Math.max(0, Math.min(Math.trunc(r.kills) || 0, 200));
+    await db.batch([
+      db.prepare("INSERT INTO plays (holder, game, day, n) VALUES (?1, 'royale', ?2, 1) ON CONFLICT (holder, game, day) DO UPDATE SET n = MIN(n + 1, ?3)").bind(holder, day, DAY_CAP),
+      db.prepare("INSERT INTO royale_stats (holder, matches, wins, kills) VALUES (?1, 1, ?2, ?3) ON CONFLICT (holder) DO UPDATE SET matches = matches + 1, wins = wins + ?2, kills = kills + ?3")
+        .bind(holder, r.won ? 1 : 0, kills),
+    ]);
+  } catch { /* a result that isn't counted must never break the match end */ }
 }
 
 /** Current and best streak from a player's play days ("YYYY-MM-DD", any order). */

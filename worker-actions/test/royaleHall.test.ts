@@ -90,4 +90,19 @@ describe("Jungle Royale hall", () => {
     expect(earned.every(([w]) => w === "walletA")).toBe(true);
     expect(earned.reduce((t, [, n]) => t + n, 0)).toBe(over.bananas);
   });
+
+  it("reports one result per holder at the end: who won, kills, deaths", () => {
+    const results: [string, { won: boolean; kills: number; deaths: number }][] = [];
+    const h = new Hall(() => now, undefined, (wallet, r) => results.push([wallet, r]));
+    const a = sock(), b = sock();
+    h.join(a, "walletA", 8982);
+    h.join(b, "walletB", 1234);
+    run(h, 13);
+    run(h, 300);
+    const over = last(a, "over");
+    expect(results.map(([w]) => w).sort()).toEqual(["walletA", "walletB"]);
+    expect(results.filter(([, r]) => r.won).length).toBeLessThanOrEqual(1);
+    for (const [, r] of results) expect(Number.isInteger(r.kills) && Number.isInteger(r.deaths)).toBe(true);
+    expect(over.standings.length).toBeGreaterThan(0);
+  });
 });

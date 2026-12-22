@@ -1,4 +1,4 @@
-import { handlePlay, playWho, recordPlay, streakBoard, streakOf } from "../src/play";
+import { handlePlay, playWho, recordPlay, recordRoyale, streakBoard, streakOf } from "../src/play";
 
 type Stmt = { sql: string; args: unknown[] };
 function fakeDb(rows: unknown[] = [], fail = false) {
@@ -94,5 +94,26 @@ describe("handlePlay", () => {
   });
   test("other methods and paths are 404", async () => {
     expect((await handlePlay(new Request("https://x/api/play/streaks", { method: "POST" }), env(fakeDb()), "/api/play/streaks")).status).toBe(404);
+  });
+});
+
+describe("recordRoyale", () => {
+  test("one batch: a royale play and the lifetime tally, kills bounded", async () => {
+    const db = fakeDb();
+    await recordRoyale(env(db), "WalletAddr1111", { won: true, kills: 9999, deaths: 1 }, NOW);
+    const [play, tally] = db.batches[0];
+    expect(play.sql).toContain("'royale'");
+    expect(tally.args.slice(1)).toEqual([1, 200]);
+    expect(JSON.stringify(db.batches)).not.toContain("WalletAddr1111");
+    const lost = fakeDb();
+    await recordRoyale(env(lost), "w", { won: false, kills: 2, deaths: 3 }, NOW);
+    expect(lost.batches[0][1].args.slice(1)).toEqual([0, 2]);
+  });
+  test("never throws: no binding, D1 down, no wallet", async () => {
+    await expect(recordRoyale({} as any, "w", { won: true, kills: 1, deaths: 0 })).resolves.toBeUndefined();
+    await expect(recordRoyale(env(fakeDb([], true)), "w", { won: true, kills: 1, deaths: 0 })).resolves.toBeUndefined();
+    const db = fakeDb();
+    await recordRoyale(env(db), "", { won: true, kills: 1, deaths: 0 });
+    expect(db.batches).toHaveLength(0);
   });
 });

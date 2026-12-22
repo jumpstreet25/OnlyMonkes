@@ -19,6 +19,7 @@
  * The phone app collects them (bananas live on the phone; the web only mirrors):
  *   POST /api/royale/collect { proof } → { bananas }   (everything owed, once)
  */
+import { recordRoyale } from "../play";
 import type { Env } from "../index";
 import { holderFromToken } from "../webAuth";
 import { cavesPlayerFromToken } from "../cavesAuth";
@@ -132,7 +133,7 @@ async function monkeFor(env: Env, wallet: string, asked: number): Promise<number
 }
 
 export class RoyaleHall {
-  private hall = new Hall(undefined, (sock, wallet, bananas) => { void this.credit(sock, wallet, bananas); });
+  private hall = new Hall(undefined, (sock, wallet, bananas) => { void this.credit(sock, wallet, bananas); }, (wallet, r) => { void recordRoyale(this.env, wallet, r); });
   private timer: ReturnType<typeof setInterval> | null = null;
   private last = Date.now();
 
