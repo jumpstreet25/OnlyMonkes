@@ -135,6 +135,7 @@ import { monkeImageForNumber } from "./shareCard";
 import { handleRacer, isRacerPath } from "./racer";
 import { handleStunt, isStuntPath } from "./stunt";
 import { handlePlay, isPlayPath } from "./play";
+import { handleQuests, isQuestPath } from "./quests";
 import { handleTesters, isTestersPath } from "./testers";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
 import { handleGameFunnel, isGameFunnelPath } from "./gameFunnel";
@@ -4109,6 +4110,7 @@ export default {
     if (isRacerPath(path)) return handleRacer(request, env, path);
     if (isStuntPath(path)) return handleStunt(request, env, path);
     if (isPlayPath(path)) return handlePlay(request, env, path);
+    if (isQuestPath(path)) return handleQuests(request, env, path);
     if (isTestersPath(path)) return handleTesters(request, env, path);
     if (isGamePerfPath(path)) return handleGamePerf(request, env, ctx, CORS_HEADERS);
     if (isGameFunnelPath(path)) return handleGameFunnel(request, env, ctx, CORS_HEADERS);

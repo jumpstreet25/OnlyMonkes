@@ -504,3 +504,5 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
 }
 
 export const __test = { submit, progress, collect };
+/** For quests.ts: the same proof check and ledger id the caves bananas use. */
+export { who as cavesWho, holderId as cavesHolderId };

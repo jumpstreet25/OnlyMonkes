@@ -24,7 +24,7 @@ const DAY_CAP = 50;
 export const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const dayNum = (d: string) => Math.floor(Date.parse(`${d}T00:00:00Z`) / 86_400_000);
 
-async function playId(wallet: string): Promise<string> {
+export async function playId(wallet: string): Promise<string> {
   const h = await crypto.subtle.digest("SHA-256", enc.encode(`om-play:${wallet}`));
   return [...new Uint8Array(h)].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 40);
 }
