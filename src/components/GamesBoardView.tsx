@@ -12,7 +12,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native
 import { FONTS, THEME } from "@/lib/constants";
 import { monkeImageForNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { useWorldGlassCardStyle } from "@/components/worlds/WorldScreenShell";
-import { cleanRows, cupWeek, dayName, fmtCave, fmtRace, monthDay, raceDay, weekDays, WEEK_TRACKS, type BoardRow } from "@/lib/gameBoards";
+import { cleanRows, cleanStreaks, cupWeek, dayName, fmtCave, fmtRace, monthDay, raceDay, weekDays, WEEK_TRACKS, type BoardRow, type StreakRow } from "@/lib/gameBoards";
 
 // Web is served from onlymonkes.app (same origin); the phone calls it directly.
 const BASE = Platform.OS === "web" ? "" : "https://onlymonkes.app";
@@ -104,6 +104,7 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
   const [week, setWeek] = useState<Week>(null);
   const [today, setToday] = useState(raceDay());
   const [caves, setCaves] = useState<Caves>(null);
+  const [streaks, setStreaks] = useState<StreakRow[]>([]);
   const [openCave, setOpenCave] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -111,10 +112,12 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
     // The player's own race day (local date, 3am→3am) picks the week, the same one the game shows them.
     const day = raceDay(), wk = cupWeek(day), t = book === "testers";
     setLoading(true); setOpenCave(null); setToday(day);
-    const [r, c] = await Promise.all([
+    const [r, c, st] = await Promise.all([
       getJson(`/api/racer/week?week=${wk}${t ? "&board=testers" : ""}`),
       getJson(`/api/caves/board${t ? "?board=testers" : ""}`),
+      getJson(`/api/play/streaks${t ? "?board=testers" : ""}`),
     ]);
+    setStreaks(cleanStreaks(st?.top));
     setWeek(weekFrom(r, wk));
     setCaves(c && c.caves && typeof c.caves === "object"
       ? Object.fromEntries(Object.entries(c.caves).map(([k, v]) => [k, cleanRows(v, 10)]))
@@ -135,6 +138,11 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
         ))}
       </View>
       {book === "testers" ? <Text style={styles.hint}>Players with a tester key · their own boards, never mixed with holders</Text> : null}
+      <Text style={[styles.section, styles.spaced]}>🔥 DAILY STREAKS · ALL GAMES</Text>
+      {loading ? <Text style={styles.empty}>Loading…</Text>
+        : streaks.length === 0 ? <Text style={styles.empty}>No streaks yet. Play any game two days in a row.</Text>
+        : streaks.map((r, i) => <Row key={`s${i}`} r={{ name: r.name, n: r.n, t: r.streak }} i={i} time={`${r.streak} days`} cardStyle={cardStyle} />)}
+      {streaks.length ? <Text style={styles.hint}>Days in a row with a run in MonkeCaves, MonkeKart, StuntMonke or Royale · resets if you miss a day (UTC)</Text> : null}
       <Text style={[styles.section, styles.spaced]}>🏆 MONKEKART · WEEK CUP{week ? ` · WEEK OF ${monthDay(week.days[0])}` : ""}</Text>
       {loading ? <Text style={styles.empty}>Loading…</Text>
         : !week ? <Text style={styles.empty}>Board opens soon</Text>

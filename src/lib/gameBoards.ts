@@ -58,3 +58,7 @@ export function cleanRows(v: unknown, max: number): BoardRow[] {
     .slice(0, max)
     .map((r: any) => ({ name: String(r.name ?? "Monke").slice(0, 24), n: Number.isInteger(r.n) ? r.n : null, t: r.t, ...(Number.isInteger(r.done) ? { done: Math.max(0, Math.min(WEEK_TRACKS, r.done)) } : {}) }));
 }
+
+/** Cross-game daily streaks from /api/play/streaks: names are generated server-side (Monke #n / Player xxxx); only real streaks of 2+ days are kept. */
+export type StreakRow = { name: string; n: number | null; streak: number; best: number };
+export const cleanStreaks = (v: any): StreakRow[] => (Array.isArray(v) ? v : []).filter((r) => r && Number.isInteger(r.streak) && r.streak >= 2).slice(0, 10).map((r) => ({ name: typeof r.name === "string" ? r.name.slice(0, 24) : "Monke", n: Number.isInteger(r.n) ? r.n : null, streak: r.streak, best: Number.isInteger(r.best) ? r.best : r.streak }));

@@ -1,4 +1,4 @@
-import { cleanRows, cupWeek, dayName, fmtCave, fmtRace, monthDay, raceDay, utcDay, prevRaceDay, weekDays } from "@/lib/gameBoards";
+import { cleanRows, cleanStreaks, cupWeek, dayName, fmtCave, fmtRace, monthDay, raceDay, utcDay, prevRaceDay, weekDays } from "@/lib/gameBoards";
 
 describe("game boards", () => {
   test("times read like each game shows them", () => {
@@ -42,5 +42,14 @@ describe("week cup (2026-12-05)", () => {
   });
   test("cup rows keep a sane tracks-done count", () => {
     expect(cleanRows([{ name: "a", n: 1, t: 5, done: 4 }, { name: "b", n: 2, t: 6, done: 99 }, { name: "c", n: 3, t: 7 }], 10).map((r) => r.done)).toEqual([4, 6, undefined]);
+  });
+});
+
+describe("cleanStreaks", () => {
+  test("keeps real streaks, caps at ten, bounds names", () => {
+    const rows = [{ name: "Monke #252", n: 252, streak: 5, best: 7 }, { name: "x".repeat(40), n: "bad", streak: 3 }, { name: "One", n: 1, streak: 1, best: 1 }, null, { streak: "9" }];
+    expect(cleanStreaks(rows)).toEqual([{ name: "Monke #252", n: 252, streak: 5, best: 7 }, { name: "x".repeat(24), n: null, streak: 3, best: 3 }]);
+    expect(cleanStreaks("nope")).toEqual([]);
+    expect(cleanStreaks(Array.from({ length: 30 }, () => ({ name: "a", n: 1, streak: 2, best: 2 })))).toHaveLength(10);
   });
 });
