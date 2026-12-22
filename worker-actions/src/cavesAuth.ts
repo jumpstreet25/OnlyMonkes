@@ -17,6 +17,7 @@
 import { base58ToBytes, verifyEd25519 } from "./cryptoVerify";
 import { checkNonce, mintNonce } from "./challengeNonce";
 import { firstUse } from "./cavesState";
+import { claimTestSeat } from "./cavesTestPass";
 import { allowedOrigin, issueToken, readOwnToken, type WebAuthEnv } from "./webAuth";
 
 export const CAVES_AUDIENCE = "om-caves";
@@ -143,6 +144,7 @@ export async function handleCavesAuth(path: string, request: Request, env: WebAu
     const holds = await monke(r.wallet);
     if (holds === "uncertain") return reply({ error: "could not check your wallet, try again shortly" }, 503, origin);
     if (!(await firstUse(env, env.DEVICE_INTEGRITY, PURPOSE + ":used:", r.nonce, r.exp))) return reply({ error: "sign-in expired, try again" }, 401, origin);
+    await claimTestSeat(env as any, r.wallet, holds ? "monke" : "free");
     return reply(await issue(env, r.wallet, holds), 200, origin);
   }
 
@@ -154,6 +156,7 @@ export async function handleCavesAuth(path: string, request: Request, env: WebAu
     const holds = await monke(c.sub);
     // Can't check right now: keep what the token says rather than locking a holder out.
     if (holds === "uncertain") return reply(await issue(env, c.sub, c.tier === "monke"), 200, origin);
+    await claimTestSeat(env as any, c.sub, holds ? "monke" : "free");
     return reply(await issue(env, c.sub, holds), 200, origin);
   }
 
