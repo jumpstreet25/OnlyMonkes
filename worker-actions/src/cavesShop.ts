@@ -27,8 +27,16 @@ import { allowedOrigin, type WebAuthEnv } from "./webAuth";
 import { cavesPlayerFromToken, type CavesTier } from "./cavesAuth";
 
 export type Currency = "sol" | "usdc" | "skr";
-export type SkuKind = "unlock" | "finish" | "tracer" | "clip";
+export type SkuKind = "unlock" | "finish" | "tracer" | "clip" | "gun" | "flash" | "spark" | "kill" | "cross" | "hud" | "bundle";
 export interface Sku { id: string; kind: SkuKind; name: string; priceUsdCents: number | null; /** holders get it free (live tier) */ holderFree?: boolean; /** listed with its price but not sellable yet (the game can't equip it) */ soon?: boolean }
+
+/** The gun shapes a player may wear whatever their monke's own trait gun is. */
+export const GUN_LOOKS = ["pistol", "rifle", "cannon", "staff", "tube", "blade"] as const;
+/** Sets: one purchase, one NFT, and every part is unlocked (parts a player already owns are kept as they are). */
+export const BUNDLES: Record<string, { name: string; priceUsdCents: number; parts: string[] }> = {
+  bundle_jungle: { name: "Jungle set", priceUsdCents: 499, parts: ["finish_camo", "tracer_pack", "flash_pack"] },
+  bundle_neon: { name: "Neon set", priceUsdCents: 499, parts: ["finish_neon", "spark_pack", "cross_pack", "hud_pack"] },
+};
 
 export const CATALOG: Sku[] = [
   { id: "unlock_full", kind: "unlock", name: "Full game (caves 6+)", priceUsdCents: 300, holderFree: true },
@@ -39,6 +47,15 @@ export const CATALOG: Sku[] = [
   // Cosmetics: $2.99 each (owner 2026-12-19). null would mean listed but not purchasable.
   ...["chrome", "gold", "holo", "neon", "camo"].map((f): Sku => ({ id: `finish_${f}`, kind: "finish", name: `${f[0].toUpperCase()}${f.slice(1)} finish`, priceUsdCents: 299 })),
   { id: "tracer_pack", kind: "tracer", name: "Tracer colours", priceUsdCents: 299 },
+  // More looks (owner 2026-12-22: sold to everyone, holders pay the same; every one is cosmetic, damage and fire rate never change).
+  // Prices are a first guess (guns match the finishes), change them here.
+  ...GUN_LOOKS.map((g): Sku => ({ id: `gun_${g}`, kind: "gun", name: `${g[0].toUpperCase()}${g.slice(1)} gun look`, priceUsdCents: 299 })),
+  { id: "flash_pack", kind: "flash", name: "Muzzle flash colours", priceUsdCents: 199 },
+  { id: "spark_pack", kind: "spark", name: "Impact sparks", priceUsdCents: 199 },
+  { id: "kill_pack", kind: "kill", name: "Kill sounds", priceUsdCents: 199 },
+  { id: "cross_pack", kind: "cross", name: "Crosshair styles", priceUsdCents: 99 },
+  { id: "hud_pack", kind: "hud", name: "HUD frames", priceUsdCents: 99 },
+  ...Object.entries(BUNDLES).map(([id, b]): Sku => ({ id, kind: "bundle", name: b.name, priceUsdCents: b.priceUsdCents })),
 ];
 const BY_ID = new Map(CATALOG.map((s) => [s.id, s]));
 export const skuById = (id: unknown): Sku | null => (typeof id === "string" ? BY_ID.get(id) ?? null : null);
@@ -108,10 +125,14 @@ export function clipLevel(ent: Entitlements): number {
 }
 
 export const FINISHES = ["chrome", "gold", "holo", "neon", "camo"] as const;
-/** Gun finishes and tracer colours this player may equip. The Founders Pack carries all of them. */
-export function looksFor(ent: Entitlements): { finishes: string[]; tracers: boolean } {
-  const all = "founders_pack" in ent.items;
-  return { finishes: FINISHES.filter((f) => all || `finish_${f}` in ent.items), tracers: all || "tracer_pack" in ent.items };
+export interface Looks { finishes: string[]; tracers: boolean; guns: string[]; flash: boolean; sparks: boolean; kills: boolean; cross: boolean; hud: boolean }
+/** Gun finishes, gun shapes and the colour/sound/crosshair/HUD packs this player may equip. The Founders Pack carries the finishes and tracers. */
+export function looksFor(ent: Entitlements): Looks {
+  const all = "founders_pack" in ent.items, has = (id: string) => id in ent.items;
+  return {
+    finishes: FINISHES.filter((f) => all || has(`finish_${f}`)), tracers: all || has("tracer_pack"),
+    guns: GUN_LOOKS.filter((g) => has(`gun_${g}`)), flash: has("flash_pack"), sparks: has("spark_pack"), kills: has("kill_pack"), cross: has("cross_pack"), hud: has("hud_pack"),
+  };
 }
 
 /** What this player may use. Holders (live tier) get the unlocks free; everyone else needs the purchase. */
@@ -202,6 +223,7 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   if (sku.priceUsdCents == null || sku.soon) return reply({ error: "coming soon" }, 409, origin);
   if (sku.id in ent.items) return reply({ error: "you already own this" }, 409, origin);
   if (sku.holderFree && player.tier === "monke") return reply({ error: "free for Saga Monke holders" }, 409, origin);
+  if (BUNDLES[sku.id]?.parts.every((p) => p in ent.items)) return reply({ error: "you already own everything in this set" }, 409, origin);
 
   if (path === "/api/caves/shop/quote") {
     const price = currency === "usdc" ? 1 : await deps.usdPrice(currency);
@@ -225,8 +247,11 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   // A used nonce is only a replay if the item was granted. If the write after the marker failed, the buyer paid and owns
   // nothing: this verified payment (memo, wallet, item and amount all bound to the quote) grants it on retry.
   if (!firstUse && sku.id in fresh.items) return reply({ error: "this payment was already used" }, 409, origin);
-  fresh.items[sku.id] = { at: Math.floor(nowMs / 1000), sig: signature, currency, amount, mint: sku.kind === "finish" || sku.kind === "tracer" ? "none" : "pending" };
+  const at = Math.floor(nowMs / 1000);
+  // Every purchase is one soulbound NFT (a set is one NFT; its parts are access only so they aren't minted twice).
+  fresh.items[sku.id] = { at, sig: signature, currency, amount, mint: "pending" };
+  for (const part of BUNDLES[sku.id]?.parts ?? []) if (!(part in fresh.items)) fresh.items[part] = { at, sig: signature, currency, amount: 0, mint: "none" };
   await env.DEVICE_INTEGRITY.put(await walletKey(player.wallet), JSON.stringify(fresh));
-  if (sku.kind !== "finish" && sku.kind !== "tracer") await deps.afterGrant?.(player.wallet, sku.id).catch(() => {});
+  await deps.afterGrant?.(player.wallet, sku.id).catch(() => {});
   return reply({ ok: true, sku: sku.id, owned: Object.keys(fresh.items), clip: clipLevel(fresh), looks: looksFor(fresh), access: accessFor(player.tier, fresh) }, 200, origin);
 }
