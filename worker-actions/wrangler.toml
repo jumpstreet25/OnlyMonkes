@@ -118,6 +118,12 @@ RACER_TESTERS = "72ecfcfc708fb734e94f33c9b20df524b11e5472f093eecf859f3e3d10dcd76
 
 # APKs on onlymonkes.app (apkDownloads.ts). Test builds expire after 30 days
 # (lifecycle rule "test-expiry" on test/). Uploads: scripts/apk/upload-apk.sh.
+[[d1_databases]]
+binding = "PLAY_DB"
+database_name = "onlymonkes-play"
+database_id = "8fa96d82-ae78-46a9-a04f-d85a7a6ebf64"
+migrations_dir = "migrations"
+
 [[r2_buckets]]
 binding = "APKS"
 bucket_name = "onlymonkes-apks"

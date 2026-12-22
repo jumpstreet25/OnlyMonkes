@@ -52,6 +52,7 @@ import { accessFor, clipLevel, looksFor, readEntitlements } from "./cavesShop";
 import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
+import { playWho, recordPlay } from "./play";
 import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
 import { meetsWeekly, nextStreak, weeklyFor, WEEKLY_BANANAS, type Streak } from "./cavesWeekly";
@@ -345,6 +346,7 @@ async function submitDaily(env: Env, body: any, day: string, now: number): Promi
   const lastKey = `caves:last:${holder}`;
   if (now - (parseInt((await kv.get(lastKey)) ?? "0", 10) || 0) < 10_000) return json({ error: "slow down" }, 429);
   await kv.put(lastKey, String(now), { expirationTtl: 60 });
+  await recordPlay(env, "caves", playWho(id, body), now);
   // Bananas: the first clear of the day, inside the daily cap.
   const { max } = await readMax(kv, holder);
   let pay: Record<string, unknown> = { tester: true };
@@ -406,6 +408,7 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const last = parseInt((await kv.get(lastKey)) ?? "0", 10) || 0;
   if (now - last < 10_000) return json({ error: "slow down" }, 429);
   await kv.put(lastKey, String(now), { expirationTtl: 60 });
+  await recordPlay(env, "caves", playWho(id, body), now);
 
   const cleared = await recordClear(kv, holder, body.cave as number, now, tester);
   const weekly = await checkWeekly(kv, holder, body, now, tester);
