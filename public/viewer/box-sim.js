@@ -4,7 +4,7 @@
  * (scripts/web/check-box.mjs) and, later, scored on a fair board. No DOM, no clock, no Math.random.
  *
  * You: HP 100, stamina 12. A punch into a guard costs 1 stamina, getting hit costs 3, every avoided
- * attack gives 1 back. At 0 you're gassed: no punches until you've avoided two attacks.
+ * attack gives 1 back. At 0 you're gassed: no punches until you've avoided one attack.
  * Counters (hitting an opponent who is open after a whiff, taunting, or early in a wind-up) charge
  * Banana Power; 3 charges = one big uppercut. Avoiding an attack in its last 8 ticks is a perfect
  * dodge: slow motion and a longer opening.
@@ -149,8 +149,8 @@ function foeImpact(f) {
   const me = f.me, foe = f.foe, atk = foe.atk, A = ATTACK[atk.k];
   if (avoided(me, atk)) {
     const perfect = me.t <= PERFECT_TICKS;
-    me.st = Math.min(STAM_MAX, me.st + (me.tired ? 2 : 1));
-    if (me.tired && ++me.avoids >= 2) { me.tired = false; me.avoids = 0; ev(f, { e: "second-wind" }); }
+    me.st = Math.min(STAM_MAX, me.st + (me.tired ? 3 : 1));
+    if (me.tired && ++me.avoids >= 1) { me.tired = false; me.avoids = 0; ev(f, { e: "second-wind" }); }
     foe.act = "open"; foe.t = 0; foe.wait = A.openRec + (perfect ? PERFECT_BONUS : 0);
     if (perfect) { f.slow = SLOW_TICKS; me.perfects++; }
     foe.perfectOpen = perfect;
