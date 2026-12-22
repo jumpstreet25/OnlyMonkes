@@ -9,6 +9,7 @@ import { Image, Platform, Pressable, StyleSheet, Text, View, type ImageSourcePro
 import { useTranslation } from "react-i18next";
 import { FONTS, THEME } from "@/lib/constants";
 import { GameHubCard } from "@/components/GameHubCard";
+import { QuestCard } from "@/components/QuestCard";
 
 type Game = { key: string; route: string; name: string; sub: string; icon: ImageSourcePropType };
 
@@ -24,6 +25,7 @@ export function MonkeGamesView({ showCaves, showRacer, open }: { showCaves: bool
   return (
     <View>
       <GameHubCard showCaves={showCaves} showRacer={showRacer} open={open} />
+      <QuestCard />
       <View style={styles.list}>
         {games.map((g) => (
           <Pressable
