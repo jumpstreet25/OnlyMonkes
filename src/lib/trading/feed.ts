@@ -53,7 +53,7 @@ export interface Signal {
   spark?: number[];
 }
 
-export type CopySet = "A" | "B" | "C";
+export type CopySet = "A" | "B" | "C" | "D";
 /** Quiet-day context: when the last card posted, coins on setup watch, market mood 0–100. */
 export interface FeedStatus { lastSignalTs?: number; watching?: number; mood?: number }
 
@@ -108,9 +108,12 @@ export interface PaperCard {
 }
 export interface PaperRecord { kind: "shadow" | "copy"; set?: CopySet; closed: number; wins: number; winRate: number | null; avgPct: number | null }
 
-/** Top traders from the bot's daily log: shortened wallets only, research only. */
-export interface TraderCard { id: string; label?: string; coins: number; green: number; days: number; pnlUsd: number }
-export interface TradersFeed { cards: TraderCard[]; status: { days: number; wallets: number; qualified: number } }
+/** Top traders from the bot's daily log: anonymous names only, research only. `paper` = our own paper copy of them (+10 s leg). */
+export interface TraderCard {
+  name: string; days: number; wr: number; pnlUsd: number; trades: number; coins: number;
+  paper?: { wins: number; losses: number; open: number; avgPct: number | null };
+}
+export interface TradersFeed { cards: TraderCard[]; status: { days: number; wallets: number; qualified: number; inD: number } }
 
 export interface Feed {
   at: number;

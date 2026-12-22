@@ -302,7 +302,7 @@ function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | nul
   const all = feed?.paper ?? [];
   const list = filter === "all" ? all : filter === "shadow" ? all.filter((p) => p.kind === "shadow") : all.filter((p) => p.kind === "copy" && (p.set ?? "A") === filter);
   const recs = feed?.paperRecord ?? [];
-  const sets = (["A", "B", "C"] as const).filter((x) => all.some((p) => p.kind === "copy" && (p.set ?? "A") === x));
+  const sets = (["A", "B", "C", "D"] as const).filter((x) => all.some((p) => p.kind === "copy" && (p.set ?? "A") === x));
   return (
     <FlatList
       removeClippedSubviews={false}
