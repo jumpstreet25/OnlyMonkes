@@ -954,43 +954,146 @@ function matcap(stops) {
 }
 let MATCAPS = null;
 const matcaps = () => MATCAPS ||= {
-  chrome: matcap([[0, "#ffffff"], [0.3, "#cfd8e8"], [0.55, "#6f7f9c"], [0.78, "#2b3550"], [1, "#9fb4d8"]]),
+  chrome: canvasTex((g, S) => { // a hard horizon: bright sky over a dark ground, a bounce light at the bottom, a soft-box streak
+    const k = g.createLinearGradient(0, 0, 0, S);
+    [[0, "#ffffff"], [0.25, "#f0f7ff"], [0.45, "#9cc8f8"], [0.555, "#5b8fdc"], [0.565, "#0f131b"], [0.7, "#2a2420"], [0.85, "#8a8070"], [0.95, "#e8e2d2"], [1, "#ffffff"]].forEach(([o, c]) => k.addColorStop(o, c));
+    g.fillStyle = k; g.fillRect(0, 0, S, S);
+    g.save(); g.globalAlpha = 0.85; g.fillStyle = "#ffffff"; g.beginPath(); g.ellipse(S * 0.34, S * 0.27, S * 0.055, S * 0.2, -0.5, 0, Math.PI * 2); g.fill(); g.restore();
+    const v = g.createRadialGradient(S / 2, S / 2, S * 0.27, S / 2, S / 2, S / 2); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.5)"); g.fillStyle = v; g.fillRect(0, 0, S, S);
+  }),
   gold: matcap([[0, "#fffbe0"], [0.28, "#ffdc6a"], [0.55, "#d79a1e"], [0.8, "#6d430a"], [1, "#e9b64a"]]),
+  bronze: matcap([[0, "#ffe9cf"], [0.2, "#e9a566"], [0.5, "#b8692c"], [0.8, "#5c2e10"], [1, "#d98c4a"]]),
+  silver: matcap([[0, "#ffffff"], [0.2, "#eef1f6"], [0.5, "#b4bcca"], [0.8, "#58627a"], [1, "#dde3ee"]]),
+  // holo: a pastel pink / lilac / ice-blue sheen; neon: a near-black gun lit at the edges in magenta and cyan.
+  holo: matcap([[0, "#ffe9fb"], [0.25, "#ffb0e8"], [0.5, "#b9a0ff"], [0.75, "#8fe0ff"], [1, "#ff9fe0"]]),
+  neon: matcap([[0, "#6a2a8c"], [0.3, "#1a1030"], [0.7, "#0d0a1c"], [0.9, "#ff2bd6"], [1, "#2de2ff"]]),
 };
 let CAMO = null;
-const camoTex = () => canvasTex((g, S) => { const rnd = lcg(81); g.fillStyle = "#59693a"; g.fillRect(0, 0, S, S); for (const c of ["#3f4a28", "#8a7a44", "#2b3320"]) { g.fillStyle = c; for (let i = 0; i < 7; i++) { g.beginPath(); g.ellipse(rnd() * S, rnd() * S, 12 + rnd() * 22, 8 + rnd() * 14, rnd() * 3, 0, TAU); g.fill(); } } });
+// Camouflage: olive base with tan, brown and dark-green blotches (the same picture the cNFT art shows).
+const camoTex = () => {
+  const c = document.createElement("canvas"); c.width = c.height = 512; const g = c.getContext("2d"), rnd = lcg(7);
+  g.fillStyle = "#6f8f3a"; g.fillRect(0, 0, 512, 512);
+  for (const [k, n, sz] of [["#3b2f1a", 14, 1], ["#c9b46a", 12, 0.9], ["#1c2a12", 14, 0.8], ["#4f6a2a", 10, 1.1]]) {
+    g.fillStyle = k;
+    for (let i = 0; i < n; i++) { const x = rnd() * 512, y = rnd() * 512, w = (40 + rnd() * 70) * sz, h = (22 + rnd() * 40) * sz, a = rnd() * 3; for (const dx of [0, -512, 512]) for (const dy of [0, -512, 512]) { g.beginPath(); g.ellipse(x + dx, y + dy, w, h, a, 0, TAU); g.fill(); } }
+  }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+};
+// Box/cylinder/sphere UVs run 0..1 per face, which stretches a pattern over a long thin part. Project by the
+// dominant normal axis in real (scaled) units instead, so the blotches are one size on every part of the gun.
+function camoGeo(geo, s = [1, 1, 1]) {
+  const g = geo.clone(), p = g.attributes.position, n = g.attributes.normal, uv = new Float32Array(p.count * 2);
+  for (let i = 0; i < p.count; i++) {
+    const x = p.getX(i) * s[0], y = p.getY(i) * s[1], z = p.getZ(i) * s[2], ax = Math.abs(n.getX(i)), ay = Math.abs(n.getY(i)), az = Math.abs(n.getZ(i));
+    const [u, v] = ax >= ay && ax >= az ? [z, y] : ay >= az ? [x, z] : [x, y];
+    uv[i * 2] = u / 0.3; uv[i * 2 + 1] = v / 0.3;
+  }
+  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2)); return g;
+}
 
 function bodyMaterial(color, skin) {
   const f = skin?.finish || "classic";
-  if (f === "chrome" || f === "gold") return new THREE.MeshMatcapMaterial({ matcap: matcaps()[f] });
+  if (f === "chrome" || f === "gold" || f === "neon") return new THREE.MeshMatcapMaterial({ matcap: matcaps()[f] });
+  if (f === "holo") { const m = new THREE.MeshMatcapMaterial({ matcap: matcaps().holo }); m.userData.holo = true; return m; }
   if (f === "camo") return new THREE.MeshToonMaterial({ map: CAMO ||= camoTex(), gradientMap: RAMP });
-  if (f === "neon") { const m = toonMat([24, 20, 40]); m.emissive = col3(color).multiplyScalar(0.8); return m; }
-  if (f === "holo") { const m = toonMat([255, 255, 255]); m.userData.holo = true; return m; }
   return toonMat(color);
 }
-function gunModel(weapon, skin) {
+// A softly rounded unit cube for the held gun, so a metal finish picks up a real reflection on its edges
+// instead of one flat colour per face (the cNFT art shows the same rounded look).
+let RBOX = null;
+const RB = () => RBOX ||= (() => {
+  const r = 0.25, g = new THREE.BoxGeometry(1, 1, 1, 4, 4, 4), p = g.attributes.position, n = g.attributes.normal, h = 0.5 - r, v = new THREE.Vector3(), c = new THREE.Vector3(), cl = (x) => Math.max(-h, Math.min(h, x));
+  for (let i = 0; i < p.count; i++) {
+    v.fromBufferAttribute(p, i); c.set(cl(v.x), cl(v.y), cl(v.z)); v.sub(c);
+    if (v.lengthSq() > 1e-9) { v.normalize(); n.setXYZ(i, v.x, v.y, v.z); p.setXYZ(i, c.x + v.x * r, c.y + v.y * r, c.z + v.z * r); }
+  }
+  return g;
+})();
+// ── The richer pistol / rifle / cannon (also used by the cNFT art, so art = game) ──
+function rbox(w, h, d, r = 0.06, bevel = 0.025) {
+  const sh = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001);
+  sh.moveTo(x + r, y); sh.lineTo(x + w - r, y); sh.quadraticCurveTo(x + w, y, x + w, y + r); sh.lineTo(x + w, y + h - r); sh.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  sh.lineTo(x + r, y + h); sh.quadraticCurveTo(x, y + h, x, y + h - r); sh.lineTo(x, y + r); sh.quadraticCurveTo(x, y, x + r, y);
+  const g = new THREE.ExtrudeGeometry(sh, { depth: d - bevel * 2, bevelEnabled: true, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 6 });
+  g.translate(0, 0, -(d - bevel * 2) / 2); return g;
+}
+const cylX = (r, len) => { const g = new THREE.CylinderGeometry(r, r, len, 24); g.rotateZ(Math.PI / 2); return g; };
+function bananaMag(h = 1, metal) {
+  const g = new THREE.Group(), dark = tm([40, 34, 58]);
+  const pts = [[0, 0.5], [0.02, 0.25], [0.08, 0], [0.18, -0.25], [0.32, -0.5]].map(([x, y]) => new THREE.Vector3(x * h, y * h, 0));
+  const curve = new THREE.CatmullRomCurve3(pts);
+  const tubeAt = (t0, t1, r, mat, out = true) => { const sub = []; for (let k = 0; k <= 14; k++) sub.push(curve.getPoint(t0 + (t1 - t0) * k / 14)); const m = part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sub), 16, r, 14, false), mat, { out }); m.scale.z = 0.82; g.add(m); return m; };
+  tubeAt(0.04, 0.97, 0.17, metal);
+  const top = curve.getPoint(0.02), bot = curve.getPoint(1.0);
+  g.add(part(rbox(0.33, 0.06, 0.26, 0.03, 0.015), metal, { pos: [top.x, top.y + 0.01, 0] }));   // feed lip
+  for (const dz of [-0.06, 0.06]) g.add(part(G.cyl, tm([232, 178, 60]), { pos: [top.x + 0.02, top.y + 0.1, dz], scale: [0.04, 0.09, 0.04] }));
+  const tg = curve.getTangent(1), ang = Math.atan2(tg.y, tg.x) + Math.PI / 2;   // end cap squared to the curve
+  g.add(part(rbox(0.38, 0.09, 0.3, 0.035, 0.015), metal, { pos: [bot.x + tg.x * 0.02, bot.y + tg.y * 0.02, 0], rot: [0, 0, ang] }));
+  g.add(part(G.sph, tm([110, 72, 20]), { pos: [bot.x + tg.x * 0.1, bot.y + tg.y * 0.1, 0], scale: [0.06, 0.06, 0.05] }));   // banana stem tip
+  return g;
+}
+function heroGun(type, { bodyM, dark, wood, magM }) {
+  const g = new THREE.Group();
+  const add = (geo, mat, pos, rot, out = true) => { const m = part(geo, mat, { pos, rot, out }); g.add(m); return m; };
+  const gem = (x, y, z, c = [90, 220, 255]) => { const m = part(G.sph, new THREE.MeshBasicMaterial({ color: col3(c) }), { pos: [x, y, z], scale: [0.075, 0.075, 0.075], out: false }); g.add(m); const l = glowSprite(c, 0.5, 0.7); l.position.set(x, y, z + 0.12); g.add(l); };
+  if (type === "pistol") {
+    add(rbox(1.25, 0.34, 0.3, 0.12), bodyM, [0.05, 0.2, 0]);                 // slide
+    add(rbox(0.9, 0.2, 0.28, 0.08), dark, [-0.12, 0.0, 0]);                  // frame
+    add(cylX(0.1, 0.62), bodyM, [0.98, 0.2, 0]);                             // barrel
+    for (const x of [0.78, 1.0, 1.2]) add(cylX(0.135, 0.06), dark, [x, 0.2, 0]);
+    add(cylX(0.12, 0.14), bodyM, [1.3, 0.2, 0]);
+    for (const x of [-0.42, -0.3, -0.18, -0.06]) add(rbox(0.05, 0.22, 0.32, 0.02, 0.01), dark, [x, 0.22, 0], null, false);
+    add(rbox(0.1, 0.07, 0.08, 0.02), dark, [0.62, 0.42, 0]);                 // sights
+    add(rbox(0.1, 0.09, 0.08, 0.02), dark, [-0.5, 0.42, 0]);
+    add(rbox(0.38, 0.72, 0.27, 0.12), wood, [-0.52, -0.26, 0], [0, 0, 0.28]);  // grip
+    for (const y of [-0.12, -0.26, -0.4]) add(rbox(0.3, 0.035, 0.29, 0.015, 0.008), dark, [-0.52 + (y + 0.26) * -0.27, y, 0], [0, 0, 0.28], false);
+    add(new THREE.TorusGeometry(0.15, 0.035, 8, 20, Math.PI * 1.1), dark, [-0.02, -0.12, 0], [0, 0, Math.PI * 0.95], false);
+    add(rbox(0.05, 0.16, 0.06, 0.02, 0.01), dark, [-0.04, -0.07, 0], null, false);
+    gem(0.2, 0.22, 0.16);
+    const m = bananaMag(0.62, magM); m.position.set(-0.33, -0.9, 0); m.rotation.z = 0.28; g.add(m);
+  } else if (type === "rifle") {
+    add(rbox(1.9, 0.3, 0.28, 0.1), bodyM, [0.1, 0.18, 0]);
+    add(rbox(0.9, 0.22, 0.26, 0.08), dark, [0.55, -0.04, 0]);                // handguard
+    add(cylX(0.075, 1.0), bodyM, [1.55, 0.2, 0]);
+    for (const x of [1.2, 1.5, 1.8]) add(cylX(0.11, 0.07), dark, [x, 0.2, 0]);
+    add(cylX(0.1, 0.16), bodyM, [2.12, 0.2, 0]);
+    add(rbox(0.8, 0.34, 0.26, 0.1), wood, [-1.2, 0.04, 0], [0, 0, -0.12]);   // stock
+    add(rbox(0.3, 0.12, 0.24, 0.05), dark, [-1.62, -0.06, 0], [0, 0, -0.12]);
+    add(cylX(0.1, 0.62), dark, [0.1, 0.5, 0]); add(cylX(0.13, 0.14), bodyM, [0.42, 0.5, 0]); add(cylX(0.13, 0.14), bodyM, [-0.22, 0.5, 0]);
+    add(rbox(0.12, 0.2, 0.08, 0.03), dark, [0.1, 0.36, 0]);
+    add(rbox(0.3, 0.58, 0.24, 0.1), wood, [-0.45, -0.34, 0], [0, 0, 0.3]);
+    gem(0.5, 0.2, 0.15, [255, 120, 140]);
+    const m = bananaMag(0.75, magM); m.position.set(0.0, -0.55, 0); m.rotation.z = 0.18; g.add(m);
+  } else {
+    add(cylX(0.3, 1.6), bodyM, [0.5, 0.1, 0]);
+    for (const x of [0.0, 0.5, 1.0]) add(cylX(0.36, 0.12), dark, [x, 0.1, 0]);
+    add(cylX(0.42, 0.28), bodyM, [1.4, 0.1, 0]); add(cylX(0.3, 0.1), dark, [1.55, 0.1, 0]);
+    add(new THREE.SphereGeometry(0.4, 22, 16), bodyM, [-0.4, 0.1, 0]);
+    add(rbox(0.36, 0.7, 0.3, 0.1), wood, [-0.1, -0.5, 0], [0, 0, 0.12]);
+    gem(0.5, 0.42, 0.0, [255, 150, 60]);
+    const m = bananaMag(0.7, magM); m.position.set(0.5, -0.55, 0.0); m.rotation.z = 0.05; g.add(m);
+  }
+  return g;
+}
+
+
+function gunModel(weapon, skin, { hands = true } = {}) {
   const h = weapon?.held || { t: "pistol", body: "#ffd23f", accent: "#6b4a1a", hand: "#7a5034" };
   const body = hex(h.body), accent = hex(h.accent), handC = hex(h.hand || "#7a5034");
   const fin = skin?.finish && skin.finish !== "classic";
-  const bm = bodyMaterial(body, skin), am = fin && skin.finish !== "camo" ? bodyMaterial(accent, skin) : toonMat(accent);
+  const bm = bodyMaterial(body, skin), am = fin ? bodyMaterial(accent, skin) : toonMat(accent);
   const root = new THREE.Group(), gun = new THREE.Group(); root.add(gun);
-  const P = (geo, mat, o) => { const m = part(geo, mat, o); gun.add(m); return m; };
-  const hand = (x, y, z, s = 1) => P(G.sph, tm(handC), { pos: [x, y, z], scale: [0.045 * s, 0.045 * s, 0.05 * s] });
+  const P = (geo, mat, o) => { const m = part(mat.map === CAMO && CAMO ? camoGeo(geo, o?.scale) : geo, mat, o); gun.add(m); return m; };
+  const hand = (x, y, z, s = 1) => hands && P(G.sph, tm(handC), { pos: [x, y, z], scale: [0.045 * s, 0.045 * s, 0.05 * s] });
   const t = h.t, muzzle = new THREE.Object3D();
-  if (t === "pistol") {
-    P(G.box, bm, { pos: [0, 0.02, -0.14], scale: [0.07, 0.075, 0.3] });
-    P(G.cyl, am, { pos: [0, 0.03, -0.32], scale: [0.026, 0.1, 0.026], rot: [Math.PI / 2, 0, 0] });
-    P(G.box, am, { pos: [0, -0.06, -0.02], scale: [0.055, 0.12, 0.07], rot: [0.25, 0, 0] }); hand(0, -0.07, 0.0);
-    P(G.box, am, { out: false, pos: [0, 0.062, -0.14], scale: [0.02, 0.018, 0.2] }); muzzle.position.set(0, 0.03, -0.43);
-  } else if (t === "rifle") {
-    P(G.box, bm, { pos: [0, 0.02, -0.2], scale: [0.07, 0.085, 0.5] });
-    P(G.cyl, am, { pos: [0, 0.03, -0.5], scale: [0.02, 0.25, 0.02], rot: [Math.PI / 2, 0, 0] });
-    P(G.box, am, { pos: [0, 0.0, 0.1], scale: [0.06, 0.11, 0.2] }); P(G.box, am, { pos: [0, -0.08, -0.08], scale: [0.045, 0.1, 0.06], rot: [0.2, 0, 0] });
-    P(G.box, am, { pos: [0, 0.095, -0.2], scale: [0.04, 0.045, 0.16] }); hand(0, -0.1, -0.08); hand(0.01, -0.02, -0.4, 0.9); muzzle.position.set(0, 0.03, -0.64);
-  } else if (t === "cannon") {
-    P(G.cyl, bm, { pos: [0, 0.01, -0.2], scale: [0.095, 0.5, 0.095], rot: [Math.PI / 2, 0, 0] });
-    P(G.cyl, am, { pos: [0, 0.01, -0.42], scale: [0.115, 0.07, 0.115], rot: [Math.PI / 2, 0, 0] });
-    P(G.cyl, am, { pos: [0, 0.01, 0.0], scale: [0.11, 0.06, 0.11], rot: [Math.PI / 2, 0, 0] }); P(G.box, am, { pos: [0, -0.1, -0.02], scale: [0.06, 0.14, 0.08] }); hand(0, -0.12, 0.0, 1.1); muzzle.position.set(0, 0.01, -0.5);
+  if (t === "pistol" || t === "rifle" || t === "cannon") {
+    const dark = fin ? tm([40, 34, 58]) : am, wood = fin ? bm : am;
+    const hg = heroGun(t, { bodyM: bm, dark, wood, magM: matcaps().bronze });
+    // art units are x-forward and ~2 long; the held gun is z-forward (−z) and ~0.8 long. gx,gy = the grip, kept near the hand.
+    const [s, gx, gy, mx, my, f2] = { pistol: [0.27, -0.52, -0.26, 1.4, 0.2, null], rifle: [0.2, -0.45, -0.34, 2.25, 0.2, [0.6, -0.15]], cannon: [0.2, -0.1, -0.5, 1.7, 0.1, [0.7, -0.2]] }[t];
+    const wrap = new THREE.Group(); wrap.add(hg); wrap.scale.setScalar(s); wrap.rotation.y = Math.PI / 2; wrap.position.set(0, -0.07 - gy * s, gx * s); gun.add(wrap);
+    hand(0, -0.07, 0.0, 1.1); if (f2) hand(0.0, f2[1] * s + wrap.position.y, -(f2[0] - gx) * s, 0.95);
+    muzzle.position.set(0, my * s + wrap.position.y, -(mx - gx) * s);
   } else if (t === "staff") {
     P(G.cyl, bm, { pos: [0, -0.02, -0.14], scale: [0.026, 0.62, 0.026], rot: [Math.PI / 2 + 0.35, 0, 0] });
     P(G.sph, am, { pos: [0, 0.2, -0.38], scale: [0.065, 0.065, 0.065] }); P(G.tor, am, { out: false, pos: [0, 0.2, -0.38], scale: [0.1, 0.1, 0.1], rot: [Math.PI / 2, 0, 0] });
@@ -998,10 +1101,10 @@ function gunModel(weapon, skin) {
   } else if (t === "tube") {
     P(G.cyl, bm, { pos: [0.02, 0.05, -0.18], scale: [0.085, 0.58, 0.085], rot: [Math.PI / 2, 0, 0] });
     P(G.cyl, am, { pos: [0.02, 0.05, -0.46], scale: [0.105, 0.06, 0.105], rot: [Math.PI / 2, 0, 0] }); P(G.cyl, am, { pos: [0.02, 0.05, 0.08], scale: [0.1, 0.05, 0.1], rot: [Math.PI / 2, 0, 0] });
-    P(G.box, am, { pos: [0.02, -0.05, -0.1], scale: [0.04, 0.1, 0.05] }); hand(0.02, -0.1, -0.08, 1.1); muzzle.position.set(0.02, 0.05, -0.5);
+    P(RB(), am, { pos: [0.02, -0.05, -0.1], scale: [0.04, 0.1, 0.05] }); hand(0.02, -0.1, -0.08, 1.1); muzzle.position.set(0.02, 0.05, -0.5);
   } else {
-    P(G.box, tm([240, 244, 252]), { pos: [0, 0.2, -0.1], scale: [0.025, 0.5, 0.08], rot: [0.25, 0, 0] });
-    P(G.box, bm, { pos: [0, -0.04, 0.0], scale: [0.14, 0.03, 0.04], rot: [0.25, 0, 0] }); P(G.cyl, am, { pos: [0, -0.1, 0.03], scale: [0.025, 0.1, 0.025], rot: [0.25, 0, 0] }); hand(0, -0.1, 0.03); muzzle.position.set(0, 0.45, -0.2);
+    P(RB(), tm([240, 244, 252]), { pos: [0, 0.2, -0.1], scale: [0.025, 0.5, 0.08], rot: [0.25, 0, 0] });
+    P(RB(), bm, { pos: [0, -0.04, 0.0], scale: [0.14, 0.03, 0.04], rot: [0.25, 0, 0] }); P(G.cyl, am, { pos: [0, -0.1, 0.03], scale: [0.025, 0.1, 0.025], rot: [0.25, 0, 0] }); hand(0, -0.1, 0.03); muzzle.position.set(0, 0.45, -0.2);
   }
   gun.add(muzzle);
   root.userData = { gun, muzzle, type: t, holo: bm.userData?.holo ? bm : null };
@@ -1148,7 +1251,8 @@ export function createToon(canvas) {
   function shotMesh(i) {
     if (!shotPool[i]) {
       const g = new THREE.Group(), core = new THREE.Mesh(G.sph, new THREE.MeshBasicMaterial({ color: 0xffffff })), gl = glowSprite([255, 255, 255], 0.5);
-      g.add(core, gl); g.userData = { core, glow: gl }; shotPool[i] = g; entGroup.add(g);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.2, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffffff })); ring.visible = false; // holo ammo: a halo ring facing the way it flies
+      g.add(core, ring, gl); g.userData = { core, ring, glow: gl }; shotPool[i] = g; entGroup.add(g);
     }
     return shotPool[i];
   }
@@ -1230,12 +1334,15 @@ export function createToon(canvas) {
     for (const [t, e] of state.ents) if (!alive.has(t)) { entGroup.remove(e.obj); state.ents.delete(t); }
     let si = 0;
     for (const s of F.shots) {
-      const m = shotMesh(si++), c = F.tracer && s.w ? F.tracer : s.c || [255, 220, 90];
+      const m = shotMesh(si++), c = s.c || [255, 220, 90], fin = s.w ? null : F.skin?.finish, halo = fin === "holo";
       m.visible = true; m.position.set(s.x, (s.z ?? F.floorH(s.x, s.y)) + 0.32, s.y);
       m.userData.core.material.color.setRGB(Math.min(1, c[0] / 255 * 1.2 + 0.2), Math.min(1, c[1] / 255 * 1.2 + 0.2), Math.min(1, c[2] / 255 * 1.2 + 0.2));
-      const sc = s.w ? 0.075 : 0.065; m.userData.core.scale.set(sc, sc, sc * 1.2);
-      m.userData.core.rotation.y = s.vx != null ? Math.atan2(s.vx, s.vy) : 0;
-      m.userData.glow.material.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255); m.userData.glow.scale.setScalar(0.34 + Math.sin(now / 40 + si) * 0.04);
+      const sc = s.w ? 0.075 : 0.065, dir = s.vx != null ? Math.atan2(s.vx, s.vy) : 0;
+      m.userData.core.visible = !halo; m.userData.ring.visible = halo;
+      m.userData.core.scale.set(sc, sc, sc * 1.2); m.userData.core.rotation.y = dir;
+      if (halo) { const rr = 0.13 + 0.02 * Math.sin(now / 70 + si); m.userData.ring.scale.set(rr, rr, rr); m.userData.ring.rotation.y = dir; m.userData.ring.material.color.setRGB(Math.min(1, c[0] / 255 + 0.15), Math.min(1, c[1] / 255 + 0.15), Math.min(1, c[2] / 255 + 0.15)); }
+      m.userData.glow.material.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255);
+      m.userData.glow.scale.setScalar((fin === "neon" ? 0.55 : fin === "gold" ? 0.42 : fin === "camo" ? 0.4 : 0.34) + Math.sin(now / 40 + si) * 0.04);
     }
     for (; si < shotPool.length; si++) shotPool[si].visible = false;
     let pi = 0;
@@ -1256,7 +1363,7 @@ export function createToon(canvas) {
     gu.position.set(0.15 * ak, -0.17 + bob * 0.6 - kick * 0.01, -0.4 + kick * 0.04);
     gu.rotation.set(kick * 0.1 + 0.03, 0.04, 0);
     if (F.fx?.swing) gu.rotation.set(0.1 - kick * 0.7, -0.06 - kick * 0.5, -kick * 0.4);
-    if (gu.userData.holo) gu.userData.holo.color.setHSL((now / 2500) % 1, 0.85, 0.62);
+    if (gu.userData.holo) { const k = 0.5 + 0.5 * Math.sin(now / 700); gu.userData.holo.color.setRGB(1, 0.86 + 0.14 * k, 1 - 0.1 * k); }
     state.muzzleGlow.visible = F.flash > 0;
     if (F.flash > 0 && F.shotColour) { state.muzzleGlow.material.color.setRGB(F.shotColour[0] / 255, F.shotColour[1] / 255, F.shotColour[2] / 255); state.muzzleGlow.scale.setScalar(0.35 + F.flash * 3); }
     renderer.info.autoReset = false; renderer.info.reset(); // draw-call stats cover both passes
@@ -1268,4 +1375,4 @@ export function createToon(canvas) {
 }
 
 // For the cNFT art tool (scripts/web/cnft-art): the same toon parts and guns the game draws.
-export const ART = { THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };
+export const ART = { THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, heroGun, bananaMag, matcaps, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };

@@ -3,7 +3,7 @@
 // against a per-column depth buffer. Textures and enemies are drawn here as
 // pixel maps; the player's face is their Saga Monke PFP (monkeImage.js).
 import { imageFor, loadImage, readGrid } from "/viewer/monkeImage.js";
-import { weaponFor, heldSprite, shotMask, shotColour, gunFx, shotStyle } from "/viewer/caves-weapons.js";
+import { weaponFor, heldSprite, shotMask, shotColour, gunFx, shotStyle, finishAmmoColour } from "/viewer/caves-weapons.js";
 import { LEVELS } from "/viewer/caves-levels.js";
 import {
   POWERUPS, CAVES_VERSION, TICK, TICK_MS, AMMO_START, BADGES, DOOR_BADGE, DOOR_CHARS, BLOCKING_DECOR, REPLAY_FORMAT, SUM_EVERY, KEEPER_LOCK, fx,
@@ -383,7 +383,7 @@ function updateLight(now) {
   // Impact flashes light the walls for a moment (bigger for the heavy shots).
   for (let i = bursts.length - 1; i >= 0; i--) { const b = bursts[i], a = (now - b.t) / 140; if (a >= 1 || a < 0) { bursts.splice(i, 1); continue; } addLamp(b.x, b.y, 2.2 * b.r, b.c[0] / 255, b.c[1] / 255, b.c[2] / 255, 1.3 * (1 - a)); }
   for (const s of spits) addLamp(s.x, s.y, 1.8, 0.3, 0.9, 0.35, 0.5, false);
-  if (player.flash > 0 && WEAPON) { const c = shotColour(WEAPON.shot.color, now); addLamp(player.x + player.dx * 0.6, player.y + player.dy * 0.6, 3.6, c[0] / 255, c[1] / 255, c[2] / 255, 1.2 * player.flash / 0.06); }
+  if (player.flash > 0 && WEAPON) { const c = ownShot(0, now); addLamp(player.x + player.dx * 0.6, player.y + player.dy * 0.6, 3.6, c[0] / 255, c[1] / 255, c[2] / 255, 1.2 * player.flash / 0.06); }
   for (const t of things) {
     if (t.dieAt && simMs - t.dieAt < 260) addLamp(t.x, t.y, 2.4, 1, 0.55, 0.25, 0.9 * (1 - (simMs - t.dieAt) / 260));
     else if (t.kind === "badge") { const c = BADGES[t.b].c, k = 0.45 + 0.15 * Math.sin(now / 300); addLamp(t.x, t.y, 2.2, c[0] / 255, c[1] / 255, c[2] / 255, k); }
@@ -1316,7 +1316,7 @@ function glowAt(cx, cy, R, c, k0) {
 }
 // The held weapon's lit parts (staff orb, power cell, scope) pulse; then the muzzle flash.
 function gunGlow(gx, gy, G, now) {
-  const c = shotColour(WEAPON.shot.color, now), kk = player.kick;
+  const c = ownShot(0, now), kk = player.kick;
   for (const [x, y, r] of GUN.glows) glowAt(gx + x * G, gy + y * G, r * G * 0.8, c, 0.22 + 0.1 * Math.sin(now / 180) + 0.5 * kk);
   if (kk < 0.5) return;
   const a = (kk - 0.5) / 0.5, mx = gx + GUN.muzzle[0] * G, my = gy + GUN.muzzle[1] * G, R = GFX.flashR * SC * (0.7 + 0.5 * a), hot = [255, 240, 200];
@@ -1587,7 +1587,7 @@ function render() {
     if (pano) GL.setPano(pano, PANO_W, PANO_H);
   }
   const r0x = p.dx - p.px, r0y = p.dy - p.py, r1x = p.dx + p.px, r1y = p.dy + p.py;
-  for (const s of shots) s.c = shotColour((s.w || WEAPON).shot.color, now);
+  { let oi = 0; for (const s of shots) s.c = s.w ? shotColour(s.w.shot.color, now) : ownShot(oi++, now); }
   const rowOf = (h, d) => half + (eye - h) * H / d; // screen row of height h at distance d
   rowOf0 = rowOf;
   // walls + floors, column by column, near to far
@@ -1798,7 +1798,7 @@ function render() {
   }
   // launcher
   const bob = Math.sin(performance.now() / 160) * (Math.abs(touch.mx) + Math.abs(touch.my) + Math.abs(gpad.mx) + Math.abs(gpad.my) + (keys.size ? 1 : 0) > 0 ? 2 * SC : 0);
-  if (player.flash > 0) { const c = shotColour(WEAPON.shot.color, now); for (let y = Math.round(H - 70 * SC); y < H; y++) for (let x = Math.round(W / 2 - 40 * SC); x < W / 2 + 50 * SC; x++) { const k = 0.5 * (1 - Math.hypot(x - W / 2 - 6 * SC, y - H + 40 * SC) / (60 * SC)); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k); } }
+  if (player.flash > 0) { const c = ownShot(0, now); for (let y = Math.round(H - 70 * SC); y < H; y++) for (let x = Math.round(W / 2 - 40 * SC); x < W / 2 + 50 * SC; x++) { const k = 0.5 * (1 - Math.hypot(x - W / 2 - 6 * SC, y - H + 40 * SC) / (60 * SC)); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k); } }
   lightAt(p.x, p.y, 1); const gr = Math.max(0.55, lr), gg = Math.max(0.55, lg), gb = Math.max(0.55, lb);
   // Each type kicks its own way (GUN_FX): the cannon slams down, the staff thrusts, the blade swings.
   const kk = player.kick, G = 2 * SC;
@@ -1897,6 +1897,8 @@ let T3 = null, T3loading = false, T3failed = false, T3level = -1, T3canvas = nul
 // Gun look. In the dApp it is only what this wallet owns (the shop page saves the pick, the worker says what is owned);
 // elsewhere the ?skin= / ?tracer= preview still works.
 const T3skin = { finish: "classic", tracer: null };
+/** The colour of this player's i-th shot: a chosen tracer, else the finish's ammo, else the gun's own. */
+const ownShot = (i, now) => T3skin.tracer || finishAmmoColour(T3skin.finish, i, now) || shotColour(WEAPON.shot.color, now);
 let appLooks = { finishes: [], tracers: false };
 function applyLooks() {
   const q = APP ? new URLSearchParams() : new URLSearchParams(location.search);
@@ -1948,8 +1950,8 @@ function toonDraw(p, now, half, eye, mo) {
   }
   const r = view.getBoundingClientRect(), dpr = Math.min(window.devicePixelRatio || 1, isTouch ? 1.5 : 2);
   const fov = 56, focal = (H / 2) / Math.tan(fov * Math.PI / 360), pitch = Math.atan(((half - (H >> 1))) / focal);
-  for (const s of shots) s.c = shotColour((s.w || WEAPON).shot.color, now);
-  const sc = shotColour(WEAPON.shot.color, now);
+  { let oi = 0; for (const s of shots) s.c = s.w ? shotColour(s.w.shot.color, now) : ownShot(oi++, now); }
+  const sc = ownShot(0, now);
   try {
   T3.draw({
     p, now, simMs, eye, pitch, fov, dpr, w: Math.max(2, Math.round(r.width)), h: Math.max(2, Math.round(r.height)),
@@ -2625,7 +2627,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { floorH: (x, y) => floorH(x, y), start(i = 0) { levelIx = i; startCave(); }, setPos(x, y, a) { player.x = x; player.y = y; player.dx = Math.cos(a); player.dy = Math.sin(a); player.px = -Math.sin(a) * 0.66; player.py = Math.cos(a) * 0.66; }, get t3() { return T3; }, get t3failed() { return T3failed; }, addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; },
+if (params.has("debug")) window.__caves = { get skin() { return T3skin; }, ownShot: (i, t) => ownShot(i, t), floorH: (x, y) => floorH(x, y), start(i = 0) { levelIx = i; startCave(); }, setPos(x, y, a) { player.x = x; player.y = y; player.dx = Math.cos(a); player.dy = Math.sin(a); player.px = -Math.sin(a) * 0.66; player.py = Math.cos(a) * 0.66; }, get t3() { return T3; }, get t3failed() { return T3failed; }, addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; },
   // Debug only: a pretend Royale match (no server) so the 3D arena can be looked at.
   fakeMatch(list) {
     net = { ws: { readyState: 3, send() {}, close() {} }, you: "me", closedByUs: true };

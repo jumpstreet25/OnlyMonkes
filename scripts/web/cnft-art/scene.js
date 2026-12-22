@@ -3,6 +3,7 @@
 // (toonFor.js). Driven by render.mjs: window.__shot(name) draws one image and returns when it is ready.
 import { ART } from "/viewer/caves-3d.js";
 import { buildToonFor } from "/viewer/toonFor.js";
+import { finishAmmoColour } from "/viewer/caves-weapons.js";
 const { THREE, part, G, tm, sph, toonMat, gunModel, ramp } = ART;
 
 const SIZE = 1024;
@@ -99,7 +100,21 @@ const MC = {
   silver: matcapTex([[0, "#ffffff"], [0.2, "#eef1f6"], [0.5, "#b4bcca"], [0.8, "#58627a"], [0.93, "#9aa5ba"], [1, "#dde3ee"]]),
   chrome: matcapTex([[0, "#ffffff"], [0.2, "#dfe7f5"], [0.5, "#7d8eae"], [0.8, "#2a3350"], [1, "#a9bde0"]]),
 };
-const mcMat = (k) => new THREE.MeshMatcapMaterial({ matcap: MC[k] });
+// Finishes sold in the shop (match caves-3d.js bodyMaterial): holo = rainbow sheen, neon = dark body with a hot rim, camo = blotches.
+MC.holo = matcapTex([[0, "#ffffff"], [0.16, "#9ff0ff"], [0.32, "#ff9de6"], [0.5, "#ffe98a"], [0.68, "#8dffb4"], [0.84, "#a98bff"], [1, "#ff8fd0"]]);
+MC.neon = matcapTex([[0, "#6a2a8c"], [0.3, "#1a1030"], [0.7, "#0d0a1c"], [0.9, "#ff2bd6"], [1, "#2de2ff"]]);
+MC.chrome = (() => { // hard horizon: bright sky over a dark ground, a bounce light at the bottom and a soft-box streak
+  const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d");
+  let k = g.createLinearGradient(0, 0, 0, 256); [[0, "#ffffff"], [0.28, "#eaf4ff"], [0.5, "#a8cffa"], [0.64, "#4f86d6"], [0.655, "#10141c"], [0.76, "#2a2420"], [0.88, "#7a7266"], [0.96, "#e2dccd"], [1, "#ffffff"]].forEach(([o, h]) => k.addColorStop(o, h));
+  g.fillStyle = k; g.fillRect(0, 0, 256, 256);
+  g.save(); g.globalAlpha = 0.85; g.fillStyle = "#ffffff"; g.beginPath(); g.ellipse(88, 70, 14, 52, -0.5, 0, TAU); g.fill(); g.restore();
+  const v = g.createRadialGradient(128, 128, 70, 128, 128, 128); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.5)"); g.fillStyle = v; g.fillRect(0, 0, 256, 256);
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+})();
+const camoTex = (() => { const c = document.createElement("canvas"); c.width = c.height = 512; const g = c.getContext("2d"); g.fillStyle = "#6f8f3a"; g.fillRect(0, 0, 512, 512); let sd = 7; const r = () => ((sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (const [k, n, sz] of [["#3b2f1a", 14, 1], ["#c9b46a", 12, 0.9], ["#1c2a12", 14, 0.8], ["#4f6a2a", 10, 1.1]]) { g.fillStyle = k; for (let i = 0; i < n; i++) { const x = r() * 512, y = r() * 512, w = (40 + r() * 70) * sz, h = (22 + r() * 40) * sz, a = r() * 3; for (const dx of [0, -512, 512]) for (const dy of [0, -512, 512]) { g.beginPath(); g.ellipse(x + dx, y + dy, w, h, a, 0, TAU); g.fill(); } } }
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(0.9, 0.9); t.colorSpace = THREE.SRGBColorSpace; return t; })();
+const mcMat = (k) => { if (k === "camo") { const m = toonMat([255, 255, 255]); m.map = camoTex; return m; } return new THREE.MeshMatcapMaterial({ matcap: MC[k] }); };
 function rbox(w, h, d, r = 0.06, bevel = 0.025) {
   const sh = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001);
   sh.moveTo(x + r, y); sh.lineTo(x + w - r, y); sh.quadraticCurveTo(x + w, y, x + w, y + r); sh.lineTo(x + w, y + h - r); sh.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
@@ -111,67 +126,14 @@ const CYL = new THREE.CylinderGeometry(1, 1, 1, 24);
 const cylX = (r, len) => { const g = new THREE.CylinderGeometry(r, r, len, 24); g.rotateZ(Math.PI / 2); return g; };
 function bananaTube(pts, r = 0.17) { return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map((p) => new THREE.Vector3(...p))), 28, r, 14, false); }
 const TIER = { 1: "bronze", 2: "silver", 3: "gold" };
-function bananaMag(h = 1, level = 1) {
-  // A metal magazine in the shape of a banana: the tier sets the metal (I bronze, II silver, III gold), a yellow
-  // banana-peel band wraps the middle, the foot ends in a little brown stem. Top (y = +0.5h) is the part that
-  // slots into a gun; the curve bends forward (+x) as it goes down.
-  const g = new THREE.Group(), metal = mcMat(TIER[level] || "bronze"), dark = tm([40, 34, 58]);
-  const pts = [[0, 0.5], [0.02, 0.25], [0.08, 0], [0.18, -0.25], [0.32, -0.5]].map(([x, y]) => new THREE.Vector3(x * h, y * h, 0));
-  const curve = new THREE.CatmullRomCurve3(pts);
-  const tubeAt = (t0, t1, r, mat, out = true) => { const sub = []; for (let k = 0; k <= 14; k++) sub.push(curve.getPoint(t0 + (t1 - t0) * k / 14)); const m = part(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(sub), 16, r, 14, false), mat, { out }); m.scale.z = 0.82; g.add(m); return m; };
-  tubeAt(0.04, 0.97, 0.17, metal);
-  const top = curve.getPoint(0.02), bot = curve.getPoint(1.0);
-  g.add(part(rbox(0.33, 0.06, 0.26, 0.03, 0.015), metal, { pos: [top.x, top.y + 0.01, 0] }));   // feed lip
-  for (const dz of [-0.06, 0.06]) g.add(part(G.cyl, tm([232, 178, 60]), { pos: [top.x + 0.02, top.y + 0.1, dz], scale: [0.04, 0.09, 0.04] }));
-  const tg = curve.getTangent(1), ang = Math.atan2(tg.y, tg.x) + Math.PI / 2;   // end cap squared to the curve
-  g.add(part(rbox(0.38, 0.09, 0.3, 0.035, 0.015), metal, { pos: [bot.x + tg.x * 0.02, bot.y + tg.y * 0.02, 0], rot: [0, 0, ang] }));
-  g.add(part(G.sph, tm([110, 72, 20]), { pos: [bot.x + tg.x * 0.1, bot.y + tg.y * 0.1, 0], scale: [0.06, 0.06, 0.05] }));   // banana stem tip
-  return g;
-}
+// The hero guns and banana magazines live in the game (caves-3d.js); the art draws the very same models.
+const bananaMag = (h = 1, level = 1) => ART.bananaMag(h, mcMat(TIER[level] || "bronze"));
 function monkegun(type = "pistol", fin = "gold", magLevel = 1) {
-  const bodyM = mcMat(fin), dark = tm([40, 34, 58]), wood = bodyM, g = new THREE.Group();
-  const add = (geo, mat, pos, rot, out = true) => { const m = part(geo, mat, { pos, rot, out }); g.add(m); return m; };
-  const gem = (x, y, z, c = [90, 220, 255]) => { const m = part(G.sph, new THREE.MeshBasicMaterial({ color: col(c) }), { pos: [x, y, z], scale: [0.075, 0.075, 0.075], out: false }); g.add(m); const l = glow(c, 0.5, 0.7); l.position.set(x, y, z + 0.12); g.add(l); };
-  if (type === "pistol") {
-    add(rbox(1.25, 0.34, 0.3, 0.12), bodyM, [0.05, 0.2, 0]);                 // slide
-    add(rbox(0.9, 0.2, 0.28, 0.08), dark, [-0.12, 0.0, 0]);                  // frame
-    add(cylX(0.1, 0.62), bodyM, [0.98, 0.2, 0]);                             // barrel
-    for (const x of [0.78, 1.0, 1.2]) add(cylX(0.135, 0.06), dark, [x, 0.2, 0]);
-    add(cylX(0.12, 0.14), bodyM, [1.3, 0.2, 0]);
-    for (const x of [-0.42, -0.3, -0.18, -0.06]) add(rbox(0.05, 0.22, 0.32, 0.02, 0.01), dark, [x, 0.22, 0], null, false);
-    add(rbox(0.1, 0.07, 0.08, 0.02), dark, [0.62, 0.42, 0]);                 // sights
-    add(rbox(0.1, 0.09, 0.08, 0.02), dark, [-0.5, 0.42, 0]);
-    add(rbox(0.38, 0.72, 0.27, 0.12), wood, [-0.52, -0.26, 0], [0, 0, 0.28]);  // grip
-    for (const y of [-0.12, -0.26, -0.4]) add(rbox(0.3, 0.035, 0.29, 0.015, 0.008), dark, [-0.52 + (y + 0.26) * -0.27, y, 0], [0, 0, 0.28], false);
-    add(new THREE.TorusGeometry(0.15, 0.035, 8, 20, Math.PI * 1.1), dark, [-0.02, -0.12, 0], [0, 0, Math.PI * 0.95], false);
-    add(rbox(0.05, 0.16, 0.06, 0.02, 0.01), dark, [-0.04, -0.07, 0], null, false);
-    gem(0.2, 0.22, 0.16);
-    const m = bananaMag(0.62, magLevel); m.position.set(-0.33, -0.9, 0); m.rotation.z = 0.28; g.add(m);
-  } else if (type === "rifle") {
-    add(rbox(1.9, 0.3, 0.28, 0.1), bodyM, [0.1, 0.18, 0]);
-    add(rbox(0.9, 0.22, 0.26, 0.08), dark, [0.55, -0.04, 0]);                // handguard
-    add(cylX(0.075, 1.0), bodyM, [1.55, 0.2, 0]);
-    for (const x of [1.2, 1.5, 1.8]) add(cylX(0.11, 0.07), dark, [x, 0.2, 0]);
-    add(cylX(0.1, 0.16), bodyM, [2.12, 0.2, 0]);
-    add(rbox(0.8, 0.34, 0.26, 0.1), wood, [-1.2, 0.04, 0], [0, 0, -0.12]);   // stock
-    add(rbox(0.3, 0.12, 0.24, 0.05), dark, [-1.62, -0.06, 0], [0, 0, -0.12]);
-    add(cylX(0.1, 0.62), dark, [0.1, 0.5, 0]); add(cylX(0.13, 0.14), bodyM, [0.42, 0.5, 0]); add(cylX(0.13, 0.14), bodyM, [-0.22, 0.5, 0]);
-    add(rbox(0.12, 0.2, 0.08, 0.03), dark, [0.1, 0.36, 0]);
-    add(rbox(0.3, 0.58, 0.24, 0.1), wood, [-0.45, -0.34, 0], [0, 0, 0.3]);
-    gem(0.5, 0.2, 0.15, [255, 120, 140]);
-    const m = bananaMag(0.75, magLevel); m.position.set(0.0, -0.55, 0); m.rotation.z = 0.18; g.add(m);
-  } else {
-    add(cylX(0.3, 1.6), bodyM, [0.5, 0.1, 0]);
-    for (const x of [0.0, 0.5, 1.0]) add(cylX(0.36, 0.12), dark, [x, 0.1, 0]);
-    add(cylX(0.42, 0.28), bodyM, [1.4, 0.1, 0]); add(cylX(0.3, 0.1), dark, [1.55, 0.1, 0]);
-    add(new THREE.SphereGeometry(0.4, 22, 16), bodyM, [-0.4, 0.1, 0]);
-    add(rbox(0.36, 0.7, 0.3, 0.1), wood, [-0.1, -0.5, 0], [0, 0, 0.12]);
-    gem(0.5, 0.42, 0.0, [255, 150, 60]);
-    const m = bananaMag(0.7, magLevel); m.position.set(0.5, -0.55, 0.0); m.rotation.z = 0.05; g.add(m);
-  }
-  return g;
+  const bodyM = mcMat(fin);
+  return ART.heroGun(type, { bodyM, dark: tm([40, 34, 58]), wood: bodyM, magM: mcMat(TIER[magLevel] || "bronze") });
 }
 
+const TRACER_COLS_IDX = [0, 1, 2, 3, 4, 5, 6, 7];
 const SHOTS = {
   clip_1: () => clipShot(1), clip_2: () => clipShot(2), clip_3: () => clipShot(3),
   unlock_full: () => {
@@ -206,7 +168,72 @@ const SHOTS = {
     return { scene, camera: place(cam(34), [0, 3.6, 19], [0, 2.7, 0]) };
   },
   founders_pack: foundersShot,
+  ...Object.fromEntries(["chrome", "gold", "holo", "neon", "camo"].map((f) => [`finish_${f}`, () => finishShot(f)])),
+  tracer_fan: tracerShot,
+  ...Object.fromEntries(TRACER_COLS_IDX.map((i) => [`tracer_${i}`, () => tracerTile(i)])),
 };
+const FINISH_STAGE = {
+  chrome: { top: [96, 124, 176], mid: [34, 52, 92], bottom: [6, 10, 26], ray: [170, 205, 255], glow: [190, 220, 255] },
+  gold: { top: [255, 226, 130], mid: [200, 130, 40], bottom: [48, 22, 10], ray: [255, 220, 120], glow: GOLD },
+  holo: { top: [255, 190, 240], mid: [120, 110, 220], bottom: [20, 16, 60], ray: [180, 240, 255], glow: [255, 200, 255] },
+  neon: { top: [60, 24, 90], mid: [24, 14, 56], bottom: [6, 4, 18], ray: [255, 43, 214], glow: [255, 43, 214] },
+  camo: { top: [190, 214, 130], mid: [86, 120, 62], bottom: [18, 40, 24], ray: [230, 240, 160], glow: [190, 230, 120] },
+};
+const basic = (c) => new THREE.MeshBasicMaterial({ color: c.isColor ? c : col(c) });
+// A trail behind a bullet that flies toward +x: a cone whose tip points back (tracers only, never the finishes' own ammo).
+function trailCone(scene, x, y, z, len, r, c, op = 1) {
+  const m = new THREE.MeshBasicMaterial({ color: c.isColor ? c : col(c), transparent: op < 1, opacity: op, depthWrite: false });
+  scene.add(part(G.cone, m, { out: false, pos: [x - len / 2, y, z], rot: [0, 0, Math.PI / 2], scale: [r * 2, len, r * 2] }));
+}
+// The art shows the game's own gun: same model, same materials (caves-3d.js gunModel/bodyMaterial), hands left out.
+const GUN_DEF = { held: { t: "rifle", body: "#ffd23f", accent: "#6b4a1a", hand: "#7a5034" } };
+function gameGun(type, finish, scale, x, y, yaw = -0.25) {
+  const w = { held: { ...GUN_DEF.held, t: type } }, g = gunModel(w, { finish }, { hands: false });
+  g.scale.setScalar(scale); g.rotation.set(0.05, -Math.PI / 2 - yaw, 0.04); g.position.set(x, y, 0);
+  g.updateMatrixWorld(true); const bb = new THREE.Box3().setFromObject(g); g.position.x += x - (bb.min.x + bb.max.x) / 2; g.updateMatrixWorld(true); const m = new THREE.Vector3(); g.userData.muzzle.getWorldPosition(m);
+  return { g, muzzle: m };
+}
+// A shot as the game draws it: a bright core and a soft glow (a ring for holo). No streak: that is the tracer's job.
+function ammoShot(scene, f, i, x, y, z, r) {
+  const c = finishAmmoColour(f, i, 0), k = (v) => Math.min(255, v * 1.05 + 12);
+  const glowK = f === "neon" ? 8 : f === "gold" ? 6.5 : 5.2;
+  if (f === "holo") {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 2, r * 0.42, 12, 40), basic(c.map(k))); ring.position.set(x, y, z); ring.rotation.y = Math.PI / 2 - 0.85; scene.add(ring);
+  } else scene.add(part(G.sph, basic(c.map(k)), { out: false, pos: [x, y, z], scale: [r, r, r] }));
+  scene.add(atp(glow(c, r * glowK * 2, 0.9), x, y, z - 0.05));
+}
+function finishShot(f) {
+  const st = FINISH_STAGE[f], scene = stage({ top: st.top, mid: st.mid, bottom: st.bottom, ray: st.ray, seed: 40 + f.length, sparkle: f === "neon" || f === "holo" ? 70 : 36, podiumR: 0 });
+  const { g, muzzle } = gameGun("rifle", f, 5.3, -2.7, 1.1);
+  scene.add(g);
+  if (f === "neon") scene.add(atp(glow(st.glow, 8, 0.4), 0.2, 2.0, -1.4));
+  [0, 1, 2].forEach((i) => ammoShot(scene, f, i, muzzle.x + 0.9 + i * 1.15, muzzle.y + 0.05 + i * 0.08, 0.4, 0.3 - i * 0.035));
+  return { scene, camera: place(cam(44), [0, 2.1, 14.5], [0, 1.9, 0]) };
+}
+// Tracer tiles: each shows one gun firing one tracer colour (a bullet with its coloured trail behind it).
+const TRACER_COLS = [[255, 59, 59], [255, 159, 28], [255, 225, 74], [76, 255, 122], [45, 226, 255], [77, 124, 255], [192, 77, 255], [255, 95, 208]];
+const mixc = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
+function tracerTile(i) {
+  const c = TRACER_COLS[i], type = ["pistol", "rifle", "cannon"][i % 3];
+  const scene = stage({ top: mixc(c, [255, 255, 255], 0.35), mid: c.map((v) => Math.round(v * 0.42)), bottom: c.map((v) => Math.round(v * 0.08)), ray: c, seed: 90 + i, sparkle: 34, podiumR: 0 });
+  const sc = { pistol: 6.2, rifle: 5.0, cannon: 5.4 }[type];
+  const { g, muzzle } = gameGun(type, "chrome", sc, -2.7, 0.45);
+  scene.add(g);
+  const bx = 3.4, by = muzzle.y + 0.15, r = 0.5;
+  trailCone(scene, bx - 0.3, by, 0.2, bx - muzzle.x, r * 0.8, c, 0.85); trailCone(scene, bx - 0.3, by, 0.22, (bx - muzzle.x) * 0.9, r * 0.35, [255, 255, 255]);
+  scene.add(atp(glow(c, 3.4, 0.9), bx, by, 0.2)); scene.add(part(G.sph, basic([255, 255, 255]), { out: false, pos: [bx, by, 0.7], scale: [r, r, r] })); scene.add(atp(glow([255, 255, 255], 1.4, 0.8), bx, by, 0.9));
+  scene.add(atp(glow(c, 2.2, 0.8), muzzle.x + 0.1, muzzle.y, 0.4));
+  return { scene, camera: place(cam(40), [-0.2, 1.8, 13.5], [-0.2, 1.5, 0]) };
+}
+function tracerShot() { // the middle tile of the pack image: all eight colours fanned from one muzzle
+  const scene = stage({ top: [90, 70, 150], mid: [34, 28, 78], bottom: [8, 6, 22], ray: [255, 160, 240], seed: 77, sparkle: 80, podiumR: 0 });
+  const { g: gn, muzzle: mz } = gameGun("pistol", "chrome", 6.0, -3.4, 0.25); scene.add(gn);
+  TRACER_COLS.forEach((c, i) => { const a = (i - 3.5) * 0.17, len = 6.8, x0 = mz.x + 0.2, y0 = mz.y; const cx = x0 + Math.cos(a) * len / 2, cy = y0 + Math.sin(a) * len / 2;
+    scene.add(part(G.cyl, basic(c), { out: false, pos: [cx, cy, 0.3], rot: [0, 0, Math.PI / 2 + a], scale: [0.2, len, 0.2] }));
+    scene.add(atp(glow(c, 2.2, 0.6), x0 + Math.cos(a) * len, y0 + Math.sin(a) * len, 0.2)); });
+  scene.add(atp(glow([255, 255, 255], 2.6, 0.7), mz.x + 0.2, mz.y, 0.3));
+  return { scene, camera: place(cam(46), [0, 1.3, 14], [0, 1.1, 0]) };
+}
 function clipShot(level) {
   const tints = { 1: { top: [255, 226, 130], mid: [92, 168, 98], bottom: [20, 58, 40], podium: [70, 130, 80] }, 2: { top: [210, 232, 255], mid: [80, 130, 190], bottom: [16, 34, 66], podium: [70, 100, 150] }, 3: { top: [255, 214, 90], mid: [190, 110, 40], bottom: [52, 22, 10], podium: [150, 90, 30] } }[level];
   const scene = stage({ ...tints, seed: 20 + level, sparkle: 26 + level * 16, podiumR: 1.9 });
@@ -267,5 +294,15 @@ window.__shot = async (name) => {
   renderer.render(scene, camera);
   if (name === "founders_pack") { renderer.autoClear = false; renderer.render(frameOverlay(), new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1)); renderer.autoClear = true; }
   return true;
+};
+window.__tracerSet = async () => { // eight square tiles + a 3x3 collage (centre = the fan), as JPEG data URLs
+  const tiles = [], jpg = () => renderer.domElement.toDataURL("image/jpeg", 0.93);
+  for (const i of TRACER_COLS_IDX) { await window.__shot(`tracer_${i}`); tiles.push(jpg()); }
+  await window.__shot("tracer_fan"); const fan = jpg();
+  const T = 512, cv = document.createElement("canvas"); cv.width = cv.height = T * 3; const g = cv.getContext("2d");
+  const load = (u) => new Promise((r) => { const im = new Image(); im.onload = () => r(im); im.src = u; });
+  const order = [0, 1, 2, 3, "fan", 4, 5, 6, 7];
+  for (let k = 0; k < 9; k++) g.drawImage(await load(order[k] === "fan" ? fan : tiles[order[k]]), (k % 3) * T, Math.floor(k / 3) * T, T, T);
+  return { tiles, collage: cv.toDataURL("image/jpeg", 0.93) };
 };
 window.__ready = true;
