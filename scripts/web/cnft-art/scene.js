@@ -3,6 +3,7 @@
 // (toonFor.js). Driven by render.mjs: window.__shot(name) draws one image and returns when it is ready.
 import { ART } from "/viewer/caves-3d.js";
 import { buildToonFor } from "/viewer/toonFor.js";
+import { finishAmmoColour } from "/viewer/caves-weapons.js";
 const { THREE, part, G, tm, sph, toonMat, gunModel, ramp } = ART;
 
 const SIZE = 1024;
@@ -226,55 +227,42 @@ const SHOTS = {
   ...Object.fromEntries(TRACER_COLS_IDX.map((i) => [`tracer_${i}`, () => tracerTile(i)])),
 };
 const FINISH_STAGE = {
-  chrome: { top: [214, 230, 255], mid: [90, 120, 176], bottom: [14, 22, 50], ray: [200, 225, 255], glow: [190, 220, 255] },
+  chrome: { top: [96, 124, 176], mid: [34, 52, 92], bottom: [6, 10, 26], ray: [170, 205, 255], glow: [190, 220, 255] },
   gold: { top: [255, 226, 130], mid: [200, 130, 40], bottom: [48, 22, 10], ray: [255, 220, 120], glow: GOLD },
   holo: { top: [255, 190, 240], mid: [120, 110, 220], bottom: [20, 16, 60], ray: [180, 240, 255], glow: [255, 200, 255] },
   neon: { top: [60, 24, 90], mid: [24, 14, 56], bottom: [6, 4, 18], ray: [255, 43, 214], glow: [255, 43, 214] },
   camo: { top: [190, 214, 130], mid: [86, 120, 62], bottom: [18, 40, 24], ray: [230, 240, 160], glow: [190, 230, 120] },
 };
-const hsl = (h, s2 = 1, l = 0.6) => new THREE.Color().setHSL(h, s2, l);
 const basic = (c) => new THREE.MeshBasicMaterial({ color: c.isColor ? c : col(c) });
-// A trail behind a bullet that flies toward +x: a cone whose tip points back, plus a bright core line.
+// A trail behind a bullet that flies toward +x: a cone whose tip points back (tracers only, never the finishes' own ammo).
 function trailCone(scene, x, y, z, len, r, c, op = 1) {
   const m = new THREE.MeshBasicMaterial({ color: c.isColor ? c : col(c), transparent: op < 1, opacity: op, depthWrite: false });
   scene.add(part(G.cone, m, { out: false, pos: [x - len / 2, y, z], rot: [0, 0, Math.PI / 2], scale: [r * 2, len, r * 2] }));
 }
-// The ammo each finish fires (same bolts the game draws), shown as three bullets with trails flying right.
-function finishAmmo(scene, f, x0, y, z = 0.3) {
-  const xs = [x0, x0 + 2.05, x0 + 4.1];
-  xs.forEach((x, i) => {
-    const r = 0.34 - i * 0.04;
-    if (f === "chrome") {
-      trailCone(scene, x, y, z, 2.1, r, [210, 226, 250], 0.85); trailCone(scene, x, y, z + 0.01, 1.4, r * 0.5, [255, 255, 255]);
-      scene.add(part(G.sph, mcMat("chrome"), { pos: [x, y, z], scale: [r * 1.15, r * 1.15, r * 1.15] })); scene.add(atp(glow([210, 230, 255], 1.7, 0.45), x, y, z - 0.1));
-    } else if (f === "gold") {
-      trailCone(scene, x, y, z, 2.2, r, [255, 196, 40], 0.85); trailCone(scene, x, y, z + 0.01, 1.5, r * 0.5, [255, 244, 170]);
-      scene.add(part(G.sph, mcMat("gold"), { pos: [x, y, z], scale: [r * 1.15, r * 1.15, r * 1.15] })); scene.add(atp(glow(GOLD, 1.9, 0.55), x, y, z - 0.1));
-      for (let k = 0; k < 3; k++) scene.add(atp(glow([255, 240, 160], 0.35, 0.9), x - 0.7 - k * 0.6, y + (k % 2 ? 0.28 : -0.26), z));
-    } else if (f === "neon") {
-      const c = i % 2 ? [45, 226, 255] : [255, 43, 214];
-      trailCone(scene, x, y, z, 2.4, r, c, 0.8); trailCone(scene, x, y, z + 0.01, 1.7, r * 0.45, [255, 255, 255]);
-      scene.add(part(G.sph, basic([255, 255, 255]), { out: false, pos: [x, y, z], scale: [r, r, r] })); scene.add(atp(glow(c, 2.6, 0.9), x, y, z - 0.1));
-    } else if (f === "holo") {
-      for (let k = 0; k < 5; k++) {
-        const rr = 0.46 - k * 0.05, ring = new THREE.Mesh(new THREE.TorusGeometry(rr, 0.075, 10, 34), basic(hsl(((i * 0.11) + k * 0.13) % 1, 1, 0.68)));
-        ring.position.set(x - k * 0.62, y, z); ring.rotation.y = Math.PI / 2; ring.material.transparent = true; ring.material.opacity = 1 - k * 0.15; scene.add(ring);
-      }
-      scene.add(atp(glow([255, 255, 255], 0.9, 0.9), x, y, z)); scene.add(atp(glow(hsl(i * 0.27 % 1, 1, 0.7).toArray().map((v) => v * 255), 2.4, 0.5), x - 0.6, y, z - 0.1));
-    } else {
-      const cols = [[58, 46, 24], [201, 180, 106], [111, 143, 58]];
-      cols.forEach((c, k) => trailCone(scene, x, y + (k - 1) * r * 0.55, z - k * 0.01, 2.1 - k * 0.3, r * 0.6, c));
-      scene.add(part(G.sph, mcMat("camo"), { pos: [x, y, z], scale: [r * 1.2, r * 1.2, r * 1.2] }));
-    }
-  });
+// The art shows the game's own gun: same model, same materials (caves-3d.js gunModel/bodyMaterial), hands left out.
+const GUN_DEF = { held: { t: "rifle", body: "#ffd23f", accent: "#6b4a1a", hand: "#7a5034" } };
+function gameGun(type, finish, scale, x, y, yaw = -0.25) {
+  const w = { held: { ...GUN_DEF.held, t: type } }, g = gunModel(w, { finish }, { hands: false });
+  g.scale.setScalar(scale); g.rotation.set(0.05, -Math.PI / 2 - yaw, 0.04); g.position.set(x, y, 0);
+  g.updateMatrixWorld(true); const m = new THREE.Vector3(); g.userData.muzzle.getWorldPosition(m);
+  return { g, muzzle: m };
+}
+// A shot as the game draws it: a bright core and a soft glow (a ring for holo). No streak: that is the tracer's job.
+function ammoShot(scene, f, i, x, y, z, r) {
+  const c = finishAmmoColour(f, i, 0), k = (v) => Math.min(255, v * 1.05 + 12);
+  const glowK = f === "neon" ? 8 : f === "gold" ? 6.5 : 5.2;
+  if (f === "holo") {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r * 2, r * 0.42, 12, 40), basic(c.map(k))); ring.position.set(x, y, z); ring.rotation.y = Math.PI / 2 - 0.85; scene.add(ring);
+  } else scene.add(part(G.sph, basic(c.map(k)), { out: false, pos: [x, y, z], scale: [r, r, r] }));
+  scene.add(atp(glow(c, r * glowK * 2, 0.9), x, y, z - 0.05));
 }
 function finishShot(f) {
   const st = FINISH_STAGE[f], scene = stage({ top: st.top, mid: st.mid, bottom: st.bottom, ray: st.ray, seed: 40 + f.length, sparkle: f === "neon" || f === "holo" ? 70 : 36, podiumR: 0 });
-  const gn = monkegun("rifle", f, 2); gn.scale.setScalar(1.3); gn.position.set(-3.2, 1.55, 0); gn.rotation.set(0.04, -0.3, 0.07);
-  scene.add(gn);
-  scene.add(atp(glow(st.glow, 8, f === "neon" ? 0.7 : 0.45), 0.4, 2.1, -1.4));
-  finishAmmo(scene, f, 1.15, 2.05);
-  return { scene, camera: place(cam(46), [-0.1, 2.3, 14], [-0.1, 1.95, 0]) };
+  const { g, muzzle } = gameGun("rifle", f, 6.4, -3.7, 1.1);
+  scene.add(g);
+  if (f === "neon") scene.add(atp(glow(st.glow, 8, 0.4), 0.2, 2.0, -1.4));
+  [0, 1, 2].forEach((i) => ammoShot(scene, f, i, muzzle.x + 0.9 + i * 1.15, muzzle.y + 0.05 + i * 0.08, 0.4, 0.3 - i * 0.035));
+  return { scene, camera: place(cam(44), [0, 2.1, 14.5], [0, 1.9, 0]) };
 }
 // Tracer tiles: each shows one gun firing one tracer colour (a bullet with its coloured trail behind it).
 const TRACER_COLS = [[255, 59, 59], [255, 159, 28], [255, 225, 74], [76, 255, 122], [45, 226, 255], [77, 124, 255], [192, 77, 255], [255, 95, 208]];
@@ -282,22 +270,22 @@ const mixc = (a, b, k) => a.map((v, i) => Math.round(v + (b[i] - v) * k));
 function tracerTile(i) {
   const c = TRACER_COLS[i], type = ["pistol", "rifle", "cannon"][i % 3];
   const scene = stage({ top: mixc(c, [255, 255, 255], 0.35), mid: c.map((v) => Math.round(v * 0.42)), bottom: c.map((v) => Math.round(v * 0.08)), ray: c, seed: 90 + i, sparkle: 34, podiumR: 0 });
-  const sc = { pistol: 1.45, rifle: 1.05, cannon: 1.3 }[type], off = { pistol: 0.45, rifle: 1.0, cannon: 0.7 }[type];
-  const gn = monkegun(type, "chrome", 2); gn.scale.setScalar(sc); gn.position.set(-3.9 + off * sc * 0.5, 1.0, 0); gn.rotation.set(0.05, -0.3, 0.03); scene.add(gn);
-  const mx = -3.9 + (type === "pistol" ? 1.45 : type === "rifle" ? 2.3 : 1.75) * sc * 0.93, my = 1.0 + (type === "pistol" ? 0.2 : type === "rifle" ? 0.2 : 0.1) * sc * 1.0;
-  const bx = 3.4, by = my + 0.45, r = 0.5;
-  trailCone(scene, bx - 0.3, by, 0.2, bx - mx, r * 0.8, c, 0.85); trailCone(scene, bx - 0.3, by, 0.22, (bx - mx) * 0.9, r * 0.35, [255, 255, 255]);
+  const sc = { pistol: 7.4, rifle: 5.6, cannon: 6.6 }[type];
+  const { g, muzzle } = gameGun(type, "chrome", sc, -3.9, 0.45);
+  scene.add(g);
+  const bx = 3.4, by = muzzle.y + 0.15, r = 0.5;
+  trailCone(scene, bx - 0.3, by, 0.2, bx - muzzle.x, r * 0.8, c, 0.85); trailCone(scene, bx - 0.3, by, 0.22, (bx - muzzle.x) * 0.9, r * 0.35, [255, 255, 255]);
   scene.add(atp(glow(c, 3.4, 0.9), bx, by, 0.2)); scene.add(part(G.sph, basic([255, 255, 255]), { out: false, pos: [bx, by, 0.7], scale: [r, r, r] })); scene.add(atp(glow([255, 255, 255], 1.4, 0.8), bx, by, 0.9));
-  scene.add(atp(glow(c, 2.2, 0.8), mx + 0.1, my, 0.4));
+  scene.add(atp(glow(c, 2.2, 0.8), muzzle.x + 0.1, muzzle.y, 0.4));
   return { scene, camera: place(cam(40), [-0.2, 1.8, 13.5], [-0.2, 1.5, 0]) };
 }
 function tracerShot() { // the middle tile of the pack image: all eight colours fanned from one muzzle
   const scene = stage({ top: [90, 70, 150], mid: [34, 28, 78], bottom: [8, 6, 22], ray: [255, 160, 240], seed: 77, sparkle: 80, podiumR: 0 });
-  const gn = monkegun("pistol", "chrome", 2); gn.scale.setScalar(1.2); gn.position.set(-4.3, 0.2, 0.4); scene.add(gn);
-  TRACER_COLS.forEach((c, i) => { const a = (i - 3.5) * 0.17, len = 6.8, x0 = -2.4, y0 = 0.75; const cx = x0 + Math.cos(a) * len / 2, cy = y0 + Math.sin(a) * len / 2;
+  const { g: gn, muzzle: mz } = gameGun("pistol", "chrome", 6.4, -4.4, 0.25); scene.add(gn);
+  TRACER_COLS.forEach((c, i) => { const a = (i - 3.5) * 0.17, len = 6.8, x0 = mz.x + 0.2, y0 = mz.y; const cx = x0 + Math.cos(a) * len / 2, cy = y0 + Math.sin(a) * len / 2;
     scene.add(part(G.cyl, basic(c), { out: false, pos: [cx, cy, 0.3], rot: [0, 0, Math.PI / 2 + a], scale: [0.2, len, 0.2] }));
     scene.add(atp(glow(c, 2.2, 0.6), x0 + Math.cos(a) * len, y0 + Math.sin(a) * len, 0.2)); });
-  scene.add(atp(glow([255, 255, 255], 2.6, 0.7), -2.3, 0.75, 0.3));
+  scene.add(atp(glow([255, 255, 255], 2.6, 0.7), mz.x + 0.2, mz.y, 0.3));
   return { scene, camera: place(cam(46), [0, 1.3, 14], [0, 1.1, 0]) };
 }
 function clipShot(level) {
