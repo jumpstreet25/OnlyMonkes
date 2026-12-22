@@ -1420,7 +1420,13 @@
         "peak": "peak {{peak}} · now {{now}}",
         "dev": "dev bought {{sol}} SOL"
       },
-      "copySet": "Copy {{set}}"
+      "copySet": "Copy {{set}}",
+      "traders": {
+        "title": "Top traders",
+        "intro": "Wallets that kept profiting on different coins over several days (bots and one-coin insiders left out). Watch only: not advice, nothing to buy here.",
+        "collecting": "Collecting: {{days}} day(s) logged, {{wallets}} wallets seen. The first ranking needs about 2–3 days.",
+        "stat": "{{green}}/{{coins}} coins green · {{pnl}} · {{days}}d"
+      }
     },
     "offline": "Offline — showing the last update",
     "updatedShort": "Live · updated {{ago}} ago",

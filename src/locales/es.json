@@ -1420,7 +1420,13 @@
         "peak": "pico {{peak}} · ahora {{now}}",
         "dev": "el dev compró {{sol}} SOL"
       },
-      "copySet": "Copia {{set}}"
+      "copySet": "Copia {{set}}",
+      "traders": {
+        "title": "Mejores traders",
+        "intro": "Wallets que siguieron ganando en distintas monedas durante varios días (sin bots ni insiders de una sola moneda). Solo para mirar: no es consejo, nada que comprar aquí.",
+        "collecting": "Recopilando: {{days}} día(s) registrados, {{wallets}} wallets vistas. El primer ranking necesita unos 2–3 días.",
+        "stat": "{{green}}/{{coins}} monedas en verde · {{pnl}} · {{days}}d"
+      }
     },
     "offline": "Sin conexión — mostrando la última actualización",
     "updatedShort": "En vivo · hace {{ago}}",

@@ -108,11 +108,17 @@ export interface PaperCard {
 }
 export interface PaperRecord { kind: "shadow" | "copy"; set?: CopySet; closed: number; wins: number; winRate: number | null; avgPct: number | null }
 
+/** Top traders from the bot's daily log: shortened wallets only, research only. */
+export interface TraderCard { id: string; label?: string; coins: number; green: number; days: number; pnlUsd: number }
+export interface TradersFeed { cards: TraderCard[]; status: { days: number; wallets: number; qualified: number } }
+
 export interface Feed {
   at: number;
   signals: Signal[];
   paper?: PaperCard[];
   paperRecord?: PaperRecord[];
+  /** Absent from older bots. */
+  traders?: TradersFeed;
   status?: FeedStatus;
   record: {
     d7: RecordWindow;
