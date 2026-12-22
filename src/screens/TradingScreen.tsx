@@ -21,6 +21,7 @@ import { WorldScreenShell, useWorldGlassCardStyle } from "@/components/worlds/Wo
 import { ChartModal } from "@/components/ChartModal";
 import { SignalCard } from "@/components/trading/SignalCard";
 import { PaperCard } from "@/components/trading/PaperCard";
+import { TopTraders } from "@/components/trading/TopTraders";
 import { TradeSheet } from "@/components/trading/TradeSheet";
 import { TradingSettingsSheet } from "@/components/trading/TradingSettingsSheet";
 import { FilterChips, LineChart, RecordStrip, SegTabs, Skeleton, T, BANANA, TokenLogo } from "@/components/trading/parts";
@@ -301,7 +302,7 @@ function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | nul
   const all = feed?.paper ?? [];
   const list = filter === "all" ? all : filter === "shadow" ? all.filter((p) => p.kind === "shadow") : all.filter((p) => p.kind === "copy" && (p.set ?? "A") === filter);
   const recs = feed?.paperRecord ?? [];
-  const sets = (["A", "B", "C"] as const).filter((x) => all.some((p) => p.kind === "copy" && (p.set ?? "A") === x));
+  const sets = (["A", "B", "C", "D"] as const).filter((x) => all.some((p) => p.kind === "copy" && (p.set ?? "A") === x));
   return (
     <FlatList
       removeClippedSubviews={false}
@@ -321,6 +322,7 @@ function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | nul
               ...sets.map((x) => ({ key: x as PaperFilter, label: t("trading.paper.copySet", { set: x }) })),
             ]}
           />
+          {filter === "all" && feed?.traders ? <TopTraders traders={feed.traders} cardStyle={cardStyle} /> : null}
           {recs.filter((r) => r.closed > 0).map((r) => (
             <Text key={`${r.kind}${r.set ?? ""}`} style={styles.paperRec}>
               {paperLabel(t, r)} · 7d: {t("trading.paper.rec", {
