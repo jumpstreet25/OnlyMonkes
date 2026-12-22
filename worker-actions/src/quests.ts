@@ -13,6 +13,7 @@
  */
 import type { Env } from "./index";
 import { cavesHolderId, cavesWho, isoWeek } from "./caves";
+import { addEarned } from "./cavesState";
 import { playId, utcDay } from "./play";
 
 export const isQuestPath = (path: string) => path === "/api/quests/me" || path === "/api/quests/claim";
@@ -98,8 +99,7 @@ export async function handleQuests(request: Request, env: Env, path: string, now
     due.forEach((d, i) => { if ((rs[i] as any)?.meta?.changes === 1) paid += d.bananas; });
   } catch { return json({ error: "try again" }, 503); }
   if (paid > 0) {
-    const kv = env.COMMUNITY_DATA, ledger = `caves:earned:${await cavesHolderId(id as any)}`;
-    await kv.put(ledger, String((await num(kv, ledger)) + paid));
+    try { await addEarned(env, await cavesHolderId(id as any), paid); } catch { return json({ error: "try again" }, 503); }
   }
   return json({ bananas: paid });
 }

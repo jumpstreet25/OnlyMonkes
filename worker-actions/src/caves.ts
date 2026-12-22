@@ -33,6 +33,8 @@
  *                      layout; a record without it is from the 5-cave one, where 5 was Big Tech HQ)
  *                      caves:day:<id>:<YYYY-MM-DD> { caves, total }   paid clears that day
  *                      caves:earned:<id> / caves:paid:<id>  running totals; only submit writes
+ *   Since 2026-12-22 these per-player keys, the weekly marks and the slow-down markers live in D1 when
+ *   PLAY_DB is bound (cavesState.ts, migrations/0004); the KV keys are the fallback and the copy source.
  *                      earned and only collect writes paid, so the two never overwrite each other
  *                      caves:rp:<week>:c<cave>:<id>  the replay of each holder's best (2026-11-23)
  *                      Tester book (2026-12-03, testers.ts): caves:twk:… caves:ttop:… caves:trp:… — the
@@ -54,7 +56,8 @@ import { sha256Hex } from "./cryptoVerify";
 import { playWho, recordPlay } from "./play";
 import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
-import { meetsWeekly, nextStreak, weeklyFor, WEEKLY_BANANAS, type Streak } from "./cavesWeekly";
+import { meetsWeekly, weeklyFor, WEEKLY_BANANAS } from "./cavesWeekly";
+import { addEarned, bumpStreak, markWeekly, rateOk, raiseTop, readDay, readTop as readTopCave, saveDay, StateUnavailable, takeBananas, weeklyCount, weeklyDone } from "./cavesState";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
 export const CAVES_VERSION = 16;
@@ -120,50 +123,40 @@ const num = async (kv: KVNamespace, key: string) => parseInt((await kv.get(key))
 /** Records a clear: progress up to this cave, and today's bananas if this cave hasn't paid today. */
 /** Highest cave beaten in the 10-cave layout. Saved before caves 5–9 existed (no l), a 5 was Big Tech
  *  HQ: it comes over as 4, so the holder carries on at the new cave 5 rather than skipping five caves. */
-async function readMax(kv: KVNamespace, holder: string): Promise<{ max: number; stored: boolean }> {
-  const prog = JSON.parse((await kv.get(`caves:prog:${holder}`)) ?? "null") as { max: number; l?: number } | null;
-  if (!prog) return { max: 0, stored: false };
-  return { max: prog.l === 2 ? prog.max : Math.min(prog.max, 4), stored: prog.l === 2 };
+async function readMax(env: Env, holder: string): Promise<{ max: number }> {
+  return { max: await readTopCave(env, holder) };
 }
 
-async function recordClear(kv: KVNamespace, holder: string, cave: number, now: number, tester = false): Promise<{ max: number; bananas: number; today: number }> {
-  const prog = await readMax(kv, holder);
-  const max = Math.max(prog.max, cave);
-  if (max !== prog.max || !prog.stored) await kv.put(`caves:prog:${holder}`, JSON.stringify({ max, l: 2 }));
+async function recordClear(env: Env, holder: string, cave: number, now: number, tester = false): Promise<{ max: number; bananas: number; today: number }> {
+  const max = await raiseTop(env, holder, cave);
   if (tester) return { max, bananas: 0, today: 0 }; // testers save progress, never earn bananas
-  const dayKey = `caves:day:${holder}:${utcDay(now)}`;
-  const day = (JSON.parse((await kv.get(dayKey)) ?? "null") as { caves: number[]; total: number } | null) ?? { caves: [], total: 0 };
+  const dayKey = utcDay(now), day = await readDay(env, holder, dayKey);
   if (day.caves.includes(cave)) return { max, bananas: 0, today: day.total };
   const bananas = Math.max(0, Math.min(CLEAR_BANANAS(cave), DAILY_BANANAS - day.total));
   day.caves.push(cave); day.total += bananas;
-  await kv.put(dayKey, JSON.stringify(day), { expirationTtl: 3 * 86_400 });
-  if (bananas) await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + bananas));
+  await saveDay(env, holder, dayKey, day, bananas);
   return { max, bananas, today: day.total };
 }
 
 /** The weekly challenge on a campaign clear: null when this run isn't on its cave. First completion
  *  of the week pays WEEKLY_BANANAS (testers: noted, no bananas, no count). */
-async function checkWeekly(kv: KVNamespace, holder: string, body: any, now: number, tester: boolean): Promise<Record<string, unknown> | null> {
+async function checkWeekly(env: Env, holder: string, body: any, now: number, tester: boolean): Promise<Record<string, unknown> | null> {
   const c = weeklyFor(isoWeek(now));
   if (!c || body.cave !== c.cave) return null;
   if (!meetsWeekly(c, body)) return { week: c.week, done: false };
   if (tester) return { week: c.week, done: true, first: false, bananas: 0 };
-  const doneKey = `caves:wkc:${c.week}:${holder}`;
-  if (await kv.get(doneKey)) return { week: c.week, done: true, first: false, bananas: 0 };
-  await kv.put(doneKey, "1", { expirationTtl: 10 * 86_400 });
-  const countKey = `caves:wkc:${c.week}:n`;
-  await kv.put(countKey, String((await num(kv, countKey)) + 1), { expirationTtl: 30 * 86_400 }); // two at once can lose one: it's a display count
-  await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + WEEKLY_BANANAS));
+  if (await weeklyDone(env, holder, c.week) || !(await markWeekly(env, holder, c.week))) return { week: c.week, done: true, first: false, bananas: 0 };
+  await addEarned(env, holder, WEEKLY_BANANAS);
   return { week: c.week, done: true, first: true, bananas: WEEKLY_BANANAS };
 }
 
 async function progress(env: Env, body: any, now = Date.now()): Promise<Response> {
   const id = await who(env, body?.proof, "progress");
   if ("error" in id) return json({ error: id.error }, id.status);
-  const holder = await holderId(id), kv = env.COMMUNITY_DATA;
-  const { max } = await readMax(kv, holder);
-  const day = JSON.parse((await kv.get(`caves:day:${holder}:${utcDay(now)}`)) ?? "null") as { total: number } | null;
-  return json({ max, today: day?.total ?? 0, cap: DAILY_BANANAS, ...("access" in id && id.access ? { access: id.access, freeCaves: FREE_CAVES, clip: id.clip ?? 0, looks: (id as any).looks ?? { finishes: [], tracers: false } } : {}) });
+  const holder = await holderId(id);
+  const { max } = await readMax(env, holder);
+  const day = await readDay(env, holder, utcDay(now));
+  return json({ max, today: day.total, cap: DAILY_BANANAS, ...("access" in id && id.access ? { access: id.access, freeCaves: FREE_CAVES, clip: id.clip ?? 0, looks: (id as any).looks ?? { finishes: [], tracers: false } } : {}) });
 }
 
 async function collect(env: Env, body: any, now = Date.now()): Promise<Response> {
@@ -171,15 +164,9 @@ async function collect(env: Env, body: any, now = Date.now()): Promise<Response>
   if ("error" in id) return json({ error: id.error }, id.status);
   // Bananas are paid by the OnlyMonkes phone app only; the standalone dApp never collects them.
   if ("tester" in id || id.access) return json({ bananas: 0 });
-  const holder = await holderId(id), kv = env.COMMUNITY_DATA;
-  const lastKey = `caves:collect:${holder}`;
-  if (now - ((await num(kv, lastKey)) || 0) < 10_000) return json({ bananas: 0 });
-  await kv.put(lastKey, String(now), { expirationTtl: 60 });
-  const earned = await num(kv, `caves:earned:${holder}`), paid = await num(kv, `caves:paid:${holder}`);
-  const bananas = Math.max(0, Math.min(10_000, earned - paid));
-  // Mark first, pay after: a lost reply costs bananas, a retry never doubles them.
-  if (bananas) await kv.put(`caves:paid:${holder}`, String(earned));
-  return json({ bananas });
+  const holder = await holderId(id);
+  if (!(await rateOk(env, "collect", holder, now))) return json({ bananas: 0 });
+  return json({ bananas: await takeBananas(env, holder) });
 }
 
 function json(body: unknown, status = 200): Response {
@@ -345,28 +332,22 @@ async function submitDaily(env: Env, body: any, day: string, now: number): Promi
   if ("error" in id) return json({ error: id.error }, id.status);
   const tester = "tester" in id, book: Book = tester ? "t" : "";
   const holder = await holderId(id), kv = env.COMMUNITY_DATA;
-  const lastKey = `caves:last:${holder}`;
-  if (now - (parseInt((await kv.get(lastKey)) ?? "0", 10) || 0) < 10_000) return json({ error: "slow down" }, 429);
-  await kv.put(lastKey, String(now), { expirationTtl: 60 });
+  if (!(await rateOk(env, "last", holder, now))) return json({ error: "slow down" }, 429);
   await recordPlay(env, "caves", playWho(id, body), now);
   // Bananas: the first clear of the day, inside the daily cap.
-  const { max } = await readMax(kv, holder);
+  const { max } = await readMax(env, holder);
   let pay: Record<string, unknown> = { tester: true };
   if (!tester) {
-    const dayKey = `caves:day:${holder}:${utcDay(now)}`;
-    const rec = (JSON.parse((await kv.get(dayKey)) ?? "null") as { caves: number[]; total: number } | null) ?? { caves: [], total: 0 };
+    const dayKey = utcDay(now), rec = await readDay(env, holder, dayKey);
     let bananas = 0;
     if (!rec.caves.includes(0)) {
       bananas = Math.max(0, Math.min(DAILY_CAVE_BANANAS, DAILY_BANANAS - rec.total));
       rec.caves.push(0); rec.total += bananas;
-      await kv.put(dayKey, JSON.stringify(rec), { expirationTtl: 3 * 86_400 });
-      if (bananas) await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + bananas));
+      await saveDay(env, holder, dayKey, rec, bananas);
     }
     pay = { bananas, today: rec.total, cap: DAILY_BANANAS };
     // Streak (cavesWeekly.ts): one write on the first clear of a new day; milestone bonus outside the cap.
-    const sk = `caves:streak:${holder}`, st = nextStreak(JSON.parse((await kv.get(sk)) ?? "null") as Streak | null, day);
-    if (st.changed) await kv.put(sk, JSON.stringify(st.s));
-    if (st.bonus) await kv.put(`caves:earned:${holder}`, String((await num(kv, `caves:earned:${holder}`)) + st.bonus));
+    const st = await bumpStreak(env, holder, day);
     pay.streak = { n: st.s.n, best: st.s.best, bonus: st.bonus };
   }
   let top = await readDaily(env, day, book);
@@ -406,14 +387,11 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   }
   const holder = await holderId(id);
   const kv = env.COMMUNITY_DATA;
-  const lastKey = `caves:last:${holder}`;
-  const last = parseInt((await kv.get(lastKey)) ?? "0", 10) || 0;
-  if (now - last < 10_000) return json({ error: "slow down" }, 429);
-  await kv.put(lastKey, String(now), { expirationTtl: 60 });
+  if (!(await rateOk(env, "last", holder, now))) return json({ error: "slow down" }, 429);
   await recordPlay(env, "caves", playWho(id, body), now);
 
-  const cleared = await recordClear(kv, holder, body.cave as number, now, tester);
-  const weekly = await checkWeekly(kv, holder, body, now, tester);
+  const cleared = await recordClear(env, holder, body.cave as number, now, tester);
+  const weekly = await checkWeekly(env, holder, body, now, tester);
   const week = ALL_TIME;
   const cave = body.cave as number;
   let top = tester ? await readTop(env, week, cave, book) : await ensureAllTime(env, cave, now);
@@ -453,6 +431,12 @@ export async function board(env: Env, week: string = ALL_TIME, book: Book = ""):
 }
 
 export async function handleCaves(request: Request, env: Env, path: string): Promise<Response> {
+  try { return await handleCavesInner(request, env, path); } catch (e) {
+    if (e instanceof StateUnavailable) return json({ error: "try again in a moment" }, 503);
+    throw e;
+  }
+}
+async function handleCavesInner(request: Request, env: Env, path: string): Promise<Response> {
   if (path === "/api/caves/run" && request.method === "POST") {
     let body: any = null;
     try { body = await request.json(); } catch { /* bad body */ }
@@ -476,7 +460,7 @@ export async function handleCaves(request: Request, env: Env, path: string): Pro
   if (path === "/api/caves/weekly" && request.method === "GET") {
     if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
     const c = weeklyFor(isoWeek(Date.now()))!;
-    return new Response(JSON.stringify({ ...c, bananas: WEEKLY_BANANAS, finished: await num(env.COMMUNITY_DATA, `caves:wkc:${c.week}:n`) }), {
+    return new Response(JSON.stringify({ ...c, bananas: WEEKLY_BANANAS, finished: await weeklyCount(env, c.week) }), {
       headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=300" },
     });
   }

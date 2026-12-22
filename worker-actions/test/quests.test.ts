@@ -13,9 +13,16 @@ const NOW = Date.parse("2026-12-24T12:00:00Z");
 function fakeEnv(plays: Record<string, number> = {}) {
   const claims = new Map<string, number>();
   const kv = new Map<string, string>();
+  const ledger = new Map<string, number>(); // caves_player.earned (the caves ledger now lives in D1)
   const db = {
     prepare(sql: string) {
       const st: any = { sql, args: [] as unknown[], bind(...a: unknown[]) { st.args = a; return st; } };
+      st.first = async () => (sql.includes("FROM caves_player") ? { top_cave: 0, earned: ledger.get(st.args[0]) ?? 0, paid: 0, streak_d: null, streak_n: 0, streak_best: 0 } : null);
+      st.run = async () => {
+        if (sql.startsWith("INSERT OR IGNORE INTO caves_player")) { if (!ledger.has(st.args[0])) ledger.set(st.args[0], 0); }
+        else if (sql.includes("earned = earned +")) ledger.set(st.args[0], (ledger.get(st.args[0]) ?? 0) + st.args[1]);
+        return { meta: { changes: 1 } };
+      };
       st.all = async () => {
         if (sql.startsWith("SELECT game")) return { results: Object.entries(plays).map(([game, n]) => ({ game, n })) };
         if (sql.startsWith("SELECT quest")) return { results: [...claims.keys()].filter((k) => k.startsWith(`${st.args[0]}|${st.args[1]}|`)).map((k) => ({ quest: k.split("|")[2] })) };
@@ -34,7 +41,7 @@ function fakeEnv(plays: Record<string, number> = {}) {
     },
   };
   const COMMUNITY_DATA = { get: async (k: string) => kv.get(k) ?? null, put: async (k: string, v: string) => { kv.set(k, v); } };
-  return { env: { PLAY_DB: db, COMMUNITY_DATA } as any, claims, kv };
+  return { env: { PLAY_DB: db, COMMUNITY_DATA } as any, claims, kv, ledger };
 }
 const post = (path: string, env: any) => handleQuests(new Request(`https://x${path}`, { method: "POST", body: JSON.stringify({ proof: { kind: "device" } }) }), env, path, NOW);
 const body = async (r: Response) => r.json() as Promise<any>;
@@ -76,26 +83,26 @@ describe("POST /api/quests/me", () => {
 
 describe("POST /api/quests/claim", () => {
   test("pays each finished quest once, bonus on all three, into the caves ledger", async () => {
-    const { env, kv } = fakeEnv({ caves: 2, kart: 3 });
+    const { env, ledger } = fakeEnv({ caves: 2, kart: 3 });
     const first = await body(await post("/api/quests/claim", env));
     expect(first.bananas).toBe(80);
-    expect(kv.get("caves:earned:cv-W1")).toBe("80");
+    expect(ledger.get("cv-W1")).toBe(80);
     expect((await body(await post("/api/quests/claim", env))).bananas).toBe(0);
-    expect(kv.get("caves:earned:cv-W1")).toBe("80");
+    expect(ledger.get("cv-W1")).toBe(80);
   });
   test("all three done pays 3 quests plus the bonus, and only once", async () => {
-    const { env, kv, claims } = fakeEnv({ caves: 2, kart: 2, stunt: 1 });
+    const { env, ledger, claims } = fakeEnv({ caves: 2, kart: 2, stunt: 1 });
     expect((await body(await post("/api/quests/claim", env))).bananas).toBe(QUESTS.reduce((t, q) => t + q.bananas, 0) + BONUS_BANANAS);
     expect(claims.size).toBe(4);
     expect((await body(await post("/api/quests/claim", env))).bananas).toBe(0);
-    expect(kv.get("caves:earned:cv-W1")).toBe(String(220));
+    expect(ledger.get("cv-W1")).toBe(220);
   });
   test("two claims racing in one week still pay once", async () => {
-    const { env, kv } = fakeEnv({ caves: 2 });
+    const { env, ledger } = fakeEnv({ caves: 2 });
     const [a, b] = await Promise.all([post("/api/quests/claim", env), post("/api/quests/claim", env)]);
     const total = (await body(a)).bananas + (await body(b)).bananas;
     expect(total).toBe(40);
-    expect(Number(kv.get("caves:earned:cv-W1"))).toBeLessThanOrEqual(80); // a lost KV read-modify-write can under-pay, never over-count claims
+    expect(ledger.get("cv-W1")).toBe(40); // one atomic add in D1: no lost update
   });
   test("testers and the standalone dApp can't claim; nothing is marked", async () => {
     const { env, claims } = fakeEnv({ caves: 2 });
