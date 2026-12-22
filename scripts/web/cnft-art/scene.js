@@ -99,6 +99,10 @@ const MC = {
   silver: matcapTex([[0, "#ffffff"], [0.2, "#eef1f6"], [0.5, "#b4bcca"], [0.8, "#58627a"], [0.93, "#9aa5ba"], [1, "#dde3ee"]]),
   chrome: matcapTex([[0, "#ffffff"], [0.2, "#dfe7f5"], [0.5, "#7d8eae"], [0.8, "#2a3350"], [1, "#a9bde0"]]),
 };
+// Finishes sold in the shop (match caves-3d.js bodyMaterial): holo = rainbow sheen, neon = dark body with a hot rim, camo = blotches.
+MC.holo = matcapTex([[0, "#ffffff"], [0.16, "#9ff0ff"], [0.32, "#ff9de6"], [0.5, "#ffe98a"], [0.68, "#8dffb4"], [0.84, "#a98bff"], [1, "#ff8fd0"]]);
+MC.neon = matcapTex([[0, "#6a2a8c"], [0.3, "#1a1030"], [0.7, "#0d0a1c"], [0.9, "#ff2bd6"], [1, "#2de2ff"]]);
+MC.camo = (() => { const c = document.createElement("canvas"); c.width = c.height = 256; const g = c.getContext("2d"); g.fillStyle = "#7a9a44"; g.fillRect(0, 0, 256, 256); let sd = 81; const r = () => ((sd = (sd * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); for (const k of ["#3c5222", "#c2a95e", "#1f2a14", "#5a7230"]) { g.fillStyle = k; for (let i = 0; i < 12; i++) { g.beginPath(); g.ellipse(r() * 256, r() * 256, 14 + r() * 22, 8 + r() * 14, r() * 3, 0, TAU); g.fill(); } } const sh = g.createRadialGradient(95, 80, 10, 128, 128, 128); sh.addColorStop(0, "rgba(255,255,255,0.35)"); sh.addColorStop(0.5, "rgba(255,255,255,0)"); sh.addColorStop(1, "rgba(0,0,0,0.55)"); g.fillStyle = sh; g.fillRect(0, 0, 256, 256); const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t; })();
 const mcMat = (k) => new THREE.MeshMatcapMaterial({ matcap: MC[k] });
 function rbox(w, h, d, r = 0.06, bevel = 0.025) {
   const sh = new THREE.Shape(), x = -w / 2, y = -h / 2; r = Math.min(r, w / 2 - 0.001, h / 2 - 0.001);
@@ -206,7 +210,39 @@ const SHOTS = {
     return { scene, camera: place(cam(34), [0, 3.6, 19], [0, 2.7, 0]) };
   },
   founders_pack: foundersShot,
+  ...Object.fromEntries(["chrome", "gold", "holo", "neon", "camo"].map((f) => [`finish_${f}`, () => finishShot(f)])),
+  tracer_pack: tracerShot,
 };
+const FINISH_STAGE = {
+  chrome: { top: [214, 230, 255], mid: [90, 120, 176], bottom: [14, 22, 50], ray: [200, 225, 255], podium: [70, 90, 130], glow: [190, 220, 255] },
+  gold: { top: [255, 226, 130], mid: [200, 130, 40], bottom: [48, 22, 10], ray: [255, 220, 120], podium: [140, 90, 30], glow: GOLD },
+  holo: { top: [255, 190, 240], mid: [120, 110, 220], bottom: [20, 16, 60], ray: [180, 240, 255], podium: [90, 80, 160], glow: [255, 200, 255] },
+  neon: { top: [60, 24, 90], mid: [24, 14, 56], bottom: [6, 4, 18], ray: [255, 43, 214], podium: [40, 24, 80], glow: [255, 43, 214] },
+  camo: { top: [190, 214, 130], mid: [86, 120, 62], bottom: [18, 40, 24], ray: [230, 240, 160], podium: [60, 90, 48], glow: [190, 230, 120] },
+};
+function finishShot(f) {
+  const st = FINISH_STAGE[f], scene = stage({ top: st.top, mid: st.mid, bottom: st.bottom, ray: st.ray, podium: st.podium, seed: 40 + f.length, sparkle: f === "neon" || f === "holo" ? 70 : 36, podiumR: 2.1 });
+  const gn = monkegun("rifle", f, 2); gn.scale.setScalar(1.3); gn.position.set(-0.2 * 1.3, 1.95, 0); gn.rotation.set(0.1, -0.4, 0.1);
+  scene.add(gn);
+  scene.add(atp(glow(st.glow, 6.2, f === "neon" ? 0.75 : 0.5), 0, 2.2, -1.0));
+  if (f === "neon") { scene.add(atp(glow([45, 226, 255], 4.6, 0.55), 2.2, 1.3, -0.6)); }
+  return { scene, camera: place(cam(32), [0, 2.4, 13.5], [0, 2.0, 0]) };
+}
+function tracerShot() {
+  const scene = stage({ top: [90, 70, 150], mid: [34, 28, 78], bottom: [8, 6, 22], ray: [255, 160, 240], podium: [50, 40, 100], seed: 77, sparkle: 80, podiumR: 1.5 });
+  const gn = monkegun("pistol", "chrome", 2); gn.scale.setScalar(1.7); gn.position.set(-4.4, 1.55, 0.4); gn.rotation.set(0, -0.08, 0.04);
+  scene.add(gn);
+  const COLS = [[255, 59, 59], [255, 159, 28], [255, 225, 74], [76, 255, 122], [45, 226, 255], [77, 124, 255], [192, 77, 255], [255, 95, 208]];
+  COLS.forEach((c, i) => {
+    const a = (i - 3.5) * 0.115, len = 6.0, x0 = -1.95, y0 = 2.3;
+    const cx = x0 + Math.cos(a) * len / 2 + 0.2, cy = y0 + Math.sin(a) * len / 2;
+    const bolt = part(G.cyl, new THREE.MeshBasicMaterial({ color: col(c) }), { out: false, pos: [cx, cy, 0.3], rot: [0, 0, Math.PI / 2 + a], scale: [0.11, len, 0.11] }); scene.add(bolt);
+    scene.add(part(G.cyl, new THREE.MeshBasicMaterial({ color: col([255, 255, 255]) }), { out: false, pos: [cx, cy, 0.34], rot: [0, 0, Math.PI / 2 + a], scale: [0.045, len * 0.92, 0.045] }));
+    scene.add(atp(glow(c, 1.9, 0.6), x0 + Math.cos(a) * len + 0.2, y0 + Math.sin(a) * len, 0.2));
+  });
+  scene.add(atp(glow([255, 255, 255], 2.4, 0.7), -1.9, 2.3, 0.3));
+  return { scene, camera: place(cam(46), [-0.4, 2.5, 14], [-0.4, 2.2, 0]) };
+}
 function clipShot(level) {
   const tints = { 1: { top: [255, 226, 130], mid: [92, 168, 98], bottom: [20, 58, 40], podium: [70, 130, 80] }, 2: { top: [210, 232, 255], mid: [80, 130, 190], bottom: [16, 34, 66], podium: [70, 100, 150] }, 3: { top: [255, 214, 90], mid: [190, 110, 40], bottom: [52, 22, 10], podium: [150, 90, 30] } }[level];
   const scene = stage({ ...tints, seed: 20 + level, sparkle: 26 + level * 16, podiumR: 1.9 });
