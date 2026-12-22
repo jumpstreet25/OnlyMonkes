@@ -154,6 +154,18 @@ const SHOT_MASKS = {
 export function shotMask(shape) { return SHOT_MASKS[shape] || SHOT_MASKS.bolt; }
 
 // Rainbow shots cycle hue over time.
+// Ammo that goes with a gun finish (cosmetic only: flight, damage and fire rate never change). Returns an
+// [r,g,b] for the i-th shot at time t, or null for no finish. A chosen tracer colour replaces the colour
+// but a finish keeps its own shot shape (holo fires halo rings).
+const NEON = [[255, 43, 214], [45, 226, 255]], CAMO_AMMO = [[111, 143, 58], [201, 180, 106], [92, 70, 38]];
+export function finishAmmoColour(finish, i, t) {
+  if (finish === "chrome") return [214, 230, 255];
+  if (finish === "gold") return [255, 205, 70];
+  if (finish === "neon") return NEON[i & 1];
+  if (finish === "holo") return shotColour("rainbow", t + i * 500);
+  if (finish === "camo") return CAMO_AMMO[i % 3];
+  return null;
+}
 export function shotColour(colour, t) {
   if (colour !== "rainbow") return hex(colour);
   const h = (t / 6) % 360, f = (n) => { const k = (n + h / 60) % 6; return Math.round(255 * (1 - Math.max(0, Math.min(k, 4 - k, 1)))); };

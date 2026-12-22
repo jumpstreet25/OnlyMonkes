@@ -954,7 +954,13 @@ function matcap(stops) {
 }
 let MATCAPS = null;
 const matcaps = () => MATCAPS ||= {
-  chrome: matcap([[0, "#ffffff"], [0.3, "#cfd8e8"], [0.55, "#6f7f9c"], [0.78, "#2b3550"], [1, "#9fb4d8"]]),
+  chrome: canvasTex((g, S) => { // a hard horizon: bright sky over a dark ground, a bounce light at the bottom, a soft-box streak
+    const k = g.createLinearGradient(0, 0, 0, S);
+    [[0, "#ffffff"], [0.28, "#eaf4ff"], [0.5, "#a8cffa"], [0.64, "#4f86d6"], [0.655, "#10141c"], [0.76, "#2a2420"], [0.88, "#7a7266"], [0.96, "#e2dccd"], [1, "#ffffff"]].forEach(([o, c]) => k.addColorStop(o, c));
+    g.fillStyle = k; g.fillRect(0, 0, S, S);
+    g.save(); g.globalAlpha = 0.85; g.fillStyle = "#ffffff"; g.beginPath(); g.ellipse(S * 0.34, S * 0.27, S * 0.055, S * 0.2, -0.5, 0, Math.PI * 2); g.fill(); g.restore();
+    const v = g.createRadialGradient(S / 2, S / 2, S * 0.27, S / 2, S / 2, S / 2); v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.5)"); g.fillStyle = v; g.fillRect(0, 0, S, S);
+  }),
   gold: matcap([[0, "#fffbe0"], [0.28, "#ffdc6a"], [0.55, "#d79a1e"], [0.8, "#6d430a"], [1, "#e9b64a"]]),
 };
 let CAMO = null;
@@ -1148,7 +1154,8 @@ export function createToon(canvas) {
   function shotMesh(i) {
     if (!shotPool[i]) {
       const g = new THREE.Group(), core = new THREE.Mesh(G.sph, new THREE.MeshBasicMaterial({ color: 0xffffff })), gl = glowSprite([255, 255, 255], 0.5);
-      g.add(core, gl); g.userData = { core, glow: gl }; shotPool[i] = g; entGroup.add(g);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1, 0.2, 8, 24), new THREE.MeshBasicMaterial({ color: 0xffffff })); ring.visible = false; // holo ammo: a halo ring facing the way it flies
+      g.add(core, ring, gl); g.userData = { core, ring, glow: gl }; shotPool[i] = g; entGroup.add(g);
     }
     return shotPool[i];
   }
@@ -1230,12 +1237,15 @@ export function createToon(canvas) {
     for (const [t, e] of state.ents) if (!alive.has(t)) { entGroup.remove(e.obj); state.ents.delete(t); }
     let si = 0;
     for (const s of F.shots) {
-      const m = shotMesh(si++), c = F.tracer && s.w ? F.tracer : s.c || [255, 220, 90];
+      const m = shotMesh(si++), c = s.c || [255, 220, 90], fin = s.w ? null : F.skin?.finish, halo = fin === "holo";
       m.visible = true; m.position.set(s.x, (s.z ?? F.floorH(s.x, s.y)) + 0.32, s.y);
       m.userData.core.material.color.setRGB(Math.min(1, c[0] / 255 * 1.2 + 0.2), Math.min(1, c[1] / 255 * 1.2 + 0.2), Math.min(1, c[2] / 255 * 1.2 + 0.2));
-      const sc = s.w ? 0.075 : 0.065; m.userData.core.scale.set(sc, sc, sc * 1.2);
-      m.userData.core.rotation.y = s.vx != null ? Math.atan2(s.vx, s.vy) : 0;
-      m.userData.glow.material.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255); m.userData.glow.scale.setScalar(0.34 + Math.sin(now / 40 + si) * 0.04);
+      const sc = s.w ? 0.075 : 0.065, dir = s.vx != null ? Math.atan2(s.vx, s.vy) : 0;
+      m.userData.core.visible = !halo; m.userData.ring.visible = halo;
+      m.userData.core.scale.set(sc, sc, sc * 1.2); m.userData.core.rotation.y = dir;
+      if (halo) { const rr = 0.13 + 0.02 * Math.sin(now / 70 + si); m.userData.ring.scale.set(rr, rr, rr); m.userData.ring.rotation.y = dir; m.userData.ring.material.color.setRGB(Math.min(1, c[0] / 255 + 0.15), Math.min(1, c[1] / 255 + 0.15), Math.min(1, c[2] / 255 + 0.15)); }
+      m.userData.glow.material.color.setRGB(c[0] / 255, c[1] / 255, c[2] / 255);
+      m.userData.glow.scale.setScalar((fin === "neon" ? 0.55 : fin === "camo" ? 0.14 : fin === "gold" ? 0.42 : 0.34) + Math.sin(now / 40 + si) * 0.04);
     }
     for (; si < shotPool.length; si++) shotPool[si].visible = false;
     let pi = 0;
