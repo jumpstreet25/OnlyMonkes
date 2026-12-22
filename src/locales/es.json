@@ -1325,7 +1325,15 @@
         "peak": "pico {{peak}} · ahora {{now}}",
         "dev": "el dev compró {{sol}} SOL"
       },
-      "copySet": "Copia {{set}}"
+      "copySet": "Copia {{set}}",
+      "traders": {
+        "title": "Mejores traders",
+        "intro": "Wallets anónimas que siguieron ganando en distintas monedas durante varios días (sin bots ni insiders de una sola moneda). Las copiamos en papel para ver si seguirlas funciona. Solo para mirar: no es consejo, nada que comprar aquí.",
+        "collecting": "Recopilando: {{days}} día(s) registrados, {{wallets}} wallets vistas. El primer ranking necesita unos 2 días.",
+        "chain": "On-chain 30d: {{wr}}% de aciertos · {{pnl}} · {{trades}} operaciones en {{coins}} monedas",
+        "paper": "Nuestra copia en papel: {{w}} ganadas / {{l}} perdidas · media {{avg}} · {{open}} abiertas",
+        "paperNone": "Nuestra copia en papel: aún sin cierres · {{open}} abiertas"
+      }
     },
     "offline": "Sin conexión — mostrando la última actualización",
     "updatedShort": "En vivo · hace {{ago}}",

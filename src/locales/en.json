@@ -1325,7 +1325,15 @@
         "peak": "peak {{peak}} · now {{now}}",
         "dev": "dev bought {{sol}} SOL"
       },
-      "copySet": "Copy {{set}}"
+      "copySet": "Copy {{set}}",
+      "traders": {
+        "title": "Top traders",
+        "intro": "Anonymous wallets that kept winning on different coins over several days (bots and one-coin insiders left out). We paper-copy them to see if following works. Watch only: not advice, nothing to buy here.",
+        "collecting": "Collecting: {{days}} day(s) logged, {{wallets}} wallets seen. The first ranking needs about 2 days.",
+        "chain": "On-chain 30d: {{wr}}% win · {{pnl}} · {{trades}} trades on {{coins}} coins",
+        "paper": "Our paper copy: {{w}} won / {{l}} lost · avg {{avg}} · {{open}} open",
+        "paperNone": "Our paper copy: no closed trades yet · {{open}} open"
+      }
     },
     "offline": "Offline — showing the last update",
     "updatedShort": "Live · updated {{ago}} ago",
