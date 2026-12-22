@@ -169,6 +169,9 @@ const SHOTS = {
   },
   founders_pack: foundersShot,
   ...Object.fromEntries(["chrome", "gold", "holo", "neon", "camo"].map((f) => [`finish_${f}`, () => finishShot(f)])),
+  ...Object.fromEntries(["pistol", "rifle", "cannon", "staff", "tube", "blade"].map((t) => [`gun_${t}`, () => gunLookShot(t)])),
+  flash_pack: flashShot, spark_pack: sparkShot, kill_pack: killShot, cross_pack: crossShot, hud_pack: hudShot,
+  bundle_jungle: () => bundleShot("jungle"), bundle_neon: () => bundleShot("neon"),
   tracer_fan: tracerShot,
   ...Object.fromEntries(TRACER_COLS_IDX.map((i) => [`tracer_${i}`, () => tracerTile(i)])),
 };
@@ -234,6 +237,114 @@ function tracerShot() { // the middle tile of the pack image: all eight colours 
   scene.add(atp(glow([255, 255, 255], 2.6, 0.7), mz.x + 0.2, mz.y, 0.3));
   return { scene, camera: place(cam(46), [0, 1.3, 14], [0, 1.1, 0]) };
 }
+// ── Gun looks, effect packs, crosshairs, HUD frames and sets (2026-12-22) ───────────────────────
+const GUN_STAGE = {
+  pistol: { top: [255, 214, 120], mid: [214, 120, 40], bottom: [52, 22, 10], ray: [255, 220, 130], scale: 10.5 },
+  rifle: { top: [150, 200, 255], mid: [50, 100, 190], bottom: [8, 18, 50], ray: [170, 215, 255], scale: 8.6 },
+  cannon: { top: [255, 150, 130], mid: [170, 50, 56], bottom: [40, 8, 16], ray: [255, 170, 150], scale: 9.4 },
+  staff: { top: [220, 170, 255], mid: [100, 56, 190], bottom: [20, 10, 52], ray: [220, 180, 255], scale: 10.4, tilt: 0.42 },
+  tube: { top: [150, 240, 220], mid: [30, 130, 130], bottom: [6, 30, 36], ray: [170, 255, 230], scale: 9.0 },
+  blade: { top: [170, 190, 240], mid: [80, 100, 170], bottom: [12, 16, 40], ray: [190, 210, 255], scale: 9.4 },
+};
+function gunLookShot(type) {
+  const st = GUN_STAGE[type], scene = stage({ ...st, seed: 120 + type.length, sparkle: 44, podiumR: 0 });
+  const { g, muzzle } = gameGun(type, "chrome", st.scale, 0, 1.0);
+  if (st.tilt) g.rotation.z = st.tilt;
+  scene.add(g); scene.add(atp(glow(st.ray, 7, type === "blade" ? 0.15 : 0.35), 0, 1.6, -1.4)); scene.add(atp(glow(st.ray, 2.4, type === "blade" ? 0.35 : 0.7), muzzle.x + 0.1, muzzle.y, 0.4));
+  return { scene, camera: place(cam(44), [0, 2.1, 14.5], [0, 1.9, 0]) };
+}
+const PAL8 = TRACER_COLS;
+function starBurst(scene, x, y, z, c, size) {
+  scene.add(atp(glow(c, size * 2.4, 0.8), x, y, z - 0.05));
+  for (const r of [0, Math.PI / 2, Math.PI / 4, -Math.PI / 4]) scene.add(part(G.box, basic(r % (Math.PI / 2) ? mixc(c, [255, 255, 255], 0.2) : mixc(c, [255, 255, 255], 0.55)), { out: false, pos: [x, y, z], rot: [0, 0, r], scale: [size * (r % (Math.PI / 2) ? 0.7 : 1.1), size * 0.11, size * 0.11] }));
+  scene.add(part(G.sph, basic([255, 255, 255]), { out: false, pos: [x, y, z + 0.05], scale: [size * 0.16, size * 0.16, size * 0.16] }));
+}
+function sparkCluster(scene, x, y, z, c, seed, size = 1) {
+  const rnd = lcg(seed);
+  scene.add(atp(glow(c, size * 2.6, 0.8), x, y, z - 0.02));
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * TAU + rnd() * 0.3, len = size * (0.6 + rnd() * 0.9), r = size * (0.035 + rnd() * 0.035);
+    scene.add(part(G.cyl, basic(i % 4 === 0 ? [255, 255, 255] : c), { out: false, pos: [x + Math.cos(a) * len / 2, y + Math.sin(a) * len / 2, z], rot: [0, 0, a - Math.PI / 2], scale: [r * 2, len, r * 2] }));
+    scene.add(part(G.sph, basic(c), { out: false, pos: [x + Math.cos(a) * len, y + Math.sin(a) * len, z], scale: [r * 2.2, r * 2.2, r * 2.2] }));
+  }
+  scene.add(part(G.sph, basic([255, 255, 255]), { out: false, pos: [x, y, z + 0.02], scale: [size * 0.16, size * 0.16, size * 0.16] }));
+}
+const CROSS_SHAPES = {
+  plus: [[-3, 0], [-2, 0], [2, 0], [3, 0], [0, -3], [0, -2], [0, 2], [0, 3]],
+  dot: [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]],
+  ring: [[-3, -1], [-3, 0], [-3, 1], [3, -1], [3, 0], [3, 1], [-1, -3], [0, -3], [1, -3], [-1, 3], [0, 3], [1, 3], [-2, -2], [2, -2], [-2, 2], [2, 2]],
+  diamond: [[-3, 0], [-2, -1], [-1, -2], [0, -3], [1, -2], [2, -1], [3, 0], [2, 1], [1, 2], [0, 3], [-1, 2], [-2, 1]],
+  chevron: [[-3, -3], [-2, -2], [-1, -1], [3, -3], [2, -2], [1, -1], [0, 0], [-3, 3], [-2, 2], [3, 3], [2, 2]],
+};
+function crossGlyph(scene, shape, x, y, z, c, pitch) {
+  scene.add(atp(glow(c, pitch * 9, 0.35), x, y, z - 0.1));
+  for (const [px, py] of CROSS_SHAPES[shape]) scene.add(part(G.box, basic(c), { out: false, pos: [x + px * pitch, y - py * pitch, z], scale: [pitch * 0.86, pitch * 0.86, pitch * 0.4] }));
+}
+const HUD_THEMES = { jungle: { bg: [18, 38, 26], edge: [63, 155, 85] }, gold: { bg: [38, 29, 10], edge: [255, 196, 30] }, neon: { bg: [20, 8, 31], edge: [255, 43, 214], glow: [45, 226, 255] }, chrome: { bg: [34, 38, 46], edge: [214, 230, 255] } };
+function hudBar(scene, theme, x, y, z, w = 8) {
+  const t = HUD_THEMES[theme];
+  if (t.glow) scene.add(atp(glow(t.glow, w * 0.9, 0.35), x, y, z - 0.2));
+  scene.add(part(G.box, basic(t.edge), { out: false, pos: [x, y + 0.5, z + 0.02], scale: [w, 0.12, 0.3] }));
+  scene.add(part(rbox(w, 1.05, 0.3, 0.12, 0.03), tm(t.bg), { pos: [x, y, z] }));
+  const pills = [[255, 90, 100], [60, 230, 190], [255, 210, 63], [240, 240, 255]];
+  pills.forEach((c, i) => { const px = x - w / 2 + 2.2 + i * ((w - 3.0) / 4); scene.add(part(G.sph, basic(c), { out: false, pos: [px - 0.45, y + 0.08, z + 0.2], scale: [0.2, 0.2, 0.2] })); scene.add(part(G.box, basic(mixc(c, [0, 0, 0], 0.35)), { out: false, pos: [px + 0.2, y + 0.08, z + 0.2], scale: [0.7, 0.14, 0.06] })); });
+  scene.add(part(G.sph, tm([66, 58, 90]), { pos: [x - w / 2 + 0.75, y, z + 0.18], scale: [0.36, 0.36, 0.2] }));
+}
+function flashShot() {
+  const scene = stage({ top: [150, 100, 220], mid: [48, 30, 100], bottom: [8, 6, 24], ray: [255, 200, 120], seed: 131, sparkle: 70, podiumR: 0 });
+  const { g, muzzle } = gameGun("pistol", "chrome", 9.0, -3.6, 0.3); scene.add(g);
+  const cols = PAL8.map((c, i) => (i === 0 ? [255, 242, 160] : c));
+  cols.forEach((c, i) => starBurst(scene, muzzle.x + 1.7 + (i % 4) * 1.9 - (i > 3 ? 0.9 : 0), muzzle.y + 1.55 - Math.floor(i / 4) * 2.9 + 0.25, 0.4, c, i % 2 ? 1.5 : 1.75));
+  starBurst(scene, muzzle.x + 0.2, muzzle.y, 0.5, [255, 242, 160], 1.2);
+  return { scene, camera: place(cam(46), [0.4, 1.4, 14], [0.4, 1.0, 0]) };
+}
+function sparkShot() {
+  const scene = stage({ top: [70, 78, 100], mid: [30, 34, 52], bottom: [6, 6, 14], ray: [180, 200, 255], seed: 141, sparkle: 20, podiumR: 0 });
+  scene.add(part(G.box, tm([52, 58, 78]), { pos: [0, 1.6, -0.6], scale: [11.5, 6.6, 0.5] }));
+  for (let r = 0; r < 3; r++) for (let k = 0; k < 6; k++) scene.add(part(G.box, tm([64, 72, 96]), { out: false, pos: [-4.7 + k * 1.9 + (r % 2) * 0.9, 0.2 + r * 2.2, -0.31], scale: [1.7, 1.0, 0.1] }));
+  const SP = [[255, 210, 63], [255, 59, 208], [45, 226, 255], [124, 255, 107], [255, 106, 61], [255, 255, 255]];
+  SP.forEach((c, i) => sparkCluster(scene, -3.2 + (i % 3) * 3.2, 2.9 - Math.floor(i / 3) * 2.9, 0.1, c, 150 + i, 1.15));
+  return { scene, camera: place(cam(40), [0, 1.6, 14.5], [0, 1.6, 0]) };
+}
+function killShot() {
+  const scene = stage({ top: [255, 214, 120], mid: [190, 90, 60], bottom: [40, 14, 24], ray: [255, 220, 150], seed: 161, sparkle: 60, podiumR: 0 });
+  const coin = part(G.cyl, new THREE.MeshMatcapMaterial({ matcap: MC.gold }), { pos: [0, 1.7, 0], rot: [Math.PI / 2, 0, 0], scale: [1.5, 0.3, 1.5] }); scene.add(coin);
+  scene.add(part(G.cyl, new THREE.MeshMatcapMaterial({ matcap: MC.bronze }), { out: false, pos: [0, 1.7, 0.18], rot: [Math.PI / 2, 0, 0], scale: [1.05, 0.06, 1.05] }));
+  scene.add(atp(glow(GOLD, 6, 0.6), 0, 1.7, -0.5));
+  [[2.6, [255, 210, 63]], [3.5, [124, 255, 107]], [4.4, [45, 226, 255]], [5.3, [255, 59, 208]]].forEach(([r, c], i) => {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(r, 0.11 - i * 0.012, 10, 72, Math.PI * 1.35), basic(c)); ring.position.set(0, 1.7, -0.1 - i * 0.05); ring.rotation.z = -0.6 + i * 0.5; scene.add(ring);
+    scene.add(atp(glow(c, 2.0, 0.8), Math.cos(-0.6 + i * 0.5 + Math.PI * 1.35) * r, 1.7 + Math.sin(-0.6 + i * 0.5 + Math.PI * 1.35) * r, 0));
+  });
+  return { scene, camera: place(cam(40), [0, 1.8, 15], [0, 1.7, 0]) };
+}
+function crossShot() {
+  const scene = stage({ top: [60, 80, 110], mid: [26, 34, 56], bottom: [6, 8, 18], ray: [150, 220, 255], seed: 171, sparkle: 24, podiumR: 0 });
+  const ZS = [["plus", [76, 255, 122]], ["dot", [255, 225, 74]], ["ring", [45, 226, 255]], ["diamond", [255, 95, 208]], ["chevron", [255, 126, 60]]];
+  scene.add(part(rbox(9.4, 5.8, 0.4, 0.3, 0.05), tm([20, 24, 40]), { pos: [0, 1.7, -0.7] }));
+  [[-2.9, 3.0], [2.9, 3.0], [-2.9, 0.3], [2.9, 0.3]].forEach(([x, y], i) => crossGlyph(scene, ZS[i + 1][0], x, y + 0.2, 0, ZS[i + 1][1], 0.34));
+  crossGlyph(scene, "plus", 0, 1.7, 0.1, [255, 255, 255], 0.24);
+  return { scene, camera: place(cam(44), [0, 1.7, 14], [0, 1.7, 0]) };
+}
+function hudShot() {
+  const scene = stage({ top: [80, 120, 100], mid: [30, 56, 52], bottom: [6, 16, 20], ray: [200, 255, 220], seed: 181, sparkle: 20, podiumR: 0 });
+  ["jungle", "gold", "neon", "chrome"].forEach((t, i) => hudBar(scene, t, 0, 4.1 - i * 1.7, 0, 9));
+  return { scene, camera: place(cam(36), [0, 2.1, 15], [0, 2.1, 0]) };
+}
+function bundleShot(kind) {
+  const jungle = kind === "jungle";
+  const scene = stage(jungle ? { top: [200, 224, 130], mid: [70, 120, 56], bottom: [14, 36, 22], ray: [230, 245, 160], seed: 191, sparkle: 56, podiumR: 0 } : { top: [70, 28, 110], mid: [28, 14, 62], bottom: [6, 4, 20], ray: [255, 43, 214], seed: 192, sparkle: 80, podiumR: 0 });
+  const { g, muzzle } = gameGun("rifle", jungle ? "camo" : "neon", 7.0, -2.3, 2.4); scene.add(g);
+  if (jungle) {
+    starBurst(scene, muzzle.x + 0.4, muzzle.y, 0.5, [255, 242, 160], 1.4);
+    [[255, 59, 59], [76, 255, 122], [255, 225, 74]].forEach((c, i) => { const y = muzzle.y + 0.7 - i * 0.7; trailCone(scene, muzzle.x + 3.9, y, 0.3, 2.5, 0.26, c, 0.9); scene.add(atp(glow(c, 1.8, 0.9), muzzle.x + 3.9, y, 0.3)); scene.add(part(G.sph, basic([255, 255, 255]), { out: false, pos: [muzzle.x + 3.9, y, 0.5], scale: [0.2, 0.2, 0.2] })); });
+  } else {
+    sparkCluster(scene, muzzle.x + 1.7, muzzle.y + 0.3, 0.4, [45, 226, 255], 201, 1.1); sparkCluster(scene, muzzle.x + 3.3, muzzle.y - 0.6, 0.4, [255, 59, 208], 202, 0.85);
+    crossGlyph(scene, "ring", muzzle.x + 3.0, muzzle.y + 1.9, 0.3, [255, 43, 214], 0.17);
+  }
+  if (!jungle) hudBar(scene, "neon", 0, -1.7, 0.4, 8.4);
+  return { scene, camera: place(cam(44), [0, 1.5, 14.5], [0, 1.1, 0]) };
+}
+
 function clipShot(level) {
   const tints = { 1: { top: [255, 226, 130], mid: [92, 168, 98], bottom: [20, 58, 40], podium: [70, 130, 80] }, 2: { top: [210, 232, 255], mid: [80, 130, 190], bottom: [16, 34, 66], podium: [70, 100, 150] }, 3: { top: [255, 214, 90], mid: [190, 110, 40], bottom: [52, 22, 10], podium: [150, 90, 30] } }[level];
   const scene = stage({ ...tints, seed: 20 + level, sparkle: 26 + level * 16, podiumR: 1.9 });

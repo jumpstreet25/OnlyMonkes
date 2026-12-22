@@ -383,7 +383,7 @@ function updateLight(now) {
   // Impact flashes light the walls for a moment (bigger for the heavy shots).
   for (let i = bursts.length - 1; i >= 0; i--) { const b = bursts[i], a = (now - b.t) / 140; if (a >= 1 || a < 0) { bursts.splice(i, 1); continue; } addLamp(b.x, b.y, 2.2 * b.r, b.c[0] / 255, b.c[1] / 255, b.c[2] / 255, 1.3 * (1 - a)); }
   for (const s of spits) addLamp(s.x, s.y, 1.8, 0.3, 0.9, 0.35, 0.5, false);
-  if (player.flash > 0 && WEAPON) { const c = ownShot(0, now); addLamp(player.x + player.dx * 0.6, player.y + player.dy * 0.6, 3.6, c[0] / 255, c[1] / 255, c[2] / 255, 1.2 * player.flash / 0.06); }
+  if (player.flash > 0 && WEAPON) { const c = ownFlash(now); addLamp(player.x + player.dx * 0.6, player.y + player.dy * 0.6, 3.6, c[0] / 255, c[1] / 255, c[2] / 255, 1.2 * player.flash / 0.06); }
   for (const t of things) {
     if (t.dieAt && simMs - t.dieAt < 260) addLamp(t.x, t.y, 2.4, 1, 0.55, 0.25, 0.9 * (1 - (simMs - t.dieAt) / 260));
     else if (t.kind === "badge") { const c = BADGES[t.b].c, k = 0.45 + 0.15 * Math.sin(now / 300); addLamp(t.x, t.y, 2.2, c[0] / 255, c[1] / 255, c[2] / 255, k); }
@@ -569,8 +569,13 @@ const SPR = {
 // The held weapon comes from the player's monke (caves-weapons.js), set at start.
 // GUN keeps the weapon's own pixel grid (muzzle and glow spots are in it); GUN_HD is the smoothed copy that gets drawn.
 let WEAPON = null, GUN = null, GUN_HD = null, SHOT = null, GFX = gunFx(null), SST = shotStyle("bolt");
+let equipN = 0;
+const GUN_LOOK_TYPES = ["pistol", "rifle", "cannon", "staff", "tube", "blade"];
+/** A bought gun shape replaces how the monke's own gun looks; damage, fire rate and the shot stay the monke's (cosmetic only). */
+const lookWeapon = (w) => (T3skin.gun && w.held?.t !== T3skin.gun ? { ...w, held: { ...w.held, t: T3skin.gun } } : w);
 function equip(n) {
-  WEAPON = weaponFor(n); GUN = heldSprite(WEAPON); GUN_HD = smoothSprite(GUN); GFX = gunFx(WEAPON); SST = shotStyle(WEAPON.shot.shape);
+  equipN = n;
+  WEAPON = lookWeapon(weaponFor(n)); GUN = heldSprite(WEAPON); GUN_HD = smoothSprite(GUN); GFX = gunFx(WEAPON); SST = shotStyle(WEAPON.shot.shape);
   SHOT = shotMask(WEAPON.shot.shape);
 }
 
@@ -904,10 +909,17 @@ let hurtBeep = false;
 // Every hit on the player goes through here: the face glances toward the attacker
 const msg = document.getElementById("msg");
 // The rules (caves-sim.js) make sounds and show lines through these.
+/** Bought kill sounds replace the sound of a foe going down (the player's own hurt grunt is not touched). */
+const KILL_SFX = {
+  coin: () => { blip(988, 0.08, "square", 0.07, 0); setTimeout(() => blip(1319, 0.24, "square", 0.07, 0), 70); },
+  boing: () => blip(170, 0.3, "sine", 0.13, 420),
+  chime: () => { blip(784, 0.32, "triangle", 0.1, 0); setTimeout(() => blip(1175, 0.42, "triangle", 0.07, 0), 90); },
+  zap: () => blip(1600, 0.2, "sawtooth", 0.06, -1400),
+};
 Object.assign(fx, {
   sfx: (name) => {
     if (name === "hurt") { hurtBeep = true; queueMicrotask(() => { if (hurtBeep) sfx.hurt(); hurtBeep = false; }); return; }
-    sfx[name]?.();
+    if (name === "die" && T3skin.kill && KILL_SFX[T3skin.kill]) KILL_SFX[T3skin.kill](); else sfx[name]?.();
     if (name === "hit" || name === "crack" || name === "clink") feel.mark = { t: performance.now(), kill: false }; else if (name === "die") feel.mark = { t: performance.now(), kill: true }; },
   hurt: (amount, from) => {
     hurtBeep = false; runHurt += Math.max(0, amount | 0);
@@ -921,7 +933,7 @@ Object.assign(fx, {
     if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx); feel.hurtDir = { ang: Math.atan2(Math.sin(a), Math.cos(a)), t: performance.now(), big: amount >= 20 }; }
   },
   impact: (s, onFoe) => {
-    const c = s.c || [255, 255, 255], st = s.w ? shotStyle(s.w.shot.shape) : SST, [n, v] = st.sparks, z = (s.z ?? floorH(s.x, s.y)) + 0.3, x = s.x - (s.vx || 0) * 0.012, y = s.y - (s.vy || 0) * 0.012;
+    const c = (!s.w && T3skin.spark) || s.c || [255, 255, 255], st = s.w ? shotStyle(s.w.shot.shape) : SST, [n, v] = st.sparks, z = (s.z ?? floorH(s.x, s.y)) + 0.3, x = s.x - (s.vx || 0) * 0.012, y = s.y - (s.vy || 0) * 0.012;
     for (let i = 0; i < n + (onFoe ? 3 : 0); i++) {
       const hot = st.hot && i % 2 ? (i % 4 === 1 ? rgb(255, 200, 60) : rgb(255, 110, 30)) : null;
       spark(x, y, z, hot || (Math.random() < st.white ? rgb(255, 255, 255) : rgb(c[0], c[1], c[2])), v, (st.slow ? 0.45 : 0.25) + Math.random() * 0.2);
@@ -1023,7 +1035,7 @@ if (inApp || TESTER || APP) {
     let d = e.data;
     if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
     if (d?.type === "cavesRun" && d.ok) { showBoard(d); if (Number.isInteger(d.max)) noteBeaten(d.max); }
-    if (d?.type === "cavesProgress" && d.access) { appAccess = { ...d.access, clip: d.clip | 0 }; if (d.looks) { appLooks = { finishes: Array.isArray(d.looks.finishes) ? d.looks.finishes : [], tracers: !!d.looks.tracers }; applyLooks(); } if (state === "title") titleCard(); }
+    if (d?.type === "cavesProgress" && d.access) { appAccess = { ...d.access, clip: d.clip | 0 }; if (d.looks) { const l = d.looks, arr = (a) => (Array.isArray(a) ? a : []); appLooks = { finishes: arr(l.finishes), tracers: !!l.tracers, guns: arr(l.guns), flash: !!l.flash, sparks: !!l.sparks, kills: !!l.kills, cross: !!l.cross, hud: !!l.hud }; applyLooks(); } if (state === "title") titleCard(); }
     if (d?.type === "cavesProgress" && Number.isInteger(d.max)) noteBeaten(d.max);
     if (d?.type === "cavesLocked") say("LOCKED", d.locked === "clip" ? "Your Banana Clip isn't on this wallet" : `<a href="${SHOP_URL}" style="color:#ffc41e">Unlock the full game</a>`);
     if (d?.type === "cavesSignedOut") location.replace("/viewer/caves-app/");
@@ -1319,18 +1331,18 @@ function gunGlow(gx, gy, G, now) {
   const c = ownShot(0, now), kk = player.kick;
   for (const [x, y, r] of GUN.glows) glowAt(gx + x * G, gy + y * G, r * G * 0.8, c, 0.22 + 0.1 * Math.sin(now / 180) + 0.5 * kk);
   if (kk < 0.5) return;
-  const a = (kk - 0.5) / 0.5, mx = gx + GUN.muzzle[0] * G, my = gy + GUN.muzzle[1] * G, R = GFX.flashR * SC * (0.7 + 0.5 * a), hot = [255, 240, 200];
+  const a = (kk - 0.5) / 0.5, mx = gx + GUN.muzzle[0] * G, my = gy + GUN.muzzle[1] * G, R = GFX.flashR * SC * (0.7 + 0.5 * a), hot = T3skin.flash ? T3skin.flash.map((v) => Math.min(255, v + 70)) : [255, 240, 200], fcol = T3skin.flash || c;
   const plot = (x, y, k, col = hot) => { x = Math.round(x); y = Math.round(y); if (x >= 0 && x < W && y >= 0 && y < H) buf[y * W + x] = addLight(buf[y * W + x], col[0] * k, col[1] * k, col[2] * k); };
   if (GFX.flash === "slash") {
     // A white arc across the swing.
-    for (let i = 0; i <= 60 * SC; i++) { const t = i / (60 * SC), ang = Math.PI * (1.05 + 0.6 * t), rr = R * 2.2; for (let w = -2 * SC; w <= 2 * SC; w++) plot(W / 2 + 30 * SC + Math.cos(ang) * (rr + w), H - 20 * SC + Math.sin(ang) * (rr + w) * 0.7, a * (1 - Math.abs(w) / (3 * SC)) * (0.4 + 0.6 * Math.sin(t * Math.PI)), w ? c : hot); }
+    for (let i = 0; i <= 60 * SC; i++) { const t = i / (60 * SC), ang = Math.PI * (1.05 + 0.6 * t), rr = R * 2.2; for (let w = -2 * SC; w <= 2 * SC; w++) plot(W / 2 + 30 * SC + Math.cos(ang) * (rr + w), H - 20 * SC + Math.sin(ang) * (rr + w) * 0.7, a * (1 - Math.abs(w) / (3 * SC)) * (0.4 + 0.6 * Math.sin(t * Math.PI)), w ? fcol : hot); }
     return;
   }
-  glowAt(mx, my, R, c, 0.9 * a); glowAt(mx, my, R * 0.45, hot, a);
+  glowAt(mx, my, R, fcol, 0.9 * a); glowAt(mx, my, R * 0.45, hot, a);
   if (GFX.flash === "star") for (let i = -R; i <= R; i++) { const k = a * (1 - Math.abs(i) / R); plot(mx + i, my, k); plot(mx, my + i * 0.8, k); }
-  else if (GFX.flash === "spike") for (let i = 0; i < R * 1.6; i++) { const k = a * (1 - i / (R * 1.6)); plot(mx, my - i, k); plot(mx - 1, my - i * 0.9, k * 0.6, c); plot(mx + 1, my - i * 0.9, k * 0.6, c); }
-  else if (GFX.flash === "burst") { for (let j = 0; j < 10; j++) { const ang = j / 10 * Math.PI * 2 + kk, l = R * (0.8 + 0.5 * ((j * 7) % 3) / 2); for (let i = R * 0.3; i < l; i++) plot(mx + Math.cos(ang) * i, my + Math.sin(ang) * i * 0.6, a * (1 - i / l), j % 2 ? c : hot); } }
-  else if (GFX.flash === "ring") { const rr = R * (1.4 - a * 0.6); for (let j = 0; j < 72 * SC; j++) { const ang = j / (72 * SC) * Math.PI * 2; for (let w = 0; w < 2 * SC; w++) plot(mx + Math.cos(ang) * (rr + w), my + Math.sin(ang) * (rr + w) * 0.7, a, c); } }
+  else if (GFX.flash === "spike") for (let i = 0; i < R * 1.6; i++) { const k = a * (1 - i / (R * 1.6)); plot(mx, my - i, k); plot(mx - 1, my - i * 0.9, k * 0.6, fcol); plot(mx + 1, my - i * 0.9, k * 0.6, fcol); }
+  else if (GFX.flash === "burst") { for (let j = 0; j < 10; j++) { const ang = j / 10 * Math.PI * 2 + kk, l = R * (0.8 + 0.5 * ((j * 7) % 3) / 2); for (let i = R * 0.3; i < l; i++) plot(mx + Math.cos(ang) * i, my + Math.sin(ang) * i * 0.6, a * (1 - i / l), j % 2 ? fcol : hot); } }
+  else if (GFX.flash === "ring") { const rr = R * (1.4 - a * 0.6); for (let j = 0; j < 72 * SC; j++) { const ang = j / (72 * SC) * Math.PI * 2; for (let w = 0; w < 2 * SC; w++) plot(mx + Math.cos(ang) * (rr + w), my + Math.sin(ang) * (rr + w) * 0.7, a, fcol); } }
   if (GFX.back) { glowAt(gx + 6 * SC, H - 4 * SC, 22 * SC, [200, 200, 200], 0.35 * a); glowAt(gx + GUN.w * G - 6 * SC, H - 4 * SC, 22 * SC, [200, 200, 200], 0.35 * a); }
 }
 const SHOT_NEAR = 0.9;
@@ -1798,7 +1810,7 @@ function render() {
   }
   // launcher
   const bob = Math.sin(performance.now() / 160) * (Math.abs(touch.mx) + Math.abs(touch.my) + Math.abs(gpad.mx) + Math.abs(gpad.my) + (keys.size ? 1 : 0) > 0 ? 2 * SC : 0);
-  if (player.flash > 0) { const c = ownShot(0, now); for (let y = Math.round(H - 70 * SC); y < H; y++) for (let x = Math.round(W / 2 - 40 * SC); x < W / 2 + 50 * SC; x++) { const k = 0.5 * (1 - Math.hypot(x - W / 2 - 6 * SC, y - H + 40 * SC) / (60 * SC)); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k); } }
+  if (player.flash > 0) { const c = ownFlash(now); for (let y = Math.round(H - 70 * SC); y < H; y++) for (let x = Math.round(W / 2 - 40 * SC); x < W / 2 + 50 * SC; x++) { const k = 0.5 * (1 - Math.hypot(x - W / 2 - 6 * SC, y - H + 40 * SC) / (60 * SC)); if (k > 0) buf[y * W + x] = addLight(buf[y * W + x], c[0] * k, c[1] * k, c[2] * k); } }
   lightAt(p.x, p.y, 1); const gr = Math.max(0.55, lr), gg = Math.max(0.55, lg), gb = Math.max(0.55, lb);
   // Each type kicks its own way (GUN_FX): the cannon slams down, the staff thrusts, the blade swings.
   const kk = player.kick, G = 2 * SC;
@@ -1836,7 +1848,7 @@ function render() {
   }
   if (showMap) drawMap(now);
   // Crosshair in the shot colour, dimmed.
-  if (state === "play") { const c = shotColour(WEAPON.shot.color, now), cx = W >> 1, cy = H >> 1; const d = Math.max(1, Math.round(SC)); for (const [x, y] of [[-3, 0], [-2, 0], [2, 0], [3, 0], [0, -3], [0, -2], [0, 2], [0, 3]]) for (let j = 0; j < d; j++) for (let i = 0; i < d; i++) { const q = (cy + y * d + j) * W + cx + x * d + i; buf[q] = addLight(buf[q], c[0] * 0.7, c[1] * 0.7, c[2] * 0.7); } }
+  if (state === "play") { const c = shotColour(WEAPON.shot.color, now), cx = W >> 1, cy = H >> 1; const d = Math.max(1, Math.round(SC)); for (const [x, y] of CROSS_PTS[T3skin.cross] || CROSS_PTS[""]) for (let j = 0; j < d; j++) for (let i = 0; i < d; i++) { const q = (cy + y * d + j) * W + cx + x * d + i; buf[q] = addLight(buf[q], c[0] * 0.7, c[1] * 0.7, c[2] * 0.7); } }
   // Hit marker: the crosshair ticks white on a hit, red on a kill.
   if (state === "play" && feel.mark && now - feel.mark.t < (feel.mark.kill ? 220 : 120)) {
     const cx = W >> 1, cy = H >> 1, c = feel.mark.kill ? rgb(255, 70, 70) : rgb(255, 255, 255);
@@ -1896,15 +1908,36 @@ function hudSync() {
 let T3 = null, T3loading = false, T3failed = false, T3level = -1, T3canvas = null, T3rect = "";
 // Gun look. In the dApp it is only what this wallet owns (the shop page saves the pick, the worker says what is owned);
 // elsewhere the ?skin= / ?tracer= preview still works.
-const T3skin = { finish: "classic", tracer: null };
+const T3skin = { finish: "classic", tracer: null, gun: "", flash: null, spark: null, kill: "", cross: "", hud: "" };
 /** The colour of this player's i-th shot: a chosen tracer, else the finish's ammo, else the gun's own. */
+const ownFlash = (now) => T3skin.flash || ownShot(0, now);
 const ownShot = (i, now) => T3skin.tracer || finishAmmoColour(T3skin.finish, i, now) || shotColour(WEAPON.shot.color, now);
-let appLooks = { finishes: [], tracers: false };
+let appLooks = { finishes: [], tracers: false, guns: [], flash: false, sparks: false, kills: false, cross: false, hud: false };
+const HEX6 = /^#[0-9a-f]{6}$/i, rgbOf = (t) => (HEX6.test(t) ? [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)) : null);
+/** Crosshair shapes (dots around the centre, in pixels): the plain cross every player has, and the bought styles. */
+const CROSS_PTS = {
+  "": [[-3, 0], [-2, 0], [2, 0], [3, 0], [0, -3], [0, -2], [0, 2], [0, 3]],
+  dot: [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]],
+  ring: [[-3, -1], [-3, 0], [-3, 1], [3, -1], [3, 0], [3, 1], [-1, -3], [0, -3], [1, -3], [-1, 3], [0, 3], [1, 3], [-2, -2], [2, -2], [-2, 2], [2, 2]],
+  diamond: [[-3, 0], [-2, -1], [-1, -2], [0, -3], [1, -2], [2, -1], [3, 0], [2, 1], [1, 2], [0, 3], [-1, 2], [-2, 1]],
+  chevron: [[-3, -3], [-2, -2], [-1, -1], [3, -3], [2, -2], [1, -1], [0, 0], [-3, 3], [-2, 2], [3, 3], [2, 2]],
+};
+const KILL_PACK = ["coin", "boing", "chime", "zap"], CROSS_STYLES = ["dot", "ring", "diamond", "chevron"], HUD_FRAMES = ["jungle", "gold", "neon", "chrome"];
 function applyLooks() {
-  const q = APP ? new URLSearchParams() : new URLSearchParams(location.search);
-  let f = q.get("skin") || store.get("skin") || "classic", t = q.get("tracer") || store.get("tracer") || "";
-  if (APP) { if (f !== "classic" && !appLooks.finishes.includes(f)) f = "classic"; if (!appLooks.tracers) t = ""; }
-  T3skin.finish = f; T3skin.tracer = /^#[0-9a-f]{6}$/i.test(t) ? [1, 3, 5].map((i) => parseInt(t.slice(i, i + 2), 16)) : null;
+  const q = APP ? new URLSearchParams() : new URLSearchParams(location.search), pick = (k) => q.get(k) || store.get(k) || "";
+  let f = pick("skin") || "classic", t = pick("tracer"), gun = pick("gun"), fl = pick("flash"), sp = pick("spark"), kill = pick("kill"), cross = pick("cross"), hud = pick("hud");
+  if (APP) {
+    if (f !== "classic" && !appLooks.finishes.includes(f)) f = "classic";
+    if (!appLooks.tracers) t = "";
+    if (!appLooks.guns.includes(gun)) gun = "";
+    if (!appLooks.flash) fl = ""; if (!appLooks.sparks) sp = ""; if (!appLooks.kills) kill = ""; if (!appLooks.cross) cross = ""; if (!appLooks.hud) hud = "";
+  }
+  T3skin.finish = f; T3skin.tracer = rgbOf(t);
+  T3skin.flash = rgbOf(fl); T3skin.spark = rgbOf(sp);
+  T3skin.kill = KILL_PACK.includes(kill) ? kill : ""; T3skin.cross = CROSS_STYLES.includes(cross) ? cross : ""; T3skin.hud = HUD_FRAMES.includes(hud) ? hud : "";
+  document.body.dataset.hud = T3skin.hud;
+  const g = GUN_LOOK_TYPES.includes(gun) ? gun : "";
+  if (g !== T3skin.gun) { T3skin.gun = g; if (WEAPON) equip(equipN); }
 }
 applyLooks();
 addEventListener("pageshow", applyLooks);
@@ -1955,7 +1988,7 @@ function toonDraw(p, now, half, eye, mo) {
   try {
   T3.draw({
     p, now, simMs, eye, pitch, fov, dpr, w: Math.max(2, Math.round(r.width)), h: Math.max(2, Math.round(r.height)),
-    things: ROYALE ? royaleThings(now) : things, shots, spits, isFoe, floorH, weapon: WEAPON, weaponKey: WEAPON?.name || "", skin: T3skin, tracer: T3skin.tracer, shotColour: sc,
+    things: ROYALE ? royaleThings(now) : things, shots, spits, isFoe, floorH, weapon: WEAPON, weaponKey: (WEAPON?.name || "") + "|" + (T3skin.gun || ""), skin: T3skin, tracer: T3skin.tracer, shotColour: sc, flashColour: T3skin.flash,
     flash: player.flash, kick: player.kick, bob: mo ? feel.bobZ : 0, fx: GFX,
     badgeColor: (b) => BADGES[b]?.c || [255, 210, 63], powerColor: (k) => POWERUPS[k]?.c || [255, 210, 63],
   });
