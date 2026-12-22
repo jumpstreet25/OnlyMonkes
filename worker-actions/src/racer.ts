@@ -48,6 +48,7 @@ import { walletFromDeviceProof } from "./livekitAuth";
 import { noteBeaten, passedBy } from "./gameAlerts";
 import { sha256Hex } from "./cryptoVerify";
 import { cleanName } from "./referrals";
+import { playWho, recordPlay } from "./play";
 import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
 
@@ -203,7 +204,7 @@ async function readTop(env: Env, day: string, book: Book = ""): Promise<TopRow[]
 }
 
 /** Proof → released → one submit per 10 s. Returns the holder id or a refusal. */
-async function admit(env: Env, proof: unknown, action: string, now: number): Promise<{ holder: string; book: Book; seat: Tester | null } | Response> {
+async function admit(env: Env, proof: unknown, action: string, now: number): Promise<{ holder: string; book: Book; seat: Tester | null; id: unknown } | Response> {
   const mode = env.RACER_BOARD ?? "off";
   const id = await who(env, proof, action);
   if ("error" in id) return json({ error: id.error }, id.status);
@@ -218,7 +219,7 @@ async function admit(env: Env, proof: unknown, action: string, now: number): Pro
   const last = parseInt((await kv.get(lastKey)) ?? "0", 10) || 0;
   if (now - last < 10_000) return json({ error: "slow down" }, 429);
   await kv.put(lastKey, String(now), { expirationTtl: 60 });
-  return { holder, book: seat ? "t" : "", seat };
+  return { holder, book: seat ? "t" : "", seat, id };
 }
 
 /** A top-3 finish in one of the last two closed cup weeks, not paid yet: paid now (phone only). */
@@ -322,7 +323,8 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const t = Math.round(body.ms);
   const ok = await admit(env, body?.proof, `run:${day}:${t}`, now);
   if (ok instanceof Response) return ok;
-  const { holder, book, seat } = ok, kv = env.COMMUNITY_DATA;
+  const { holder, book, seat, id } = ok, kv = env.COMMUNITY_DATA;
+  await recordPlay(env, "kart", playWho(id, body), now);
 
   let paid = 0;
   if (body.pay === true && !seat) {

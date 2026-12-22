@@ -134,6 +134,7 @@ import { handleCavesAuth, isCavesAuthPath, monkeNumberFromName } from "./cavesAu
 import { monkeImageForNumber } from "./shareCard";
 import { handleRacer, isRacerPath } from "./racer";
 import { handleStunt, isStuntPath } from "./stunt";
+import { handlePlay, isPlayPath } from "./play";
 import { handleTesters, isTestersPath } from "./testers";
 import { handleGamePerf, isGamePerfPath } from "./gamePerf";
 import { handleGameFunnel, isGameFunnelPath } from "./gameFunnel";
@@ -224,6 +225,8 @@ export interface Env {
   /** Referral ledger (referrals.ts). */
   REFERRALS?: KVNamespace;
   /** MonkeCaves speed-run board (caves.ts): "off" (default) | "testers" | "on". */
+  /** D1 play log (play.ts): a play counted per verified run, for streaks, quests and giveaway weights. */
+  PLAY_DB?: D1Database;
   CAVES_BOARD?: string;
   /** Comma-separated sha256 hex of tester wallets (CAVES_BOARD=testers). */
   CAVES_TESTERS?: string;
@@ -4105,6 +4108,7 @@ export default {
     if (isCavesPath(path)) return handleCaves(request, env, path);
     if (isRacerPath(path)) return handleRacer(request, env, path);
     if (isStuntPath(path)) return handleStunt(request, env, path);
+    if (isPlayPath(path)) return handlePlay(request, env, path);
     if (isTestersPath(path)) return handleTesters(request, env, path);
     if (isGamePerfPath(path)) return handleGamePerf(request, env, ctx, CORS_HEADERS);
     if (isGameFunnelPath(path)) return handleGameFunnel(request, env, ctx, CORS_HEADERS);

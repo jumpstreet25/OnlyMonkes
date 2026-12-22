@@ -20,6 +20,7 @@
  * KV: stunt:top[:map] (holders), stunt:toptest[:map] (testers): [{ id, name, n, pts, at }]
  * KV (COMMUNITY_DATA): stunt:best:<id>[:<map>] { pts, money, n, at }, stunt:world[:<map>] { pts: Rec, money: Rec }
  */
+import { recordPlay } from "./play";
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
 import { walletFromDeviceProof } from "./livekitAuth";
@@ -136,6 +137,7 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   if ("error" in id) return json({ error: id.error }, id.status);
   const map = cleanMap(body.map) as string;
   const holder = await idFor(id.wallet), n = cleanN(body.n), kv = env.COMMUNITY_DATA;
+  await recordPlay(env, "stunt", { wallet: id.wallet, name: nameOf(n), n }, now);
   const bestKey = `stunt:best:${holder}${suffix(map)}`;
   let best = { pts: 0, money: 0 };
   try { best = { ...best, ...(JSON.parse((await kv.get(bestKey)) ?? "{}") as typeof best) }; } catch { /* first run */ }
