@@ -20,6 +20,9 @@ interface Env {
  * invite screen with the current key in the # part (never in a server log). The key lives in the
  * PLAY_KEY secret so it can be swapped or switched off without a deploy.
  */
+/** Current MonkeCaves test APK (scripts/apk/upload-apk.sh test, 30-day link). */
+const CAVE_TESTER_APK = "/download/t/655b985c7d32809a8839949ef4823944/MonkeCaves-0.3.0-test.apk";
+
 export function playRedirect(origin: string, key: string | undefined): Response {
   const k = (key ?? "").trim().toUpperCase();
   const to = /^[A-Z0-9-]{4,40}$/.test(k) ? `${origin}/viewer/tester#k=${k}` : `${origin}/viewer/tester`;
@@ -208,6 +211,8 @@ export default {
     // Banana Rockets was replaced by Monke RC (2026-11-11); links already shared still work.
     if (/^\/viewer\/rockets?(\.html)?\/?$/.test(path)) return withHsts(Response.redirect(`${url.origin}/viewer/racer${url.search}`, 301));
     if (path === "/play" || path === "/play/") return withHsts(playRedirect(url.origin, env.PLAY_KEY));
+    // MonkeCaves tester APK (2026-12-22): short link to the current test build. Test links expire after 30 days: repoint on each upload.
+    if (/^\/cavetester\/?$/i.test(path)) return withHsts(new Response(null, { status: 302, headers: { Location: `${url.origin}${CAVE_TESTER_APK}`, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } }));
     // Monke KO (2026-12-12): short link to the game page (?n= and other flags pass through).
     if (/^\/ko\/?$/i.test(path)) return withHsts(Response.redirect(`${url.origin}/viewer/box${url.search}`, 302));
     // StuntMonke (2026-12-16, designed by Ashman): short link to the game page (?n= passes through).
