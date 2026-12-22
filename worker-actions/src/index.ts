@@ -3251,6 +3251,7 @@ function handleLegalIndex(): Response {
     <ul>
       <li><a href="/terms"><strong>Terms of Use &amp; End User License Agreement</strong></a> &mdash; license grant, eligibility, acceptable use, fees, AI &amp; trading disclaimers, liability.</li>
       <li><a href="/privacy"><strong>Privacy Policy</strong></a> &mdash; what we collect (and don&rsquo;t), third-party services, your rights.</li>
+      <li><a href="/monkecaves/terms"><strong>MonkeCaves</strong></a> &mdash; <a href="/monkecaves/terms">Terms &amp; EULA</a>, <a href="/monkecaves/privacy">Privacy Policy</a>, <a href="/monkecaves/refunds">Refund Policy</a> for the MonkeCaves game.</li>
       <li><a href="/copyright"><strong>Copyright &amp; DMCA Notice</strong></a> &mdash; copyright ownership and procedure for filing infringement notices.</li>
     </ul>
     <h2>Contact</h2>
@@ -4148,6 +4149,11 @@ export default {
     }
     if (path === "/privacy" || path === "/privacy.html") {
       if (request.method === "GET") return handlePrivacy();
+      return errorResponse("Method not allowed", 405);
+    }
+    const cavesLegal = cavesLegalPage(path);
+    if (cavesLegal) {
+      if (request.method === "GET") { const c = cavesLegalContent(cavesLegal, LEGAL_CONTACT_EMAIL); return legalShell(c.title, c.body); }
       return errorResponse("Method not allowed", 405);
     }
     if (path === "/copyright" || path === "/copyright.html") {
