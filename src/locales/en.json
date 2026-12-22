@@ -1643,5 +1643,10 @@
     "claimOnPhone": "{{n}} 🍌 waiting: claim them in the OnlyMonkes app on your phone",
     "allDone": "All done this week. New quests Monday.",
     "resets": "New quests every Monday (UTC)."
+  },
+  "caveChips": {
+    "title": "MONKECAVES",
+    "cave": "Cave {{n}}",
+    "legendary": "LEGENDARY · BIG TECH HQ"
   }
 }

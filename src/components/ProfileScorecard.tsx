@@ -20,6 +20,9 @@ import { THEME, FONTS, getWorldAccent } from "@/lib/constants";
 import { WorldGlassFill } from "@/components/WorldGlassFill";
 import { MenuIcon } from "@/components/MenuIcon";
 import { BadgeGlyph } from "@/components/BadgeGlyph";
+import { CaveChips, LEGEND_GOLD } from "@/components/CaveChips";
+import { isCaveLegend } from "@/lib/caveChips";
+import { fetchCavesProgress } from "@/lib/cavesRun";
 
 // Banana glyph stays brand-yellow regardless of world tinting (per user
 // 2026-05-09 spec — bananas are core OnlyMonkes brand element).
@@ -132,6 +135,9 @@ export function ProfileScorecard({ onEditProfile, onPressPfp, onClose }: Profile
   const bananaBalance = useAppStore(s => s.bananaBalance);
   const shopStyles = useAppStore(s => s.shopStyles);
   const isLegendary = useAppStore(s => s.isLegendary);
+  const [cavesMax, setCavesMax] = useState(0);
+  useEffect(() => { let live = true; void fetchCavesProgress().then((p) => { if (live && p) setCavesMax(p.max); }); return () => { live = false; }; }, []);
+  const caveLegend = isCaveLegend(cavesMax);
   const nftDominantColor = useAppStore(s => s.nftDominantColor);
   // (v38 2026-05-09) Per-world Skia-icon accent. Priority chain:
   // PFP-theme override (NFT color) > world accent > OnlyMonkes blue.
@@ -225,6 +231,7 @@ export function ProfileScorecard({ onEditProfile, onPressPfp, onClose }: Profile
               borderColor: "rgba(248, 248, 255, 0.10)",
             }
           : null,
+        caveLegend ? { borderWidth: 1.5, borderColor: LEGEND_GOLD } : null,
       ]}
       onLayout={(e) => {
         const { width, height } = e.nativeEvent.layout;
@@ -356,6 +363,8 @@ export function ProfileScorecard({ onEditProfile, onPressPfp, onClose }: Profile
           </View>
         </View>
       )}
+
+      <CaveChips max={cavesMax} />
 
       {/* Milestones — Skia glyphs replace inline emoji (v41) */}
       {badges.length > 0 && (
