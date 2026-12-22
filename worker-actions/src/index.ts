@@ -151,6 +151,7 @@ import { handlePhoneCam } from "./phoneCam";
 import { handleRoyale, handleRoyaleCollect } from "./royale/royale";
 import { verifyGenesisTokenOwnership } from "./genesisVerify";
 import { handleMonkeMemeGenerate } from "./monkeMeme";
+import { cavesLegalContent, cavesLegalPage } from "./cavesLegal";
 
 // Cloudflare Workers KV namespace binding (declared locally to avoid @cloudflare/workers-types dependency)
 interface KVListOptions {
