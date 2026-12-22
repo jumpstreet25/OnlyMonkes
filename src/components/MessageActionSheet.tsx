@@ -25,6 +25,7 @@ import * as Haptics from "expo-haptics";
 import { toast } from "sonner-native";
 import { THEME, FONTS } from "@/lib/constants";
 import { GlassBottomSheet } from "@/components/GlassBottomSheet";
+import { isMineInbox } from "@/lib/inboxLinking";
 import { ReactionPicker } from "@/components/ReactionPicker";
 import { searchStickers, getGiphyLastStatus, type GiphyItem } from "@/lib/giphy";
 import type { ChatMessage, ReactionEmoji } from "@/types";
@@ -82,8 +83,16 @@ export function MessageActionSheet({
     target.content.startsWith("VIDEO:") ||
     target.content.startsWith("STICKER:")
   );
-  const canEdit = !!target && isOwn && !isMediaContent
-    && (Date.now() - target.sentAt.getTime()) < 60_000;
+  const ageMs = target ? Date.now() - target.sentAt.getTime() : 0;
+  const canEdit = !!target && isOwn && !isMediaContent && ageMs < 60_000;
+  // Why Edit is missing on a message that looks like yours (the bubble already counts your linked
+  // inboxes as yours): said out loud instead of a button that silently isn't there (2026-12-22).
+  const looksMine = !!target && (isOwn || isMineInbox(target.senderAddress, myAddress));
+  const editWhy = !looksMine || canEdit ? null
+    : isMediaContent ? "Photos, GIFs and stickers can't be edited."
+    : !isOwn ? "This was sent from another of your inboxes, so this browser can't edit it."
+    : !(ageMs >= 0) ? "Can't edit: this message's send time looks wrong."
+    : "Messages can be edited for 60 seconds after sending.";
 
   const myActiveEmojis = useMemo(() => {
     const s = new Set<string>();
@@ -120,6 +129,7 @@ export function MessageActionSheet({
 
   const handleEdit = useCallback(() => {
     if (!target) return;
+    console.info("[edit] open", target.id);
     onClose();
     onEdit?.(target);
   }, [target, onClose, onEdit]);
@@ -199,6 +209,7 @@ export function MessageActionSheet({
                 </Pressable>
               )}
             </View>
+            {editWhy ? <Text style={styles.editWhy}>{editWhy}</Text> : null}
 
             {/* SagaMonkes sticker grid */}
             {onStickerReact && (
@@ -252,6 +263,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 12,
   },
+  editWhy: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textMuted, textAlign: "center", marginTop: 8 },
   pickerActionRow: {
     flexDirection: "row",
     gap: 8,

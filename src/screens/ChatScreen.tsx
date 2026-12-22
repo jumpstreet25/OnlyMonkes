@@ -1204,7 +1204,10 @@ export default function ChatScreen() {
     try {
       await edit(editTarget.id, editText.trim());
     } catch (err) {
-      if (__DEV__) console.warn("Edit failed:", err);
+      // Was silent: the box closed as if saved while the edit never went out (2026-12-22).
+      console.warn("[edit] failed:", err);
+      toast.error(`Couldn't save the edit: ${(err as Error)?.message ?? "try again"}`);
+      return;
     }
     setEditTarget(null);
     setEditText("");
