@@ -32,6 +32,19 @@ export const ITEM_NAMES: Record<string, string> = {
   finish_neon: "MonkeCaves Neon Finish",
   finish_camo: "MonkeCaves Camo Finish",
   tracer_pack: "MonkeCaves Tracer Colours",
+  gun_pistol: "MonkeCaves Pistol Look",
+  gun_rifle: "MonkeCaves Rifle Look",
+  gun_cannon: "MonkeCaves Cannon Look",
+  gun_staff: "MonkeCaves Staff Look",
+  gun_tube: "MonkeCaves Tube Look",
+  gun_blade: "MonkeCaves Blade Look",
+  flash_pack: "MonkeCaves Muzzle Flash Colours",
+  spark_pack: "MonkeCaves Impact Sparks",
+  kill_pack: "MonkeCaves Kill Sounds",
+  cross_pack: "MonkeCaves Crosshair Styles",
+  hud_pack: "MonkeCaves HUD Frames",
+  bundle_jungle: "MonkeCaves Jungle Set",
+  bundle_neon: "MonkeCaves Neon Set",
 };
 /** Items that become an NFT. Anything else an entitlement holds (granted clips in a pack) is access only. */
 export const MINTABLE = new Set(Object.keys(ITEM_NAMES));

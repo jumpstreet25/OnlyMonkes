@@ -1,5 +1,5 @@
 import { generateKeyPairSync, webcrypto } from "crypto";
-import { handleCavesShop, amountFor, checkPayment, accessFor, clipLevel, looksFor, readEntitlements, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
+import { handleCavesShop, amountFor, checkPayment, accessFor, clipLevel, looksFor, readEntitlements, walletHash, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
 import { issueToken } from "../src/webAuth";
 import { CAVES_AUDIENCE } from "../src/cavesAuth";
 
@@ -15,15 +15,16 @@ const env = { DEVICE_INTEGRITY: store, XMTP_JWT_PRIVATE_KEY: jwt, BOT_HTTP_SECRE
 const W = () => "W" + Math.random().toString(36).slice(2, 10);
 const BUYER = W();
 const SIG = "5".repeat(88);
+const NONE = { finishes: [], tracers: false, guns: [], flash: false, sparks: false, kills: false, cross: false, hud: false };
 
 const tokenFor = async (wallet: string, tier: string) => (await issueToken(env, wallet, tier, CAVES_AUDIENCE, "caves:play", 3600)).token;
 let tx: ParsedTx | null = null;
 let buildFail = false;
 const deps = { buildTx: async (p: any) => (buildFail ? null : Buffer.from(JSON.stringify(p)).toString("base64")), usdPrice: async (c: "sol" | "skr") => (c === "sol" ? 150 : 0.025), getTx: async () => tx };
-const call = async (path: string, token: string | null, body?: unknown, method = body === undefined ? "GET" : "POST") =>
+const call = async (path: string, token: string | null, body?: unknown, method = body === undefined ? "GET" : "POST", extra: object = {}) =>
   handleCavesShop(path, new Request("https://x" + path, {
     method, headers: { Origin: "https://onlymonkes.app", ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body),
-  }), env, deps);
+  }), env, { ...deps, ...extra } as any);
 
 const payTx = (nonce: string, amount: number, over: Partial<{ memo: string; signer: boolean; to: string; err: unknown }> = {}): ParsedTx => ({
   meta: { err: over.err ?? null, preBalances: [5e9, 1e9], postBalances: [5e9 - amount, 1e9 + amount] },
@@ -140,16 +141,73 @@ describe("shop flow", () => {
     const token = await tokenFor(W(), "free");
     expect((await call("/api/caves/shop/quote", token, { sku: "finish_gold", currency: "usdc" })).status).toBe(200);
     expect((await call("/api/caves/shop/quote", token, { sku: "tracer_pack", currency: "usdc" })).status).toBe(200);
-    expect((await (await call("/api/caves/shop/me", token)).json() as any).looks).toEqual({ finishes: [], tracers: false });
+    expect((await (await call("/api/caves/shop/me", token)).json() as any).looks).toEqual(NONE);
     expect((await call("/api/caves/shop/quote", token, { sku: "nope", currency: "sol" })).status).toBe(400);
     expect((await call("/api/caves/shop/quote", token, { sku: "clip_1", currency: "btc" })).status).toBe(400);
   });
 
   it("looksFor: a finish unlocks itself, the tracer pack unlocks colours, the Founders Pack unlocks everything", () => {
     const at = { at: 1, sig: "s", currency: "usdc" as const, amount: 1, mint: "none" };
-    expect(looksFor({ v: 1, items: {} })).toEqual({ finishes: [], tracers: false });
-    expect(looksFor({ v: 1, items: { finish_gold: at, tracer_pack: at } })).toEqual({ finishes: ["gold"], tracers: true });
-    expect(looksFor({ v: 1, items: { founders_pack: at } })).toEqual({ finishes: ["chrome", "gold", "holo", "neon", "camo"], tracers: true });
+    expect(looksFor({ v: 1, items: {} })).toEqual(NONE);
+    expect(looksFor({ v: 1, items: { finish_gold: at, tracer_pack: at } })).toEqual({ ...NONE, finishes: ["gold"], tracers: true });
+    expect(looksFor({ v: 1, items: { founders_pack: at } })).toEqual({ ...NONE, finishes: ["chrome", "gold", "holo", "neon", "camo"], tracers: true });
+  });
+
+  it("looksFor: gun shapes and the packs unlock one thing each", () => {
+    const at = { at: 1, sig: "s", currency: "usdc" as const, amount: 1, mint: "pending" };
+    expect(looksFor({ v: 1, items: { gun_blade: at, gun_pistol: at, flash_pack: at, spark_pack: at, kill_pack: at, cross_pack: at, hud_pack: at } }))
+      .toEqual({ ...NONE, guns: ["pistol", "blade"], flash: true, sparks: true, kills: true, cross: true, hud: true });
+  });
+
+  it("the new looks are sold to holders at the same price as everyone else", async () => {
+    const ids = ["gun_pistol", "gun_rifle", "gun_cannon", "gun_staff", "gun_tube", "gun_blade", "flash_pack", "spark_pack", "kill_pack", "cross_pack", "hud_pack", "bundle_jungle", "bundle_neon"];
+    const free = await tokenFor(W(), "free"), holder = await tokenFor(W(), "monke");
+    for (const id of ids) {
+      expect(CATALOG.find((s) => s.id === id)?.holderFree).toBeFalsy();
+      const a = await call("/api/caves/shop/quote", free, { sku: id, currency: "usdc" }), b = await call("/api/caves/shop/quote", holder, { sku: id, currency: "usdc" });
+      expect([a.status, b.status]).toEqual([200, 200]);
+      expect(((await b.json()) as any).amount).toBe(((await a.json()) as any).amount);
+    }
+  });
+
+  it("a bought gun look is one pending NFT and shows up in looks", async () => {
+    const rw = W(), token = await tokenFor(rw, "monke"), queued: string[] = [];
+    const q = await (await call("/api/caves/shop/quote", token, { sku: "gun_staff", currency: "sol" })).json() as any;
+    expect(q.amount).toBe(amountFor(299, "sol", 150));
+    const t = payTx(q.memo, q.amount); t.transaction!.message!.accountKeys![0] = { pubkey: rw, signer: true }; tx = t;
+    const c = await call("/api/caves/shop/confirm", token, { sku: "gun_staff", currency: "sol", amount: q.amount, nonce: q.memo, signature: SIG }, undefined, { afterGrant: async (_w: string, sku: string) => { queued.push(sku); } });
+    expect(c.status).toBe(200);
+    const body = await c.json() as any;
+    expect(body.looks.guns).toEqual(["staff"]);
+    expect(queued).toEqual(["gun_staff"]);
+    expect((await readEntitlements(store, rw)).items.gun_staff.mint).toBe("pending");
+  });
+
+  it("a set is one NFT and unlocks its parts; owned parts stay as they were; a fully owned set is refused", async () => {
+    const rw = W(), token = await tokenFor(rw, "free"), queued: string[] = [];
+    const q = await (await call("/api/caves/shop/quote", token, { sku: "bundle_jungle", currency: "sol" })).json() as any;
+    expect(q.amount).toBe(amountFor(499, "sol", 150));
+    const t = payTx(q.memo, q.amount); t.transaction!.message!.accountKeys![0] = { pubkey: rw, signer: true }; tx = t;
+    const c = await call("/api/caves/shop/confirm", token, { sku: "bundle_jungle", currency: "sol", amount: q.amount, nonce: q.memo, signature: SIG }, undefined, { afterGrant: async (_w: string, sku: string) => { queued.push(sku); } });
+    expect(c.status).toBe(200);
+    const ent = await readEntitlements(store, rw);
+    expect(queued).toEqual(["bundle_jungle"]);
+    expect(ent.items.bundle_jungle.mint).toBe("pending");
+    for (const p of ["finish_camo", "tracer_pack", "flash_pack"]) expect(ent.items[p].mint).toBe("none");
+    expect(looksFor(ent)).toMatchObject({ finishes: ["camo"], tracers: true, flash: true });
+    expect((await call("/api/caves/shop/quote", token, { sku: "bundle_jungle", currency: "sol" })).status).toBe(409);
+  });
+
+  it("a set bought after one of its parts keeps that part's own record", async () => {
+    const rw = W(), token = await tokenFor(rw, "free");
+    const own = { at: 5, sig: "mine", currency: "sol" as const, amount: 2_990_000, mint: "minted-asset" };
+    await store.put("caves:ent:" + (await walletHash(rw)), JSON.stringify({ v: 1, items: { finish_neon: own } }));
+    const q = await (await call("/api/caves/shop/quote", token, { sku: "bundle_neon", currency: "sol" })).json() as any;
+    const t = payTx(q.memo, q.amount); t.transaction!.message!.accountKeys![0] = { pubkey: rw, signer: true }; tx = t;
+    expect((await call("/api/caves/shop/confirm", token, { sku: "bundle_neon", currency: "sol", amount: q.amount, nonce: q.memo, signature: SIG })).status).toBe(200);
+    const ent = await readEntitlements(store, rw);
+    expect(ent.items.finish_neon).toEqual(own);
+    expect(ent.items.hud_pack.mint).toBe("none");
   });
 
   it("reports a busy network when the transaction can't be built", async () => {
