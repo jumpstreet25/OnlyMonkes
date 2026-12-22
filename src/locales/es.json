@@ -1643,5 +1643,10 @@
     "claimOnPhone": "{{n}} 🍌 esperando: reclámalas en la app OnlyMonkes de tu teléfono",
     "allDone": "Todo listo esta semana. Misiones nuevas el lunes.",
     "resets": "Misiones nuevas cada lunes (UTC)."
+  },
+  "caveChips": {
+    "title": "MONKECAVES",
+    "cave": "Cueva {{n}}",
+    "legendary": "LEGENDARIO · BIG TECH HQ"
   }
 }
