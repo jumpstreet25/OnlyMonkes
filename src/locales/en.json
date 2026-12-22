@@ -1627,5 +1627,21 @@
     "koSub": "Box your way up the crypto circuit. Tap to punch, swipe to dodge.",
     "stunt": "StuntMonke",
     "stuntSub": "Wheelies, flips and ramps. Highway, Police Chase and the Inferno. Your bests, and the world's."
+  },
+  "quests": {
+    "title": "THIS WEEK'S QUESTS",
+    "q": {
+      "caves": "Clear {{n}} caves",
+      "kart": "Finish {{n}} Kart runs",
+      "arena": "Play StuntMonke or a Royale match"
+    },
+    "reward": "{{n}} 🍌",
+    "bonus": "All three: bonus",
+    "claim": "Claim {{n}} 🍌",
+    "claimed": "+{{n}} bananas from your quests",
+    "claimFailed": "Couldn't claim just now. Try again.",
+    "claimOnPhone": "{{n}} 🍌 waiting: claim them in the OnlyMonkes app on your phone",
+    "allDone": "All done this week. New quests Monday.",
+    "resets": "New quests every Monday (UTC)."
   }
 }
