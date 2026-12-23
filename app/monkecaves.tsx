@@ -52,6 +52,8 @@ export default function MonkeCavesRoute() {
   const [royale, setRoyale] = useState(false);
   const monkeN = useRef<number | null>(null);
   const uri = useMemo(() => {
+    // The website plays the same page as the MonkeCaves dApp (monke picker, saved caves, shop); it carries over this login.
+    if (Platform.OS === "web" && !royale) return "/viewer/caves-app/";
     const n = parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null);
     monkeN.current = n ?? null;
     const q = [n ? `n=${n}` : "", royale ? "mode=royale" : ""].filter(Boolean).join("&");

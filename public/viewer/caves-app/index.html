@@ -335,19 +335,29 @@ $("signin").addEventListener("click", async () => {
 const PASS_KEY = "om_founder_pass_v1";
 // Never creates the database: if the web app hasn't made it, the upgrade is aborted so nothing is left behind.
 function idb(name) { return new Promise((res, rej) => { const r = indexedDB.open(name); r.onupgradeneeded = (e) => { if (e.oldVersion === 0) r.transaction.abort(); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("blocked")); }); }
-async function readPass() {
+async function readSecure(name) {
   try {
     if (!window.indexedDB || !crypto?.subtle) return null;
     const db = await idb("om-secure-store");
     if (!db.objectStoreNames.contains("kv")) { db.close(); return null; }
     const get = (k) => new Promise((res, rej) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
-    const [rec, key] = [await get(PASS_KEY), await get("__om_aes_key")];
+    const [rec, key] = [await get(name), await get("__om_aes_key")];
     db.close();
     if (!rec || !key) return null;
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: rec.iv }, key, rec.data);
-    const s = JSON.parse(new TextDecoder().decode(plain));
-    return s && typeof s.address === "string" && typeof s.seed === "string" ? s : null;
+    return JSON.parse(new TextDecoder().decode(plain));
   } catch { return null; }
+}
+async function readPass() { const s = await readSecure(PASS_KEY); return s && typeof s.address === "string" && typeof s.seed === "string" ? s : null; }
+// The OnlyMonkes website's own login (any wallet it supports, or a Founder Pass), carried into this page: the worker trades the
+// website's holder token for a MonkeCaves token for the same wallet, so playing on the site never asks for a second sign-in.
+const SITE_KEY = "om_web_xmtp_token";
+async function siteSession() {
+  const s = await readSecure(SITE_KEY);
+  return s && typeof s.token === "string" && typeof s.wallet === "string" && s.expiresAt > Date.now() / 1000 + 60 ? s : null;
+}
+async function carryOverSite(s) {
+  try { const p = await api("/api/caves/auth/web", {}, (s || (await siteSession()))?.token); store(p); show(p); say(""); loadMonkes(p); return true; } catch { return false; }
 }
 const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
 async function signWithSeed(seed, msg) { const { signEd25519 } = await import("/viewer/vendor/ed25519-sign.js"); return signEd25519(msg, seed); }
@@ -388,14 +398,17 @@ $("royale").addEventListener("click", () => {
 });
 $("shop").addEventListener("click", () => { location.href = "/viewer/caves-app/shop"; });
 
-// Coming back: refresh the token (re-checks holder status), no wallet prompt.
-const saved = load();
-if (saved?.token) {
-  show(saved);
-  api("/api/caves/auth/refresh", {}, saved.token).then((p) => { store(p); show(p); loadMonkes(p); }).catch((e) => {
-    if (/sign in again/.test(e.message)) { store(null); show(null); say("Please sign in again"); }
-    else loadMonkes(saved);
-  });
-} else show(null);
+// Coming back: refresh the token (re-checks holder status), no wallet prompt. A different wallet signed in on the website wins.
+(async () => {
+  const saved = load(), site = await siteSession();
+  if (site && (!saved?.token || saved.wallet !== site.wallet)) { if (await carryOverSite(site)) return; }
+  if (saved?.token) {
+    show(saved);
+    api("/api/caves/auth/refresh", {}, saved.token).then((p) => { store(p); show(p); loadMonkes(p); }).catch(async (e) => {
+      if (/sign in again/.test(e.message)) { if (site && (await carryOverSite(site))) return; store(null); show(null); say("Please sign in again"); }
+      else loadMonkes(saved);
+    });
+  } else show(null);
+})();
 </script>
 </body></html>
