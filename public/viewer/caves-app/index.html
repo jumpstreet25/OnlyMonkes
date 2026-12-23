@@ -52,6 +52,7 @@ footer a{color:var(--dim)}
   <div class="card" id="founders"></div>
   <div class="pick" id="pick"><h2>Play as</h2><div class="grid" id="grid"></div></div>
   <button id="signin" type="button">Sign in with wallet</button>
+  <button id="passin" type="button" hidden>Sign in with Founder Pass</button>
   <button id="play" type="button" hidden>Play</button>
   <button id="royale" type="button" hidden>Jungle Royale</button>
   <button id="shop" type="button" hidden>Shop</button>
@@ -88,7 +89,7 @@ async function api(path, body, token) {
 
 function show(p) {
   const card = $("who");
-  if (!p) { card.style.display = "none"; $("signin").hidden = false; for (const b of ["play", "royale", "shop", "signout"]) $(b).hidden = true; return; }
+  if (!p) { card.style.display = "none"; $("signin").hidden = false; showPassButton(); for (const b of ["play", "royale", "shop", "signout"]) $(b).hidden = true; return; }
   const monke = p.tier === "monke";
   card.style.display = "block";
   card.textContent = "";
@@ -96,7 +97,7 @@ function show(p) {
   const tag = document.createElement("span"); tag.className = `tier ${monke ? "monke" : "free"}`;
   tag.textContent = monke ? "Saga Monke holder · full game + Jungle Royale" : "Caves 1–5 free";
   card.append(line, tag);
-  $("signin").hidden = true; for (const b of ["play", "royale", "shop", "signout"]) $(b).hidden = false;
+  $("signin").hidden = true; $("passin").hidden = true; for (const b of ["play", "royale", "shop", "signout"]) $(b).hidden = false;
   access = null; refreshAccess(p); loadFounders(p);
 }
 
@@ -193,6 +194,44 @@ $("signin").addEventListener("click", async () => {
   } catch (e) {
     say(/reject|declin|cancel/i.test(String(e?.message)) ? "Sign-in cancelled" : String(e?.message || e), true);
   } finally { btn.disabled = false; }
+});
+
+// Founder Pass (wallet-free login the owner issues, kept by the OnlyMonkes web app in this browser, same site).
+// Reads the pass key from the web app's encrypted store and signs the same Sign In With Solana message a wallet would.
+const PASS_KEY = "om_founder_pass_v1";
+// Never creates the database: if the web app hasn't made it, the upgrade is aborted so nothing is left behind.
+function idb(name) { return new Promise((res, rej) => { const r = indexedDB.open(name); r.onupgradeneeded = (e) => { if (e.oldVersion === 0) r.transaction.abort(); }; r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); r.onblocked = () => rej(new Error("blocked")); }); }
+async function readPass() {
+  try {
+    if (!window.indexedDB || !crypto?.subtle) return null;
+    const db = await idb("om-secure-store");
+    if (!db.objectStoreNames.contains("kv")) { db.close(); return null; }
+    const get = (k) => new Promise((res, rej) => { const q = db.transaction("kv").objectStore("kv").get(k); q.onsuccess = () => res(q.result); q.onerror = () => rej(q.error); });
+    const [rec, key] = [await get(PASS_KEY), await get("__om_aes_key")];
+    db.close();
+    if (!rec || !key) return null;
+    const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: rec.iv }, key, rec.data);
+    const s = JSON.parse(new TextDecoder().decode(plain));
+    return s && typeof s.address === "string" && typeof s.seed === "string" ? s : null;
+  } catch { return null; }
+}
+const unb64url = (s) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (s.length % 4)) % 4)), (c) => c.charCodeAt(0));
+async function signWithSeed(seed, msg) { const { signEd25519 } = await import("/viewer/vendor/ed25519-sign.js"); return signEd25519(msg, seed); }
+async function showPassButton() { $("passin").hidden = !(await readPass()); }
+$("passin").addEventListener("click", async () => {
+  const btn = $("passin"); btn.disabled = true; say("Signing in with your Founder Pass…");
+  try {
+    const pass = await readPass();
+    if (!pass) throw new Error("No Founder Pass found in this browser");
+    const c = await api("/api/caves/auth/challenge");
+    const text = `${c.domain} wants you to sign in with your Solana account:\n${pass.address}\n\n${c.statement}\n\nURI: ${c.uri}\nVersion: ${c.version}\nChain ID: ${c.chainId}\nNonce: ${c.nonce}\nIssued At: ${c.issuedAt}\nExpiration Time: ${c.expirationTime}`;
+    const msg = new TextEncoder().encode(text);
+    let sig;
+    try { sig = await signWithSeed(unb64url(pass.seed), msg); } catch { throw new Error("Couldn't sign with the pass. Reload the page and try again."); }
+    say("Checking…");
+    const p = await api("/api/caves/auth/login", { address: pass.address, signedMessage: b64(msg), signature: b64(sig) });
+    store(p); show(p); say(""); loadMonkes(p);
+  } catch (e) { say(String(e?.message || e), true); } finally { btn.disabled = false; }
 });
 
 $("signout").addEventListener("click", () => { store(null); show(null); say(""); loadMonkes(null); });
