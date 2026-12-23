@@ -88,6 +88,10 @@ export interface PaperCard {
   resultPct?: number;
   exitReason?: string;
   walletLabels?: string[];
+  /** Different tracked wallets that bought it close together (sent from 2). */
+  confluence?: number;
+  /** The first wallet is a scalper ("fast", holds under 3 min) or holds longer ("slow"). */
+  walletHold?: "fast" | "slow";
   walletBuySol?: number;
   legs?: { delayS: number; pct: number | null }[];
   entry?: number;
