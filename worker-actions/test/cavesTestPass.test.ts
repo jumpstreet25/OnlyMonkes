@@ -17,7 +17,7 @@ describe("MonkeCaves test pass", () => {
     await claimTestSeat(env, "niftyWallet", "free", T0 + 3 * DAY);
     await claimTestSeat(env, "krtvWallet", "free", T0 + 3 * DAY);
     expect((await readSeats(store)).length).toBe(8);
-    expect(await testPassUntil(env, "krtvWallet", "free", T0 + 4 * DAY)).toBe(T0 + 3 * DAY + 10 * DAY);
+    expect(await testPassUntil(env, "krtvWallet", "free", T0 + 4 * DAY)).toBe(T0 + 3 * DAY + TEST_PASS_DAYS * DAY);
   });
   it("holders and the other founders never take a seat; claiming twice keeps the first start", async () => {
     const store = kv();
@@ -30,11 +30,11 @@ describe("MonkeCaves test pass", () => {
     await claimTestSeat(env, "tester", "free", T0 + 5 * DAY);
     expect((await readSeats(store))[0].at).toBe(T0);
   });
-  it("the pass ends after 10 days and after the claim window closes no new seat is made", async () => {
+  it("the pass ends after 15 days and after the claim window closes no new seat is made", async () => {
     const env = { DEVICE_INTEGRITY: kv() };
     await claimTestSeat(env, "t", "free", T0);
-    expect(await testPassUntil(env, "t", "free", T0 + 10 * DAY - 1)).not.toBeNull();
-    expect(await testPassUntil(env, "t", "free", T0 + 10 * DAY)).toBeNull();
+    expect(await testPassUntil(env, "t", "free", T0 + TEST_PASS_DAYS * DAY - 1)).not.toBeNull();
+    expect(await testPassUntil(env, "t", "free", T0 + TEST_PASS_DAYS * DAY)).toBeNull();
     await claimTestSeat(env, "late", "free", Date.parse("2027-01-11T00:00:00Z"));
     expect((await readSeats(env.DEVICE_INTEGRITY)).length).toBe(1);
   });
