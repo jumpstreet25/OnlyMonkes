@@ -368,6 +368,7 @@
     "links": "Links",
     "portfolio": "Portfolio",
     "watchlist": "Watchlist",
+    "computerLogin": "Log in on a computer",
     "globe": "Globe",
     "settings": "Settings",
     "memorial": "Memorial",
@@ -1114,6 +1115,20 @@
     "wave2": "Wave 2 1/1",
     "artOnly": "This monke is drawn straight from its own art — no trait board needed.",
     "limitReachedAt": "You've used today's MonkeMemes. More at {{time}}."
+  },
+  "computerLogin": {
+    "title": "Log in on a computer",
+    "step1": "On onlymonkes.app choose Login, then \"Code from the OnlyMonkes app\", and type this code:",
+    "waiting": "Waiting for your computer… (expires in 5 minutes)",
+    "matchBody": "Your computer typed the code. Check this number is the same on its screen, then approve.",
+    "approve": "Approve login",
+    "notMine": "That's not me, new code",
+    "sending": "Sending…",
+    "done": "Done. Your computer is logged in.",
+    "expired": "The code expired. Make a new one.",
+    "failed": "Couldn't finish. Try again.",
+    "newCode": "New code",
+    "note": "Your wallet's keys stay on this phone. The computer gets chat access only; payments still need your phone."
   },
   "invite": {
     "liveTitle": "🎙️ MONKE LIVE INVITE",

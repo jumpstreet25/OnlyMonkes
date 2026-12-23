@@ -368,6 +368,7 @@
     "links": "Enlaces",
     "portfolio": "Portafolio",
     "watchlist": "Lista de Seguimiento",
+    "computerLogin": "Iniciar sesión en un ordenador",
     "globe": "Globo",
     "settings": "Configuración",
     "memorial": "Memorial",
@@ -1114,6 +1115,20 @@
     "wave2": "Wave 2 1/1",
     "artOnly": "Este monke se dibuja directo de su propio arte — sin tablero de rasgos.",
     "limitReachedAt": "Ya usaste los MonkeMemes de hoy. Más a las {{time}}."
+  },
+  "computerLogin": {
+    "title": "Iniciar sesión en un ordenador",
+    "step1": "En onlymonkes.app elige Iniciar sesión, luego \"Código de la app OnlyMonkes\", y escribe este código:",
+    "waiting": "Esperando a tu ordenador… (caduca en 5 minutos)",
+    "matchBody": "Tu ordenador escribió el código. Comprueba que este número es el mismo en su pantalla y aprueba.",
+    "approve": "Aprobar inicio de sesión",
+    "notMine": "No soy yo, código nuevo",
+    "sending": "Enviando…",
+    "done": "Listo. Tu ordenador ha iniciado sesión.",
+    "expired": "El código caducó. Crea uno nuevo.",
+    "failed": "No se pudo terminar. Inténtalo de nuevo.",
+    "newCode": "Código nuevo",
+    "note": "Las claves de tu cartera se quedan en este teléfono. El ordenador solo tiene acceso al chat; los pagos siguen necesitando tu teléfono."
   },
   "invite": {
     "liveTitle": "🎙️ INVITACIÓN A MONKE LIVE",

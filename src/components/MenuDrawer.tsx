@@ -708,6 +708,11 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
                   onPress={() => { onClose(); setTimeout(() => router.push('/invite-friends' as any), 300); }}
                 />
                 <GridButton
+                  iconName="links"
+                  label={t("menuDrawer.computerLogin")}
+                  onPress={() => { onClose(); setTimeout(() => router.push('/computer-login' as any), 300); }}
+                />
+                <GridButton
                   iconName="globe"
                   label={t("menuDrawer.globe")}
                   onPress={() => { onClose(); setTimeout(() => router.push('/globe' as any), 300); }}
