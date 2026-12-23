@@ -217,6 +217,16 @@ describe("shop flow", () => {
     buildFail = false;
   });
 
+  it("serves the page's own GET (no Origin header) but never a POST without one", async () => {
+    const token = await tokenFor(W(), "free");
+    const me = await handleCavesShop("/api/caves/shop/me", new Request("https://x", { headers: { Authorization: `Bearer ${token}` } }), env, deps);
+    expect(me.status).toBe(200);
+    expect(me.headers.get("Access-Control-Allow-Origin")).toBeNull();
+    expect((await handleCavesShop("/api/caves/shop/me", new Request("https://x"), env, deps)).status).toBe(401);
+    const post = await handleCavesShop("/api/caves/shop/quote", new Request("https://x", { method: "POST", headers: { Authorization: `Bearer ${token}` }, body: "{}" }), env, deps);
+    expect(post.status).toBe(403);
+  });
+
   it("refuses a foreign origin and reports a missing price", async () => {
     const r = await handleCavesShop("/api/caves/shop/me", new Request("https://x", { headers: { Origin: "https://evil.example" } }), env, deps);
     expect(r.status).toBe(403);

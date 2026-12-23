@@ -197,10 +197,13 @@ const reply = (body: unknown, status: number, origin: string | null) => new Resp
 const publicCatalog = () => CATALOG.map((s) => ({ id: s.id, kind: s.kind, name: s.name, priceUsdCents: s.priceUsdCents, holderFree: !!s.holderFree, soon: !!s.soon || s.priceUsdCents == null }));
 
 export async function handleCavesShop(path: string, request: Request, env: ShopEnv, deps: ShopDeps, nowMs = Date.now()): Promise<Response> {
-  const origin = allowedOrigin(request.headers.get("Origin"), env);
-  if (!origin) return reply({ error: "origin not allowed" }, 403, null);
-  if (!env.XMTP_JWT_PRIVATE_KEY) return reply({ error: "shop not configured" }, 503, origin);
   const wantsGet = path === "/api/caves/shop/me";
+  // A page's own same-origin GET carries no Origin header (only cross-origin or non-GET requests do); the
+  // bearer token is what guards it, so a missing Origin is fine on the GET but a wrong one is not.
+  const hdr = request.headers.get("Origin");
+  const origin = allowedOrigin(hdr, env) ?? (wantsGet && !hdr && request.method === "GET" ? "" : null);
+  if (origin === null) return reply({ error: "origin not allowed" }, 403, null);
+  if (!env.XMTP_JWT_PRIVATE_KEY) return reply({ error: "shop not configured" }, 503, origin);
   if (request.method !== (wantsGet ? "GET" : "POST")) return reply({ error: wantsGet ? "GET only" : "POST only" }, 405, origin);
   if (env.WEB_RPC_LIMITER) {
     const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";

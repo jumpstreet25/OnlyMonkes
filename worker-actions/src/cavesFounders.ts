@@ -40,10 +40,11 @@ export const isTeam = async (env: { FOUNDERS_TEAM_HASHES?: string }, wallet: str
   (env.FOUNDERS_TEAM_HASHES ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean).includes(await walletHash(wallet));
 
 export async function handleFounders(path: string, request: Request, env: FoundersEnv, deps: FoundersDeps, nowMs = Date.now()): Promise<Response> {
-  const origin = allowedOrigin(request.headers.get("Origin"), env);
-  if (!origin) return reply({ error: "origin not allowed" }, 403, null);
-  if (!env.XMTP_JWT_PRIVATE_KEY) return reply({ error: "not configured" }, 503, origin);
   const isStatus = path === "/api/caves/founders/status";
+  const hdr = request.headers.get("Origin");
+  const origin = allowedOrigin(hdr, env) ?? (isStatus && !hdr && request.method === "GET" ? "" : null);
+  if (origin === null) return reply({ error: "origin not allowed" }, 403, null);
+  if (!env.XMTP_JWT_PRIVATE_KEY) return reply({ error: "not configured" }, 503, origin);
   if (request.method !== (isStatus ? "GET" : "POST")) return reply({ error: isStatus ? "GET only" : "POST only" }, 405, origin);
   if (env.WEB_RPC_LIMITER) {
     const ip = request.headers.get("CF-Connecting-IP") ?? "unknown";
