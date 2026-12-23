@@ -99,6 +99,7 @@ import {
   fetchSkrUsdPrice,
 } from "./treasury";
 import { handleCavesShop, isCavesShopPath } from "./cavesShop";
+import { handleCavesDelete, isCavesDeletePath } from "./cavesDelete";
 import { buildPaymentTx } from "./cavesPay";
 import { handleFounders, isFoundersPath } from "./cavesFounders";
 import { walletHash } from "./cavesShop";
@@ -3832,6 +3833,8 @@ export default {
         },
       });
     }
+
+    if (isCavesDeletePath(path)) return handleCavesDelete(request, env as any);
 
     // MonkeCaves shop (cavesShop.ts): pay the treasury, confirm on chain, entitlement by wallet hash.
     if (isCavesShopPath(path)) {
