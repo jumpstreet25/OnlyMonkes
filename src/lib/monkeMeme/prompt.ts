@@ -23,9 +23,21 @@ export interface PromptInput {
   description?: string | null;
 }
 
+/**
+ * The holder's own trait-board changes (a value they picked that the monke does not have). The monke's own traits
+ * are never put into the prompt: image 1 (its Monke3D render) is the whole look (owner 2026-12-23).
+ */
+export function changedTraits(base: TraitSelection, current: TraitSelection): TraitSelection {
+  const out: TraitSelection = {};
+  for (const [cat, v] of Object.entries(current) as [keyof TraitSelection, string | undefined][]) {
+    if (v && v !== base[cat]) out[cat] = v;
+  }
+  return out;
+}
+
 export function buildMemePrompt({ traits, scene, description }: PromptInput): string {
   const sceneLine = scene.trim() ? ` Scene: ${scene.trim()}.` : "";
-  const look = description ? ` It is ${description}.` : describeSelection(traits) ? ` Its look: ${describeSelection(traits)}.` : "";
+  const look = description ? ` It is ${description}.` : describeSelection(traits) ? ` The holder added: ${describeSelection(traits)}.` : "";
   return (
     "Image 1 shows a 3D cartoon monkey character. Keep this exact character from image 1 as the main subject: " +
     "the same round head, big face patch and muzzle, the same eyes, ears and hair, its outfit and accessories, " +
