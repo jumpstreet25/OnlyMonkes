@@ -2,6 +2,8 @@
  * A paper trade on the Paper tab (2026-12-02, owner: "no buy-now button. Include a chart link, and a
  * summary.. MonkeScore and all"). Research only: TA shadow (classic TA would buy, MonkeBrain passed)
  * and the copy study (what copying a tracked wallet would have done, at 0/3/10/30 s behind).
+ * 2026-12-23 (owner): a live copy trade can be bought through the bot (same token); the bot then sells
+ * 100% when that wallet has sold 100% (bot lib/trading/copyFollow.ts). Shadow cards stay research only.
  */
 import React, { memo } from "react";
 import { View, Text, StyleSheet, Pressable, Linking } from "react-native";
@@ -31,7 +33,7 @@ function Chip({ text, color }: { text: string; color?: string }) {
   return <View style={[s.chip, color ? { borderColor: color + "66", backgroundColor: color + "14" } : null]}><Text style={[s.chipText, color ? { color } : null]}>{text}</Text></View>;
 }
 
-function PaperCardInner({ p, cardStyle }: { p: Paper; cardStyle: object }) {
+function PaperCardInner({ p, cardStyle, onFollowBuy }: { p: Paper; cardStyle: object; onFollowBuy?: (p: Paper) => void }) {
   const { t } = useTranslation();
   const sig = asSignal(p);
   const pct = p.open ? p.nowPct : p.resultPct;
@@ -112,6 +114,15 @@ function PaperCardInner({ p, cardStyle }: { p: Paper; cardStyle: object }) {
         </View>
       ) : null}
 
+      {onFollowBuy && p.kind === "copy" && p.open ? (
+        <View style={s.followRow}>
+          <Pressable onPress={() => onFollowBuy(p)} style={({ pressed }) => [s.followBtn, pressed && { opacity: 0.7 }]} accessibilityRole="button">
+            <Text style={s.followBtnText}>{t("trading.paper.followBuy")}</Text>
+          </Pressable>
+          <Text style={s.followNote}>{t("trading.paper.followNote")}</Text>
+        </View>
+      ) : null}
+
       <View style={s.foot}>
         <Text style={s.fine}>{t("trading.paper.researchOnly")}</Text>
         <Pressable onPress={() => Linking.openURL(chartUrl(p.mint)).catch(() => {})} hitSlop={8} accessibilityRole="link">
@@ -125,6 +136,10 @@ function PaperCardInner({ p, cardStyle }: { p: Paper; cardStyle: object }) {
 export const PaperCard = memo(PaperCardInner);
 
 const s = StyleSheet.create({
+  followRow: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 8 },
+  followBtn: { backgroundColor: MONKE_BLUE, borderRadius: 10, paddingHorizontal: 14, paddingVertical: 8 },
+  followBtnText: { color: "#0A0A0F", fontFamily: FONTS.bodySemi, fontSize: 13 },
+  followNote: { flex: 1, color: THEME.textMuted, fontFamily: FONTS.body, fontSize: 11 },
   card: { borderRadius: 18, borderWidth: 0.75, padding: 14, gap: 8 },
   head: { flexDirection: "row", alignItems: "center", gap: 10 },
   paper: { borderWidth: 1, borderRadius: 8, paddingHorizontal: 6, paddingVertical: 3, borderStyle: "dashed" },
