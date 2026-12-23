@@ -1,7 +1,7 @@
 /**
- * MonkeCaves test pass (owner 2026-12-22): 8 people test the standalone dApp with everything free for 10 days.
+ * MonkeCaves test pass (owner 2026-12-22): 8 people test the standalone dApp with everything free for 15 days.
  *
- * A seat is taken the first time a non-holder signs in (login or refresh) while seats are open, and runs 10 days
+ * A seat is taken the first time a non-holder signs in (login or refresh) while seats are open, and runs 15 days
  * from then. Everything the shop sells (full game, Royale, Banana Clip III, every look) is treated as owned while
  * the seat is live; nothing is saved to the wallet's own record, so when the pass ends they simply have what they
  * paid for. Holders never take a seat (they are free anyway). The founders' team wallets (FOUNDERS_TEAM_HASHES)
@@ -14,8 +14,8 @@ import { CATALOG, walletHash, type Entitlements, type Owned } from "./cavesShop"
 import type { CavesTier } from "./cavesAuth";
 
 export const TEST_SEATS = 8;
-export const TEST_PASS_DAYS = 10;
-/** Seats can be taken until this moment; a taken seat still runs its 10 days. */
+export const TEST_PASS_DAYS = 15;
+/** Seats can be taken until this moment; a taken seat still runs its 15 days. */
 export const TEST_CLAIM_UNTIL = Date.parse("2027-01-10T00:00:00Z");
 const KEY = "caves:testpass:v1";
 const DAY_MS = 86_400_000;
