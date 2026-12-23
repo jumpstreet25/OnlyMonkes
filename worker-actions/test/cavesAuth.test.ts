@@ -1,6 +1,6 @@
 import { generateKeyPairSync, sign, webcrypto } from "crypto";
 import { handleCavesAuth, cavesPlayerFromToken, parseSiws, monkeNumberFromName } from "../src/cavesAuth";
-import { holderClaimsFromToken } from "../src/webAuth";
+import { holderClaimsFromToken, issueToken } from "../src/webAuth";
 
 if (!globalThis.crypto?.subtle) (globalThis as any).crypto = webcrypto;
 
@@ -118,5 +118,22 @@ describe("MonkeCaves sign-in", () => {
   it("parses the sign-in layout", () => {
     expect(parseSiws("a.b wants you to sign in with your Solana account:\nADDR\n\nNonce: 1")).toEqual({ domain: "a.b", address: "ADDR", fields: { Nonce: "1" } });
     expect(parseSiws("hello")).toBeNull();
+  });
+
+  it("the website's login carries over: a website token becomes a MonkeCaves token, nothing else does", async () => {
+    const w = newWallet();
+    const web = await issueToken(env, w.address, "monke");
+    holds = true;
+    const r = await call("/api/caves/auth/web", {}, { Authorization: `Bearer ${web.token}` });
+    expect(r.status).toBe(200);
+    const d = await r.json() as any;
+    expect(d).toMatchObject({ tier: "monke", wallet: w.address });
+    expect(await cavesPlayerFromToken(env, d.token)).toEqual({ wallet: w.address, tier: "monke" });
+    // a MonkeCaves token is not a website token, so it can't be traded back in
+    expect((await call("/api/caves/auth/web", {}, { Authorization: `Bearer ${d.token}` })).status).toBe(401);
+    expect((await call("/api/caves/auth/web", {}, {})).status).toBe(401);
+    holds = "uncertain";
+    expect((await call("/api/caves/auth/web", {}, { Authorization: `Bearer ${web.token}` })).status).toBe(503);
+    expect((await call("/api/caves/auth/web", {}, { Authorization: `Bearer ${web.token}` }, "https://evil.example")).status).toBe(403);
   });
 });
