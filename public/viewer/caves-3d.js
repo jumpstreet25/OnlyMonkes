@@ -1501,4 +1501,4 @@ export function createToon(canvas) {
 }
 
 // For the cNFT art tool (scripts/web/cnft-art): the same toon parts and guns the game draws.
-export const ART = { mkBanana, THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, heroGun, bananaMag, matcaps, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };
+export const ART = { THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, heroGun, bananaMag, matcaps, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };
