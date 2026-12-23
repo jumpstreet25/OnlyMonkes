@@ -52,6 +52,7 @@ import {
 } from "@/lib/monkeMeme/traitCatalog";
 import {
   buildMemePrompt,
+  changedTraits,
   checkCaption,
   checkScene,
   CAPTION_MAX_CHARS,
@@ -235,7 +236,7 @@ export default function MonkeMemeScreen({ onBack }: { onBack?: () => void } = {}
       const source = Platform.OS === "web" ? snap.png : await capture(pfpRef, CAPTURE_SIZE);
       const images: SpaceImage[] = [{ uri: source, name: "monke3d.png" }];
       // 2026-12-23 (owner: "always use the PFP in Monke3D"): no NFT-based wording for Wave 2 1/1s (see the app screen).
-      const prompt = buildMemePrompt({ traits, scene: s.scene });
+      const prompt = buildMemePrompt({ traits: changedTraits(baseTraits, traits), scene: s.scene });
       const { uri } = await generateMeme(cfg, { prompt, images, wallet: walletAddress });
       setResultUrl(uri);
       setUsed(await recordGeneration());

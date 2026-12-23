@@ -5,7 +5,7 @@ import {
   selectionFromTraits,
   traitLabel,
 } from "../lib/monkeMeme/traitCatalog";
-import { buildMemePrompt, checkCaption, checkScene, SCENE_MAX_CHARS } from "../lib/monkeMeme/prompt";
+import { buildMemePrompt, changedTraits, checkCaption, checkScene, SCENE_MAX_CHARS } from "../lib/monkeMeme/prompt";
 import { parseSseResult, SpaceError } from "../lib/monkeMeme/spaceClient";
 import { DEFAULT_MONKEMEME_CONFIG, monkeMemeVisible, parseMonkeMemeConfig, walletHash } from "../lib/monkeMeme/config";
 
@@ -208,5 +208,17 @@ describe("tester wallet hashes", () => {
     expect(monkeMemeVisible(cfg, false, wallet)).toBe(true);
     expect(monkeMemeVisible(cfg, false, "SomeoneElse11111111111111111111111111111111")).toBe(false);
     expect(monkeMemeVisible(cfg, false, null)).toBe(false);
+  });
+});
+
+describe("Monke3D only (owner 2026-12-23)", () => {
+  it("the monke's own traits never reach the prompt, only what the holder changed", () => {
+    const base = selectionFromTraits(M1760);
+    expect(changedTraits(base, { ...base })).toEqual({});
+    const firstCat = Object.keys(base)[0] as keyof typeof base;
+    const edited = { ...base, [firstCat]: "__picked__" } as typeof base;
+    expect(changedTraits(base, edited)).toEqual({ [firstCat]: "__picked__" });
+    expect(changedTraits(base, {})).toEqual({});
+    expect(changedTraits({}, base)).toEqual(base);
   });
 });
