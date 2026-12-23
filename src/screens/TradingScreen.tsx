@@ -140,11 +140,11 @@ export default function TradingScreen() {
   const onOwnBuy = useCallback((s: Signal) => setBuying(s), []);
   // 2026-12-23 (owner): buy a live copy trade through the bot. The token is the card's own mint; the bot starts
   // following that wallet on it and sells 100% once the wallet has sold 100%. Needs the AutonoMonke hot wallet.
-  const onFollowBuy = useCallback((p: PaperCardT) => {
+  const onPaperBuy = useCallback((p: PaperCardT, sol: number) => {
     if (autoView === "off" || autoView === "pending") { toast(t("trading.auto.needSetup")); openAutonoMonke(); return; }
-    if (hotWallet) quickTrade({ side: "buy", mint: p.mint, sol: buySol, symbol: p.symbol }, quickCap, (r) => { if (r?.ok) { lastPortfolioAsk = 0; setBagsTick((n) => n + 1); } });
-    else runBot(botCommand.buy(p.mint, buySol), "yes");
-  }, [autoView, hotWallet, buySol, quickCap, runBot, openAutonoMonke, t]);
+    if (hotWallet) quickTrade({ side: "buy", mint: p.mint, sol, symbol: p.symbol }, quickCap, (r) => { if (r?.ok) { lastPortfolioAsk = 0; setBagsTick((n) => n + 1); } });
+    else runBot(botCommand.buy(p.mint, sol), "yes");
+  }, [autoView, hotWallet, quickCap, runBot, openAutonoMonke, t]);
   const onChart = useCallback((s: Signal) => setChart(s.symbol), []);
 
   const tabs: { key: TradingTab; label: string }[] = [
@@ -280,7 +280,7 @@ export default function TradingScreen() {
               ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
             />
           ) : prefs.tab === "paper" ? (
-            <PaperTab feed={feed} cardStyle={cardStyle} refreshing={refreshing} onRefresh={() => load({ pull: true, canPrompt: true })} onFollowBuy={onFollowBuy} />
+            <PaperTab feed={feed} cardStyle={cardStyle} refreshing={refreshing} onRefresh={() => load({ pull: true, canPrompt: true })} onBuy={onPaperBuy} />
           ) : prefs.tab === "bags" ? (
             <Bags tick={bagsTick} cardStyle={cardStyle} runBot={runBot} onChart={(sym) => setChart(sym)} quickCap={quickCap} onSold={() => setBagsTick((n) => n + 1)} />
           ) : prefs.tab === "history" ? (
@@ -303,7 +303,7 @@ type PaperFilter = "all" | "shadow" | CopySet;
 const paperLabel = (t: TFunction, r: Pick<PaperRecord, "kind" | "set">) =>
   r.kind === "shadow" ? t("trading.paper.shadow") : t("trading.paper.copySet", { set: r.set ?? "A" });
 
-function PaperTab({ feed, cardStyle, refreshing, onRefresh, onFollowBuy }: { feed: Feed | null; cardStyle: object; refreshing: boolean; onRefresh: () => void; onFollowBuy: (p: PaperCardT) => void }) {
+function PaperTab({ feed, cardStyle, refreshing, onRefresh, onBuy }: { feed: Feed | null; cardStyle: object; refreshing: boolean; onRefresh: () => void; onBuy: (p: PaperCardT, sol: number) => void }) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<PaperFilter>("all");
   const all = feed?.paper ?? [];
@@ -340,7 +340,7 @@ function PaperTab({ feed, cardStyle, refreshing, onRefresh, onFollowBuy }: { fee
         </View>
       }
       ListEmptyComponent={<Empty text={t("trading.paper.empty")} />}
-      renderItem={({ item }) => <PaperCard p={item} cardStyle={cardStyle} onFollowBuy={onFollowBuy} />}
+      renderItem={({ item }) => <PaperCard p={item} cardStyle={cardStyle} onBuy={onBuy} />}
       ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
     />
   );
