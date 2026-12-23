@@ -52,6 +52,7 @@ import {
 } from "@/lib/monkeMeme/traitCatalog";
 import {
   buildMemePrompt,
+  changedTraits,
   checkCaption,
   checkScene,
   CAPTION_MAX_CHARS,
@@ -246,7 +247,7 @@ export default function MonkeMemeScreen() {
       const images: SpaceImage[] = [{ uri: source, name: "monke3d.png" }];
       // 2026-12-23 (owner: "always use the PFP in Monke3D"): no NFT-based wording for Wave 2 1/1s. The 3D render of a 1/1 has
       // its own colours, and a description of the NFT ("black hood, slate plate") pulled the result away from image 1.
-      const prompt = buildMemePrompt({ traits, scene: s.scene });
+      const prompt = buildMemePrompt({ traits: changedTraits(baseTraits, traits), scene: s.scene });
       step = "generate";
       const { uri } = await generateMeme(cfg, { prompt, images, wallet: walletAddress });
       setResultUrl(uri);
@@ -259,7 +260,7 @@ export default function MonkeMemeScreen() {
     } finally {
       setBusy(false);
     }
-  }, [cfg, selected, busy, left, scene, caption, snap, snapFailed, traits, walletAddress, t]);
+  }, [cfg, selected, busy, left, scene, caption, snap, snapFailed, traits, baseTraits, walletAddress, t]);
 
   const shareText = useMemo(() => {
     const line = caption.trim() || scene.trim();
