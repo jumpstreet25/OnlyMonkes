@@ -5,6 +5,8 @@
  *   POST /api/caves/auth/challenge  {}                                     → { nonce, domain, uri, statement, issuedAt, expirationTime }
  *   POST /api/caves/auth/login      { address, signedMessage, signature }  → { token, expiresAt, tier, wallet }
  *   POST /api/caves/auth/refresh    Authorization: Bearer <caves token>    → { token, expiresAt, tier, wallet }
+ *   POST /api/caves/auth/web        Authorization: Bearer <website holder token> → { token, expiresAt, tier, wallet }
+ *     (2026-12-23: the OnlyMonkes website's own login carried into the MonkeCaves page, no second wallet prompt)
  *
  * One wallet prompt: the page passes the challenge to the wallet's Sign In With Solana (MWA sign_in),
  * the wallet writes the message, and we check that message (our host, our nonce, this address) and its
@@ -18,7 +20,7 @@ import { base58ToBytes, verifyEd25519 } from "./cryptoVerify";
 import { checkNonce, mintNonce } from "./challengeNonce";
 import { firstUse } from "./cavesState";
 import { claimTestSeat } from "./cavesTestPass";
-import { allowedOrigin, issueToken, readOwnToken, type WebAuthEnv } from "./webAuth";
+import { allowedOrigin, holderFromToken, issueToken, readOwnToken, type WebAuthEnv } from "./webAuth";
 
 export const CAVES_AUDIENCE = "om-caves";
 const SCOPE = "caves:play";
@@ -36,7 +38,7 @@ export type MonkeCheck = (wallet: string) => Promise<boolean | "uncertain">;
 /** Supplied by the router: the Saga Monkes this wallet holds right now, or "uncertain" if the index can't say. */
 export type MonkeList = (wallet: string) => Promise<{ n: number; image: string }[] | "uncertain">;
 
-export const isCavesAuthPath = (path: string) => path === "/api/caves/auth/challenge" || path === "/api/caves/auth/login" || path === "/api/caves/auth/refresh" || path === "/api/caves/auth/monkes";
+export const isCavesAuthPath = (path: string) => path === "/api/caves/auth/challenge" || path === "/api/caves/auth/login" || path === "/api/caves/auth/refresh" || path === "/api/caves/auth/monkes" || path === "/api/caves/auth/web";
 
 /** "MONKE #1760" → 1760 (1–10014, the collection's range), else null. */
 export function monkeNumberFromName(name: unknown): number | null {
@@ -158,6 +160,18 @@ export async function handleCavesAuth(path: string, request: Request, env: WebAu
     if (holds === "uncertain") return reply(await issue(env, c.sub, c.tier === "monke"), 200, origin);
     await claimTestSeat(env as any, c.sub, holds ? "monke" : "free");
     return reply(await issue(env, c.sub, holds), 200, origin);
+  }
+
+  // The website's holder sign-in carried over: the same wallet, no second prompt. Only a live website token counts
+  // (never a MonkeCaves token), and holder status is checked again here like on refresh.
+  if (path === "/api/caves/auth/web") {
+    const auth = request.headers.get("Authorization") ?? "";
+    const w = await holderFromToken(env, auth.startsWith("Bearer ") ? auth.slice(7).trim() : "");
+    if (!w) return reply({ error: "sign in again" }, 401, origin);
+    const holds = await monke(w.wallet);
+    if (holds === "uncertain") return reply({ error: "could not check your wallet, try again shortly" }, 503, origin);
+    await claimTestSeat(env as any, w.wallet, holds ? "monke" : "free");
+    return reply(await issue(env, w.wallet, holds), 200, origin);
   }
 
   // The monkes the signed-in wallet holds, for the start screen's picker (the game plays as the one picked).
