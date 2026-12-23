@@ -2666,7 +2666,7 @@ landscapeButton(document.getElementById("landbtn"), "caves");
     fs.addEventListener("pointerdown", (e) => e.stopPropagation());
     fs.addEventListener("click", (e) => { e.stopPropagation(); fs.blur(); toggleFs(); });
     addEventListener("keydown", (e) => { if (e.code === "KeyF" && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey && !(e.target instanceof HTMLInputElement)) toggleFs(); });
-    document.addEventListener("fullscreenchange", () => { fs.textContent = document.fullscreenElement ? "✕" : "⛶"; fs.setAttribute("aria-label", document.fullscreenElement ? "Leave full screen" : "Full screen"); });
+    document.addEventListener("fullscreenchange", () => { fs.toggleAttribute("data-on", !!document.fullscreenElement); fs.setAttribute("aria-label", document.fullscreenElement ? "Leave full screen" : "Full screen"); });
   }
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden) setPaused(true); });
