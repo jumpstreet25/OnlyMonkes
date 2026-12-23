@@ -27,7 +27,12 @@ button:focus-visible{outline:3px solid #fff;outline-offset:2px}
 button:disabled{opacity:.6}
 #signin,#play{background:var(--gold);color:#241800;box-shadow:0 4px 0 #8a6300}
 #royale,#shop{background:var(--leaf);color:var(--ink)}
-#signout{background:transparent;color:var(--dim);min-height:44px;font-weight:600;font-size:15px}
+#signout,#wipe{background:transparent;color:var(--dim);min-height:44px;font-weight:600;font-size:15px}
+#wipebox{display:none;background:#0b150e;border:2px solid #ff9b7a;border-radius:14px;padding:14px;text-align:left;font-size:15px}
+#wipebox label{display:flex;gap:10px;align-items:flex-start;margin:10px 0}
+#wipebox input{width:22px;height:22px;flex:none}
+#wipego{background:#ff9b7a;color:#2a0d00;min-height:48px;font-size:16px}
+#wipeno{background:transparent;color:var(--dim);min-height:44px;font-size:15px;font-weight:600}
 .pick{width:100%;display:none}
 .pick h2{font-size:15px;margin:0 0 8px;color:var(--dim);font-weight:700;text-align:center}
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;max-height:40vh;overflow-y:auto;padding:2px}
@@ -57,6 +62,14 @@ footer a{color:var(--dim)}
   <button id="royale" type="button" hidden>Jungle Royale</button>
   <button id="shop" type="button" hidden>Shop</button>
   <button id="signout" type="button" hidden>Sign out</button>
+  <button id="wipe" type="button" hidden>Delete my data</button>
+  <div id="wipebox">
+    <b>Delete my MonkeCaves data?</b>
+    <p>This removes your cave progress, bananas, streaks, leaderboard times and replays. It can't be undone. Anything already on the blockchain (payments, receipt NFTs) can't be deleted.</p>
+    <label><input type="checkbox" id="wipebuys"><span>Also delete my purchase records. I'd lose access to items I paid for.</span></label>
+    <button id="wipego" type="button">Delete everything</button>
+    <button id="wipeno" type="button">Cancel</button>
+  </div>
   <p id="msg" role="status"></p>
 </main>
 <footer>Signing in costs nothing and moves no funds. <a href="/monkecaves/terms">Terms</a> · <a href="/monkecaves/privacy">Privacy</a> · <a href="/monkecaves/refunds">Refunds</a></footer>
@@ -89,7 +102,7 @@ async function api(path, body, token) {
 
 function show(p) {
   const card = $("who");
-  if (!p) { card.style.display = "none"; $("signin").hidden = false; showPassButton(); for (const b of ["play", "royale", "shop", "signout"]) $(b).hidden = true; return; }
+  if (!p) { card.style.display = "none"; $("signin").hidden = false; showPassButton(); for (const b of ["play", "royale", "shop", "signout", "wipe"]) $(b).hidden = true; return; }
   const monke = p.tier === "monke";
   card.style.display = "block";
   card.textContent = "";
@@ -97,7 +110,7 @@ function show(p) {
   const tag = document.createElement("span"); tag.className = `tier ${monke ? "monke" : "free"}`;
   tag.textContent = monke ? "Saga Monke holder · full game + Jungle Royale" : "Caves 1–5 free";
   card.append(line, tag);
-  $("signin").hidden = true; $("passin").hidden = true; for (const b of ["play", "royale", "shop", "signout"]) $(b).hidden = false;
+  $("signin").hidden = true; $("passin").hidden = true; for (const b of ["play", "royale", "shop", "signout", "wipe"]) $(b).hidden = false;
   access = null; refreshAccess(p); loadFounders(p);
 }
 
@@ -234,7 +247,19 @@ $("passin").addEventListener("click", async () => {
   } catch (e) { say(String(e?.message || e), true); } finally { btn.disabled = false; }
 });
 
-$("signout").addEventListener("click", () => { store(null); show(null); say(""); loadMonkes(null); });
+$("signout").addEventListener("click", () => { $("wipebox").style.display = "none"; store(null); show(null); say(""); loadMonkes(null); });
+$("wipe").addEventListener("click", () => { $("wipebox").style.display = "block"; $("wipe").hidden = true; });
+$("wipeno").addEventListener("click", () => { $("wipebox").style.display = "none"; $("wipe").hidden = false; });
+$("wipego").addEventListener("click", async () => {
+  const p = load(); if (!p?.token) { say("Please sign in again", true); return; }
+  const btn = $("wipego"); btn.disabled = true; say("Deleting…");
+  try {
+    const r = await api("/api/caves/data/delete", { confirm: "DELETE", purchases: $("wipebuys").checked }, p.token);
+    try { for (const k of Object.keys(localStorage)) if ((k.startsWith("om:caves") || k.startsWith("caves:")) && k !== KEY) localStorage.removeItem(k); } catch {}
+    $("wipebox").style.display = "none"; $("wipebuys").checked = false; $("wipe").hidden = false;
+    say(r.purchases ? "Done. Your progress and purchase records are deleted." : "Done. Your progress is deleted. Your purchases are kept.");
+  } catch (e) { say(String(e?.message || e), true); } finally { btn.disabled = false; }
+});
 $("play").addEventListener("click", () => { location.href = `/viewer/caves?app=caves${chosen ? `&n=${chosen}` : ""}`; });
 $("royale").addEventListener("click", () => {
   if (access && !access.royale) { location.href = "/viewer/caves-app/shop"; return; }
