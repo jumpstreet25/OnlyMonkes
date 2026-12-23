@@ -37,7 +37,7 @@ function terms(contact: string) {
       <li><strong>Bananas</strong> are an in-game score currency. They have no cash value, cannot be sold, withdrawn or transferred, and are not a token.</li>
       <li>Purchased items may be issued to your wallet as a soulbound (non-transferable) compressed NFT as a receipt. That NFT is a collectible record of your purchase. It has no financial value, gives no right to profits, rewards or yield, and is not an investment. You are not buying a token, a security or any promise of future value.</li>
       <li>Payments go straight from your wallet to our treasury wallet on the Solana network. Blockchain transactions are irreversible. See our <a href="/monkecaves/refunds">Refund Policy</a>. You are responsible for any taxes that apply to your purchases.</li>
-      <li>Free tests: from time to time we may give selected testers free access for a limited period. Test access ends on its end date and does not turn into ownership.</li>
+      <li>Free tests: from time to time we may give players free access to everything in the game for a limited period (for example 15 days from your first sign-in). Test access ends on its end date and does not turn into ownership.</li>
     </ul>
 
     <h2>5. Leaderboards and fair play</h2>

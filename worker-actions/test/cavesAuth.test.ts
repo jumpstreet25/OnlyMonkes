@@ -64,12 +64,12 @@ describe("MonkeCaves sign-in", () => {
     expect((await r.json() as any).tier).toBe("free");
   });
 
-  it("each sign-in works once and writes one marker", async () => {
+  it("each sign-in works once and writes one marker (and starts the free pass)", async () => {
     holds = false;
     const before = store.m.size;
     const { w, res, msg } = await signIn();
     expect(res.status).toBe(200);
-    expect(store.m.size).toBe(before + 1);
+    expect(store.m.size).toBe(before + 2); // the sign-in marker and the wallet's open free-pass start
     const again = await call("/api/caves/auth/login", { address: w.address, signedMessage: msg.toString("base64"), signature: sign(null, msg, w.k.privateKey).toString("base64") });
     expect(again.status).toBe(401);
   });
