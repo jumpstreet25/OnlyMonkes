@@ -27,7 +27,7 @@ import { TradingSettingsSheet } from "@/components/trading/TradingSettingsSheet"
 import { FilterChips, LineChart, RecordStrip, SegTabs, Skeleton, T, BANANA, TokenLogo } from "@/components/trading/parts";
 import {
   cachedFeed, fetchFeed, filterSignals, fmtAge, fmtAgoShort, fmtPct, isFeedError, isOpen, sortSignals,
-  type CopySet, type Feed, type FeedError, type PaperRecord, type RecordWindow, type Signal, type SignalFilter,
+  type CopySet, type Feed, type FeedError, type PaperCard as PaperCardT, type PaperRecord, type RecordWindow, type Signal, type SignalFilter,
 } from "@/lib/trading/feed";
 import { useTradingPrefs, type TradingTab } from "@/lib/trading/prefs";
 import { botCommand, botDmRoute, sendBotCommand } from "@/lib/trading/botActions";
@@ -117,6 +117,8 @@ export default function TradingScreen() {
   }, [t]);
 
   const onBotBuy = useCallback((s: Signal) => runBot(botCommand.buy(s.mint, buySol), "yes"), [runBot, buySol]);
+  // 2026-12-23 (owner): Paper trades get .03/.05/.1 SOL buy buttons; the token is the card's own mint.
+  const onPaperBuy = useCallback((p: PaperCardT, sol: number) => runBot(botCommand.buy(p.mint, sol), "yes"), [runBot]);
   const onBuy = useCallback((s: Signal) => setBuying(s), []);
   const onChart = useCallback((s: Signal) => setChart(s.symbol), []);
 
@@ -233,7 +235,7 @@ export default function TradingScreen() {
               ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
             />
           ) : prefs.tab === "paper" ? (
-            <PaperTab feed={feed} cardStyle={cardStyle} refreshing={refreshing} onRefresh={() => load({ pull: true, canPrompt: true })} />
+            <PaperTab feed={feed} cardStyle={cardStyle} refreshing={refreshing} onRefresh={() => load({ pull: true, canPrompt: true })} onBuy={onPaperBuy} />
           ) : prefs.tab === "bags" ? (
             <Bags tick={bagsTick} cardStyle={cardStyle} runBot={runBot} onChart={(sym) => setChart(sym)} />
           ) : prefs.tab === "history" ? (
@@ -256,7 +258,7 @@ type PaperFilter = "all" | "shadow" | CopySet;
 const paperLabel = (t: TFunction, r: Pick<PaperRecord, "kind" | "set">) =>
   r.kind === "shadow" ? t("trading.paper.shadow") : t("trading.paper.copySet", { set: r.set ?? "A" });
 
-function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | null; cardStyle: object; refreshing: boolean; onRefresh: () => void }) {
+function PaperTab({ feed, cardStyle, refreshing, onRefresh, onBuy }: { feed: Feed | null; cardStyle: object; refreshing: boolean; onRefresh: () => void; onBuy: (p: PaperCardT, sol: number) => void }) {
   const { t } = useTranslation();
   const [filter, setFilter] = useState<PaperFilter>("all");
   const all = feed?.paper ?? [];
@@ -292,7 +294,7 @@ function PaperTab({ feed, cardStyle, refreshing, onRefresh }: { feed: Feed | nul
         </View>
       }
       ListEmptyComponent={<Empty text={t("trading.paper.empty")} />}
-      renderItem={({ item }) => <PaperCard p={item} cardStyle={cardStyle} />}
+      renderItem={({ item }) => <PaperCard p={item} cardStyle={cardStyle} onBuy={onBuy} />}
       ItemSeparatorComponent={() => <View style={{ height: 10 }} />}
     />
   );
