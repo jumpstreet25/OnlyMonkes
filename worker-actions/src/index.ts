@@ -279,6 +279,8 @@ export interface Env {
   FOUNDERS_TEAM_HASHES?: string;
   /** hashes of the founders (Nifty, KRTV) whose test-pass seats are held for them */
   TEST_PASS_RESERVED?: string;
+  /** "hash=days" named test passes (any wallet, holders too) */
+  TEST_PASS_NAMED?: string;
   // Web sign-in (webAuth.ts): Ed25519 PKCS8 (base64) signing the XMTP access
   // JWTs; the self-hosted XMTP backend holds the matching public key.
   XMTP_JWT_PRIVATE_KEY?: string;
@@ -3791,7 +3793,10 @@ export default {
         // Every Saga Monke the wallet holds (MonkeLedger, internal binding, no RPC credits). Max 60 shown.
         try { new PublicKey(wallet); } catch { return []; }
         try {
-          const r = await env.MONKELEDGER.fetch(`https://monkeledger.internal/wallet/${wallet}`);
+          // A Founder Pass holds nothing itself: it plays as the monke(s) of the wallet the owner assigned to it.
+          const pass = await activePass(env.DEVICE_INTEGRITY, wallet);
+          const target = pass?.monkeWallet ?? wallet;
+          const r = await env.MONKELEDGER.fetch(`https://monkeledger.internal/wallet/${target}`);
           if (!r.ok) return "uncertain";
           const { assets } = await r.json() as { assets?: string[] };
           const rows = await Promise.all((assets ?? []).slice(0, 60).map(async (a) => {

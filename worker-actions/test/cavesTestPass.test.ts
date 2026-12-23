@@ -49,6 +49,20 @@ describe("MonkeCaves test pass", () => {
     expect(l.guns.sort()).toEqual(["blade", "cannon", "pistol", "rifle", "staff", "tube"]);
     expect(Object.keys(own.items)).toEqual([]);
   });
+  it("a named pass works for a holder, runs its own days, and is not one of the 8", async () => {
+    const store = kv();
+    const h = await walletHash("ashWallet");
+    const env = { DEVICE_INTEGRITY: store, TEST_PASS_NAMED: `${h}=15` };
+    for (let i = 0; i < 6; i++) await claimTestSeat(env, `w${i}`, "free", T0);
+    await claimTestSeat(env, "ashWallet", "monke", T0);
+    await claimTestSeat(env, "ashWallet", "monke", T0 + 2 * DAY);
+    expect((await readSeats(store)).length).toBe(7);
+    expect(await testPassUntil(env, "ashWallet", "monke", T0 + DAY)).toBe(T0 + 15 * DAY);
+    expect(await testPassUntil(env, "ashWallet", "monke", T0 + 15 * DAY)).toBeNull();
+    await claimTestSeat(env, "w6", "free", T0);
+    expect((await readSeats(store)).length).toBe(8);
+    expect(await testPassUntil(env, "someHolder", "monke", T0)).toBeNull();
+  });
   it("a seat store that fails never breaks sign-in", async () => {
     const bad = { get: async () => { throw new Error("kv down"); }, put: async () => { throw new Error("kv down"); } };
     await expect(claimTestSeat({ DEVICE_INTEGRITY: bad }, "x", "free", T0)).resolves.toBeUndefined();

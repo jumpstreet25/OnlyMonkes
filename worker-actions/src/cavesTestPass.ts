@@ -21,8 +21,8 @@ const KEY = "caves:testpass:v1";
 const DAY_MS = 86_400_000;
 
 type KV = { get(k: string): Promise<string | null>; put(k: string, v: string): Promise<void> };
-export interface TestPassEnv { DEVICE_INTEGRITY: KV; FOUNDERS_TEAM_HASHES?: string; TEST_PASS_RESERVED?: string }
-export interface Seat { h: string; at: number; /** a held seat (Nifty / KRTV) */ r?: true }
+export interface TestPassEnv { DEVICE_INTEGRITY: KV; FOUNDERS_TEAM_HASHES?: string; TEST_PASS_RESERVED?: string; /** "hash=days,hash=days": named passes, any wallet (holders too), outside the 8 */ TEST_PASS_NAMED?: string }
+export interface Seat { h: string; at: number; /** a held seat (Nifty / KRTV) */ r?: true; /** a named pass: not one of the 8, runs d days */ x?: true; d?: number }
 
 const list = (s: string | undefined) => (s ?? "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
 
@@ -36,15 +36,23 @@ export async function readSeats(kv: KV): Promise<Seat[]> {
 /** Takes a seat for this wallet if it may have one. Idempotent; never throws (a failed pass must not block sign-in). */
 export async function claimTestSeat(env: TestPassEnv, wallet: string, tier: CavesTier, nowMs = Date.now()): Promise<void> {
   try {
-    if (tier === "monke" || nowMs > TEST_CLAIM_UNTIL) return;
+    if (nowMs > TEST_CLAIM_UNTIL) return;
     const h = await walletHash(wallet);
+    const named = list(env.TEST_PASS_NAMED).map((e) => e.split("=")).find(([nh]) => nh === h);
+    if (named) {
+      const d = Math.min(60, Math.max(1, parseInt(named[1] ?? "", 10) || TEST_PASS_DAYS));
+      const all = await readSeats(env.DEVICE_INTEGRITY);
+      if (!all.some((x) => x.h === h)) await env.DEVICE_INTEGRITY.put(KEY, JSON.stringify({ seats: [...all, { h, at: nowMs, x: true, d }] }));
+      return;
+    }
+    if (tier === "monke") return;
     const reserved = list(env.TEST_PASS_RESERVED);
     const isReserved = reserved.includes(h);
     if (!isReserved && list(env.FOUNDERS_TEAM_HASHES).includes(h)) return;
     const seats = await readSeats(env.DEVICE_INTEGRITY);
     if (seats.some((s) => s.h === h)) return;
     const open = TEST_SEATS - reserved.length;
-    if (!isReserved && seats.filter((s) => !s.r).length >= open) return;
+    if (!isReserved && seats.filter((s) => !s.r && !s.x).length >= open) return;
     seats.push(isReserved ? { h, at: nowMs, r: true } : { h, at: nowMs });
     await env.DEVICE_INTEGRITY.put(KEY, JSON.stringify({ seats }));
   } catch { /* the pass is a bonus */ }
@@ -52,11 +60,10 @@ export async function claimTestSeat(env: TestPassEnv, wallet: string, tier: Cave
 
 /** The end of this wallet's live pass (ms), or null. */
 export async function testPassUntil(env: { DEVICE_INTEGRITY: KV }, wallet: string, tier: CavesTier, nowMs = Date.now()): Promise<number | null> {
-  if (tier === "monke") return null;
   try {
     const h = await walletHash(wallet);
     const s = (await readSeats(env.DEVICE_INTEGRITY)).find((x) => x.h === h);
-    const until = s ? s.at + TEST_PASS_DAYS * DAY_MS : 0;
+    const until = s ? s.at + (s.d ?? TEST_PASS_DAYS) * DAY_MS : 0;
     return until > nowMs ? until : null;
   } catch { return null; }
 }
