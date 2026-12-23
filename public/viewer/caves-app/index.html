@@ -49,7 +49,7 @@ header{flex:none;display:flex;align-items:center;justify-content:space-between;m
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .row .bz{min-height:clamp(52px,9dvh,80px);font-size:clamp(18px,3.2dvh,24px)}
 .strip{display:grid;grid-template-columns:repeat(10,1fr);gap:clamp(4px,1.4vw,12px)}
-.cv{aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#1A1A28;border:1px solid #2E2E44;color:#8B8B9E}
+.cv{padding:0;font:inherit;aspect-ratio:1;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;background:#1A1A28;border:1px solid #2E2E44;color:#8B8B9E}
 .cv svg{width:56%;height:56%}
 .cv.done{background:#2F6FB0;border:2px solid rgba(248,248,255,.5);color:var(--ink)}
 .cv.next{background:var(--blue);border:2px solid var(--ink);color:#0A0A0F;box-shadow:0 0 0 3px rgba(108,180,238,.3),0 0 14px 3px rgba(108,180,238,.65)}
@@ -116,7 +116,7 @@ footer a{color:var(--dim)}
         <button class="bz pur" id="royale" type="button"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#F8F8FF" stroke-width="2.4"/><path d="M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6" stroke="#F8F8FF" stroke-width="2.4" stroke-linecap="round"/></svg>Royale</button>
         <button class="bz gls" id="shop" type="button"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 12H6.2z" fill="none" stroke="#6CB4EE" stroke-width="2.4" stroke-linejoin="round"/><path d="M9 8V6.5a3 3 0 016 0V8" fill="none" stroke="#6CB4EE" stroke-width="2.4" stroke-linecap="round"/></svg>Shop</button>
       </div>
-      <div class="strip" id="strip" role="list" aria-label="Your caves"></div>
+      <div class="strip" id="strip" role="group" aria-label="Your caves"></div>
       <div class="cap" id="cap"></div>
     </div>
   </section>
@@ -279,17 +279,21 @@ const CAVES = [
   ["The Basement", "M12 12m-6 0a6 6 0 1012 0a6 6 0 10-12 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"], ["Big Tech HQ", "M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3"],
 ];
 const NS = "http://www.w3.org/2000/svg";
+let nextCave = 0;
 function paintStrip(max) {
   const strip = $("strip"); strip.textContent = "";
   const beaten = Number.isInteger(max) ? Math.max(0, Math.min(10, max)) : 0, next = Math.min(10, beaten + 1);
   CAVES.forEach(([name, d], i) => {
-    const n = i + 1, c = document.createElement("div");
+    const n = i + 1, c = document.createElement("button"), tap = Number.isInteger(max) && (n <= beaten || n === next) && !(pastFive && n > 5);
+    c.type = "button"; c.disabled = !tap;
     c.className = `cv${n <= beaten ? " done" : n === next && beaten < 10 ? " next" : ""}`;
-    c.setAttribute("role", "listitem"); c.setAttribute("aria-label", `Cave ${n}, ${name}, ${n <= beaten ? "beaten" : n === next && beaten < 10 ? "next" : "not played"}`);
+    c.setAttribute("aria-label", `Cave ${n}, ${name}, ${n <= beaten ? "beaten" : n === next && beaten < 10 ? "next" : "not played"}${tap ? ", tap to play" : ""}`);
+    if (tap) c.addEventListener("click", () => { location.href = `/viewer/caves?app=caves&cave=${n}&p=pick${chosen ? `&n=${chosen}` : ""}`; });
     const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "2"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true");
     const path = document.createElementNS(NS, "path"); path.setAttribute("d", d); svg.append(path); c.append(svg); strip.append(c);
   });
   const known = Number.isInteger(max);
+  nextCave = known ? next : 0;
   $("playsub").textContent = !known ? "" : beaten >= 10 ? "All 10 caves beaten · replay any" : `Cave ${next} · ${CAVES[next - 1][0]}${pastFive && next > 5 ? " (unlock in Shop)" : ""}`;
   $("cap").textContent = !known ? "" : beaten === 0 ? "No caves beaten yet" : `${beaten} of 10 caves beaten`;
 }
@@ -391,7 +395,7 @@ $("wipego").addEventListener("click", async () => {
     say(r.purchases ? "Done. Your progress and purchase records are deleted." : "Done. Your progress is deleted. Your purchases are kept.");
   } catch (e) { say(String(e?.message || e), true); } finally { btn.disabled = false; }
 });
-$("play").addEventListener("click", () => { location.href = `/viewer/caves?app=caves${chosen ? `&n=${chosen}` : ""}`; });
+$("play").addEventListener("click", () => { location.href = `/viewer/caves?app=caves${nextCave ? `&cave=${nextCave}&p=play` : ""}${chosen ? `&n=${chosen}` : ""}`; });
 $("royale").addEventListener("click", () => {
   if (access && !access.royale) { location.href = "/viewer/caves-app/shop"; return; }
   location.href = `/viewer/caves?app=caves&mode=royale${chosen ? `&n=${chosen}` : ""}`;
