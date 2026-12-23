@@ -608,10 +608,37 @@ function mkBlob(c = [200, 90, 200], r = 0.22) {
   g.userData.anim = (t, now) => { g.scale.y = 1 + Math.sin(now / 150 + (t.phase || 0)) * 0.06; };
   return g;
 }
+// A real banana: a ridged tube swept along a crescent, fat in the middle and tapering to a brown stem and a dark tip.
+let BANANA_GEO = null;
+function bananaGeo() {
+  if (BANANA_GEO) return BANANA_GEO;
+  const N = 28, M = 10, R = 0.21, SPAN = 1.75, pos = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const u = i / N, a = (u - 0.5) * SPAN;
+    const cx = R * Math.sin(a), cy = R * (1 - Math.cos(a));   // crescent in the xy plane, bulging down
+    const tx = Math.cos(a), ty = Math.sin(a);                 // tangent
+    const nx = -ty, ny = tx;                                  // in-plane normal
+    const prof = Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * u)), 0.55);   // fat middle, blunt ends
+    for (let j = 0; j < M; j++) {
+      const th = (j / M) * Math.PI * 2, ridge = 1 + 0.09 * Math.cos(th * 5);
+      const r = 0.058 * prof * ridge, ox = Math.cos(th) * r, oz = Math.sin(th) * r * 0.95;
+      pos.push(cx + nx * ox, cy + ny * ox, oz);
+    }
+  }
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) { const k = (j + 1) % M, a0 = i * M + j, a1 = i * M + k, b0 = (i + 1) * M + j, b1 = (i + 1) * M + k; idx.push(a0, a1, b0, a1, b1, b0); }
+  const g = new THREE.BufferGeometry(); g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals();
+  return (BANANA_GEO = g);
+}
 function mkBanana() {
-  const g = new THREE.Group();
-  const b = part(G.tor, tm([255, 218, 70]), { scale: [0.17, 0.17, 0.17], rot: [0, 0, 0.3], pos: [0, 0.2, 0] }); b.scale.z = 0.55; g.add(b);
-  g.userData.anim = (t, now) => { g.rotation.y = now / 600; g.position.y += 0.06 + Math.sin(now / 320 + t.x) * 0.03; };
+  const g = new THREE.Group(), inner = new THREE.Group(); g.add(inner);
+  inner.add(part(bananaGeo(), tm([255, 218, 52]), { pos: [0, 0, 0] }));
+  const R = 0.21, SPAN = 1.75, e0 = -SPAN / 2, e1 = SPAN / 2;
+  const endAt = (a) => [R * Math.sin(a), R * (1 - Math.cos(a))];
+  const [sx, sy] = endAt(e0), [tx, ty] = endAt(e1);
+  inner.add(part(G.cyl, tm([112, 150, 40]), { pos: [sx - 0.015, sy + 0.015, 0], scale: [0.026, 0.05, 0.026], rot: [0, 0, 0.5] }));   // green-brown stem
+  inner.add(part(G.sph, tm([70, 48, 22]), { pos: [tx + 0.004, ty - 0.004, 0], scale: [0.03, 0.03, 0.03] }));                            // dark tip
+  inner.position.set(0, 0.14, 0); inner.rotation.set(0.25, 0, -0.35); inner.scale.setScalar(1.3);
+  g.userData.anim = (t, now) => { g.rotation.y = now / 700; g.position.y += 0.07 + Math.sin(now / 320 + t.x) * 0.03; };
   g.userData.keep = [];
   return g;
 }
@@ -1474,4 +1501,4 @@ export function createToon(canvas) {
 }
 
 // For the cNFT art tool (scripts/web/cnft-art): the same toon parts and guns the game draws.
-export const ART = { THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, heroGun, bananaMag, matcaps, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };
+export const ART = { mkBanana, THREE, part, G, tm, sph, toonMat, hex, col3, gunModel, heroGun, bananaMag, matcaps, ramp: () => (RAMP ||= rampTex(3)), outline: outlineMat };
