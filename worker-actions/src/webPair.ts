@@ -10,6 +10,12 @@
  *   POST /api/pair/complete  { id, phoneKey, iv, data } → { ok }
  *   POST /api/pair/poll      { id }                    → { status, bundle? }
  *
+ * The other way round (2026-12-23, no camera): the signed-in app asks for a code and the computer types it.
+ *   POST /api/pair/offer     {}                        → { id, shortCode }       (the app)
+ *   POST /api/pair/claim     { shortCode, desktopKey } → { id }                  (the computer; once per code)
+ *   POST /api/pair/watch     { id }                    → { status, desktopKey? } (the app waits for a claim)
+ * The app then seals the bundle to that desktop key with /complete and the computer reads it with /poll, exactly as above.
+ *
  * The QR carries the id + desktop key. Phones whose camera or wallet scanner
  * won't open a website link type the short code instead (lookup). The
  * 4-digit code both screens show is derived from the desktop key the phone
@@ -43,7 +49,7 @@ const KEY_B64URL = /^[A-Za-z0-9_-]{43}$/; // 32-byte X25519 public key
 const ID = /^[0-9a-f]{32}$/;
 const LOCAL_ORIGIN = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/;
 
-type Entry = { desktopKey: string; status: "pending" | "done"; phoneKey?: string; iv?: string; data?: string };
+type Entry = { desktopKey?: string; status: "offered" | "pending" | "done"; phoneKey?: string; iv?: string; data?: string };
 
 function allowedOrigin(origin: string | null, env: WebPairEnv): string | null {
   if (!origin) return null;
@@ -91,6 +97,37 @@ export async function handleWebPair(path: string, request: Request, env: WebPair
     return reply({ id, shortCode, expiresIn: TTL_S }, 200, origin);
   }
 
+  if (path === "/api/pair/offer") {
+    const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+    const shortCode = Array.from(crypto.getRandomValues(new Uint8Array(8)), (b) => CODE_ALPHABET[b & 31]).join("");
+    await env.DEVICE_INTEGRITY.put(PREFIX + id, JSON.stringify({ status: "offered" } satisfies Entry), { expirationTtl: TTL_S });
+    await env.DEVICE_INTEGRITY.put(CODE_PREFIX + shortCode, id, { expirationTtl: TTL_S });
+    return reply({ id, shortCode, expiresIn: TTL_S }, 200, origin);
+  }
+
+  if (path === "/api/pair/claim") {
+    const shortCode = typeof body.shortCode === "string" ? body.shortCode : "";
+    const desktopKey = typeof body.desktopKey === "string" && KEY_B64URL.test(body.desktopKey) ? body.desktopKey : "";
+    if (!SHORT_CODE.test(shortCode) || !desktopKey) return reply({ error: "invalid code" }, 400, origin);
+    const codeId = await env.DEVICE_INTEGRITY.get(CODE_PREFIX + shortCode);
+    const raw = codeId ? await env.DEVICE_INTEGRITY.get(PREFIX + codeId) : null;
+    if (!codeId || !raw) return reply({ error: "code not found or expired. Check it, or make a new one in the app" }, 404, origin);
+    const entry = JSON.parse(raw) as Entry;
+    if (entry.status !== "offered") return reply({ error: "this code was already used" }, 409, origin);
+    await env.DEVICE_INTEGRITY.delete(CODE_PREFIX + shortCode);
+    await env.DEVICE_INTEGRITY.put(PREFIX + codeId, JSON.stringify({ status: "pending", desktopKey } satisfies Entry), { expirationTtl: TTL_S });
+    return reply({ id: codeId }, 200, origin);
+  }
+
+  if (path === "/api/pair/watch") {
+    const wid = typeof body.id === "string" && ID.test(body.id) ? body.id : "";
+    const wraw = wid ? await env.DEVICE_INTEGRITY.get(PREFIX + wid) : null;
+    if (!wraw) return reply({ error: "pairing expired" }, 404, origin);
+    const w = JSON.parse(wraw) as Entry;
+    if (w.status === "pending" && w.desktopKey) return reply({ status: "claimed", desktopKey: w.desktopKey }, 200, origin);
+    return reply({ status: w.status }, 200, origin);
+  }
+
   if (path === "/api/pair/lookup") {
     const shortCode = typeof body.shortCode === "string" ? body.shortCode : "";
     if (!SHORT_CODE.test(shortCode)) return reply({ error: "invalid code" }, 400, origin);
@@ -98,6 +135,7 @@ export async function handleWebPair(path: string, request: Request, env: WebPair
     const raw = codeId ? await env.DEVICE_INTEGRITY.get(PREFIX + codeId) : null;
     if (!codeId || !raw) return reply({ error: "code not found or expired — check it, or show a new one on your computer" }, 404, origin);
     const entry = JSON.parse(raw) as Entry;
+    if (entry.status === "offered" || !entry.desktopKey) return reply({ error: "code not found or expired — check it, or show a new one on your computer" }, 404, origin);
     if (entry.status !== "pending") return reply({ error: "this code was already used" }, 409, origin);
     return reply({ id: codeId, desktopKey: entry.desktopKey }, 200, origin);
   }
@@ -109,7 +147,7 @@ export async function handleWebPair(path: string, request: Request, env: WebPair
   const entry = JSON.parse(raw) as Entry;
 
   if (path === "/api/pair/complete") {
-    if (entry.status !== "pending") return reply({ error: "already paired" }, 409, origin);
+    if (entry.status !== "pending" || !entry.desktopKey) return reply({ error: "already paired" }, 409, origin);
     const phoneKey = typeof body.phoneKey === "string" && KEY_B64URL.test(body.phoneKey) ? body.phoneKey : "";
     const iv = typeof body.iv === "string" && /^[A-Za-z0-9_-]{16}$/.test(body.iv) ? body.iv : "";
     const data = typeof body.data === "string" && /^[A-Za-z0-9_-]{16,12000}$/.test(body.data) ? body.data : "";
