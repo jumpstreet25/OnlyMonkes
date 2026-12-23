@@ -62,7 +62,7 @@ import { getMonkeMemeConfig, monkeMemeVisible, type MonkeMemeConfig } from "@/li
 import { SpaceError, type SpaceImage } from "@/lib/monkeMeme/spaceClient";
 import { generateMeme } from "@/lib/monkeMeme/generate";
 import { getUsedToday, recordGeneration } from "@/lib/monkeMeme/usage";
-import { isWave2, monkeImageForNumber, parseMonkeNumber, traitsForNumber, wave2Description } from "@/lib/monkeMeme/monkeNumbers";
+import { isWave2, monkeImageForNumber, parseMonkeNumber, traitsForNumber } from "@/lib/monkeMeme/monkeNumbers";
 
 const getViewShot = () => import("react-native-view-shot");
 
@@ -234,7 +234,8 @@ export default function MonkeMemeScreen({ onBack }: { onBack?: () => void } = {}
       // render is the style (a 2D reference pulled results back to flat art).
       const source = Platform.OS === "web" ? snap.png : await capture(pfpRef, CAPTURE_SIZE);
       const images: SpaceImage[] = [{ uri: source, name: "monke3d.png" }];
-      const prompt = buildMemePrompt({ traits, scene: s.scene, description: wave2Description(selected.number) });
+      // 2026-12-23 (owner: "always use the PFP in Monke3D"): no NFT-based wording for Wave 2 1/1s (see the app screen).
+      const prompt = buildMemePrompt({ traits, scene: s.scene });
       const { uri } = await generateMeme(cfg, { prompt, images, wallet: walletAddress });
       setResultUrl(uri);
       setUsed(await recordGeneration());
