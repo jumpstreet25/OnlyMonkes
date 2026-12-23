@@ -1,5 +1,9 @@
 /**
- * MonkeCaves test pass (owner 2026-12-22): 8 people test the standalone dApp with everything free for 15 days.
+ * MonkeCaves free pass. 2026-12-23 (owner): OPEN TO EVERYONE who signs in to the dApp, holders included, each for 15 days
+ * from their first sign-in, until TEST_CLAIM_UNTIL; one KV key per wallet (caves:tp:<hash>, written once). The 8-seat
+ * list below is the older test setup (reserved seats and named passes still work); seats are no longer capped.
+ *
+ * Earlier text, 2026-12-22: 8 people test the standalone dApp with everything free for 15 days.
  *
  * A seat is taken the first time a non-holder signs in (login or refresh) while seats are open, and runs 15 days
  * from then. Everything the shop sells (full game, Royale, Banana Clip III, every look) is treated as owned while
@@ -18,6 +22,7 @@ export const TEST_PASS_DAYS = 15;
 /** Seats can be taken until this moment; a taken seat still runs its 15 days. */
 export const TEST_CLAIM_UNTIL = Date.parse("2027-01-10T00:00:00Z");
 const KEY = "caves:testpass:v1";
+const OPEN_KEY = "caves:tp:";
 const DAY_MS = 86_400_000;
 
 type KV = { get(k: string): Promise<string | null>; put(k: string, v: string): Promise<void> };
@@ -45,16 +50,11 @@ export async function claimTestSeat(env: TestPassEnv, wallet: string, tier: Cave
       if (!all.some((x) => x.h === h)) await env.DEVICE_INTEGRITY.put(KEY, JSON.stringify({ seats: [...all, { h, at: nowMs, x: true, d }] }));
       return;
     }
-    if (tier === "monke") return;
-    const reserved = list(env.TEST_PASS_RESERVED);
-    const isReserved = reserved.includes(h);
-    if (!isReserved && list(env.FOUNDERS_TEAM_HASHES).includes(h)) return;
-    const seats = await readSeats(env.DEVICE_INTEGRITY);
-    if (seats.some((s) => s.h === h)) return;
-    const open = TEST_SEATS - reserved.length;
-    if (!isReserved && seats.filter((s) => !s.r && !s.x).length >= open) return;
-    seats.push(isReserved ? { h, at: nowMs, r: true } : { h, at: nowMs });
-    await env.DEVICE_INTEGRITY.put(KEY, JSON.stringify({ seats }));
+    // Open pass (owner 2026-12-23): everyone who signs in, holders too, gets 15 days from their first sign-in.
+    if ((await readSeats(env.DEVICE_INTEGRITY)).some((x) => x.h === h)) return;
+    const k = OPEN_KEY + h;
+    if (await env.DEVICE_INTEGRITY.get(k)) return;
+    await env.DEVICE_INTEGRITY.put(k, String(nowMs));
   } catch { /* the pass is a bonus */ }
 }
 
@@ -63,7 +63,8 @@ export async function testPassUntil(env: { DEVICE_INTEGRITY: KV }, wallet: strin
   try {
     const h = await walletHash(wallet);
     const s = (await readSeats(env.DEVICE_INTEGRITY)).find((x) => x.h === h);
-    const until = s ? s.at + (s.d ?? TEST_PASS_DAYS) * DAY_MS : 0;
+    let until = s ? s.at + (s.d ?? TEST_PASS_DAYS) * DAY_MS : 0;
+    if (!s) { const at = Number(await env.DEVICE_INTEGRITY.get(OPEN_KEY + h)); if (at > 0) until = at + TEST_PASS_DAYS * DAY_MS; }
     return until > nowMs ? until : null;
   } catch { return null; }
 }
