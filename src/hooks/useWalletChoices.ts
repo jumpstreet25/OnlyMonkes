@@ -1,5 +1,7 @@
 /** Web desktop only: "log in by scanning with your Seeker" (src/components/PairModal). */
 export const PAIR_CHOICE_KEY = "pair-with-phone";
+/** Web desktop only: type the code the OnlyMonkes app shows (src/components/CodeLoginModal). */
+export const CODE_CHOICE_KEY = "login-with-app-code";
 
 export type WalletChoice = {
   key: string;
