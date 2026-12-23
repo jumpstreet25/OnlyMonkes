@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { QR_WALLET_NAME, SEEKER_CONNECT_WALLET_NAME, isAndroidBrowser, listWallets, onWalletsChanged, selectWallet } from "@/web/walletStandard";
+import { QR_WALLET_NAME, SEEKER_CONNECT_WALLET_NAME, isAndroidBrowser, listWallets, onWalletsChanged, selectWallet, skippedWallets } from "@/web/walletStandard";
 import { PAIR_CHOICE_KEY, type WalletChoice } from "./useWalletChoices";
 
 export type { WalletChoice };
@@ -24,8 +24,9 @@ function current(): WalletChoice[] {
 }
 
 /** Web: every Wallet Standard wallet in this browser (+ Seeker Connect on Android). */
-export function useWalletChoices(): { choices: WalletChoice[]; choose: (c: WalletChoice) => void } {
+export function useWalletChoices(): { choices: WalletChoice[]; choose: (c: WalletChoice) => void; skipped: { name: string; reason: string }[] } {
   const [choices, setChoices] = useState<WalletChoice[]>(current);
-  useEffect(() => onWalletsChanged(() => setChoices(current())), []);
-  return { choices, choose: (c) => { if (c.key !== PAIR_CHOICE_KEY) selectWallet(c.key); } };
+  const [skipped, setSkipped] = useState(skippedWallets);
+  useEffect(() => onWalletsChanged(() => { setChoices(current()); setSkipped(skippedWallets()); }), []);
+  return { choices, skipped, choose: (c) => { if (c.key !== PAIR_CHOICE_KEY) selectWallet(c.key); } };
 }

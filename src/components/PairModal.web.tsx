@@ -42,7 +42,7 @@ export function PairModal({ visible, onClose, onPaired }: {
         pairing.current = p;
         setCode(p.code);
         setShortCode(p.shortCode);
-        setQr(await QRCode.toDataURL(p.url, { margin: 1, width: 260, errorCorrectionLevel: "M" }));
+        setQr(await QRCode.toDataURL(p.url, { margin: 4, width: 340, errorCorrectionLevel: "L" }));
         setStatus("waiting");
         const bundle = await p.result;
         if (!live) return;
@@ -70,6 +70,7 @@ export function PairModal({ visible, onClose, onPaired }: {
       <View style={styles.qrBox}>
         {qr ? <Image source={{ uri: qr }} style={styles.qr} /> : <ActivityIndicator color={THEME.accent} />}
       </View>
+      <Text style={styles.muted}>Camera not reading it? On your phone, open {siteHost()}/pair and type the code below.</Text>
       {shortCode ? <Text style={styles.shortCode}>{formatShortCode(shortCode)}</Text> : null}
       {code ? <Text style={styles.code}>Match number: {code}</Text> : null}
       {status === "waiting" && <Text style={styles.muted}>Waiting for your phone… (expires in 5 minutes)</Text>}
@@ -91,11 +92,11 @@ export function PairModal({ visible, onClose, onPaired }: {
 }
 
 const styles = StyleSheet.create({
-  card: { maxWidth: 420, width: "100%", alignSelf: "center", padding: 22 },
+  card: { maxWidth: 440, width: "100%", alignSelf: "center", padding: 22 },
   title: { fontFamily: FONTS.display, fontSize: 18, color: THEME.text, textAlign: "center", marginBottom: 12 },
   step: { fontFamily: FONTS.body, fontSize: 14, color: THEME.textMuted, lineHeight: 20, marginBottom: 4 },
-  qrBox: { alignSelf: "center", width: 272, height: 272, marginTop: 12, borderRadius: 14, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
-  qr: { width: 260, height: 260 },
+  qrBox: { alignSelf: "center", width: 352, height: 352, marginTop: 12, borderRadius: 14, backgroundColor: "#fff", alignItems: "center", justifyContent: "center" },
+  qr: { width: 340, height: 340 },
   shortCode: { fontFamily: FONTS.display, fontSize: 30, letterSpacing: 4, color: THEME.gold, textAlign: "center", marginTop: 14 },
   code: { fontFamily: FONTS.body, fontSize: 15, letterSpacing: 2, color: THEME.text, textAlign: "center", marginTop: 6 },
   muted: { fontFamily: FONTS.body, fontSize: 13, color: THEME.textMuted, textAlign: "center", marginTop: 8 },
