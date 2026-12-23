@@ -3,76 +3,143 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>MonkeCaves</title>
-<meta name="theme-color" content="#14231a">
+<meta name="theme-color" content="#0A0A0F">
 <link rel="manifest" href="/viewer/caves-app/manifest.webmanifest">
 <link rel="icon" href="/viewer/caves-app/icon-192.png">
 <style>
-/* MonkeCaves dApp start screen (2026-12-13): sign in with the phone's wallet, then play.
-   Holders (a Saga Monke in the wallet) play everything; everyone else gets caves 1–5 free. */
-:root{--bg:#14231a;--deep:#0c1610;--ink:#f3efd6;--dim:#a9b89c;--gold:#ffc41e;--leaf:#2f5a36}
+/* MonkeCaves dApp start screen, layout A (2026-12-23): one screen, no scrolling, landscape and portrait.
+   The OnlyMonkes look: near-black, Monke blue, purple. Account details live in the pill's sheet. */
+:root{--bg:#0A0A0F;--surf:#12121A;--ink:#F8F8FF;--dim:#A9A9BD;--blue:#6CB4EE;--purple:#7C3AED;--glass:rgba(18,18,26,.84)}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{background:radial-gradient(120% 70% at 50% 0%,#24402a 0%,var(--bg) 55%,var(--deep) 100%);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;align-items:center;padding:calc(24px + env(safe-area-inset-top)) 20px calc(24px + env(safe-area-inset-bottom))}
-main{width:100%;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:14px;flex:1;justify-content:center}
-img.logo{width:132px;height:132px;image-rendering:pixelated;border-radius:28px;box-shadow:0 10px 40px #0008}
-h1{font-size:44px;line-height:1;margin:6px 0 0;letter-spacing:-1px;font-weight:900;color:var(--gold);text-shadow:0 3px 0 #6b4a00}
-p{margin:0;color:var(--dim);text-align:center}
-.card{width:100%;background:#0b150e;border:2px solid var(--leaf);border-radius:16px;padding:16px;display:none;text-align:center}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg)}
+body{color:var(--ink);font:16px/1.45 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-tap-highlight-color:transparent}
+#app{height:100vh;height:100dvh;display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(6px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));background:radial-gradient(ellipse at 50% 18%,#17407a 0%,#0e1c3a 38%,var(--bg) 78%)}
+header{flex:none;display:flex;align-items:center;justify-content:space-between;min-height:48px}
+.lg{font:800 clamp(22px,4.6vmin,32px)/1 system-ui,sans-serif;letter-spacing:.5px}
+.lg span{color:var(--blue)}
+.pill{display:flex;align-items:center;gap:8px;height:44px;padding:0 12px 0 6px;border-radius:22px;border:1px solid rgba(108,180,238,.4);background:var(--glass);color:var(--ink);font:600 14px Inter,system-ui,sans-serif;cursor:pointer;position:relative}
+.pill[hidden]{display:none}
+.av{position:relative;display:block;width:32px;height:32px}
+.av img{width:32px;height:32px;border-radius:50%;object-fit:cover;display:block;background:radial-gradient(circle at 50% 38%,#1A1A28 0%,#0A0A0F 80%)}
+.ck{position:absolute;right:-3px;bottom:-3px;width:14px;height:14px;border-radius:50%;background:#10B981}
+.ck::after{content:"";position:absolute;left:4px;top:2px;width:3px;height:6px;border:solid #0A0A0F;border-width:0 2px 2px 0;transform:rotate(45deg)}
+.pill.dot::after{content:"";position:absolute;right:2px;top:2px;width:10px;height:10px;border-radius:50%;background:#FF8A3D;border:2px solid #0A0A0F}
+.out{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;text-align:center;max-width:420px;width:100%;margin:0 auto}
+.out[hidden],#stage[hidden]{display:none}
+.out img{width:clamp(72px,18vmin,120px);height:clamp(72px,18vmin,120px);image-rendering:pixelated;border-radius:24px}
+.out p{margin:0;color:var(--dim)}
+.bz{width:100%;min-height:52px;border:1px solid rgba(255,255,255,.22);border-radius:20px;font:800 20px system-ui,sans-serif;letter-spacing:.3px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:10px;box-shadow:0 10px 28px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.35);padding:0 12px}
+.bz:active{transform:translateY(2px)}
+.bz:focus-visible,.pill:focus-visible,.x:focus-visible,.plain:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.bz:disabled{opacity:.6}
+.pri{background:linear-gradient(180deg,#8CC8F6,#5BA3E0);color:#0A0A0F}
+.pur{background:linear-gradient(180deg,#8B5CF6,#6D28D9);color:var(--ink)}
+.gls{background:var(--glass);border:1px solid rgba(108,180,238,.5);color:var(--ink)}
+.bz svg{flex:none}
+#stage{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(10px,2.6dvh,22px)}
+.who{display:flex;flex-direction:column;align-items:center;gap:8px}
+.bust{width:min(34dvh,66vw);height:min(34dvh,66vw);border-radius:50%;overflow:hidden;border:5px solid var(--blue);background:radial-gradient(circle at 50% 38%,#1A1A28 0%,#12121A 45%,#0A0A0F 78%);box-shadow:0 0 0 6px rgba(108,180,238,.18),0 14px 34px rgba(0,0,0,.5)}
+.bust img{width:100%;height:100%;object-fit:cover;display:block}
+.nm{font:600 14px Inter,system-ui,sans-serif;letter-spacing:1.2px}
+.ctl{width:min(100%,470px);display:flex;flex-direction:column;gap:clamp(8px,1.8dvh,14px)}
+#play{min-height:clamp(70px,13dvh,120px);flex-direction:column;gap:2px}
+#play .pl{display:flex;align-items:center;gap:12px;font-size:clamp(34px,7dvh,56px);line-height:1}
+#play small{font:600 clamp(13px,2.2dvh,17px) Inter,system-ui,sans-serif;opacity:.8}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.row .bz{min-height:clamp(52px,9dvh,80px);font-size:clamp(18px,3.2dvh,24px)}
+.strip{display:grid;grid-template-columns:repeat(10,1fr);gap:clamp(4px,1.4vw,12px)}
+.cv{aspect-ratio:1;border-radius:50%;display:flex;align-items:center;justify-content:center;background:#1A1A28;border:1px solid #2E2E44;color:#8B8B9E}
+.cv svg{width:56%;height:56%}
+.cv.done{background:#2F6FB0;border:2px solid rgba(248,248,255,.5);color:var(--ink)}
+.cv.next{background:var(--blue);border:2px solid var(--ink);color:#0A0A0F;box-shadow:0 0 0 3px rgba(108,180,238,.3),0 0 14px 3px rgba(108,180,238,.65)}
+.cap{color:var(--dim);font:500 13px Inter,system-ui,sans-serif;text-align:center;min-height:1.2em}
+@media (orientation:landscape){
+ #stage{flex-direction:row;gap:clamp(20px,6vw,56px)}
+ .bust{width:min(52dvh,30vw);height:min(52dvh,30vw)}
+ #play{min-height:clamp(60px,24dvh,112px)}
+ .row .bz{min-height:clamp(48px,15dvh,76px)}
+}
+#msg{flex:none;min-height:1.3em;margin:0;text-align:center;font-size:14px;color:var(--dim)}
+#msg.err{color:#ff9b7a}
+footer{flex:none;font-size:12px;color:var(--dim);text-align:center;padding-bottom:2px}
+footer a{color:var(--dim)}
+#sheet{position:fixed;inset:0;background:rgba(0,0,0,.6);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+#sheet[hidden]{display:none}
+.panel{width:min(100%,480px);max-height:92dvh;overflow-y:auto;background:var(--surf);border:1px solid rgba(108,180,238,.35);border-radius:22px 22px 0 0;padding:16px;display:flex;flex-direction:column;gap:12px}
+@media (orientation:landscape){#sheet{align-items:center}.panel{border-radius:22px;max-height:94dvh}}
+.ph{display:flex;align-items:center;justify-content:space-between;font:800 18px system-ui,sans-serif}
+.x{width:44px;height:44px;border:0;border-radius:22px;background:#1A1A28;color:var(--ink);font:700 22px system-ui;cursor:pointer}
+.card{width:100%;background:#0b0b12;border:1px solid #2E2E44;border-radius:14px;padding:14px;display:none;text-align:center}
 .card b{color:var(--ink)}
-.tier{display:inline-block;margin-top:6px;padding:4px 10px;border-radius:999px;font-weight:800;font-size:14px}
-.tier.monke{background:var(--gold);color:#241800}
-.tier.free{background:var(--leaf);color:var(--ink)}
-button{width:100%;min-height:56px;border:0;border-radius:14px;font:900 18px system-ui,sans-serif;cursor:pointer}
-button:focus-visible{outline:3px solid #fff;outline-offset:2px}
-button:disabled{opacity:.6}
-#signin,#play{background:var(--gold);color:#241800;box-shadow:0 4px 0 #8a6300}
-#royale,#shop{background:var(--leaf);color:var(--ink)}
-#signout,#wipe{background:transparent;color:var(--dim);min-height:44px;font-weight:600;font-size:15px}
-#wipebox{display:none;background:#0b150e;border:2px solid #ff9b7a;border-radius:14px;padding:14px;text-align:left;font-size:15px}
+.tier{display:inline-block;margin-top:6px;padding:5px 12px;border-radius:14px;font-weight:800;font-size:14px;max-width:100%}
+.tier.monke{background:var(--blue);color:#0A0A0F}
+.tier.free{background:#2E2E44;color:var(--ink)}
+#founders{border-color:rgba(255,215,0,.6)}
+#founders b{color:#FFD700}
+#claim{margin-top:10px;width:100%;border:0;border-radius:14px;background:#FFD700;color:#241800;min-height:48px;font:800 17px system-ui,sans-serif;cursor:pointer}
+.pick{width:100%;display:none}
+.pick h2{font-size:14px;margin:0 0 8px;color:var(--dim);font-weight:700;text-align:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px;max-height:34dvh;overflow-y:auto;padding:2px}
+.grid button{min-height:0;padding:0;border-radius:12px;background:#0b0b12;border:3px solid transparent;overflow:hidden;position:relative;aspect-ratio:1;cursor:pointer}
+.grid button[aria-pressed=true]{border-color:var(--blue)}
+.grid img{width:100%;height:100%;display:block;object-fit:cover}
+.grid span{position:absolute;left:0;right:0;bottom:0;background:#000a;color:var(--ink);font:700 11px system-ui,sans-serif;padding:2px 0}
+.plain{width:100%;min-height:44px;border:0;background:transparent;color:var(--dim);font:600 15px system-ui,sans-serif;cursor:pointer;border-radius:12px}
+#wipebox{display:none;background:#0b0b12;border:2px solid #ff9b7a;border-radius:14px;padding:14px;text-align:left;font-size:15px}
+#wipebox p{margin:8px 0;color:var(--dim)}
 #wipebox label{display:flex;gap:10px;align-items:flex-start;margin:10px 0}
 #wipebox input{width:22px;height:22px;flex:none}
-#wipego{background:#ff9b7a;color:#2a0d00;min-height:48px;font-size:16px}
-#wipeno{background:transparent;color:var(--dim);min-height:44px;font-size:15px;font-weight:600}
-.pick{width:100%;display:none}
-.pick h2{font-size:15px;margin:0 0 8px;color:var(--dim);font-weight:700;text-align:center}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:8px;max-height:40vh;overflow-y:auto;padding:2px}
-.grid button{min-height:0;padding:0;border-radius:12px;background:#0b150e;border:3px solid transparent;overflow:hidden;box-shadow:none;position:relative;aspect-ratio:1}
-.grid button[aria-pressed=true]{border-color:var(--gold)}
-.grid img{width:100%;height:100%;display:block;image-rendering:pixelated}
-.grid span{position:absolute;left:0;right:0;bottom:0;background:#000a;color:var(--ink);font:700 11px system-ui,sans-serif;padding:2px 0}
-#msg{min-height:1.5em;font-size:15px}
-#msg.err{color:#ff9b7a}
-#founders{border-color:var(--gold)}
-#founders b{color:var(--gold)}
-#claim{margin-top:10px;background:var(--gold);color:#241800;box-shadow:0 4px 0 #8a6300}
-footer{font-size:13px;color:var(--dim);text-align:center}
-footer a{color:var(--dim)}
+#wipego{background:#ff9b7a;color:#2a0d00;min-height:48px;font-size:16px;box-shadow:none;border:0}
+#wipeno{box-shadow:none;border:0;background:transparent;color:var(--dim);min-height:44px;font-size:15px;font-weight:600}
 </style>
 </head><body>
-<main>
-  <img class="logo" src="/viewer/caves-app/icon-512.png" alt="">
-  <h1>MonkeCaves</h1>
-  <p>Fight your way out of the caves. Caves 1–5 are free. Saga Monke holders play every cave and Jungle Royale; everyone else can unlock them in the shop.</p>
-  <div class="card" id="who"></div>
-  <div class="card" id="founders"></div>
-  <div class="pick" id="pick"><h2>Play as</h2><div class="grid" id="grid"></div></div>
-  <button id="signin" type="button">Sign in with wallet</button>
-  <button id="passin" type="button" hidden>Sign in with Founder Pass</button>
-  <button id="play" type="button" hidden>Play</button>
-  <button id="royale" type="button" hidden>Jungle Royale</button>
-  <button id="shop" type="button" hidden>Shop</button>
-  <button id="signout" type="button" hidden>Sign out</button>
-  <button id="wipe" type="button" hidden>Delete my data</button>
-  <div id="wipebox">
-    <b>Delete my MonkeCaves data?</b>
-    <p>This removes your cave progress, bananas, streaks, leaderboard times and replays. It can't be undone. Anything already on the blockchain (payments, receipt NFTs) can't be deleted.</p>
-    <label><input type="checkbox" id="wipebuys"><span>Also delete my purchase records. I'd lose access to items I paid for.</span></label>
-    <button id="wipego" type="button">Delete everything</button>
-    <button id="wipeno" type="button">Cancel</button>
-  </div>
+<div id="app">
+  <header>
+    <div class="lg">MONKE<span>CAVES</span></div>
+    <button class="pill" id="pill" type="button" hidden aria-haspopup="dialog" aria-label="Account and settings"><span class="av"><img id="pillav" src="/viewer/caves-app/icon-192.png" alt=""><i class="ck"></i></span><span id="pilltxt">Account</span></button>
+  </header>
+  <section class="out" id="out">
+    <img src="/viewer/caves-app/icon-512.png" alt="">
+    <p>Fight your way out of the caves. Caves 1–5 are free. Saga Monke holders play every cave and Jungle Royale; everyone else can unlock them in the shop.</p>
+    <button class="bz pri" id="signin" type="button">Sign in with wallet</button>
+    <button class="bz gls" id="passin" type="button" hidden>Sign in with Founder Pass</button>
+  </section>
+  <section id="stage" hidden>
+    <div class="who">
+      <div class="bust"><img id="bustimg" src="/viewer/caves-app/icon-512.png" alt="Your monke"></div>
+      <div class="nm" id="bname">PLAYER</div>
+    </div>
+    <div class="ctl">
+      <button class="bz pri" id="play" type="button"><span class="pl"><svg width="40" height="40" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3.5l14 8.5-14 8.5z" fill="#0A0A0F"/></svg>PLAY</span><small id="playsub">Cave 1 · Lost Temple</small></button>
+      <div class="row">
+        <button class="bz pur" id="royale" type="button"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7.5" fill="none" stroke="#F8F8FF" stroke-width="2.4"/><path d="M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6" stroke="#F8F8FF" stroke-width="2.4" stroke-linecap="round"/></svg>Royale</button>
+        <button class="bz gls" id="shop" type="button"><svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 8h14l-1.2 12H6.2z" fill="none" stroke="#6CB4EE" stroke-width="2.4" stroke-linejoin="round"/><path d="M9 8V6.5a3 3 0 016 0V8" fill="none" stroke="#6CB4EE" stroke-width="2.4" stroke-linecap="round"/></svg>Shop</button>
+      </div>
+      <div class="strip" id="strip" role="list" aria-label="Your caves"></div>
+      <div class="cap" id="cap"></div>
+    </div>
+  </section>
   <p id="msg" role="status"></p>
-</main>
-<footer>Signing in costs nothing and moves no funds. <a href="/monkecaves/terms">Terms</a> · <a href="/monkecaves/privacy">Privacy</a> · <a href="/monkecaves/refunds">Refunds</a></footer>
+  <footer>Signing in costs nothing and moves no funds. <a href="/monkecaves/terms">Terms</a> · <a href="/monkecaves/privacy">Privacy</a> · <a href="/monkecaves/refunds">Refunds</a></footer>
+</div>
+<div id="sheet" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-label="Account">
+    <div class="ph"><span>Account</span><button class="x" id="sheetx" type="button" aria-label="Close">×</button></div>
+    <div class="card" id="who"></div>
+    <div class="pick" id="pick"><h2>Play as</h2><div class="grid" id="grid"></div></div>
+    <div class="card" id="founders"></div>
+    <button class="plain" id="signout" type="button" hidden>Sign out</button>
+    <button class="plain" id="wipe" type="button" hidden>Delete my data</button>
+    <div id="wipebox">
+      <b>Delete my MonkeCaves data?</b>
+      <p>This removes your cave progress, bananas, streaks, leaderboard times and replays. It can't be undone. Anything already on the blockchain (payments, receipt NFTs) can't be deleted.</p>
+      <label><input type="checkbox" id="wipebuys"><span>Also delete my purchase records. I'd lose access to items I paid for.</span></label>
+      <button class="bz" id="wipego" type="button">Delete everything</button>
+      <button class="bz" id="wipeno" type="button">Cancel</button>
+    </div>
+  </div>
+</div>
 <script type="module">
 import { registerMwa, createDefaultAuthorizationCache, createDefaultChainSelector, createDefaultWalletNotFoundHandler, getWallets } from "/viewer/vendor/mwa-0.7.1.js";
 
@@ -101,8 +168,9 @@ async function api(path, body, token) {
 }
 
 function show(p) {
-  const card = $("who");
-  if (!p) { card.style.display = "none"; $("signin").hidden = false; showPassButton(); for (const b of ["play", "royale", "shop", "signout", "wipe"]) $(b).hidden = true; return; }
+  const card = $("who"), out = !p;
+  $("out").hidden = !out; $("stage").hidden = out; $("pill").hidden = out;
+  if (out) { card.style.display = "none"; $("signin").hidden = false; showPassButton(); closeSheet(); $("signout").hidden = true; $("wipe").hidden = true; $("pill").classList.remove("dot"); return; }
   const monke = p.tier === "monke";
   card.style.display = "block";
   card.textContent = "";
@@ -110,13 +178,14 @@ function show(p) {
   const tag = document.createElement("span"); tag.className = `tier ${monke ? "monke" : "free"}`;
   tag.textContent = monke ? "Saga Monke holder · full game + Jungle Royale" : "Caves 1–5 free";
   card.append(line, tag);
-  $("signin").hidden = true; $("passin").hidden = true; for (const b of ["play", "royale", "shop", "signout", "wipe"]) $(b).hidden = false;
-  access = null; refreshAccess(p); loadFounders(p);
+  $("pilltxt").textContent = monke ? "Saga Monke" : "Player";
+  $("signin").hidden = true; $("passin").hidden = true; $("signout").hidden = false; $("wipe").hidden = false;
+  access = null; refreshAccess(p); loadFounders(p); loadProgress(p); paintMonke();
 }
 
 // Founders Pack: the first 50 Saga Monke holders (and the founding team) claim it free in this app.
 async function loadFounders(p) {
-  const box = $("founders"); box.style.display = "none"; box.textContent = "";
+  const box = $("founders"); box.style.display = "none"; box.textContent = ""; $("pill").classList.remove("dot");
   try {
     const r = await fetch("/api/caves/founders/status", { headers: { Authorization: `Bearer ${p.token}` } });
     if (!r.ok) return;
@@ -138,7 +207,7 @@ async function loadFounders(p) {
         loadFounders(p); refreshAccess(p);
       } catch (e) { say(String(e.message || e), true); btn.disabled = false; }
     });
-    box.append(line, sub, btn); box.style.display = "block";
+    box.append(line, sub, btn); box.style.display = "block"; $("pill").classList.add("dot");
   } catch { /* no founders card */ }
 }
 
@@ -151,25 +220,30 @@ async function refreshAccess(p) {
     const d = await r.json();
     access = d.access;
     const tag = document.querySelector("#who .tier");
-    if (tag && p.tier !== "monke") tag.textContent = d.access.full && d.access.royale ? "Full game + Jungle Royale" : d.access.full ? "Full game unlocked" : d.access.royale ? "Caves 1–5 + Jungle Royale" : "Caves 1–5 free";
+    const until = d.testPass && Number.isFinite(d.testPass.until) ? new Date(d.testPass.until).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : null;
+    if (tag && p.tier !== "monke") tag.textContent = until ? `Test pass · everything free until ${until}` : d.access.full && d.access.royale ? "Full game + Jungle Royale" : d.access.full ? "Full game unlocked" : d.access.royale ? "Caves 1–5 + Jungle Royale" : "Caves 1–5 free";
+    if (p.tier !== "monke") $("pilltxt").textContent = until ? "Test pass" : "Player";
+    pastFive = !d.access.full;
   } catch { /* the game itself checks again */ }
 }
 
 // Which of your monkes you play as (per wallet, this phone only). The list comes from the worker:
 // only monkes the signed-in wallet holds right now.
 const MONKE_KEY = "om:caves:monke";
-let chosen = null;
+let chosen = null, images = {}, pastFive = false;
 const savedMonke = (w) => { try { return JSON.parse(localStorage.getItem(MONKE_KEY) || "{}")[w] ?? null; } catch { return null; } };
 function saveMonke(w, n) { try { const m = JSON.parse(localStorage.getItem(MONKE_KEY) || "{}"); m[w] = n; localStorage.setItem(MONKE_KEY, JSON.stringify(m)); } catch {} }
 async function loadMonkes(p) {
   const box = $("pick"), grid = $("grid");
-  chosen = null; box.style.display = "none"; grid.textContent = "";
+  chosen = null; images = {}; box.style.display = "none"; grid.textContent = ""; paintMonke();
   if (!p || p.tier !== "monke") return;
   let list = [];
   try { list = (await api("/api/caves/auth/monkes", {}, p.token)).monkes || []; } catch (e) { say(e.message, true); return; }
   if (!list.length) return;
   const keep = savedMonke(p.wallet);
   chosen = list.some((m) => m.n === keep) ? keep : list[0].n;
+  for (const m of list) images[m.n] = m.image;
+  paintMonke();
   for (const m of list) {
     const b = document.createElement("button");
     b.type = "button"; b.setAttribute("aria-pressed", String(m.n === chosen)); b.setAttribute("aria-label", `Monke #${m.n}`);
@@ -177,13 +251,60 @@ async function loadMonkes(p) {
     const tag = document.createElement("span"); tag.textContent = `#${m.n}`;
     b.append(img, tag);
     b.addEventListener("click", () => {
-      chosen = m.n; saveMonke(p.wallet, m.n);
+      chosen = m.n; saveMonke(p.wallet, m.n); paintMonke();
       for (const x of grid.children) x.setAttribute("aria-pressed", String(x === b));
     });
     grid.append(b);
   }
   box.style.display = "block";
 }
+
+// The picked monke's Monke3D bust (falls back to its NFT art, then the app icon).
+const BUST = (n) => `https://media.onlymonkes.app/monke3d/bust/v1/${n}.png`;
+function paintMonke() {
+  const src = chosen ? BUST(chosen) : "/viewer/caves-app/icon-512.png";
+  for (const id of ["bustimg", "pillav"]) {
+    const img = $(id); img.onerror = () => { img.onerror = null; img.src = (chosen && images[chosen]) || "/viewer/caves-app/icon-512.png"; };
+    img.src = src;
+  }
+  $("bname").textContent = chosen ? `MONKE #${chosen}` : "PLAYER";
+}
+
+// The ten caves: a small circle each, beaten / next / not played yet (progress is the server's saved record).
+const CAVES = [
+  ["Lost Temple", "M3 20h18M5 20V10l7-6 7 6v10M10 20v-6h4v6"], ["Paper Hands Alley", "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"],
+  ["Data Center", "M4 5h16v5H4zM4 14h16v5H4zM8 7.5h.01M8 16.5h.01"], ["Walled Garden", "M5 19C5 9 11 4 20 4c0 9-5 15-15 15zM5 19L14 10"],
+  ["The Feed", "M12 20s-8-5-8-11a4.5 4.5 0 018-2.8A4.5 4.5 0 0120 9c0 6-8 11-8 11z"], ["Ad Factory", "M4 10v4h3l8 4V6L7 10zM18 9a4 4 0 010 6"],
+  ["Notification Center", "M6 16V11a6 6 0 0112 0v5l2 2H4zM10 20a2 2 0 004 0"], ["The Cloud", "M7 18a4 4 0 01-.5-8A5.5 5.5 0 0117 8.5 4.5 4.5 0 0117 18z"],
+  ["The Basement", "M12 12m-6 0a6 6 0 1012 0a6 6 0 10-12 0M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"], ["Big Tech HQ", "M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3"],
+];
+const NS = "http://www.w3.org/2000/svg";
+function paintStrip(max) {
+  const strip = $("strip"); strip.textContent = "";
+  const beaten = Number.isInteger(max) ? Math.max(0, Math.min(10, max)) : 0, next = Math.min(10, beaten + 1);
+  CAVES.forEach(([name, d], i) => {
+    const n = i + 1, c = document.createElement("div");
+    c.className = `cv${n <= beaten ? " done" : n === next && beaten < 10 ? " next" : ""}`;
+    c.setAttribute("role", "listitem"); c.setAttribute("aria-label", `Cave ${n}, ${name}, ${n <= beaten ? "beaten" : n === next && beaten < 10 ? "next" : "not played"}`);
+    const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 24 24"); svg.setAttribute("fill", "none"); svg.setAttribute("stroke", "currentColor"); svg.setAttribute("stroke-width", "2"); svg.setAttribute("stroke-linecap", "round"); svg.setAttribute("stroke-linejoin", "round"); svg.setAttribute("aria-hidden", "true");
+    const path = document.createElementNS(NS, "path"); path.setAttribute("d", d); svg.append(path); c.append(svg); strip.append(c);
+  });
+  const known = Number.isInteger(max);
+  $("playsub").textContent = !known ? "" : beaten >= 10 ? "All 10 caves beaten · replay any" : `Cave ${next} · ${CAVES[next - 1][0]}${pastFive && next > 5 ? " (unlock in Shop)" : ""}`;
+  $("cap").textContent = !known ? "" : beaten === 0 ? "No caves beaten yet" : `${beaten} of 10 caves beaten`;
+}
+paintStrip(null);
+async function loadProgress(p) {
+  try { const d = await api("/api/caves/progress", { proof: { kind: "caves", token: p.token } }, p.token); paintStrip(Number.isInteger(d.max) ? d.max : null); } catch { paintStrip(null); }
+}
+
+// Account sheet (the pill): wallet + tier, monke picker, Founders Pack, sign out, delete my data.
+function openSheet() { $("sheet").hidden = false; $("sheetx").focus(); }
+function closeSheet() { $("sheet").hidden = true; $("wipebox").style.display = "none"; }
+$("pill").addEventListener("click", openSheet);
+$("sheetx").addEventListener("click", () => { closeSheet(); $("pill").focus(); });
+$("sheet").addEventListener("click", (e) => { if (e.target === $("sheet")) closeSheet(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("sheet").hidden) closeSheet(); });
 
 function pickWallet() {
   const ws = getWallets().get().filter((w) => w.features["solana:signIn"] && w.chains.some((c) => c.startsWith("solana:")));
