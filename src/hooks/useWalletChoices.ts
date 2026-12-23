@@ -16,6 +16,6 @@ const NATIVE_CHOICES: WalletChoice[] = [
 ];
 
 /** Wallet rows for the connect sheet. Native: the MWA wallet apps. */
-export function useWalletChoices(): { choices: WalletChoice[]; choose: (c: WalletChoice) => void } {
-  return { choices: NATIVE_CHOICES, choose: () => {} };
+export function useWalletChoices(): { choices: WalletChoice[]; choose: (c: WalletChoice) => void; skipped: { name: string; reason: string }[] } {
+  return { choices: NATIVE_CHOICES, choose: () => {}, skipped: [] };
 }

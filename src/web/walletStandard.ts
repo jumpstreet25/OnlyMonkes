@@ -104,6 +104,23 @@ function isUsable(w: Wallet): boolean {
   );
 }
 
+/** Wallets the browser announced that the list leaves out, and why (shown in the connect sheet so a missing wallet explains itself). */
+export function skippedWallets(): { name: string; reason: string }[] {
+  const seen = new Set<string>();
+  const out: { name: string; reason: string }[] = [];
+  for (const w of getWallets().get()) {
+    if (isUsable(w) || seen.has(w.name)) continue;
+    seen.add(w.name);
+    const f = w.features as Record<string, unknown>;
+    const reason = !w.chains.some((c) => c === CHAIN || c === "solana:mainnet-beta") ? "it is not a Solana mainnet wallet"
+      : !f["standard:connect"] ? "it can't connect to a site"
+      : !f["solana:signMessage"] ? "it can't sign the login message"
+      : "it can't sign transactions";
+    out.push({ name: w.name, reason });
+  }
+  return out;
+}
+
 /**
  * Solana Mobile wallets first. Plain Mobile Wallet Adapter leads: it is what
  * the OnlyMonkes app already uses with Seed Vault. Seeker Connect launches

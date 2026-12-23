@@ -79,7 +79,7 @@ export default function ConnectScreen() {
   const { width: SCREEN_W, height: SCREEN_H } = useWindowDimensions();
   const HEADER_HEIGHT = Math.round(SCREEN_H * 0.30);
   const { connect } = useMobileWallet();
-  const { choices: walletChoices, choose: chooseWallet } = useWalletChoices();
+  const { choices: walletChoices, choose: chooseWallet, skipped: skippedWallets } = useWalletChoices();
   const [pairOpen, setPairOpen] = useState(false);
   const { isLoading, error, setError, setWallet, setVerified, setAllNfts, setIsGenesisHolder } = useAppStore();
   const { checkDeviceIntegrity } = useDeviceIntegrity();
@@ -336,6 +336,9 @@ export default function ConnectScreen() {
         {Platform.OS === "web" && walletChoices.length > 0 && walletChoices.every((c) => c.key === PAIR_CHOICE_KEY) && (
           <Text style={styles.sheetEmpty}>{t("connect.extensionHint")}</Text>
         )}
+        {Platform.OS === "web" && skippedWallets.map((w) => (
+          <Text key={w.name} style={styles.sheetEmpty}>{t("connect.skippedWallet", { name: w.name, reason: w.reason })}</Text>
+        ))}
 
         {walletChoices.map((choice) => ({
           ...choice,
