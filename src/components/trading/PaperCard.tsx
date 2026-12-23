@@ -46,6 +46,10 @@ function PaperCardInner({ p, cardStyle, onBuy }: { p: Paper; cardStyle: object; 
     : p.scoreNote === "curve" ? t("trading.paper.onCurve") : p.scoreNote === "nochart" ? t("trading.paper.noChart") : t("trading.paper.scoring");
   const h = p.hermes;
   const hermesChips: { text: string; color?: string }[] = [];
+  // Copy study (2026-12-23): several tracked wallets buying together is a signal; a fast wallet is hard to copy at our speed.
+  if (p.confluence && p.confluence >= 2) hermesChips.push({ text: t("trading.paper.confluence", { n: p.confluence }), color: T.up });
+  if (p.walletHold === "fast") hermesChips.push({ text: t("trading.paper.holdFast"), color: "#F5C542" });
+  else if (p.walletHold === "slow") hermesChips.push({ text: t("trading.paper.holdSlow") });
   if (h) {
     if (h.buyers && h.buyers > 1) hermesChips.push({ text: t("trading.paper.h.buyers", { n: h.buyers }), color: "#F5C542" });
     if (h.buys1h !== undefined && h.sells1h !== undefined) {
