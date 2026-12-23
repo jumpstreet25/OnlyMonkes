@@ -33,8 +33,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import { router } from "expo-router";
 import { useMobileWallet, signBytesWithMwa } from "@/hooks/useMobileWallet";
-import { PAIR_CHOICE_KEY, useWalletChoices } from "@/hooks/useWalletChoices";
+import { CODE_CHOICE_KEY, PAIR_CHOICE_KEY, useWalletChoices } from "@/hooks/useWalletChoices";
 import { PairModal } from "@/components/PairModal";
+import { CodeLoginModal } from "@/components/CodeLoginModal";
 import { startSingleSessionLogin } from "@/lib/webLogin";
 import { useAppStore, loadMwaAuthToken } from "@/store/appStore";
 import {
@@ -81,6 +82,7 @@ export default function ConnectScreen() {
   const { connect } = useMobileWallet();
   const { choices: walletChoices, choose: chooseWallet, skipped: skippedWallets } = useWalletChoices();
   const [pairOpen, setPairOpen] = useState(false);
+  const [codeOpen, setCodeOpen] = useState(false);
   const { isLoading, error, setError, setWallet, setVerified, setAllNfts, setIsGenesisHolder } = useAppStore();
   const { checkDeviceIntegrity } = useDeviceIntegrity();
   const [checkingSession, setCheckingSession] = useState(true);
@@ -319,6 +321,16 @@ export default function ConnectScreen() {
         }}
       />
 
+      <CodeLoginModal
+        visible={codeOpen}
+        onClose={() => setCodeOpen(false)}
+        onPaired={async (account) => {
+          setCodeOpen(false);
+          await saveSession(account);
+          router.replace("/verify");
+        }}
+      />
+
       <FounderPassModal visible={passOpen} onClose={() => setPassOpen(false)} onReady={onPassReady} />
 
       {/* Wallet picker bottom sheet */}
@@ -333,7 +345,7 @@ export default function ConnectScreen() {
         {walletChoices.length === 0 && (
           <Text style={styles.sheetEmpty}>{t("connect.noWallets")}</Text>
         )}
-        {Platform.OS === "web" && walletChoices.length > 0 && walletChoices.every((c) => c.key === PAIR_CHOICE_KEY) && (
+        {Platform.OS === "web" && walletChoices.length > 0 && walletChoices.every((c) => c.key === PAIR_CHOICE_KEY || c.key === CODE_CHOICE_KEY) && (
           <Text style={styles.sheetEmpty}>{t("connect.extensionHint")}</Text>
         )}
         {Platform.OS === "web" && skippedWallets.map((w) => (
@@ -345,6 +357,7 @@ export default function ConnectScreen() {
           onPress: async () => {
             setWalletSheetOpen(false);
             if (choice.key === PAIR_CHOICE_KEY) { setPairOpen(true); return; }
+            if (choice.key === CODE_CHOICE_KEY) { setCodeOpen(true); return; }
             chooseWallet(choice);
             const single = startSingleSessionLogin(choice.key);
             if (single) {

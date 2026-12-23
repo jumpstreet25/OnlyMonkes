@@ -126,6 +126,36 @@ export async function startDesktopPairing(): Promise<DesktopPairing> {
   return { id, url, code: pairCode(desktopKey), shortCode, result, cancel: () => { cancelled = true; } };
 }
 
+/**
+ * Computer, the other way round (no camera): the signed-in app made a code, this computer types it.
+ * The app answers with the same sealed bundle as the QR flow; the match number is shown here and in the app.
+ */
+export type ClaimedPairing = { id: string; code: string; result: Promise<PairBundle>; cancel: () => void };
+
+export async function startClaimPairing(input: string): Promise<ClaimedPairing> {
+  const shortCode = normalizeShortCode(input);
+  if (!shortCode) throw new Error("That code doesn't look right. It's 8 letters and numbers, like K7Q4-MX2P");
+  const priv = x25519.utils.randomPrivateKey();
+  const desktopKey = toB64url(x25519.getPublicKey(priv));
+  const { id } = await post("/api/pair/claim", { shortCode, desktopKey });
+  let cancelled = false;
+  const result = (async () => {
+    const deadline = Date.now() + PAIR_TTL_MS;
+    while (!cancelled && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, POLL_MS));
+      if (cancelled) break;
+      const r = await post("/api/pair/poll", { id }).catch(() => null);
+      if (r?.status !== "done") continue;
+      const bundle = await openBundle(priv, id, r.bundle);
+      await saveWebSignIn({ token: bundle.token, expiresAt: bundle.expiresAt, wallet: bundle.wallet, tier: bundle.tier });
+      return bundle;
+    }
+    throw new Error(cancelled ? "Cancelled" : "Timed out. Make a new code in the app");
+  })();
+  result.catch(() => {});
+  return { id, code: pairCode(desktopKey), result, cancel: () => { cancelled = true; } };
+}
+
 // ─── Phone ───────────────────────────────────────────────────────────────────
 
 /** "k7q4 mx2p" / "K7Q4-MX2P" / "K7Q4MXZP" with O/I/L typos → "K7Q4MX2P", or null. */

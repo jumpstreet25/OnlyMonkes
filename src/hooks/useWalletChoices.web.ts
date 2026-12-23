@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { QR_WALLET_NAME, SEEKER_CONNECT_WALLET_NAME, isAndroidBrowser, listWallets, onWalletsChanged, selectWallet, skippedWallets } from "@/web/walletStandard";
-import { PAIR_CHOICE_KEY, type WalletChoice } from "./useWalletChoices";
+import { CODE_CHOICE_KEY, PAIR_CHOICE_KEY, type WalletChoice } from "./useWalletChoices";
 
 export type { WalletChoice };
 
@@ -11,10 +11,11 @@ function labelFor(name: string): string {
   return name;
 }
 
+const CODE_CHOICE: WalletChoice = { key: CODE_CHOICE_KEY, label: "Code from the OnlyMonkes app (no camera)", icon: "🔢" };
 const PAIR_CHOICE: WalletChoice = { key: PAIR_CHOICE_KEY, label: "Phone wallet — scan to log in", icon: "📱" };
 
 function current(): WalletChoice[] {
-  const pair = isAndroidBrowser() ? [] : [PAIR_CHOICE];
+  const pair = isAndroidBrowser() ? [] : [PAIR_CHOICE, CODE_CHOICE];
   return [...pair, ...listWallets().map((w) => ({
     key: w.name,
     label: labelFor(w.name),
@@ -28,5 +29,5 @@ export function useWalletChoices(): { choices: WalletChoice[]; choose: (c: Walle
   const [choices, setChoices] = useState<WalletChoice[]>(current);
   const [skipped, setSkipped] = useState(skippedWallets);
   useEffect(() => onWalletsChanged(() => { setChoices(current()); setSkipped(skippedWallets()); }), []);
-  return { choices, skipped, choose: (c) => { if (c.key !== PAIR_CHOICE_KEY) selectWallet(c.key); } };
+  return { choices, skipped, choose: (c) => { if (c.key !== PAIR_CHOICE_KEY && c.key !== CODE_CHOICE_KEY) selectWallet(c.key); } };
 }
