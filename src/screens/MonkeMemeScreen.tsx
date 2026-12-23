@@ -65,7 +65,7 @@ import { formatResetTime, nextLocalMidnight } from "@/lib/monkeMeme/quota";
 import { captureError } from "@/lib/sentry";
 import * as FileSystem from "expo-file-system/legacy";
 import { getUsedToday, recordGeneration } from "@/lib/monkeMeme/usage";
-import { isWave2, monkeImageForNumber, parseMonkeNumber, traitsForNumber, wave2Description } from "@/lib/monkeMeme/monkeNumbers";
+import { isWave2, monkeImageForNumber, parseMonkeNumber, traitsForNumber } from "@/lib/monkeMeme/monkeNumbers";
 
 const getViewShot = () => import("react-native-view-shot");
 
@@ -182,7 +182,7 @@ export default function MonkeMemeScreen() {
     };
     const nft = selected.nft;
     // Known number → packed trait table (instant, offline, any monke). Wave 2
-    // 1/1s come back empty and are described in words instead (wave2Description).
+    // 1/1s come back empty; the Monke3D image is their only look.
     const fromTable = selected.number !== null ? traitsForNumber(selected.number) : {};
     if (Object.keys(fromTable).length || (selected.number !== null && isWave2(selected.number))) {
       if (!cancelled) {
@@ -244,7 +244,9 @@ export default function MonkeMemeScreen() {
       // view-shot capture of it failed on phones, before any request went out).
       const source = Platform.OS === "web" ? snap.png : await snapToFile(snap.png, snap.n);
       const images: SpaceImage[] = [{ uri: source, name: "monke3d.png" }];
-      const prompt = buildMemePrompt({ traits, scene: s.scene, description: wave2Description(selected.number) });
+      // 2026-12-23 (owner: "always use the PFP in Monke3D"): no NFT-based wording for Wave 2 1/1s. The 3D render of a 1/1 has
+      // its own colours, and a description of the NFT ("black hood, slate plate") pulled the result away from image 1.
+      const prompt = buildMemePrompt({ traits, scene: s.scene });
       step = "generate";
       const { uri } = await generateMeme(cfg, { prompt, images, wallet: walletAddress });
       setResultUrl(uri);
