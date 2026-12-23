@@ -60,7 +60,7 @@ export function WorkspacePane({ cavesAllowed }: { cavesAllowed: boolean }) {
         {shown.map((tab) => (
           <View key={tab} style={[StyleSheet.absoluteFill, tab !== active && styles.hidden]}>
             <ErrorBoundary silent>
-              {tab === "caves" && <WebView source={{ uri: n ? `/viewer/caves?n=${n}` : "/viewer/caves" }} style={styles.view} />}
+              {tab === "caves" && <WebView source={{ uri: "/viewer/caves-app/" }} style={styles.view} />}
               {tab === "3d" && <WebView source={{ uri: n ? `/viewer/monke3d?n=${n}` : "/viewer/monke3d" }} style={styles.view} />}
               {tab === "meme" && (
                 <Suspense fallback={<View style={styles.loading}><ActivityIndicator color={muted} /></View>}>
