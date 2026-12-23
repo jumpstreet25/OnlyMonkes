@@ -38,7 +38,7 @@ import { createGL, SPAN_FLOATS, T_FLOOR, T_CEIL, T_SKY, T_WALL } from "/viewer/c
 // Inside the OnlyMonkes app: the dApp WebView, or the web app framing this page from our own origin.
 // Our app's WebView sets window.__ONLYMONKES_APP before the page loads. A bare
 // window.ReactNativeWebView isn't enough: wallet in-app browsers are React Native WebViews too.
-const inApp = (() => { if (window.ReactNativeWebView && window.__ONLYMONKES_APP === 1) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
+const inApp = (() => { if (new URLSearchParams(location.search).get("app") === "caves" && !window.__ONLYMONKES_APP) return false; if (window.ReactNativeWebView && window.__ONLYMONKES_APP === 1) return true; try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
 // The MonkeCaves dApp (?app=caves, signed in on /viewer/caves-app/): cavesApp.js plays the host. Caves 1-5 are free,
 // 6+ and Jungle Royale need the full game / Royale unlock (a Saga Monke holder has both), see appAccess.
 const APPMODE = !inApp && new URLSearchParams(location.search).get("app") === "caves";
@@ -975,9 +975,9 @@ Object.assign(fx, {
   rumble: (ms, strength) => rumble(ms, strength),
   now: () => performance.now(),
 });
-const say = (title, line = "") => { msg.className = ""; msg.innerHTML = title ? `<h1>${title}</h1><p>${line}</p>` : ""; };
+const say = (title, line = "") => { msg.className = ""; delete msg.dataset.toon; msg.innerHTML = title ? `<h1>${title}</h1><p>${line}</p>` : ""; };
 // A framed card for the title and cave-clear screens (our own strings only, never user text).
-const card = (title, lines) => { msg.className = "card"; msg.innerHTML = `<h1>${title}</h1>${lines.join("")}`; fitCard(); };
+const card = (title, lines) => { msg.className = "card"; delete msg.dataset.toon; msg.innerHTML = `<h1>${title}</h1>${lines.join("")}`; fitCard(); };
 // A card sits between the corner buttons and the status bar, centred there when it fits and
 // scrolling inside itself when it doesn't (a short website pane used to cut its top off, cave 1 and all).
 function fitCard() {
@@ -1208,6 +1208,7 @@ function update(dt) {
   if (out === "dead") {
     rec = null; if (replay) { endReplay(); return; } state = "dead"; if (!daily) funnel.cave(levelIx + 1, "d"); funnel.step("death");
     const tap = isTouch ? "Tap FIRE" : "Space";
+    if (APPMODE && !DEMO && !ROYALE && !AUTO) { menuCard("dead"); return; }
     say("REKT", checkpoint ? `${tap}: carry on from your last badge (no board time) · pause → restart for a clean run` : `${tap} to try ${currentLevel().name} again`);
   }
   else if (out === "clear") {
@@ -2089,7 +2090,15 @@ if (ROYALE) {
     hosted ? `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start</div>` : `<div class="tag">HOLDERS ONLY</div><div class="dim">${HOLDERS_ONLY}</div>`,
   ]);
 } else if (DEMO) demoCard();
-else { levelIx = unlocked() - 1; loadLevel(); titleCard(); if (inApp || TESTER || APP) post({ event: "progress" }); }
+else {
+  levelIx = unlocked() - 1; loadLevel();
+  // The home screen hands over the cave: "pick" (a tapped cave) always starts it; "play" starts it on the first play of the day.
+  const want = APPMODE ? parseInt(params.get("cave") || "", 10) : 0, how = params.get("p"), today = new Date().toLocaleDateString("en-CA");
+  const okCave = want >= 1 && want <= LEVELS.length && !(want > FREE_CAVES && capped());
+  if (okCave && (how === "pick" || store.get("lastplay") !== today)) { beaten = Math.max(beaten, want - 1); picked = true; levelIx = want - 1; loadLevel(); setTimeout(() => startCave(false), 0); } // after the rest of the module has loaded
+  else { if (okCave) { beaten = Math.max(beaten, want - 1); picked = true; levelIx = want - 1; loadLevel(); } titleCard(); }
+  if (inApp || TESTER || APP) post({ event: "progress" });
+}
 // ── Demo ending (2026-12-12, owner: "keep the demo going"): after cave 1, show what the full game holds
 // and where your time would stand on the holders' board, then the two ways in (the app, a Saga Monke).
 const TENSOR = "https://www.tensor.trade/trade/sagamonkes";
@@ -2166,7 +2175,7 @@ function weeklyButton() {
   const fin = weekly.finished ? ` · ${weekly.finished} done` : "";
   return `<button class="daily weekly" data-weekly${open ? "" : " disabled"}>WEEKLY · ${esc(weekly.text)}<small>${sub}${fin}</small></button>`;
 }
-function wireWeekly() { msg.querySelector("button[data-weekly]")?.addEventListener("click", (e) => { e.stopPropagation(); if (weekly && state === "title") pickCave(weekly.cave - 1); }); }
+function wireWeekly() { msg.querySelector("button[data-weekly]")?.addEventListener("click", (e) => { e.stopPropagation(); if (weekly && (state === "title" || state === "dead")) { if (state === "dead") playCave(weekly.cave - 1); else pickCave(weekly.cave - 1); } }); }
 if (!ROYALE && !DEMO) fetch("/api/caves/weekly").then((r) => (r.ok ? r.json() : null)).then((d) => {
   if (!d?.week || !Number.isInteger(d.cave) || typeof d.text !== "string") return;
   weekly = d;
@@ -2174,7 +2183,7 @@ if (!ROYALE && !DEMO) fetch("/api/caves/weekly").then((r) => (r.ok ? r.json() : 
 }).catch(() => {});
 function wireDaily() { msg.querySelector("button[data-daily]")?.addEventListener("click", (e) => { e.stopPropagation(); startDaily(); }); }
 function startDaily() {
-  if (state !== "title" || ROYALE) return;
+  if ((state !== "title" && state !== "dead") || ROYALE) return;
   const lv = dailyCave(dailyDay());
   if (!lv) return;
   daily = lv; funnel.step("daily"); startCave(false);
@@ -2247,7 +2256,7 @@ msg.addEventListener("pointerdown", (e) => {
   b.disabled = true;
   fetch(`/api/caves/replay?week=${encodeURIComponent(week)}&cave=${encodeURIComponent(cave)}&rank=${encodeURIComponent(rank)}${BOARD_Q ? `&${BOARD_Q}` : ""}`)
     .then((r) => (r.ok ? r.text() : null))
-    .then((t) => { b.disabled = false; if (t && (state === "title" || state === "clear" || state === "won")) startReplay(t, from === "title" ? "title" : "clear", `#${rank} ${name}`); })
+    .then((t) => { b.disabled = false; if (t && (state === "title" || state === "dead" || state === "clear" || state === "won")) startReplay(t, from === "title" ? "title" : "clear", `#${rank} ${name}`); })
     .catch(() => { b.disabled = false; });
 }, true);
 document.getElementById("fire").style.background = WEAPON.shot.color === "rainbow" ? swatch("rainbow") : WEAPON.shot.color;
@@ -2268,7 +2277,44 @@ function pickCave(i) {
   if (state !== "title" || i < 0 || i >= unlocked() || i === levelIx) return;
   picked = true; levelIx = i; loadLevel(); titleCard(); sfx.pick?.();
 }
+// ── On-brand cave menu (2026-12-23, owner): the dApp (and the website, which plays the same page) no
+// longer opens on the retro cave select. The first play of a day goes straight into the cave; the
+// OnlyMonkes-blue menu comes up after a death (Retry is the big button) and on later opens.
+function playCave(i) {
+  if (i < 0 || i >= unlocked() || (state !== "title" && state !== "dead")) return;
+  daily = null; picked = true; levelIx = i; sfx.pick?.(); startCave(false);
+}
+function menuCard(kind) {
+  const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+  const dead = kind === "dead", open = unlocked(), more = LEVELS.length - open - 1;
+  const caves = LEVELS.slice(0, open).map((lv, i) => `<button data-play="${i}" class="chip${i === levelIx && !daily ? " on" : ""}"><b>${i + 1}</b><span>${esc(lv.name)}</span>${i < beaten ? "<i>✓</i>" : ""}</button>`).join("")
+    + (capped() && open >= FREE_CAVES ? `<button data-shop class="chip lock"><b>${FREE_CAVES + 1}–${LEVELS.length}</b><span>Unlock the full game · $3</span></button>`
+    : open < LEVELS.length ? `<button disabled class="chip lock"><b>${open + 1}</b><span>Locked · beat cave ${open}${more > 0 ? ` · ${more} more` : ""}</span></button>` : "");
+  const name = daily ? daily.name : LEVELS[levelIx].name;
+  const go = dead ? (checkpoint ? "CARRY ON" : daily ? "RETRY DAILY" : "RETRY") : daily ? "PLAY DAILY" : `PLAY CAVE ${levelIx + 1}`;
+  const sub = dead && checkpoint ? "from your last badge · no board time" : esc(name);
+  card(dead ? "REKT" : "MONKECAVES", [
+    TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : "",
+    `<button class="tgo" data-go>${go}<small>${sub}</small></button>`,
+    dead && checkpoint ? `<button class="talt" data-clean>RETRY CLEAN RUN<small>counts for the board</small></button>` : "",
+    `<div class="tchips${open > 5 ? " wide" : ""}">${caves}</div>`,
+    dailyButton(),
+    weeklyButton(),
+    `<div class="tbar"><button data-shopmenu>SHOP</button><button data-home>HOME</button></div>`,
+    boardHtml(),
+  ]);
+  msg.dataset.toon = "1"; fitCard();
+  const q = (sel, fn) => msg.querySelector(sel)?.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+  q("button[data-go]", () => { if (dead && checkpoint) respawnAtCheckpoint(); else startCave(false); });
+  q("button[data-clean]", () => startCave(false));
+  q("button[data-shop]", () => { location.href = SHOP_URL; });
+  q("button[data-shopmenu]", () => { location.href = SHOP_URL; });
+  q("button[data-home]", () => { location.href = "/viewer/caves-app/"; });
+  msg.querySelectorAll("button[data-play]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); playCave(+b.dataset.play); }));
+  wireDaily(); wireWeekly();
+}
 function titleCard() {
+  if (APPMODE && !DEMO && !ROYALE) { menuCard("title"); return; }
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   // Unlocked caves, then the next locked one and a count of the rest (10 rows didn't fit a phone).
   const open = unlocked(), more = LEVELS.length - open - 1;
@@ -2307,6 +2353,7 @@ function respawnAtCheckpoint() {
   camZ = null; state = "play"; cpRun = true; rec = null; say("BACK IN", "Checkpoint run: no board time", 1400);
 }
 function startCave(keepLoadout) {
+  if (APPMODE) store.set("lastplay", new Date().toLocaleDateString("en-CA"));
   checkpoint = null; cpBadges = 0; cpRun = false;
   if (ROYALE) { startMatch(); return; }
   const carry = keepLoadout ? { hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills } : null;
@@ -2668,7 +2715,7 @@ document.getElementById("m-restart").addEventListener("click", () => { setPaused
 
 let last = performance.now();
 // Test hooks only with ?debug=1 (headless playtests); never on a normal page.
-if (params.has("debug")) window.__caves = { get skin() { return T3skin; }, ownShot: (i, t) => ownShot(i, t), floorH: (x, y) => floorH(x, y), start(i = 0) { levelIx = i; startCave(); }, setPos(x, y, a) { player.x = x; player.y = y; player.dx = Math.cos(a); player.dy = Math.sin(a); player.px = -Math.sin(a) * 0.66; player.py = Math.cos(a) * 0.66; }, get t3() { return T3; }, get t3failed() { return T3failed; }, addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; },
+if (params.has("debug")) window.__caves = { get skin() { return T3skin; }, ownShot: (i, t) => ownShot(i, t), floorH: (x, y) => floorH(x, y), kill() { player.hp = 0; }, start(i = 0) { levelIx = i; startCave(); }, setPos(x, y, a) { player.x = x; player.y = y; player.dx = Math.cos(a); player.dy = Math.sin(a); player.px = -Math.sin(a) * 0.66; player.py = Math.cos(a) * 0.66; }, get t3() { return T3; }, get t3failed() { return T3failed; }, addSplat: (x, y, z, c, r, goo) => addSplat(x, y, z, c, r, goo), splatList: () => splats.map((q) => ({ x: +q.x.toFixed(2), y: +q.y.toFixed(2), z: +q.z.toFixed(2), n: [q.nx, q.ny], goo: q.goo, solidBehind: !!solidAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1), wall: wallAt(q.x + q.nx * 0.1, q.y + q.ny * 0.1) })), splatsSeen: () => splats.filter((q) => { const sx = q.x - player.x, sy = q.y - player.y; return sx * player.dx + sy * player.dy > 0.3 && Math.hypot(sx, sy) < 6; }).length, get gl() { return GL; }, get camZ() { return camZ; }, grade, get lastClear() { return lastClear; }, gpad, pollPad, player, things, shots, spits, keys, touch, turn, step: (dt) => update(dt), map, get door() { return door; }, get level() { return levelIx; }, get weapon() { return WEAPON; }, get state() { return state; }, get totals() { return totals; }, get secrets() { return [secretsFound, secrets]; }, get royale() { return royale; }, blocked: (x, y) => blockers.has(y * MW + x), wallAt, settings, assistTarget, frames: 0, goto(i) { if (DEMO) return; levelIx = i; loadLevel(); state = "play"; setT0(TICK_MS); say(""); }, TICK, get rec() { return rec; }, get lastRun() { return lastRun; }, get auto() { return AUTO?.info; }, get paused() { return paused; }, encodeRec: () => encodeReplay(rec), playReplay: (r) => startReplay(r), get replay() { return replay; }, hold: false, get scale() { return SC; }, setScale: (sc) => setScale(sc), probe() { window.__forceCPU = true; buf.fill(0xffff00ff); camZ = null; render(); window.__forceCPU = false; let n = 0; for (let i = 0; i < buf.length; i++) if (buf[i] === 0xffff00ff) n++; return n; }, bench(n) { const t = performance.now(); for (let i = 0; i < n; i++) render(); return (performance.now() - t) / n; },
   // Debug only: a pretend Royale match (no server) so the 3D arena can be looked at.
   fakeMatch(list) {
     net = { ws: { readyState: 3, send() {}, close() {} }, you: "me", closedByUs: true };

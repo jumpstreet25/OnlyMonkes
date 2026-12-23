@@ -106,6 +106,31 @@
   #msg button.daily.weekly { font-size: 12px; background: linear-gradient(180deg, #e2ccff, #b48cff); }
   #msg button.daily.weekly:disabled { opacity: .55; cursor: default; }
   #msg .share { pointer-events: auto; font: 700 14px/1 inherit; font-family: inherit; padding: 10px 16px; background: var(--banana); color: #1a1408; border: 2px solid #000; letter-spacing: 1px; cursor: pointer; }
+  /* On-brand cave menu (2026-12-23): the dApp's popup after a death and on later opens. OnlyMonkes blue,
+     chunky cartoon buttons, same family as the store art. Only the dApp/website set data-toon. */
+  #msg[data-toon] { text-shadow: none; font-family: Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; width: min(420px, calc(100vw - 24px)); background: linear-gradient(180deg, rgba(34,60,98,.96), rgba(14,22,40,.97)); border: 3px solid #0a1224; border-radius: 26px; box-shadow: 0 0 0 2px rgba(108,180,238,.55), 0 14px 0 rgba(0,0,0,.45), 0 20px 50px rgba(0,0,0,.6); gap: 10px; padding: 18px 16px 14px; }
+  #msg[data-toon] h1 { font-size: 34px; font-weight: 900; letter-spacing: 3px; color: #fff; text-shadow: 0 3px 0 #0a1224, 0 0 18px rgba(108,180,238,.65); }
+  #msg[data-toon] button { pointer-events: auto; font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+  #msg[data-toon] .tgo, #msg[data-toon] .talt { width: 100%; display: grid; gap: 2px; justify-items: center; border: 3px solid #0a1224; border-radius: 20px; font: 900 clamp(26px, 6dvh, 38px)/1 Inter, system-ui, sans-serif; letter-spacing: 1px; padding: 14px 12px 12px; color: #0A0A0F; background: linear-gradient(180deg, #9ed2fa, #5BA3E0); box-shadow: 0 6px 0 #1d4f86, inset 0 2px 0 rgba(255,255,255,.55); }
+  #msg[data-toon] .talt { font-size: 18px; padding: 10px 12px; background: linear-gradient(180deg, #a98bf5, #7C3AED); color: #fff; box-shadow: 0 5px 0 #43208a, inset 0 2px 0 rgba(255,255,255,.4); }
+  #msg[data-toon] .tgo small, #msg[data-toon] .talt small { font: 700 13px/1.2 Inter, system-ui, sans-serif; letter-spacing: 0; opacity: .8; }
+  #msg[data-toon] .tgo:active, #msg[data-toon] .talt:active { transform: translateY(3px); box-shadow: 0 3px 0 #1d4f86; }
+  #msg[data-toon] .tchips { display: grid; grid-template-columns: 1fr; gap: 6px; width: 100%; }
+  #msg[data-toon] .tchips.wide { grid-template-columns: 1fr 1fr; }
+  #msg[data-toon] .chip { display: flex; align-items: center; gap: 8px; text-align: left; min-height: 38px; padding: 6px 10px; border: 2px solid #0a1224; border-radius: 14px; background: rgba(108,180,238,.16); color: #EDEDF3; font: 700 13px/1.1 Inter, system-ui, sans-serif; box-shadow: 0 3px 0 rgba(0,0,0,.4); }
+  #msg[data-toon] .chip b { flex: none; min-width: 22px; height: 22px; border-radius: 11px; display: inline-flex; align-items: center; justify-content: center; padding: 0 5px; background: #6CB4EE; color: #0A0A0F; font-size: 12px; font-weight: 900; }
+  #msg[data-toon] .chip span { flex: 1; min-width: 0; }
+  #msg[data-toon] .chip i { font-style: normal; color: #7dff9a; font-weight: 900; }
+  #msg[data-toon] .chip.on { background: rgba(108,180,238,.42); border-color: #cfe8ff; }
+  #msg[data-toon] .chip.lock { opacity: .6; grid-column: 1 / -1; }
+  #msg[data-toon] .chip:disabled { cursor: default; }
+  #msg[data-toon] button.daily { width: 100%; border: 3px solid #0a1224; border-radius: 16px; box-shadow: 0 4px 0 rgba(0,0,0,.45); font-weight: 900; }
+  #msg[data-toon] .tbar { display: flex; gap: 8px; width: 100%; }
+  #msg[data-toon] .tbar button { flex: 1; min-height: 40px; border: 2px solid #0a1224; border-radius: 14px; background: rgba(18,18,26,.85); color: #EDEDF3; font: 800 13px/1 Inter, system-ui, sans-serif; letter-spacing: 1px; box-shadow: 0 3px 0 rgba(0,0,0,.45); }
+  #msg[data-toon] .stats { color: #b9c8dc; }
+  #msg[data-toon] .stats b { color: #fff; }
+  #msg[data-toon] .stats .bt { color: #cfe8ff; font-weight: 800; }
+  @media (max-height: 520px) { #msg[data-toon] { padding: 10px 12px; gap: 6px; width: min(560px, calc(100vw - 24px)); } #msg[data-toon] .tchips { grid-template-columns: 1fr 1fr 1fr; gap: 4px; } #msg[data-toon] .chip { font-size: 11px; } #msg[data-toon] h1 { font-size: 24px; } #msg[data-toon] .tgo { font-size: 24px; padding: 8px; } #msg[data-toon] .chip { min-height: 30px; padding: 4px 8px; } }
   #msg .cta { margin-top: 4px; color: var(--banana); animation: blink 1.1s steps(2) infinite; }
   @keyframes blink { 50% { opacity: 0.35; } }
   #pause { position: fixed; top: max(8px, env(safe-area-inset-top)); right: max(8px, env(safe-area-inset-right)); width: 40px; height: 40px; border: 2px solid rgba(255,255,255,0.2); background: rgba(12,10,18,0.6); color: #fff; font: 700 14px/1 ui-monospace, monospace; z-index: 3; touch-action: none; }
