@@ -66,6 +66,10 @@ export const CURRENCIES: Record<Currency, { decimals: number; mint: string | nul
   usdc: { decimals: 6, mint: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v" },
   skr: { decimals: 6, mint: "SKRbvo6Gf7GondiT3BbTfuRDPqLWei4j2Qy2NPGZhW3" },
 };
+/** SKR is the main way to pay: listed first, and 10% off the USD price. The money still lands in the treasury wallet. */
+export const SKR_DISCOUNT_PCT = 10;
+export const CURRENCY_ORDER: Currency[] = ["skr", "usdc", "sol"];
+export const priceCents = (cents: number, currency: Currency): number => currency === "skr" ? Math.max(1, Math.round(cents * (100 - SKR_DISCOUNT_PCT) / 100)) : cents;
 export const TREASURY = "BzyaYyd7ew7SRqC1P9Q6z61ebfYmdXRFU6UfKjHzcQ2o";
 
 const PURPOSE = "caves-shop";
@@ -217,7 +221,7 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   if (passUntil) ent = withTestPass(ent);
 
   if (path === "/api/caves/shop/me") {
-    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), looks: looksFor(ent), catalog: publicCatalog(), treasury: TREASURY, ...(passUntil ? { testPass: { until: passUntil } } : {}) }, 200, origin);
+    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), looks: looksFor(ent), catalog: publicCatalog(), treasury: TREASURY, currencies: CURRENCY_ORDER, skrDiscountPct: SKR_DISCOUNT_PCT, ...(passUntil ? { testPass: { until: passUntil } } : {}) }, 200, origin);
   }
 
   const text = await request.text();
@@ -233,12 +237,12 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
 
   if (path === "/api/caves/shop/quote") {
     const price = currency === "usdc" ? 1 : await deps.usdPrice(currency);
-    const amount = price ? amountFor(sku.priceUsdCents, currency, price) : null;
+    const amount = price ? amountFor(priceCents(sku.priceUsdCents, currency), currency, price) : null;
     if (!amount) return reply({ error: "price unavailable, try again shortly" }, 503, origin);
     const { nonce, exp } = await mintNonce(env.XMTP_JWT_PRIVATE_KEY, PURPOSE, QUOTE_TTL_S, bindFor(player.wallet, sku.id, currency, amount), nowMs);
     const transaction = await deps.buildTx({ wallet: player.wallet, currency, amount, memo: nonce });
     if (!transaction) return reply({ error: "network busy, try again shortly" }, 503, origin);
-    return reply({ sku: sku.id, currency, amount, decimals: CURRENCIES[currency].decimals, mint: CURRENCIES[currency].mint, treasury: TREASURY, memo: nonce, expiresAt: exp, transaction }, 200, origin);
+    return reply({ sku: sku.id, currency, amount, decimals: CURRENCIES[currency].decimals, mint: CURRENCIES[currency].mint, treasury: TREASURY, discountPct: currency === "skr" ? SKR_DISCOUNT_PCT : 0, memo: nonce, expiresAt: exp, transaction }, 200, origin);
   }
 
   // confirm

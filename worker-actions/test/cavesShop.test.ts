@@ -1,5 +1,5 @@
 import { generateKeyPairSync, webcrypto } from "crypto";
-import { handleCavesShop, amountFor, checkPayment, accessFor, clipLevel, looksFor, readEntitlements, walletHash, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
+import { handleCavesShop, amountFor, priceCents, CURRENCY_ORDER, checkPayment, accessFor, clipLevel, looksFor, readEntitlements, walletHash, TREASURY, CATALOG, type ParsedTx } from "../src/cavesShop";
 import { issueToken } from "../src/webAuth";
 import { CAVES_AUDIENCE } from "../src/cavesAuth";
 
@@ -168,6 +168,16 @@ describe("shop flow", () => {
       expect([a.status, b.status]).toEqual([200, 200]);
       expect(((await b.json()) as any).amount).toBe(((await a.json()) as any).amount);
     }
+  });
+
+  it("SKR is listed first and costs 10% less; SOL and USDC keep the full price", async () => {
+    expect(CURRENCY_ORDER[0]).toBe("skr");
+    expect([priceCents(300, "skr"), priceCents(300, "usdc"), priceCents(300, "sol"), priceCents(1, "skr")]).toEqual([270, 300, 300, 1]);
+    const rw = W(), token = await tokenFor(rw, "monke");
+    const q = await (await call("/api/caves/shop/quote", token, { sku: "gun_staff", currency: "skr" })).json() as any;
+    expect(q.amount).toBe(amountFor(priceCents(299, "skr"), "skr", 0.025));
+    expect(q.discountPct).toBe(10);
+    expect(q.treasury).toBe(TREASURY);
   });
 
   it("a bought gun look is one pending NFT and shows up in looks", async () => {
