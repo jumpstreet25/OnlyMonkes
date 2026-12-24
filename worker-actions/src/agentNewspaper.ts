@@ -417,6 +417,12 @@ export function canMove(from: IssueStatus, to: IssueStatus): boolean {
   return to === "posted" || to === "skipped" || to === "failed" || (from === "failed" && to === "pending");
 }
 
+/** Pure: the one exception to "posted is final" (2026-12-24): the bot posted only a short edition because the editor missed
+ *  its window, and the checked edition arrived later the same day. A checked paper is never replaced, only a short one. */
+export function canUpgrade(r: { status: IssueStatus; kind?: string }, to: IssueStatus, b: Record<string, unknown>): boolean {
+  return b.upgrade === true && to === "posted" && r.status === "posted" && r.kind === "short" && b.kind === "checked";
+}
+
 /** Pure: the bot's community pages as stored: text only, links / addresses / hidden characters out, capped. */
 export function cleanPages(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
@@ -494,7 +500,7 @@ export async function setStatus(kv: KV, body: unknown, nowMs = Date.now()): Prom
     created = !!r;
   }
   if (!r) return { status: 404, body: { ok: false, error: "no issue" } };
-  if (!canMove(r.status, to)) return { status: 409, body: { ok: false, error: `cannot move ${r.status} → ${to}` } };
+  if (!canMove(r.status, to) && !canUpgrade(r, to, b)) return { status: 409, body: { ok: false, error: `cannot move ${r.status} → ${to}` } };
   const note = str(b.note);
   const next: IssueRecord = {
     ...r,
