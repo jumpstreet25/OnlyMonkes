@@ -401,6 +401,14 @@ const THEMES = {
   hq: { wall: HQ_PAINT, floor: HQ_FLOOR, floorDef: "t", ceil: HQ_CEIL, door: (g, S) => blastDoor(g, S), fog: 0x1a1838, clear: 0x14122e, noSky: false, sky: 0x6a6cc0 },
   garden: { wall: GARDEN_PAINT, floor: GARDEN_FLOOR, floorDef: "p", ceil: GARDEN_CEIL, door: (g, S) => glassDoor(g, S), fog: 0xb9d6ee, clear: 0xb9d6ee, noSky: false },
 };
+// Caves that share a theme get their own colour grade so they don't read as the same place: the Cloud is bright white steel
+// (not the Data Center's dark blue), the Notification Center runs hot red/amber (not the Feed's purple), and the Basement is a
+// dim, damp green (not the Ad Factory's orange smog). Colour only: the geometry and the rules are untouched.
+const VARIANTS = {
+  "THE CLOUD": { tint: [1.32, 1.26, 1.14] },
+  "NOTIFICATION CENTER": { tint: [1.28, 0.78, 0.66], clear: 0x2a0c0e },
+  "THE BASEMENT": { tint: [0.66, 0.86, 0.72], clear: 0x0d1612, sky: 0x1b2a22, noSky: true },
+};
 const FLOOR_PAINT = {
   g: (g, S) => {
     const rnd = lcg(31);
@@ -612,7 +620,7 @@ function mkBlob(c = [200, 90, 200], r = 0.22) {
 let BANANA_GEO = null;
 function bananaGeo() {
   if (BANANA_GEO) return BANANA_GEO;
-  const N = 28, M = 10, R = 0.21, SPAN = 1.75, pos = [], idx = [];
+  const N = 28, M = 10, R = 0.26, SPAN = 1.9, pos = [], idx = [];
   for (let i = 0; i <= N; i++) {
     const u = i / N, a = (u - 0.5) * SPAN;
     const cx = R * Math.sin(a), cy = R * (1 - Math.cos(a));   // crescent in the xy plane, bulging down
@@ -621,7 +629,7 @@ function bananaGeo() {
     const prof = Math.pow(Math.sin(Math.PI * (0.06 + 0.88 * u)), 0.55);   // fat middle, blunt ends
     for (let j = 0; j < M; j++) {
       const th = (j / M) * Math.PI * 2, ridge = 1 + 0.09 * Math.cos(th * 5);
-      const r = 0.058 * prof * ridge, ox = Math.cos(th) * r, oz = Math.sin(th) * r * 0.95;
+      const r = 0.078 * prof * ridge, ox = Math.cos(th) * r, oz = Math.sin(th) * r * 0.95;
       pos.push(cx + nx * ox, cy + ny * ox, oz);
     }
   }
@@ -630,14 +638,19 @@ function bananaGeo() {
   return (BANANA_GEO = g);
 }
 function mkBanana() {
-  const g = new THREE.Group(), inner = new THREE.Group(); g.add(inner);
-  inner.add(part(bananaGeo(), tm([255, 218, 52]), { pos: [0, 0, 0] }));
-  const R = 0.21, SPAN = 1.75, e0 = -SPAN / 2, e1 = SPAN / 2;
+  // A little bunch of three joined at the stems: reads as "bananas" from across a room, a single crescent did not.
+  const g = new THREE.Group(), R = 0.26, SPAN = 1.9, e0 = -SPAN / 2, e1 = SPAN / 2;
   const endAt = (a) => [R * Math.sin(a), R * (1 - Math.cos(a))];
   const [sx, sy] = endAt(e0), [tx, ty] = endAt(e1);
-  inner.add(part(G.cyl, tm([112, 150, 40]), { pos: [sx - 0.015, sy + 0.015, 0], scale: [0.026, 0.05, 0.026], rot: [0, 0, 0.5] }));   // green-brown stem
-  inner.add(part(G.sph, tm([70, 48, 22]), { pos: [tx + 0.004, ty - 0.004, 0], scale: [0.03, 0.03, 0.03] }));                            // dark tip
-  inner.position.set(0, 0.14, 0); inner.rotation.set(0.25, 0, -0.35); inner.scale.setScalar(1.3);
+  const one = (rz, ry, off) => {
+    const inner = new THREE.Group();
+    inner.add(part(bananaGeo(), tm([255, 218, 52]), { pos: [0, 0, 0] }));
+    inner.add(part(G.cyl, tm([112, 150, 40]), { pos: [sx - 0.02, sy + 0.02, 0], scale: [0.04, 0.07, 0.04], rot: [0, 0, 0.5] }));   // green-brown stem
+    inner.add(part(G.sph, tm([70, 48, 22]), { pos: [tx + 0.004, ty - 0.004, 0], scale: [0.04, 0.04, 0.04] }));                      // dark tip
+    inner.position.set(off, 0.16, 0); inner.rotation.set(0.25, ry, rz); inner.scale.setScalar(1.25);
+    g.add(inner);
+  };
+  one(-0.35, 0, 0); one(-0.5, 0.5, -0.04); one(-0.2, -0.5, 0.04);
   g.userData.anim = (t, now) => { g.rotation.y = now / 700; g.position.y += 0.07 + Math.sin(now / 320 + t.x) * 0.03; };
   g.userData.keep = [];
   return g;
@@ -1268,8 +1281,10 @@ export function createToon(canvas) {
   const entGroup = new THREE.Group(); scene.add(entGroup);
   const texCache = new Map();
   const wallMat = (key, make) => {
+    key = curVariant + "|" + key;
     let m = texCache.get(key); if (m) return m;
     m = new THREE.MeshToonMaterial({ map: canvasTex(make), vertexColors: true, gradientMap: RAMP, side: THREE.DoubleSide });
+    const tint = VARIANTS[curVariant]?.tint; if (tint) m.color.setRGB(tint[0], tint[1], tint[2]);
     texCache.set(key, m); return m;
   };
   const mats = {
@@ -1283,9 +1298,9 @@ export function createToon(canvas) {
   };
 
   // Build the static world from the sim's grid (rebuilt only when a secret / eye changes it).
-  let curTheme = "";
+  let curTheme = "", curVariant = "";
   function build(L) {
-    curTheme = L.theme || "";
+    curTheme = L.theme || ""; curVariant = L.variant || "";
     const { MW, MH, map, fh, roofH, blockH, isBlock } = L;
     const open = (x, y) => x >= 0 && y >= 0 && x < MW && y < MH && (map[y][x] === "." || DOOR_CHARS.has(map[y][x]) || isBlock[y * MW + x] === 1);
     const floorOf = (i) => (isBlock[i] ? blockH[i] : fh[i] || 0);
@@ -1404,7 +1419,7 @@ export function createToon(canvas) {
       state.haze = (state.haze ?? out) + (out - (state.haze ?? out)) * 0.06;
       scene.fog.color.setRGB(0.09 + state.haze * 0.55, 0.15 + state.haze * 0.62, 0.16 + state.haze * 0.66); scene.fog.near = 4 + state.haze * 6; scene.fog.far = 24 + state.haze * 18;
       scene.background = null;
-      sky.visible = !THEMES[L.theme]?.noSky; sky.material.color.setHex(THEMES[L.theme]?.sky ?? 0xffffff); renderer.setClearColor(THEMES[L.theme]?.clear ?? 0x000000, 1);
+      const vr = VARIANTS[L.variant]; sky.visible = !(vr?.noSky ?? THEMES[L.theme]?.noSky); sky.material.color.setHex(vr?.sky ?? THEMES[L.theme]?.sky ?? 0xffffff); renderer.setClearColor(vr?.clear ?? THEMES[L.theme]?.clear ?? 0x000000, 1);
     }
     cam.position.set(p.x + (F.shakeX || 0), F.eye + (F.shakeY || 0), p.y);
     cam.rotation.order = "YXZ"; cam.rotation.set(F.pitch || 0, -Math.atan2(p.dy, p.dx) - Math.PI / 2, 0);
