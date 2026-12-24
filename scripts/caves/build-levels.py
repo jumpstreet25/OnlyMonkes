@@ -393,8 +393,8 @@ def lost_temple():
     c.stairs(30, 33, 4, 11, 0, -16, along="y", floor="s", sky=True)
     c.room(18, 24, 21, 9, wall="T", floor="s", sky=True)
     c.hall([(28, 22), (28, 23)], width=1).put("d", (28, 23))
-    # secret 2: a vine curtain on the courtyard's east wall, a tunnel to the top of the falls
-    c.secret(39, 30, look="V").hall([(40, 30), (41, 30), (41, 45), (39, 45)], width=1, floor="m")
+    # secret 2: a panel in the courtyard's east wall (it matches the carved heads around it), a tunnel to the top of the falls
+    c.secret(39, 30).hall([(40, 30), (41, 30), (41, 45), (39, 45)], width=1, floor="m")
     c.room(35, 44, 4, 3, floor="s", sky=True, ht=0)
 
     # 3. The antechamber and the great hall.
@@ -497,7 +497,7 @@ def paper_hands_alley():
     c.room(18, 7, 14, 4, floor="g", sky="lit", ht=-8, roof=4)                  # the market under it
     c.room(16, 4, 9, 3, floor="s", sky="lit", ht=0, roof=4)                    # the balcony
     c.stairs(16, 7, 2, 7, 0, -8, along="y", floor="s", sky="lit", roof=4)      # the stair down
-    c.secret(20, 3, look="V").hall([(20, 2), (40, 2)], width=1, floor="m", ht=0)  # secret 2: vine curtain
+    c.secret(20, 3).hall([(20, 2), (40, 2)], width=1, floor="m", ht=0)  # secret 2: a panel in the balcony wall (matches the wall around it)
     c.room(38, 3, 6, 4, floor="s", sky="lit", ht=0, roof=4)                    # ... to the whale's perch
     c.put("C", (23, 11), (24, 11), (25, 11), (34, 11), (35, 11), (36, 11), (23, 17), (24, 17), (34, 17), (35, 17))
     c.put("B", (28, 8), (29, 8), (28, 9), (31, 19), (32, 19), (20, 15), (40, 15), (40, 16))

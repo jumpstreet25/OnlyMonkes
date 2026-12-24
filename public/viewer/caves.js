@@ -555,9 +555,7 @@ const SPR = {
   beam: makeSprite(BEAM, FOE_PAL),
   goblin: GOBLIN.map((r) => makeSprite(r, PAL)),
   banana: makeSprite([
-    "................", "................", "...........kk...", "..........kYk...", ".........kyyk...", "........kyyyk...",
-    ".......kyyyk....", "......kyyyyk....", "....kkyyyyk.....", "..kkyyyyykk.....", ".kyyyyyykk......", ".kkyyykk........",
-    "..kkkk..........", "................", "................", "................",
+    "................", "............k...", "...........kbk..", "..........kbbk..", ".........kyyyYk.", ".........kyyYYk.", "........kyyyYk..", ".......kyyyYYk..", "......kyyyyYYk..", "....kkyyyyYYk...", "...kyyyyyYYk....", "..kbyyyYYYk.....", "..kbYYYYkk......", "...kkkkk........", "................", "................",
   ], PAL),
   health: makeSprite([
     "................", "................", "................", "................", "................", "......kkkk......",
@@ -1926,7 +1924,9 @@ const CROSS_PTS = {
 const KILL_PACK = ["coin", "boing", "chime", "zap"], CROSS_STYLES = ["dot", "ring", "diamond", "chevron"], HUD_FRAMES = ["jungle", "gold", "neon", "chrome"];
 function applyLooks() {
   const q = APP ? new URLSearchParams() : new URLSearchParams(location.search), pick = (k) => q.get(k) || store.get(k) || "";
-  let f = pick("skin") || "classic", t = pick("tracer"), gun = pick("gun"), fl = pick("flash"), sp = pick("spark"), kill = pick("kill"), cross = pick("cross"), hud = pick("hud");
+  // The Founders Pack carries all five finishes: until they pick another, a founder's gun is the gold one.
+  const founder = APP && ["chrome", "gold", "holo", "neon", "camo"].every((x) => appLooks.finishes.includes(x));
+  let f = pick("skin") || (founder ? "gold" : "classic"), t = pick("tracer"), gun = pick("gun"), fl = pick("flash"), sp = pick("spark"), kill = pick("kill"), cross = pick("cross"), hud = pick("hud");
   if (APP) {
     if (f !== "classic" && !appLooks.finishes.includes(f)) f = "classic";
     if (!appLooks.tracers) t = "";
@@ -1959,7 +1959,7 @@ function toonLevel() {
   for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if ("SUOo".includes(map[y][x])) special.push(y * MW + x);
   const out = [0, 0, 0];
   T3.load({
-    MW, MH, map, fh, roofH, skyCell, blockH, isBlock, looks, doors, theme: lv.theme, special,
+    MW, MH, map, fh, roofH, skyCell, blockH, isBlock, looks, doors, theme: lv.theme, variant: lv.name, special,
     floorKind: (i) => lv.floor?.[(i / MW) | 0]?.[i % MW] || "s",
     light: (x, y) => { lightAt(x, y, 1.0); out[0] = lr; out[1] = lg; out[2] = lb; return out; },
   });

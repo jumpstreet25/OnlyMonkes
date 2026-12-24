@@ -141,9 +141,9 @@ function lookPanel() {
     box.append(row);
   };
   const swatch = (c, on, fn) => { const x = mk("", on, fn); x.style.background = c; x.style.width = "44px"; x.style.height = "36px"; x.setAttribute("aria-label", c); return x; };
-  const fin = document.createElement("div"), cur = store.get("skin") || "classic";
+  const fin = document.createElement("div"), cur = store.get("skin") || (["chrome", "gold", "holo", "neon", "camo"].every((x) => lk.finishes.includes(x)) ? "gold" : "classic");
   label("Gun finish");
-  for (const f of ["classic", ...lk.finishes]) fin.append(mk(cap(f), cur === f, () => { store.set("skin", f === "classic" ? "" : f); draw(); say(`Gun finish: ${f}`); }));
+  for (const f of ["classic", ...lk.finishes]) fin.append(mk(cap(f), cur === f, () => { store.set("skin", f); draw(); say(`Gun finish: ${f}`); }));
   box.append(fin);
   choices("tracer", "Shot colour", lk.tracers, "buy Tracer colours to unlock", TRACERS.map((c) => ({ id: c, color: c })), "Shot colour set");
   choices("gun", "Gun shape", lk.guns.length > 0, "buy a gun look to unlock", lk.guns.map((id) => ({ id })), "Gun shape set");

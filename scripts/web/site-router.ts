@@ -21,7 +21,7 @@ interface Env {
  * PLAY_KEY secret so it can be swapped or switched off without a deploy.
  */
 /** Current MonkeCaves test APK (scripts/apk/upload-apk.sh test, 30-day link). */
-const CAVE_TESTER_APK = "/download/t/30a90522dfe2842d68be085444784063/MonkeCaves-0.4.0-test.apk";
+const CAVE_TESTER_APK = "/download/t/51e30aa468a4df419b09b63d2b94366e/MonkeCaves-0.4.1-test.apk";
 
 export function playRedirect(origin: string, key: string | undefined): Response {
   const k = (key ?? "").trim().toUpperCase();
