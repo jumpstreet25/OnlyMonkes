@@ -39,14 +39,18 @@ export async function createFace3D(canvas, n) {
   const red = flat([205, 24, 34]), dark = flat([150, 10, 22]), sweatM = flat([160, 220, 255], 0.9), bruiseM = flat([96, 36, 92], 0.62), xM = flat([20, 12, 26]);
   bruiseM.polygonOffset = true; bruiseM.polygonOffsetFactor = -2;
   const drips = [];
-  const addDrip = (big) => {
+  const addDrip = (big, fromHit = false) => {
     if (drips.length >= MAX_DRIPS) { const o = drips.shift(); m.head.remove(o.mesh); o.mesh.geometry.dispose(); }
     const centre = Math.random() < 0.35, x = centre ? (Math.random() < 0.5 ? -0.35 : 0.35) : (Math.random() < 0.5 ? -1 : 1) * (3.2 + Math.random() * 1.6);
     const y0 = 4.2 + Math.random() * 0.6, max = (centre ? 3.6 : 5.2 + Math.random() * 2.2) * (big ? 1.15 : 1);
     const mesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.5, 1, 4, 8), Math.random() < 0.5 ? red : dark);
     m.head.add(mesh);
-    drips.push({ mesh, x, y0, max, age: 0 });
+    drips.push({ mesh, x, y0, max, age: 0, hit: fromHit });
   };
+  const dropDrip = (o) => { const i = drips.indexOf(o); if (i >= 0) drips.splice(i, 1); m.head.remove(o.mesh); o.mesh.geometry.dispose(); };
+  const baseline = (lvl) => (lvl >= 4 ? 5 : lvl >= 3 ? 3 : 0);
+  /** Wipes up to n drips, hit drips first, then the oldest of the rest. */
+  const wash = (n) => { for (let i = 0; i < n && drips.length; i++) dropDrip(drips.find((o) => o.hit) || drips[0]); };
   const place = (o) => {
     const len = Math.max(0.3, Math.min(o.max, 2.0 * Math.pow(o.age, 0.75)));
     const ym = o.y0 - len / 2, zz = surfZ(o.x, ym) + 0.55, slope = Math.atan2(HEAD[2] * 0.5 * (ym / HEAD[1] ** 2) * HEAD[1] * 0 + ym * 0.12, 1);
@@ -56,34 +60,42 @@ export async function createFace3D(canvas, n) {
   const bruises = [-1, 1].map((sx) => { const b = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), bruiseM); b.position.set(sx * 2.1, 0.8, 5.55); b.rotation.y = sx * 0.32; b.scale.set(1.75, 1.45, 0.1); b.visible = false; m.head.add(b); return b; });
   const xs = [-1, 1].map((sx) => { const g = new THREE.Group(); for (const a of [Math.PI / 4, -Math.PI / 4]) { const bar = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.55, 0.3), xM); bar.rotation.z = a; g.add(bar); } g.position.set(sx * 2.2, 0.9, 6.5); g.rotation.y = sx * 0.32; g.visible = false; m.head.add(g); return g; });
 
-  const S = { flinch: 0, side: 0, squint: 0, shut: 0, grunt: 0, hp: 100, t: 0, last: 0, lookV: 0 };
+  const S = { relief: 0, flinch: 0, side: 0, squint: 0, shut: 0, grunt: 0, hp: 100, t: 0, last: 0, lookV: 0 };
   const eyeBase = m.eyes.map((e) => e.eye.visible);
   const api = {
     hit(amount, side = 0) {
       const big = amount >= 20;
       S.flinch = Math.min(1, 0.45 + amount / 40); S.side = side || (Math.random() < 0.5 ? -1 : 1);
       S.squint = 0.7; S.grunt = big ? 0.9 : 0.5; if (big || S.hp <= 0) S.shut = 0.55;
-      const k = big ? 2 : 1; for (let i = 0; i < k; i++) addDrip(big);
+      const k = big ? 2 : 1; for (let i = 0; i < k; i++) addDrip(big, true);
     },
-    heal(amount = 20) { for (let i = 0; i < Math.min(3, amount / 15); i++) { const o = drips.shift(); if (!o) break; m.head.remove(o.mesh); o.mesh.geometry.dispose(); } },
+    heal(amount = 20) { wash(Math.ceil(amount / 8)); S.relief = 0.6; },
     /** st = { hp, firing, grin, look } — call once a frame with the seconds since the last. */
     step(dt, st) {
-      S.t += dt; S.hp = st.hp;
+      S.t += dt;
+      const prevHp = S.hp; S.hp = st.hp;
       const stage = faceStage(st.hp), dead = st.hp <= 0, hurtLvl = dead ? 4 : stage;
+      if (st.hp > prevHp) {
+        if (prevHp <= 0) while (drips.length) dropDrip(drips[0]);   // a fresh start: clean face
+        else { api.heal(st.hp - prevHp); while (drips.length > baseline(hurtLvl) && st.hp >= 90) dropDrip(drips[0]); }
+      }
+      S.relief = Math.max(0, S.relief - dt);
       for (const k of ["flinch", "squint", "grunt", "shut"]) S[k] = Math.max(0, S[k] - dt * (k === "flinch" ? 2.2 : 1.6));
       // bleeding stays: a baseline of drips by stage, and they keep running
-      while (drips.length < (hurtLvl >= 4 ? 5 : hurtLvl >= 3 ? 3 : 0)) addDrip(false);
-      for (const o of drips) { o.age += dt; place(o); }
+      for (let extra = drips.filter((o) => !o.hit).length - baseline(hurtLvl); extra > 0; extra--) dropDrip(drips.find((o) => !o.hit));   // healed up a stage
+      while (drips.length < baseline(hurtLvl)) addDrip(false);
+      // a drip from a hit dries up after a while; the bleeding that matches your health stays
+      for (const o of drips.slice()) { o.age += dt; if (o.hit && o.age > 9 && drips.length > baseline(hurtLvl)) dropDrip(o); else place(o); }
       // sweat from stage 2, bruises from stage 3, X eyes when dead
       sweat.forEach((w, i) => { w.s.visible = hurtLvl >= 2 && !dead; w.t += dt * (0.5 + hurtLvl * 0.15); const f = (w.t + i * 0.5) % 2.2 / 2.2; w.s.position.set(w.sx * (4.1 + f * 0.5), 3.4 - f * 3.6, surfZ(w.sx * 4.4, 3.4 - f * 3.6) + 0.4); w.s.scale.set(0.8, 1.2 - f * 0.4, 0.8); });
       bruises.forEach((b, i) => { b.visible = (hurtLvl >= 4 || (hurtLvl >= 3 && i === 0)) && !dead; });
       m.eyes.forEach((e, i) => { const on = !dead && eyeBase[i]; e.eye.visible = on; e.glint.visible = on && e.glint.visible; xs[i].visible = dead && e.sx !== undefined; });
       if (dead) xs.forEach((x) => { x.visible = true; });
       // eyes: tired lids by stage, squint on a hit, shut on a big one, narrowed while shooting
-      const lid = [0, 0.18, 0.3, 0.42, 0.55][hurtLvl] + (st.firing ? 0.28 : 0) + S.squint * 0.45 + S.shut;
+      const lid = [0, 0.18, 0.3, 0.42, 0.55][hurtLvl] * (S.relief > 0 ? 0.5 : 1) + (st.firing ? 0.28 : 0) + S.squint * 0.45 + S.shut;
       const bl = Math.min(1, lid);
       const breath = Math.sin(S.t * (2 + hurtLvl * 0.9)) * (0.4 + hurtLvl * 0.25);
-      const jaw = Math.min(1, S.grunt * 0.9 + (dead ? 0.6 : 0) + (hurtLvl >= 4 ? 0.22 : 0) + (st.grin ? 0.12 : 0));
+      const jaw = Math.min(1, S.grunt * 0.9 + (dead ? 0.6 : 0) + (hurtLvl >= 4 ? 0.22 : 0) + (st.grin || S.relief > 0 ? 0.12 : 0));
       const look = Number(st.look) || 0; S.lookV += (look - S.lookV) * Math.min(1, dt * 6);
       const flinchRot = S.flinch * 30 * S.side;
       driveToon(m, {
