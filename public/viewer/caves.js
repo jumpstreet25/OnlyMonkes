@@ -925,7 +925,7 @@ Object.assign(fx, {
     let side = 0;
     if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx), d = Math.atan2(Math.sin(a), Math.cos(a)); side = Math.abs(d) < 0.35 ? 0 : d > 0 ? 1 : -1; }
     if (shape) faceHit(life, shape, hit, side);
-    face3d?.hit(hit, side);
+    face3d?.hit(hit, side, player.hp);
     grunt(player.hp <= 0 ? "die" : hit >= 20 ? "big" : "hit");
     feel.shake = Math.max(feel.shake, Math.min(0.35, amount / 60)); feel.shakeMag = amount >= 20 ? 3 : 1.5;
     if (from) { const a = Math.atan2(from.y - player.y, from.x - player.x) - Math.atan2(player.dy, player.dx); feel.hurtDir = { ang: Math.atan2(Math.sin(a), Math.cos(a)), t: performance.now(), big: amount >= 20 }; }
