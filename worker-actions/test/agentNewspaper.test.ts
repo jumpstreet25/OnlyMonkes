@@ -2,6 +2,7 @@
 import {
   BANNED_PHRASES,
   canMove,
+  canUpgrade,
   cleanPages,
   etDate,
   handleDailyPage,
@@ -191,6 +192,24 @@ describe("queue and status", () => {
     expect(bad.posted?.edited).toBeUndefined();
     expect(bad.posted?.chatText).toBe(good().chatText);
     expect(cleanFinalText("📰 THE DAILY MONKE\n{{NUMBERS}}\nInfo only, not advice.", false)).toBeNull();
+  });
+
+  test("late upgrade: only a short posted paper may be replaced, once, by a checked edition (2026-12-24)", async () => {
+    expect(canUpgrade({ status: "posted", kind: "short" }, "posted", { upgrade: true, kind: "checked" })).toBe(true);
+    expect(canUpgrade({ status: "posted", kind: "checked" }, "posted", { upgrade: true, kind: "checked" })).toBe(false);
+    expect(canUpgrade({ status: "posted", kind: "short" }, "posted", { kind: "checked" })).toBe(false);
+    expect(canUpgrade({ status: "posted", kind: "short" }, "posted", { upgrade: true, kind: "short" })).toBe(false);
+    expect(canUpgrade({ status: "skipped", kind: "short" }, "posted", { upgrade: true, kind: "checked" })).toBe(false);
+    const kv = memKv();
+    const short = "📰 THE DAILY MONKE · SHORT EDITION · Wed, Dec 9\nNo news desk today, monkes.\nInfo only, not advice.";
+    expect((await setStatus(kv, { date: "2026-12-09", status: "posted", pages: "x", kind: "short", headline: "Short edition", finalText: short }, NOW)).status).toBe(200);
+    const text = "📰 THE DAILY MONKE · Wed Dec 9\nChecked front page.\nInfo only, not advice.";
+    expect((await setStatus(kv, { date: "2026-12-09", status: "posted", pages: "x", kind: "checked", finalHeadline: "Late headline", finalText: text }, NOW)).status).toBe(409);
+    const up = await setStatus(kv, { date: "2026-12-09", status: "posted", pages: "x", kind: "checked", upgrade: true, finalText: text, finalHeadline: "Late headline" }, NOW);
+    expect(up.status).toBe(200);
+    expect(up.posted?.kind).toBe("checked");
+    expect(up.posted?.chatText).toBe(text);
+    expect((await setStatus(kv, { date: "2026-12-09", status: "posted", pages: "x", kind: "checked", upgrade: true, finalText: text }, NOW)).status).toBe(409);
   });
 
   test("status rules", async () => {
