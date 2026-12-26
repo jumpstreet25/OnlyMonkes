@@ -109,7 +109,7 @@ export default function TreasuryScreen() {
                 </Text>
               )}
               <Text style={styles.vaultExplainer}>
-                Every dApp fee, tip, ad, and swap fee gets swept into SKR and staked here.
+                Every dApp fee and tip gets swept into SKR and staked here.
               </Text>
             </View>
 
