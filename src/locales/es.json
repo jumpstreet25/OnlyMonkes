@@ -1170,6 +1170,32 @@
     "viaBridge": "🔁 otra app"
   },
   "trading": {
+    "watch": {
+      "status": {
+        "watching": "VIGILANDO",
+        "died": "MURIÓ",
+        "lost": "SIN DATOS",
+        "done": "TERMINADO"
+      },
+      "age": "{{age}} de vida",
+      "since": "Pasó el filtro hace {{ago}}",
+      "sinceDone": "Pasó el filtro hace {{ago}}, seguido 14 días",
+      "peak": "máximo {{pct}}",
+      "last": "último {{pct}}",
+      "flow": "1h {{b}} compras / {{s}} ventas",
+      "watchOnly": "SOLO VIGILANCIA · SIN COMPRA",
+      "chart": "Gráfico",
+      "memeTitle": "🔭 Memecoins que el bot vigila",
+      "memeIntro": "Capitalización de $100k–$3M, liquidez de al menos $40k, 7+ días de vida. Los movimientos cuentan desde que la moneda pasó ese filtro. El bot no las compra.",
+      "newTitle": "⚠️ Lanzamientos nuevos — alto riesgo",
+      "newIntro": "Menos de 7 días de vida, capitalización de $100k–$3M, liquidez de al menos $40k. En los datos del bot la mayoría pierde la mitad en un día, incluso con este filtro. Solo vigilancia — el bot no las compra.",
+      "record": "Últimos {{days}} días: {{n}} vigiladas · {{ran2x}} se duplicaron · {{died}} murieron",
+      "med24": "mediana a las 24h {{pct}}",
+      "lostN": "{{n}} sin datos",
+      "watchingNow": "VIGILANDO AHORA ({{n}})",
+      "finished": "TERMINADAS · ÚLTIMOS 7 DÍAS",
+      "emptyLive": "Nada pasa el filtro ahora mismo."
+    },
     "quick": {
       "buying": "Comprando {{sol}} SOL de ${{symbol}} desde tu hot wallet…",
       "selling": "Vendiendo {{pct}}% de ${{symbol}}…",

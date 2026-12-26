@@ -1170,6 +1170,32 @@
     "viaBridge": "🔁 other app"
   },
   "trading": {
+    "watch": {
+      "status": {
+        "watching": "WATCHING",
+        "died": "DIED",
+        "lost": "LOST TRACK",
+        "done": "DONE"
+      },
+      "age": "{{age}} old",
+      "since": "Passed the bar {{ago}} ago",
+      "sinceDone": "Passed the bar {{ago}} ago, followed 14 days",
+      "peak": "peak {{pct}}",
+      "last": "last {{pct}}",
+      "flow": "1h {{b}} buys / {{s}} sells",
+      "watchOnly": "WATCH ONLY · NO BUY",
+      "chart": "Chart",
+      "memeTitle": "🔭 Meme coins the bot is watching",
+      "memeIntro": "Market cap $100k–$3M, at least $40k liquidity, 7+ days old. Moves count from the moment a coin passed that bar. The bot doesn't buy these.",
+      "newTitle": "⚠️ New launches — high risk",
+      "newIntro": "Under 7 days old, market cap $100k–$3M, at least $40k liquidity. In the bot's data most of these lose half within a day, even at this bar. Watch only — the bot doesn't buy these.",
+      "record": "Last {{days}} days: {{n}} watched · {{ran2x}} doubled · {{died}} died",
+      "med24": "median after 24h {{pct}}",
+      "lostN": "{{n}} lost track",
+      "watchingNow": "WATCHING NOW ({{n}})",
+      "finished": "FINISHED · LAST 7 DAYS",
+      "emptyLive": "Nothing inside the bar right now."
+    },
     "quick": {
       "buying": "Buying {{sol}} SOL of ${{symbol}} from your hot wallet…",
       "selling": "Selling {{pct}}% of ${{symbol}}…",

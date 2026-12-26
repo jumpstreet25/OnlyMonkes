@@ -8,6 +8,7 @@
  *   Web:   the holder token the web sign-in already stored (om_web_xmtp_token).
  * The last good feed is cached so the screen opens instantly and still shows something offline.
  */
+import type { WatchFeed } from "./watch";
 import { Buffer } from "buffer";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
@@ -127,6 +128,8 @@ export interface Feed {
   /** Absent from older bots. */
   traders?: TradersFeed;
   status?: FeedStatus;
+  /** Meme / New watch cards (lib/trading/watch.ts): research only, never a buy. Absent from older bots. */
+  watch?: WatchFeed;
   record: {
     d7: RecordWindow;
     d30: RecordWindow;
