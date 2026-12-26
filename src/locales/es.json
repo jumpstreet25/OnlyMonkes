@@ -648,7 +648,7 @@
     "skipForNow": "Omitir por ahora — configúralo después en Configuración"
   },
   "bananaGrant": {
-    "title": "🍌 ¡Lluvia de Bananas!",
+    "title": "🍌 ¡Bananas recibidas!",
     "body": "¡Recibiste {{amount}} bananas!",
     "nice": "¡Genial!"
   },
