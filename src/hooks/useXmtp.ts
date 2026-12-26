@@ -2366,6 +2366,15 @@ export function useXmtp() {
 
               // TRADE_OPENED: AutonoMonke just opened a position with the user's
               // hot wallet. Spoof guard same as TRADE_CLOSED.
+              // A one-tap MonkeTrades buy/sell finished (lib/trading/quickTrade.ts).
+              if (inner.startsWith('QUICK_TRADE_RESULT:')) {
+                const { BOT_INBOX_IDS } = await import('@/lib/constants');
+                if (!BOT_INBOX_IDS.includes(senderInboxId)) return;
+                const { handleQuickTradeResult } = await import('@/lib/trading/quickTrade');
+                handleQuickTradeResult(inner);
+                return;
+              }
+
               if (inner.startsWith('TRADE_OPENED:')) {
                 const { BOT_INBOX_IDS } = await import('@/lib/constants');
                 if (!BOT_INBOX_IDS.includes(senderInboxId)) return;

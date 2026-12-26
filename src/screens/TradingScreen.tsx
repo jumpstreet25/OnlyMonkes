@@ -31,6 +31,7 @@ import {
 } from "@/lib/trading/feed";
 import { useTradingPrefs, type TradingTab } from "@/lib/trading/prefs";
 import { botCommand, botDmRoute, sendBotCommand } from "@/lib/trading/botActions";
+import { quickTrade } from "@/lib/trading/quickTrade";
 import { useTradesStore } from "@/store/tradesStore";
 import { useAppStore } from "@/store/appStore";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -101,14 +102,11 @@ export default function TradingScreen() {
   const openCount = useMemo(() => (feed?.signals ?? []).filter(isOpen).length, [feed]);
   const buySol = prefs.buySizes[prefs.sizeIdx];
 
-  const runBot = useCallback(async (text: string, mode: "yes" | "open" | "quiet") => {
+  const runBot = useCallback(async (text: string, mode: "open" | "quiet") => {
     if (mode !== "quiet") Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
     try {
       await sendBotCommand(text);
-      if (mode === "yes") {
-        toast.success(t("trading.bot.sentConfirm"));
-        router.push(botDmRoute() as any);
-      } else if (mode === "open") {
+      if (mode === "open") {
         router.push(botDmRoute() as any);
       }
     } catch (e) {
@@ -116,9 +114,15 @@ export default function TradingScreen() {
     }
   }, [t]);
 
-  const onBotBuy = useCallback((s: Signal) => runBot(botCommand.buy(s.mint, buySol), "yes"), [runBot, buySol]);
+  // One tap, as in the app: the bot trades from the hot wallet and the result is a toast here (no DM, no YES).
+  const quickCap = Math.max(...prefs.buySizes);
+  const refreshBags = useCallback(() => { lastPortfolioAsk = 0; setBagsTick((n) => n + 1); }, []);
+  const botBuy = useCallback((mint: string, sol: number, symbol: string) => {
+    quickTrade({ side: "buy", mint, sol, symbol }, quickCap, (r) => { if (r?.ok) refreshBags(); });
+  }, [quickCap, refreshBags]);
+  const onBotBuy = useCallback((s: Signal) => botBuy(s.mint, buySol, s.symbol), [botBuy, buySol]);
   // 2026-12-23 (owner): Paper trades get .03/.05/.1 SOL buy buttons; the token is the card's own mint.
-  const onPaperBuy = useCallback((p: PaperCardT, sol: number) => runBot(botCommand.buy(p.mint, sol), "yes"), [runBot]);
+  const onPaperBuy = useCallback((p: PaperCardT, sol: number) => botBuy(p.mint, sol, p.symbol), [botBuy]);
   const onBuy = useCallback((s: Signal) => setBuying(s), []);
   const onChart = useCallback((s: Signal) => setChart(s.symbol), []);
 
@@ -237,7 +241,7 @@ export default function TradingScreen() {
           ) : prefs.tab === "paper" ? (
             <PaperTab feed={feed} cardStyle={cardStyle} refreshing={refreshing} onRefresh={() => load({ pull: true, canPrompt: true })} onBuy={onPaperBuy} />
           ) : prefs.tab === "bags" ? (
-            <Bags tick={bagsTick} cardStyle={cardStyle} runBot={runBot} onChart={(sym) => setChart(sym)} />
+            <Bags tick={bagsTick} cardStyle={cardStyle} runBot={runBot} onChart={(sym) => setChart(sym)} quickCap={quickCap} onSold={refreshBags} />
           ) : prefs.tab === "history" ? (
             <History cardStyle={cardStyle} />
           ) : (
@@ -366,14 +370,14 @@ function Empty({ text }: { text: string }) {
   return <Text style={styles.empty}>{text}</Text>;
 }
 
-type BotRun = (text: string, mode: "yes" | "open" | "quiet") => void;
+type BotRun = (text: string, mode: "open" | "quiet") => void;
 
 /** A tap on My bags asks for a fresh /portfolio, at most once per this window. Prices between
  * snapshots come live from the phone (lib/trading/livePrices.ts), so the bot is asked only for holdings. */
 const PORTFOLIO_MIN_MS = 60_000;
 let lastPortfolioAsk = 0;
 
-function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void }) {
+function Bags({ tick, cardStyle, runBot, onChart, quickCap, onSold }: { tick: number; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void; quickCap: number; onSold: () => void }) {
   const { t } = useTranslation();
   // The bot's own /portfolio snapshot is the truth (the phone's TRADE_OPENED cache can hold ghosts).
   const portfolio = useTradesStore((s) => s.portfolioResponse);
@@ -420,7 +424,7 @@ function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: o
         ? <Empty text={asking ? t("trading.bags.loading") : t("trading.bags.none")} />
         : bags.length === 0
           ? <Empty text={t("trading.empty.bags")} />
-          : bags.map((p) => <BagRow key={p.positionId} p={p} lv={liveBag(p, live.quotes[p.mint]?.priceSol)} cardStyle={cardStyle} runBot={runBot} onChart={onChart} onTargets={setTargetsFor} />)}
+          : bags.map((p) => <BagRow key={p.positionId} p={p} lv={liveBag(p, live.quotes[p.mint]?.priceSol)} cardStyle={cardStyle} onChart={onChart} onTargets={setTargetsFor} quickCap={quickCap} onSold={onSold} />)}
       <Pressable onPress={() => router.push("/portfolio" as any)} style={styles.linkRow}>
         <Text style={styles.link}>{t("trading.bags.ownWallet")}</Text>
       </Pressable>
@@ -429,7 +433,7 @@ function Bags({ tick, cardStyle, runBot, onChart }: { tick: number; cardStyle: o
   );
 }
 
-function BagRow({ p, lv, cardStyle, runBot, onChart, onTargets }: { p: ParsedPortfolioPosition; lv: LiveBag | null; cardStyle: object; runBot: BotRun; onChart: (sym: string) => void; onTargets: (p: ParsedPortfolioPosition) => void }) {
+function BagRow({ p, lv, cardStyle, onChart, onTargets, quickCap, onSold }: { p: ParsedPortfolioPosition; lv: LiveBag | null; cardStyle: object; onChart: (sym: string) => void; onTargets: (p: ParsedPortfolioPosition) => void; quickCap: number; onSold: () => void }) {
   const { t } = useTranslation();
   const pnlPct = lv?.pnlPct ?? p.pnlPct, pnlSol = lv?.pnlSol ?? p.pnlSol, value = lv?.valueSol ?? p.currentSolValue;
   const up = pnlPct >= 0;
@@ -462,7 +466,7 @@ function BagRow({ p, lv, cardStyle, runBot, onChart, onTargets }: { p: ParsedPor
       ) : null}
       <View style={styles.bagBtns}>
         {([25, 50, 100] as const).map((pct) => (
-          <Pressable key={pct} onPress={() => runBot(botCommand.sell(p.mint, pct), "yes")} style={({ pressed }) => [styles.sell, pct === 100 && styles.sellAll, pressed && { opacity: 0.7 }]}>
+          <Pressable key={pct} onPress={() => quickTrade({ side: "sell", mint: p.mint, pct, symbol: p.token }, quickCap, (r) => { if (r?.ok) onSold(); })} style={({ pressed }) => [styles.sell, pct === 100 && styles.sellAll, pressed && { opacity: 0.7 }]}>
             <Text style={[styles.sellText, pct === 100 && { color: "#fff" }]}>{t("trading.bags.sell", { pct })}</Text>
           </Pressable>
         ))}

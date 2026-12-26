@@ -21,6 +21,9 @@ if [ -z "${LIVEKIT_URL:-}" ]; then
 fi
 echo "deploy-site: building $(git rev-parse --short HEAD)" >&2
 case "$LIVEKIT_URL" in wss://*) export LIVEKIT_URL ;; *) echo "deploy-site: no LIVEKIT_URL — Avatar Rooms stay off on the web" >&2; unset LIVEKIT_URL ;; esac
+# Error reporting: the Sentry DSN only lets a browser send errors in, so it is fine in a public page.
+SENTRY_DSN=$(npx eas env:list --environment production --include-sensitive 2>/dev/null | sed -n 's/^SENTRY_DSN=//p' | head -1) || SENTRY_DSN=""
+case "$SENTRY_DSN" in https://*) export SENTRY_DSN ;; *) echo "deploy-site: no SENTRY_DSN — web errors won't be reported" >&2; unset SENTRY_DSN ;; esac
 node scripts/web/build-xmtp.mjs
 # Skia on the web runs on CanvasKit; useSkiaReady.web.ts loads /canvaskit.wasm.
 cp node_modules/canvaskit-wasm/bin/full/canvaskit.wasm public/canvaskit.wasm

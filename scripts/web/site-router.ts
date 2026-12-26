@@ -190,11 +190,11 @@ async function xmtpClientWasm(request: Request, env: Env): Promise<Response> {
  * A tab still running an older build asks for that build's route chunks (dms-…, trading-…) from
  * its own _expo/static/js/<build>/ folder, which the next deploy removed (owner 2026-12-05:
  * "Loading module …/dms-….js failed" after #348 went live). The assets fallback answered with
- * index.html, so the screen just failed. Answer with a script that reloads the tab onto the
- * current build instead, at most once a minute so a real gap can't loop.
+ * index.html, so the screen just failed. Answer with a script: a build with lib/staleBuild shows
+ * "New version, tap to reload"; an older one is reloaded, at most once a minute so a real gap can't loop.
  */
 export const STALE_CHUNK_JS =
-  'try{var k="om-stale-reload",t=+(sessionStorage.getItem(k)||0);if(Date.now()-t>60000){sessionStorage.setItem(k,String(Date.now()));location.reload()}}catch(e){}';
+  'try{if(typeof window!=="undefined"&&window.__omStaleAware){window.__omStale=1;window.dispatchEvent(new Event("om-stale-build"))}else{var k="om-stale-reload",t=+(sessionStorage.getItem(k)||0);if(Date.now()-t>60000){sessionStorage.setItem(k,String(Date.now()));location.reload()}}}catch(e){}';
 
 export function isBuildChunk(path: string): boolean {
   return /^\/_expo\/static\/js\/[\w-]+\/[\w.-]+\.js$/.test(path);
