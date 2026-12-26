@@ -100,7 +100,15 @@ function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showB
 
       <LevelRail s={s} />
 
-      {open ? (
+      {open && s.kind === "bounce" ? (
+        // 2026-12-26 (owner): Bounce cards are watch-only — their record is measured on card levels, real bounce bags lost.
+        <View style={styles.closedRow}>
+          <Text style={styles.watchOnly}>{t("trading.watch.watchOnly")}</Text>
+          <Pressable onPress={() => onChart(s)} hitSlop={8}>
+            <Text style={styles.link}>{t("trading.card.chart")}</Text>
+          </Pressable>
+        </View>
+      ) : open ? (
         <View style={styles.actions}>
           <Pressable onPress={buy} style={({ pressed }) => [styles.btn, styles.buy, note?.kind === "chasing" && styles.buyWarn, pressed && styles.pressed]} accessibilityRole="button">
             <Text style={styles.buyText}>{t(hotWallet ? "trading.card.buyHot" : "trading.card.buy", { sol: buySol })}</Text>
@@ -165,5 +173,6 @@ const styles = StyleSheet.create({
   pressed: { opacity: 0.75, transform: [{ scale: 0.98 }] },
   closedRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginTop: 12 },
   link: { fontFamily: FONTS.bodySemi, fontSize: 12, color: MONKE_BLUE },
+  watchOnly: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textFaint, letterSpacing: 0.4 },
   watermark: { fontFamily: FONTS.mono, fontSize: 9, color: THEME.textFaint, marginTop: 8, textAlign: "right", letterSpacing: 0.6 },
 });
