@@ -37,6 +37,15 @@ interface TreasuryStatus {
   solUsdPrice: number | null;
   skrUsdPrice: number | null;
   totalUsd: number;
+  /** Saga Monkes in the vault at the live Tensor floor (worker, refreshed within minutes). */
+  nft?: {
+    count: number;
+    floorSol: number | null;
+    valueUsd: number | null;
+    lowestListingUsd: number | null;
+    source: string | null;
+    totalWithNftsUsd: number;
+  };
   monkes: TreasuryMonke[];
 }
 
@@ -106,7 +115,14 @@ export default function TreasuryScreen() {
 
             <View style={styles.totalCard}>
               <Text style={styles.totalLabel}>TOTAL TREASURY VALUE</Text>
-              <Text style={styles.totalAmount}>${status.totalUsd.toFixed(2)}</Text>
+              <Text style={styles.totalAmount}>${(status.nft?.totalWithNftsUsd ?? status.totalUsd).toFixed(2)}</Text>
+              {status.nft && status.nft.valueUsd !== null && status.nft.floorSol !== null && (
+                <Text style={styles.totalBreakdown}>
+                  Tokens ${status.totalUsd.toFixed(2)} + {status.nft.count} Saga Monke{status.nft.count === 1 ? "" : "s"} at the {status.nft.source === "tensor" ? "Tensor" : "market"} floor ({status.nft.floorSol.toFixed(2)} SOL each) ${status.nft.valueUsd.toFixed(2)}
+                  {status.nft.lowestListingUsd !== null ? ` · lowest listing ${"$"}${status.nft.lowestListingUsd.toFixed(2)}` : ""}
+                </Text>
+              )}
+              <Text style={styles.totalNote}>Funds the app. It is not a reserve for any token and nobody has a claim on it; its value can fall.</Text>
               <Pressable onPress={() => Linking.openURL(`https://solscan.io/account/${DEV_WALLET}`)}>
                 <Text style={styles.walletLink}>{status.wallet.slice(0, 6)}…{status.wallet.slice(-6)} ↗</Text>
               </Pressable>
@@ -204,6 +220,8 @@ const styles = StyleSheet.create({
   },
   totalLabel: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, letterSpacing: 1 },
   totalAmount: { fontFamily: FONTS.display, fontSize: 38, color: THEME.text, marginTop: 4 },
+  totalBreakdown: { fontFamily: FONTS.mono, fontSize: 12, color: THEME.textMuted ?? THEME.text, marginTop: 6, textAlign: "center" },
+  totalNote: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted ?? THEME.text, marginTop: 6, textAlign: "center", opacity: 0.8 },
   walletLink: { fontFamily: FONTS.mono, fontSize: 12, color: THEME.accent, marginTop: 6 },
 
   row: {
