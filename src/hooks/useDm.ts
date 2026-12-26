@@ -244,6 +244,14 @@ export function useDm(peerInboxId: string, retryKey = 0) {
             // owns the conversation while DM screen is mounted, and the
             // messages are filtered by decodeMessage → would otherwise be
             // silently dropped. innerContent strips the MSG:<name>: envelope.
+            if (innerContent.startsWith('QUICK_TRADE_RESULT:')) {
+              const { BOT_INBOX_IDS } = await import('@/lib/constants');
+              if (BOT_INBOX_IDS.includes(raw.senderInboxId ?? '')) {
+                const { handleQuickTradeResult } = await import('@/lib/trading/quickTrade');
+                handleQuickTradeResult(innerContent);
+              }
+              return;
+            }
             if (innerContent.startsWith('PORTFOLIO_RESPONSE:')) {
               try {
                 const { BOT_INBOX_IDS } = await import('@/lib/constants');

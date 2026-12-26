@@ -30,7 +30,9 @@ import { UpdateAvailableModal } from '../src/components/UpdateAvailableModal';
 import { getEquippedStyles, type ShopState } from '../src/lib/bananaShop';
 import { applyThemeFromShop } from '../src/lib/shopTheme';
 import { clearLegacyKeys, startNftOwnershipGuard } from '../src/lib/session';
-import { initSentry } from '../src/lib/sentry';
+import { captureError, initSentry } from '../src/lib/sentry';
+import { isStaleBuildError, reloadPage, useStaleBuild, watchStaleBuild } from '../src/lib/staleBuild';
+import i18n from '../src/lib/i18n';
 import { clearStaleOtaCacheIfNeeded } from '../src/lib/otaUpdates';
 import { OtaUpdateIndicator } from '../src/components/OtaUpdateIndicator';
 import { GlassAlertRoot } from '../src/lib/glassAlert';
@@ -41,7 +43,6 @@ import { Alert, Platform, Pressable, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { holdWebInvite, takeHeldLink } from '../src/lib/deepLinks';
 import { collectReferralBananas } from '../src/lib/referrals';
-import i18n from '../src/lib/i18n';
 import { useFreeRasp } from 'freerasp-react-native';
 import { useFonts } from 'expo-font';
 import { useSkiaReady } from '../src/hooks/useSkiaReady';
@@ -57,6 +58,7 @@ holdWebInvite();
 
 // Initialize Sentry crash reporting (no-op if SENTRY_DSN not set)
 initSentry();
+if (Platform.OS === 'web') watchStaleBuild();
 
 SplashScreen.preventAutoHideAsync();
 
@@ -81,11 +83,24 @@ const queryClient = new QueryClient(
 // crashes in one day (2026-10-29) left holders on a black screen with no clue. Shows the
 // error text so it can be reported; "Reset layout" clears the web column choice too.
 export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
+  const stale = useStaleBuild() || (Platform.OS === 'web' && isStaleBuildError(String(error?.message ?? error)));
+  useEffect(() => { captureError(error, { area: 'root-boundary', staleBuild: stale }); }, [error]);
   const resetAndReload = () => {
     try { globalThis.localStorage?.removeItem('om_web_columns_v1'); } catch { /* private window */ }
     if (Platform.OS === 'web') (globalThis as any).location?.reload();
     else retry();
   };
+  if (stale) {
+    return (
+      <View style={{ flex: 1, backgroundColor: THEME.bg, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 }}>
+        <Text style={{ color: THEME.text, fontSize: 20, fontWeight: '600' }}>{i18n.t('staleBuild.title')}</Text>
+        <Text style={{ color: THEME.textMuted, fontSize: 13, textAlign: 'center', maxWidth: 560 }}>{i18n.t('staleBuild.body')}</Text>
+        <Pressable onPress={reloadPage} style={{ backgroundColor: THEME.accent, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 12 }}>
+          <Text style={{ color: '#fff', fontWeight: '600' }}>{i18n.t('staleBuild.reload')}</Text>
+        </Pressable>
+      </View>
+    );
+  }
   return (
     <View style={{ flex: 1, backgroundColor: THEME.bg, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 }}>
       <Text style={{ color: THEME.text, fontSize: 20, fontWeight: '600' }}>Something went wrong</Text>
@@ -103,6 +118,7 @@ export function ErrorBoundary({ error, retry }: ErrorBoundaryProps) {
 }
 
 export default function RootLayout() {
+  const staleBuild = useStaleBuild();
   useFreeRasp(RASP_CONFIG, THREAT_ACTIONS);
   const skiaReady = useSkiaReady();
   // In-app "Update ready" prompt — lets a downloaded OTA be applied with a
@@ -313,6 +329,11 @@ export default function RootLayout() {
             })}
           />
           </WideShell>
+          {staleBuild ? (
+            <Pressable onPress={reloadPage} style={{ position: 'absolute', bottom: 16, alignSelf: 'center', zIndex: 1000, backgroundColor: THEME.accent, paddingHorizontal: 18, paddingVertical: 12, borderRadius: 999 }}>
+              <Text style={{ color: '#fff', fontWeight: '600' }}>{i18n.t('staleBuild.title')} · {i18n.t('staleBuild.reload')}</Text>
+            </Pressable>
+          ) : null}
           <Toaster
             position="top-center"
             toastOptions={{

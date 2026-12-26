@@ -1,4 +1,9 @@
 {
+  "staleBuild": {
+    "title": "Nueva versión",
+    "body": "El sitio se actualizó mientras esta pestaña estaba abierta.",
+    "reload": "Recargar"
+  },
   "settings": {
     "language": "Idioma",
     "languageEnglish": "English",
@@ -1165,6 +1170,14 @@
     "viaBridge": "🔁 otra app"
   },
   "trading": {
+    "quick": {
+      "buying": "Comprando {{sol}} SOL de ${{symbol}} desde tu hot wallet…",
+      "selling": "Vendiendo {{pct}}% de ${{symbol}}…",
+      "bought": "Compraste {{tokens}} ${{symbol}} por {{sol}} SOL",
+      "sold": "Vendiste {{pct}}% de ${{symbol}} por {{sol}} SOL",
+      "failed": "${{symbol}}: {{error}}",
+      "timeout": "El bot aún no responde. Revisa Mis bolsas antes de reintentar."
+    },
     "openChannel": "Abrir el chat de MonkeTrades",
     "quickBuy": "COMPRA RÁPIDA",
     "updated": "actualizado hace {{ago}}",
@@ -1250,7 +1263,6 @@
     },
     "bot": {
       "sent": "Enviado al bot",
-      "sentConfirm": "Enviado. Responde YES en el DM del bot para confirmar.",
       "failed": "No se pudo contactar al bot. Inténtalo de nuevo."
     },
     "bags": {
@@ -1288,6 +1300,7 @@
       "retry": "Reintentar"
     },
     "auto": {
+      "needSetup": "Las compras del bot usan tu hot wallet de AutonoMonke. Configúrala primero.",
       "off": "Apagado",
       "on": "Activo",
       "paused": "En pausa",
