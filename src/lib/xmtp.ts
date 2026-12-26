@@ -2118,7 +2118,8 @@ export async function listGroupDmThreads(client: XmtpClient): Promise<GroupDmThr
     undefined, undefined, ["allowed", "unknown"] as any,
   );
   const threads: GroupDmThread[] = [];
-  const { fetchAppConfig } = await import("@/lib/remoteConfig");
+  // Loaded here, not at the top: it pulls in the whole fetch stack.
+  const { fetchAppConfig } = require("@/lib/remoteConfig") as typeof import("@/lib/remoteConfig");
   const ownIds = appGroupIds(await fetchAppConfig());
 
   // Known app group names to exclude
@@ -2139,25 +2140,12 @@ export async function listGroupDmThreads(client: XmtpClient): Promise<GroupDmThr
       if (members.length < 2) return null;
 
       await (group as any).sync();
-      const msgs: any[] = await (group as any).messages({ limit: 5 });
-      let lastMessage: string | null = null;
-      let lastMessageAt: Date | null = null;
-
-      if (msgs[0]) {
-        try {
-          const raw = msgs[0].content();
-          if (typeof raw === 'string') {
-            if (raw.startsWith('MSG:')) {
-              lastMessage = raw.split(':').slice(2).join(':');
-            } else {
-              lastMessage = raw;
-            }
-          }
-          lastMessageAt = msgs[0].sentNs
-            ? new Date(Number(msgs[0].sentNs) / 1_000_000)
-            : null;
-        } catch { /* skip */ }
-      }
+      // Same rule as the DM list: preview what the chat view would show (not typing or reactions).
+      const msgs: any[] = await (group as any).messages({ limit: 20 });
+      const visible = msgs.map((m) => decodeMessage(m, client.inboxId)).find(Boolean) as ChatMessage | undefined;
+      const lastMessage: string | null = visible?.content ?? null;
+      const lastMessageAt: Date | null = visible?.sentAt
+        ?? (msgs[0]?.sentNs ? new Date(Number(msgs[0].sentNs) / 1_000_000) : null);
 
       return {
         groupId: (group as any).id,
