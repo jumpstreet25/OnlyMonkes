@@ -641,7 +641,7 @@
     "skipForNow": "Skip for now — set it later in Settings"
   },
   "bananaGrant": {
-    "title": "🍌 Banana Airdrop!",
+    "title": "🍌 Bananas granted!",
     "body": "You received {{amount}} bananas!",
     "nice": "Nice!"
   },
