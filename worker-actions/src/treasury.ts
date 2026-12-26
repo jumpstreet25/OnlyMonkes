@@ -37,6 +37,8 @@ import { getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-tok
 import type { Env } from "./index";
 import { rpcUrl, getJupiterBuild, buildSwapTransaction, fetchWithTimeout, SOL_MINT, ACTION_ICON, CORS_HEADERS } from "./index";
 import { shouldRememberPrice, shouldWriteSnapshot } from "./kvThrottle";
+import { liveFloor } from "./floor";
+import { nftTreasuryValue } from "./treasuryValue";
 
 // ─── Local response helpers (mirrors index.ts's, kept local to avoid a churny export) ──────
 function jsonResponse(data: unknown, status = 200, actionHeaders = false): Response {
@@ -408,7 +410,7 @@ async function readCachedSnapshot(env: Env): Promise<CachedTreasurySnapshot | nu
 
 function buildStatusResponse(
   snap: Omit<CachedTreasurySnapshot, "cachedAtMs">,
-  extra: { stale: boolean; asOfMs: number | null },
+  extra: { stale: boolean; asOfMs: number | null; floor?: { floorSol: number; listSol?: number; source: string; at: number } | null },
 ): Response {
   return jsonResponse({
     wallet: PUBLISHER_WALLET.toBase58(),
@@ -421,6 +423,7 @@ function buildStatusResponse(
     solUsdPrice: snap.solUsdPrice,
     skrUsdPrice: snap.skrUsdPrice,
     totalUsd: snap.totalUsd,
+    nft: nftTreasuryValue(snap.monkes.length, snap.solUsdPrice, snap.totalUsd, extra.floor ?? null),
     minRecommendedSwap: { sol: SWAP_INPUTS.sol.minRecommended, usdc: SWAP_INPUTS.usdc.minRecommended },
     // "Has enough to sign for at all" (rent + fees) vs. "worth signing for" —
     // gas + Jupiter slippage eat a fixed-ish cost regardless of swap size,
@@ -464,13 +467,15 @@ const STATUS_FRESH_MS = 10 * 60_000;
 
 export async function handleTreasuryStatus(env: Env): Promise<Response> {
   const recent = await readCachedSnapshot(env);
+  // Floor comes from the 5-minute edge cache (floor.ts), so the NFT part is never older than that.
+  const floor = await liveFloor(env).catch(() => null);
   if (recent && Date.now() - recent.cachedAtMs < STATUS_FRESH_MS) {
     const { cachedAtMs, ...snap } = recent;
-    return buildStatusResponse(snap, { stale: false, asOfMs: cachedAtMs });
+    return buildStatusResponse(snap, { stale: false, asOfMs: cachedAtMs, floor });
   }
   try {
     const snap = await readTreasurySnapshot(env);
-    return buildStatusResponse(snap, { stale: false, asOfMs: Date.now() });
+    return buildStatusResponse(snap, { stale: false, asOfMs: Date.now(), floor });
   } catch (err) {
     // readTreasurySnapshot's own RPC calls already fall back to a public RPC on failure (see
     // withRpcFallback above), so reaching here means BOTH providers failed at once — confirmed to
@@ -482,7 +487,7 @@ export async function handleTreasuryStatus(env: Env): Promise<Response> {
     const cached = await readCachedSnapshot(env);
     if (cached) {
       const { cachedAtMs, ...snap } = cached;
-      return buildStatusResponse(snap, { stale: true, asOfMs: cachedAtMs });
+      return buildStatusResponse(snap, { stale: true, asOfMs: cachedAtMs, floor });
     }
     console.error("[treasury] no cached snapshot available either — nothing to serve");
     return errorResponse("Treasury status temporarily unavailable — try again shortly", 503);
