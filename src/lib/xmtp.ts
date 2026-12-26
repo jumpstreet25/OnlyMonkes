@@ -15,6 +15,7 @@
 import { collectProgress } from "@/lib/progressSnapshot";
 import { passSign, passJoinMessage } from "@/lib/founderPass";
 import { isBotSender } from "@/lib/trustedSenders";
+import { appGroupIds } from "@/lib/appGroups";
 import { Client, Group, PublicIdentity, ReactionCodec, ReactionV2Codec, ReplyCodec, RemoteAttachmentCodec } from "@xmtp/react-native-sdk";
 import type { ReactionContent, ReplyContent, RemoteAttachmentContent, Signer } from "@xmtp/react-native-sdk";
 import {
@@ -2060,7 +2061,7 @@ async function readDmThread(client: XmtpClient, convo: any): Promise<DmThread | 
   }
 }
 
-const HIDDEN_DM_PREVIEW = ['READ:', 'TYPING:', 'PROFILE_UPDATE:', 'GIFT_ITEM:', 'PUSH_REGISTER:', 'PUSH_DM:', 'LOCATION_SYNC'];
+const HIDDEN_DM_PREVIEW = ['READ:', 'TYPING:', 'PROFILE_UPDATE:', 'GIFT_ITEM:', 'PUSH_REGISTER:', 'PUSH_DM:', 'LOCATION_SYNC', 'BRIDGE_TAG'];
 function isHiddenDmPreview(text: string): boolean {
   return HIDDEN_DM_PREVIEW.some((p) => text.startsWith(p));
 }
@@ -2105,6 +2106,8 @@ export async function listGroupDmThreads(client: XmtpClient): Promise<GroupDmThr
     undefined, undefined, ["allowed", "unknown"] as any,
   );
   const threads: GroupDmThread[] = [];
+  const { fetchAppConfig } = await import("@/lib/remoteConfig");
+  const ownIds = appGroupIds(await fetchAppConfig());
 
   // Known app group names to exclude
   const APP_GROUP_NAMES = [
@@ -2114,6 +2117,7 @@ export async function listGroupDmThreads(client: XmtpClient): Promise<GroupDmThr
 
   const results = await mapLimit(allGroups, DM_LIST_CONCURRENCY, async (group): Promise<GroupDmThread | null> => {
     try {
+      if (ownIds.has((group as any).id)) return null;
       const name: string | null = (group as any).name ?? null;
       if (name && APP_GROUP_NAMES.some(n => name.includes(n))) return null;
 
