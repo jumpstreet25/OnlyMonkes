@@ -163,7 +163,7 @@ const LANDING_CSS = `
 .hero p.lead{font-size:clamp(17px,2.2vw,20px);color:var(--mut);margin:18px 0 28px;max-width:560px}
 .hero .ctas{display:flex;flex-wrap:wrap;gap:12px}
 .hero .note{margin-top:14px;font-size:14px;color:var(--mut)}
-.hero img.mascot{width:100%;max-width:340px;justify-self:center;filter:drop-shadow(0 20px 60px rgba(108,180,238,.35))}
+.hero img.mascot{width:100%;height:auto;max-width:340px;justify-self:center;filter:drop-shadow(0 20px 60px rgba(108,180,238,.35))}
 .stats{display:flex;flex-wrap:wrap;gap:12px;margin-top:32px}
 .stat{background:rgba(15,31,61,.7);border:1px solid var(--line);border-radius:14px;padding:10px 16px}
 .stat b{display:block;font-size:20px;font-family:"Fredoka",sans-serif}
@@ -256,7 +256,7 @@ export function renderLanding(stats: SiteStats | null, globePins: number | null 
     <p class="note">For Seeker and Saga, on the Solana dApp Store.</p>
     <div class="stats">${statChips}</div>
   </div>
-  <img class="mascot" src="/site/icon-512.png" alt="" width="340" height="340">
+  <img class="mascot" src="/site/mascot.png" alt="" width="340" height="340">
 </div></div>
 
 <section id="access"><div class="wrap">
@@ -412,7 +412,7 @@ export function renderLive(now = Date.now(), ref: string | null = null): Respons
   const phase = now >= end ? "ended" : now >= e.start ? "live" : "soon";
   const body = `${head(`${e.title} · ${et} ET`, desc, "/live", PAGE_CSS + LIVE_CSS)}
 <main class="page live">
-  <img class="mascot" src="/site/icon-512.png" alt="">
+  <img class="mascot" src="/site/mascot.png" alt="">
   <div class="pill ${phase}" id="phase">${phase === "live" ? "● LIVE NOW" : phase === "ended" ? "This hangout has ended" : "LIVE AVATAR ROOM"}</div>
   <h1>${esc(e.title)}</h1>
   <p class="when"><b>${esc(et)} ET</b> onward · come and go any time</p>
@@ -514,7 +514,7 @@ export function renderGet(): Response {
   const apk = `${SITE_BASE}/download/apk`;
   const body = `${head("Get OnlyMonkes", "Install OnlyMonkes from the Solana dApp Store on Seeker or Saga.", "/get", PAGE_CSS)}
 <main class="page">
-  <img class="mascot" src="/site/icon-512.png" alt="">
+  <img class="mascot" src="/site/mascot.png" alt="">
   <h1>Get OnlyMonkes</h1>
   <p>OnlyMonkes is on the Solana dApp Store for Seeker and Saga.</p>
   <div class="stack">
@@ -544,7 +544,7 @@ export function renderOpen(key: string): Response | null {
   const need = t.tier === "genesis" ? "a Saga or Seeker Genesis Token (or a Saga Monke)" : "a Saga Monke";
   const body = `${head(`${t.label} — OnlyMonkes`, `Open ${t.label} in OnlyMonkes. Needs ${need} in your wallet.`, `/open/${key}`, PAGE_CSS)}
 <main class="page">
-  <img class="mascot" src="/site/icon-512.png" alt="">
+  <img class="mascot" src="/site/mascot.png" alt="">
   <h1>Opening ${esc(t.label)}…</h1>
   <p>${esc(t.label)} needs ${esc(need)} in your wallet.</p>
   <div class="stack">
@@ -613,7 +613,7 @@ export function renderBot(commands: BotCommand[]): Response {
   const body = `${head("Meet Monke — the OnlyMonkes bot", "Monke (AI Agent #9385) lives in OnlyMonkes chat: prices, charts, wallet trades, tips and more for Saga Monkes holders.", "/bot", BOT_CSS)}
 <main class="bot">
   <div class="intro">
-    <img src="/site/icon-512.png" alt="">
+    <img src="/site/mascot.png" alt="">
     <h1>Meet Monke</h1>
     <p>Monke (AI Agent #9385) lives in the OnlyMonkes chat. Ask it things in Main Chat or send it a DM: prices, charts, trades from your own wallet, tips and more. It's for Saga Monkes holders.</p>
     <div class="row">
@@ -669,7 +669,7 @@ export function renderFounders(s: FoundersStatus): Response {
   const items = FOUNDERS_ITEMS.map(([ic, t, d]) => `<div class="item"><div class="ic">${ic}</div><div><b>${esc(t)}</b><p>${esc(d)}</p></div></div>`).join("");
   const body = `${head("MonkeCaves Founders Pack · only 25", desc, "/founders", PAGE_CSS + FOUNDERS_CSS)}
 <main class="page founders">
-  <img class="mascot" src="/site/icon-512.png" alt="">
+  <img class="mascot" src="/site/mascot.png" alt="">
   <div class="pill">MONKECAVES · FOUNDERS PACK</div>
   <h1>Only <span>${s.total}</span> will ever exist</h1>
   <p>MonkeCaves is getting its own dApp on the Solana dApp Store. The first ${s.total} Saga Monke holders to sign in get the Founders Pack, free.</p>
