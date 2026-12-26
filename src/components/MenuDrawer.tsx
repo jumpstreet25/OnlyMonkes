@@ -45,6 +45,7 @@ import { MenuIcon, type MenuIconName } from "@/components/MenuIcon";
 import { WorldLayer } from "@/components/worlds/WorldLayer";
 import { useThemeColor } from "@/lib/shopTheme";
 import { useChatStore } from "@/store/chatStore";
+import type { ChatMessage } from "@/types";
 import { useAppStore, type CalendarEvent } from "@/store/appStore";
 import { getMonkeMemeConfig, monkeMemeVisible, type MonkeMemeConfig } from "@/lib/monkeMeme/config";
 import { getMonkeCavesConfig, monkeCavesVisible, type MonkeCavesConfig } from "@/lib/monkeCaves/config";
@@ -127,7 +128,12 @@ export function MenuDrawer({ visible, onClose, onCreateEvent, onStartLive, onSta
     leaderboard: "",
   };
   const { width: SCREEN_WIDTH } = useWindowDimensions();
-  const { messages } = useChatStore();
+  // 2026-12-24: the drawer is mounted all the time, and the bare useChatStore() re-rendered it (and
+  // re-ran the three message filters below) on every incoming message, typing dot and reaction while
+  // it was closed. Closed, the selector hands back the last list seen open, so the store can't wake it.
+  const lastOpenMessages = useRef<ChatMessage[]>([]);
+  const messages = useChatStore((s) => (visible ? s.messages : lastOpenMessages.current));
+  if (visible) lastOpenMessages.current = messages;
   const calendarEvents = useAppStore(s => s.calendarEvents);
   const [rsvpEvent, setRsvpEvent] = useState<CalendarEvent | null>(null);
   const myInboxId = useAppStore(s => s.myInboxId);
