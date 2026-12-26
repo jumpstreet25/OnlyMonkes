@@ -307,10 +307,10 @@ export type TreasuryMonke = { mint: string; name: string; image: string | null; 
  * only real fix is the Service Binding Cloudflare documents for exactly this case, which routes
  * directly between the two Workers' isolates instead of going out through the public network.
  */
-async function fetchTreasuryMonkes(env: Env): Promise<TreasuryMonke[]> {
+async function fetchTreasuryMonkes(env: Env): Promise<TreasuryMonke[] | null> {
   try {
     const walletRes = await env.MONKELEDGER.fetch(`https://monkeledger.internal/wallet/${PUBLISHER_WALLET.toBase58()}`);
-    if (!walletRes.ok) return [];
+    if (!walletRes.ok) return null;
     const { owns, assets } = (await walletRes.json()) as { owns?: boolean; assets?: string[] };
     if (!owns || !assets?.length) return [];
 
@@ -327,9 +327,11 @@ async function fetchTreasuryMonkes(env: Env): Promise<TreasuryMonke[]> {
         }
       }),
     );
-    return monkes.filter((m): m is TreasuryMonke => m !== null);
+    // 2026-12-26: a failed read is null (not 0 monkes) so the snapshot keeps the last list instead of valuing the vault at nothing.
+    if (monkes.some((m) => m === null)) return null;
+    return monkes as TreasuryMonke[];
   } catch {
-    return [];
+    return null;
   }
 }
 
@@ -350,7 +352,7 @@ async function readTreasurySnapshot(env: Env) {
   // blew straight through this request's wall-clock budget during the 2026-09-12 incident.
   const connection = new Connection(rpcUrl(env), { commitment: "confirmed", disableRetryOnRateLimit: true });
   const fallbackConnection = new Connection(TREASURY_RPC_FALLBACK_URL, { commitment: "confirmed", disableRetryOnRateLimit: true });
-  const [solLamports, skrUi, usdcUi, solUsdPrice, skrUsdPrice, sharePrice, monkes] = await Promise.all([
+  const [solLamports, skrUi, usdcUi, solUsdPrice, skrUsdPrice, sharePrice, monkesRead] = await Promise.all([
     withRpcFallback(connection, fallbackConnection, (c) => c.getBalance(PUBLISHER_WALLET)),
     withRpcFallback(connection, fallbackConnection, (c) => getAtaUiAmount(c, SKR_MINT, PUBLISHER_WALLET, 6)),
     withRpcFallback(connection, fallbackConnection, (c) => getAtaUiAmount(c, USDC_MINT, PUBLISHER_WALLET, 6)),
@@ -359,6 +361,8 @@ async function readTreasurySnapshot(env: Env) {
     readSharePrice(connection, fallbackConnection),
     fetchTreasuryMonkes(env),
   ]);
+  const prevMonkes: TreasuryMonke[] = monkesRead ? [] : (((await readCachedSnapshot(env).catch(() => null)) as { monkes?: TreasuryMonke[] } | null)?.monkes ?? []);
+  const monkes: TreasuryMonke[] = monkesRead ?? prevMonkes;
   const solUi = solLamports / 1e9;
 
   let stakedShares = "0";
