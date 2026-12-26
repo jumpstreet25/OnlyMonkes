@@ -2,9 +2,11 @@
  * Bridge tag (2026-12-04, owner: "my messages from jump.skr land as incoming messages on opposite
  * devices"). Until switch day the bot copies Main Chat between the old network (phones) and our own
  * server (website) as "🔁 name [tag]: text". The tag is an HMAC of the sender's wallet made with the
- * bot's secret: nobody can turn it back into a wallet or forge it. This device asks the bot for its
- * own tag in its DM (BRIDGE_TAG_REQUEST → BRIDGE_TAG:<tag>, both filtered from chat) and shows copied
- * lines carrying it as its own messages.
+ * bot's secret: nobody can turn it back into a wallet or forge it.
+ *
+ * The bridge ended with switch day (2026-12-09), so the app no longer asks for the tag (nothing
+ * answers, and the request sat as the last line of the bot DM). A tag already cached or in the DM
+ * history still marks old copied lines as the holder's own.
  */
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { create } from "zustand";
@@ -29,7 +31,7 @@ export function tagFromHistory(raw: { senderInboxId?: string; content?: unknown 
 
 let running = false;
 
-/** Load the cached tag for this wallet, and ask the bot when there is none (or weekly). Never throws. */
+/** Load the tag for this wallet from the cache, or from the bot DM history. Never sends. Never throws. */
 export async function ensureBridgeTag(client: { conversations: { findOrCreateDm: (id: any) => Promise<any> } } | null, wallet: string | null | undefined): Promise<void> {
   if (!client || !wallet || running) return;
   running = true;
@@ -38,12 +40,8 @@ export async function ensureBridgeTag(client: { conversations: { findOrCreateDm:
     useBridgeTag.setState({ tag: cached?.wallet === wallet ? cached.tag : null });
     if (cached?.wallet === wallet && Date.now() - cached.at < RECHECK_MS) return;
     const dm = await client.conversations.findOrCreateDm(BOT_INBOX_IDS[0] as any);
-    const read = async () => { await dm.sync?.().catch?.(() => {}); return tagFromHistory(await dm.messages({ limit: 30 })); };
-    let tag = await read();
-    if (!tag) {
-      await dm.send("BRIDGE_TAG_REQUEST");
-      for (let i = 0; i < 4 && !tag; i++) { await new Promise((r) => setTimeout(r, 4000)); tag = await read(); }
-    }
+    await dm.sync?.().catch?.(() => {});
+    const tag = tagFromHistory(await dm.messages({ limit: 30 }));
     if (tag) {
       useBridgeTag.setState({ tag });
       await AsyncStorage.setItem(KEY, JSON.stringify({ wallet, tag, at: Date.now() }));
