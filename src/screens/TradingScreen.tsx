@@ -22,6 +22,8 @@ import { ChartModal } from "@/components/ChartModal";
 import { SignalCard } from "@/components/trading/SignalCard";
 import { PaperCard } from "@/components/trading/PaperCard";
 import { TopTraders } from "@/components/trading/TopTraders";
+import { WatchSection } from "@/components/trading/WatchCard";
+import { isWatchBook, watchFor } from "@/lib/trading/watch";
 import { TradeSheet } from "@/components/trading/TradeSheet";
 import { TradingSettingsSheet } from "@/components/trading/TradingSettingsSheet";
 import { FilterChips, LineChart, RecordStrip, SegTabs, Skeleton, T, BANANA, TokenLogo } from "@/components/trading/parts";
@@ -100,6 +102,9 @@ export default function TradingScreen() {
 
   const signals = useMemo(() => sortSignals(filterSignals(feed?.signals ?? [], prefs.filter)), [feed, prefs.filter]);
   const openCount = useMemo(() => (feed?.signals ?? []).filter(isOpen).length, [feed]);
+  // 2026-12-26: MEME / New also show the bot's watch cards (no buy) — those lanes post no buy cards while paused.
+  const watchBook = isWatchBook(prefs.filter) ? prefs.filter : null;
+  const watch = useMemo(() => (watchBook ? watchFor(feed?.watch, watchBook) : null), [feed, watchBook]);
   const buySol = prefs.buySizes[prefs.sizeIdx];
 
   const runBot = useCallback(async (text: string, mode: "open" | "quiet") => {
@@ -220,8 +225,8 @@ export default function TradingScreen() {
                       { key: "bounce", label: t("trading.book.bounce") },
                     ]}
                   />
-                  {openCount === 0 ? <QuietCard feed={feed} cardStyle={cardStyle} /> : null}
-                  <View style={styles.sizeRow}>
+                  {openCount === 0 && !watchBook ? <QuietCard feed={feed} cardStyle={cardStyle} /> : null}
+                  {watchBook && !signals.length ? null : <View style={styles.sizeRow}>
                     <Text style={styles.sizeLabel}>{t("trading.quickBuy")}</Text>
                     {prefs.buySizes.map((v, i) => (
                       <Pressable key={i} onPress={() => prefs.set({ sizeIdx: i as 0 | 1 | 2 })} style={[styles.size, i === prefs.sizeIdx && styles.sizeOn]}>
@@ -229,10 +234,15 @@ export default function TradingScreen() {
                       </Pressable>
                     ))}
                     <Text style={styles.sizeLabel}>SOL</Text>
-                  </View>
+                  </View>}
                 </View>
               }
-              ListEmptyComponent={<Empty text={t("trading.empty.signals")} />}
+              ListEmptyComponent={watch ? undefined : <Empty text={t("trading.empty.signals")} />}
+              ListFooterComponent={watch && watchBook ? (
+                <View style={{ marginTop: signals.length ? 10 : 0 }}>
+                  <WatchSection book={watchBook} live={watch.live} done={watch.done} record={watch.record} cardStyle={cardStyle} />
+                </View>
+              ) : undefined}
               renderItem={({ item }) => (
                 <SignalCard s={item} buySol={buySol} cardStyle={cardStyle} onBuy={onBuy} onBotBuy={onBotBuy} onChart={onChart} showBotBuy={BOT_DM_OK} />
               )}
