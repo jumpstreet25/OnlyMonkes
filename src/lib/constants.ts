@@ -435,7 +435,7 @@ export function getWorldBarTint(worldId: string | undefined | null): string {
   }
 }
 
-export const FONTS = {
+const FONT_NAMES = {
   display: 'SpaceGrotesk-Bold',
   displayMed: 'SpaceGrotesk-Medium',
   body: 'Inter-Regular',
@@ -448,3 +448,12 @@ export const FONTS = {
   bodyMedium: 'Inter-Medium',
   bodySemiBold: 'Inter-SemiBold',
 };
+
+// None of these font files ship. Android falls back to its own sans; a browser falls back to Times,
+// so the web names a system stack after each (web only: native takes a single family name).
+const SANS = 'system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const MONO = 'ui-monospace, SFMono-Regular, Menlo, Consolas, "Roboto Mono", monospace';
+
+export const FONTS: typeof FONT_NAMES = typeof document === 'undefined'
+  ? FONT_NAMES
+  : (Object.fromEntries(Object.entries(FONT_NAMES).map(([k, v]) => [k, `"${v}", ${k === 'mono' ? MONO : SANS}`])) as typeof FONT_NAMES);
