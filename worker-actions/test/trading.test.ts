@@ -1,7 +1,7 @@
 jest.mock("../src/index", () => ({}));
 jest.mock("../src/livekitAuth", () => ({ walletFromDeviceProof: jest.fn() }));
 jest.mock("../src/webAuth", () => ({ issueTradingToken: jest.fn(), tradingClaimsFromToken: jest.fn() }));
-import { agentSignals, parseFeed } from "../src/trading";
+import { agentSignals, parseFeed, parseWatch } from "../src/trading";
 
 const MINT = "So11111111111111111111111111111111111111112";
 const sig = { kind: "brain", symbol: "MONKE", mint: MINT, ts: 1_800_000_000_000, book: "meme", score: 72, band: "high_quality", entry: 1, t1: 1.1, t2: 1.3, stop: 0.9, status: "live", last: 1.02, peakPct: 2 };
@@ -134,5 +134,33 @@ describe("top traders", () => {
     expect(parseFeed({ signals: [], paper: [{ id: "x", kind: "copy", set: "D", symbol: "S", mint: "m".repeat(44), ts: 1, open: true, walletLabels: ["D1"] }] })!.paper?.[0]?.set).toBe("D");
     expect(parseFeed({ signals: [] })!.traders).toBeUndefined();
     expect(parseFeed({ signals: [], traders: "x" })!.traders).toBeUndefined();
+  });
+});
+
+describe("watch cards (Meme / New)", () => {
+  const card = { id: "x", mint: MINT, symbol: "PEP$AD", book: "newToken", ts: 1_800_000_000_000, open: true, ageMin: 4000, mcapUsd: 287_577, liqUsd: 91_195, nowX: 1.08, peakX: 1.2 };
+
+  test("keeps only known fields; drops buy links, wallets and unknown books", () => {
+    const w = parseWatch({
+      cards: [{ ...card, buyUrl: "https://evil", wallet: "abc", t1: 2 }, { ...card, book: "established" }, { ...card, mint: "nope" }],
+      record: [{ book: "meme", days: 30, n: 165, ran2x: 14, died: 2, lostTrack: 12, med24: 0.995, extra: 1 }, { book: "pump", n: 1 }],
+    })!;
+    expect(w.cards).toHaveLength(1);
+    expect(Object.keys(w.cards[0]).sort()).toEqual(["ageMin", "book", "id", "liqUsd", "mcapUsd", "mint", "nowX", "open", "peakX", "symbol", "ts"].sort());
+    expect(w.cards[0].symbol).toBe("PEPAD");
+    expect(w.record).toEqual([{ book: "meme", days: 30, n: 165, ran2x: 14, died: 2, lostTrack: 12, med24: 0.995 }]);
+  });
+
+  test("finished cards keep results; caps and clamps apply", () => {
+    const w = parseWatch({ cards: [{ ...card, open: false, closedAt: 5, x24: 0.01, x48: -3, dead: true, lostTrack: "yes" }, ...Array(100).fill(card)], record: [] })!;
+    expect(w.cards[0]).toMatchObject({ open: false, x24: 0.01, x48: 0, dead: true });
+    expect(w.cards[0].lostTrack).toBeUndefined();
+    expect(w.cards.length).toBe(80);
+  });
+
+  test("rides parseFeed; missing or junk watch is left out", () => {
+    expect(parseFeed({ signals: [], watch: { cards: [card], record: [] } })!.watch!.cards).toHaveLength(1);
+    expect(parseFeed({ signals: [] })!.watch).toBeUndefined();
+    expect(parseFeed({ signals: [], watch: "x" })!.watch).toBeUndefined();
   });
 });
