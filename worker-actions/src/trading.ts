@@ -6,7 +6,7 @@
  * signal with its live status and the 7d/30d record. Saga Monke holders read it here — the same
  * content the Trades group already shows its members, nothing about any user.
  *
- *   POST /api/trading/feed     Bearer BOT_HTTP_SECRET  { at, signals, record }  → 204
+ *   POST /api/trading/feed     Bearer BOT_HTTP_SECRET  { at, signals, record, paper?, traders?, watch? }  → 204
  *   GET  /api/trading/feed     Bearer <holder token | trading session>           → the feed
  *   POST /api/trading/session  { proof }  (phone: Device Integrity key)           → { token, expiresAt }
  *
@@ -72,11 +72,23 @@ function parseHermes(v: unknown): Hermes | undefined {
 export type TraderCard = { name: string; days: number; wr: number; pnlUsd: number; trades: number; coins: number; paper?: { wins: number; losses: number; open: number; avgPct: number | null } };
 export type TradersFeed = { cards: TraderCard[]; status: { days: number; wallets: number; qualified: number; inD: number } };
 export type PaperRecord = { kind: "shadow" | "copy"; set?: CopySet; closed: number; wins: number; winRate: number | null; avgPct: number | null };
+/** Meme / New watch cards (bot lib/trading/watchFeed.ts, 2026-12-26): runner-cohort coins inside the
+ *  $100k–$3M / $40k-liquidity gate, multiples from when they passed it. Research only — never a buy. */
+export type WatchBook = "meme" | "newToken";
+export type WatchCard = {
+  id: string; mint: string; symbol: string; book: WatchBook; ts: number; open: boolean; closedAt?: number;
+  ageMin?: number; mcapUsd?: number; liqUsd?: number; buys1h?: number; sells1h?: number;
+  nowX?: number; peakX?: number; x24?: number; x48?: number; x7d?: number; dead?: boolean; lostTrack?: boolean; monkeScore?: number;
+};
+export type WatchRecord = { book: WatchBook; days: number; n: number; ran2x: number; died: number; lostTrack: number; med24: number | null };
+export type WatchFeed = { cards: WatchCard[]; record: WatchRecord[] };
+const MAX_WATCH = 80;
+const WATCH_BOOKS = new Set<WatchBook>(["meme", "newToken"]);
 /** paper: research-only paper trades (TA shadow, copy study) — never carries a buy action. */
 export type Feed = {
   at: number; signals: Signal[];
   record: { d7: RecordWindow; d30: RecordWindow; byBook: Record<string, RecordWindow>; realFills?: { d7: RecordWindow; d30: RecordWindow; curve?: number[] } };
-  paper?: PaperCard[]; paperRecord?: PaperRecord[]; traders?: TradersFeed; status?: FeedStatus;
+  paper?: PaperCard[]; paperRecord?: PaperRecord[]; traders?: TradersFeed; status?: FeedStatus; watch?: WatchFeed;
 };
 const MAX_PAPER = 80;
 
@@ -148,6 +160,39 @@ function parsePaperRecord(r: Record<string, unknown>): PaperRecord | null {
   };
 }
 
+function parseWatchCard(r: Record<string, unknown>): WatchCard | null {
+  const book = r?.book as WatchBook;
+  const mint = typeof r?.mint === "string" && BASE58.test(r.mint) ? r.mint : "";
+  const symbol = typeof r?.symbol === "string" ? r.symbol.replace(/[^A-Za-z0-9._-]/g, "").slice(0, 16) : "";
+  const ts = num(r?.ts, 0, 1e14);
+  if (!WATCH_BOOKS.has(book) || !mint || !symbol || ts === undefined || typeof r.open !== "boolean") return null;
+  const c: WatchCard = { id: `watch:${mint}:${Math.round(ts)}`, mint, symbol, book, ts: Math.round(ts), open: r.open };
+  const nums: Record<string, number | undefined> = {
+    closedAt: num(r.closedAt, 0, 1e14), ageMin: num(r.ageMin, 0, 1e8), mcapUsd: num(r.mcapUsd, 0, 1e13), liqUsd: num(r.liqUsd, 0, 1e12),
+    buys1h: num(r.buys1h, 0, 1e7), sells1h: num(r.sells1h, 0, 1e7), monkeScore: num(r.monkeScore, -100, 100),
+    nowX: num(r.nowX, 0, 1e5), peakX: num(r.peakX, 0, 1e5), x24: num(r.x24, 0, 1e5), x48: num(r.x48, 0, 1e5), x7d: num(r.x7d, 0, 1e5),
+  };
+  for (const [k, v] of Object.entries(nums)) if (v !== undefined) (c as Record<string, unknown>)[k] = v;
+  if (r.dead === true) c.dead = true;
+  if (r.lostTrack === true) c.lostTrack = true;
+  return c;
+}
+
+/** Only gated watch cards and per-book records; anything else (wallets, levels, buy links) is dropped. */
+export function parseWatch(v: unknown): WatchFeed | undefined {
+  const r = v as { cards?: unknown; record?: unknown } | null;
+  if (!r || typeof r !== "object" || !Array.isArray(r.cards)) return undefined;
+  const cards = (r.cards.slice(0, MAX_WATCH) as Record<string, unknown>[]).map(parseWatchCard).filter((c): c is WatchCard => !!c);
+  const record: WatchRecord[] = [];
+  for (const x of Array.isArray(r.record) ? (r.record.slice(0, 2) as Record<string, unknown>[]) : []) {
+    const book = x?.book as WatchBook;
+    if (!WATCH_BOOKS.has(book)) continue;
+    const n = (v: unknown) => Math.round(num(v, 0, 1e6) ?? 0);
+    record.push({ book, days: Math.round(num(x.days, 1, 90) ?? 30), n: n(x.n), ran2x: n(x.ran2x), died: n(x.died), lostTrack: n(x.lostTrack), med24: num(x.med24, 0, 1e5) ?? null });
+  }
+  return { cards, record };
+}
+
 const TRADER_NAME = /^Trader [A-Z]{1,2}$/;
 /** Names only: anything that is not "Trader A"…"Trader ZZ" (an address, a label) is dropped. */
 export function parseTraders(v: unknown): TradersFeed | undefined {
@@ -166,7 +211,7 @@ export function parseTraders(v: unknown): TradersFeed | undefined {
 
 /** Only known fields, clamped; anything else in the body is dropped. */
 export function parseFeed(body: unknown): Feed | null {
-  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown>; paper?: unknown; paperRecord?: unknown; traders?: unknown; status?: Record<string, unknown> } | null;
+  const b = body as { at?: unknown; signals?: unknown; record?: Record<string, unknown>; paper?: unknown; paperRecord?: unknown; traders?: unknown; status?: Record<string, unknown>; watch?: unknown } | null;
   if (!b || !Array.isArray(b.signals)) return null;
   const signals = (b.signals.slice(0, MAX_SIGNALS) as Record<string, unknown>[]).map(parseSignal).filter((s): s is Signal => !!s);
   const byBookIn = (b.record?.byBook ?? {}) as Record<string, unknown>;
@@ -182,10 +227,11 @@ export function parseFeed(body: unknown): Feed | null {
   const paper = Array.isArray(b.paper) ? (b.paper.slice(0, MAX_PAPER) as Record<string, unknown>[]).map(parsePaper).filter((c): c is PaperCard => !!c) : undefined;
   const paperRecord = Array.isArray(b.paperRecord) ? (b.paperRecord.slice(0, 6) as Record<string, unknown>[]).map(parsePaperRecord).filter((x): x is PaperRecord => !!x) : undefined;
   const traders = parseTraders(b.traders);
+  const watch = parseWatch(b.watch);
   return {
     at: num(b.at, 0, 1e14) ?? Date.now(), signals,
     record: { d7: parseWindow(b.record?.d7), d30: parseWindow(b.record?.d30), byBook, ...(realFills ? { realFills } : {}) },
-    ...(paper ? { paper } : {}), ...(paperRecord ? { paperRecord } : {}), ...(traders ? { traders } : {}), ...(status ? { status } : {}),
+    ...(paper ? { paper } : {}), ...(paperRecord ? { paperRecord } : {}), ...(traders ? { traders } : {}), ...(status ? { status } : {}), ...(watch ? { watch } : {}),
   };
 }
 
