@@ -2396,7 +2396,8 @@ export function useXmtp() {
               }
 
               // Skip protocol messages
-              if (content.startsWith('TYPING:') || content.startsWith('PROFILE_UPDATE:') || content.startsWith('PROFILE_SNAPSHOT:') || content.startsWith('READ:') || content.startsWith('GIFT_ITEM:')) return;
+              const { isVisibleDmText } = await import('@/lib/xmtp');
+              if (!isVisibleDmText(senderInboxId, content, client.inboxId)) return;
               useAppStore.getState().incrementCommunityBadge('dms');
               // Per-DM unread — sender IS the peer in a 1:1 DM
               useAppStore.getState().incrementDmUnread(senderInboxId);
