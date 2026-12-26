@@ -15,6 +15,8 @@ describe("/live event page", () => {
   });
   test("phases", async () => {
     expect(await renderLive(LIVE_EVENT.start + 60_000).text()).toContain("● LIVE NOW");
-    expect(await renderLive(LIVE_EVENT.start + 4 * 3_600_000).text()).toContain("This hangout has ended");
+    const idle = await renderLive(LIVE_EVENT.start + 4 * 3_600_000).text();
+    expect(idle).toContain("NO HANGOUT SCHEDULED");
+    for (const s of ["calendar.google.com", "text/calendar", "Sat 5:00 PM", "x.com/intent"]) expect(idle).not.toContain(s);
   });
 });
