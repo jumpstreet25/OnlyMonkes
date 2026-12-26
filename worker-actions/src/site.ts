@@ -398,8 +398,27 @@ const LIVE_ZONES: [string, string][] = [
 ];
 const icsStamp = (ms: number) => new Date(ms).toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
 
+/** Between events: nothing dated, just how to get into a room. A new LIVE_EVENT brings the event page back. */
+function renderLiveIdle(ref: string | null): Response {
+  const desc = "Avatar Rooms for Saga Monke holders on OnlyMonkes. No hangout is scheduled right now; rooms are open any time.";
+  const body = `${head("Monke Live", desc, "/live", PAGE_CSS + LIVE_CSS)}
+<main class="page live">
+  <img class="mascot" src="/site/mascot.png" alt="">
+  <div class="pill ended">NO HANGOUT SCHEDULED</div>
+  <h1>Monke Live</h1>
+  <p class="when">Avatar Rooms are open any time. The next hangout will be posted here and in Main Chat.</p>
+  <div class="stack">
+    <a class="btn primary" href="/open/chat">Open Main Chat (holders)</a>
+    <a class="btn ghost" href="${ref ? `/r/${ref}` : "/get"}">New here? Get OnlyMonkes</a>
+  </div>
+</main>
+${foot()}`;
+  return html(body, 200, "public, max-age=60");
+}
+
 export function renderLive(now = Date.now(), ref: string | null = null): Response {
   const e = LIVE_EVENT, end = e.start + e.hours * 3_600_000;
+  if (now >= end) return renderLiveIdle(ref);
   const et = liveZoneTime(e.start, "America/New_York");
   const desc = `Live Avatar Room hangout for Saga Monke holders on OnlyMonkes, ${et} ET onward. Your 3D monke talks when you do.`;
   const self = `${SITE_BASE}/live`;
@@ -409,11 +428,11 @@ export function renderLive(now = Date.now(), ref: string | null = null): Respons
     "BEGIN:VALARM", "TRIGGER:-PT15M", "ACTION:DISPLAY", "DESCRIPTION:Monke Live starts in 15 minutes", "END:VALARM", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
   const tweet = `🎙️ ${e.title} — ${et} ET (${liveZoneTime(e.start, "UTC")} UTC). Bring your Saga Monke, your 3D monke talks when you do 🐒🍌\n\n${self}\n\n@xOnlyMonkes #SagaMonkes #SolanaMobile`;
   const rows = LIVE_ZONES.map(([label, tz]) => `<tr data-tz="${tz}"><td>${esc(label)}</td><td>${esc(liveZoneTime(e.start, tz))}</td></tr>`).join("");
-  const phase = now >= end ? "ended" : now >= e.start ? "live" : "soon";
+  const phase = now >= e.start ? "live" : "soon";
   const body = `${head(`${e.title} · ${et} ET`, desc, "/live", PAGE_CSS + LIVE_CSS)}
 <main class="page live">
   <img class="mascot" src="/site/mascot.png" alt="">
-  <div class="pill ${phase}" id="phase">${phase === "live" ? "● LIVE NOW" : phase === "ended" ? "This hangout has ended" : "LIVE AVATAR ROOM"}</div>
+  <div class="pill ${phase}" id="phase">${phase === "live" ? "● LIVE NOW" : "LIVE AVATAR ROOM"}</div>
   <h1>${esc(e.title)}</h1>
   <p class="when"><b>${esc(et)} ET</b> onward · come and go any time</p>
   <div class="local" id="local" hidden></div>
@@ -453,7 +472,7 @@ export function renderLive(now = Date.now(), ref: string | null = null): Respons
   <div class="stack">
     <a class="btn ghost" target="_blank" rel="noopener" href="https://x.com/intent/tweet?text=${encodeURIComponent(tweet)}">Share on X</a>
   </div>
-  <p class="tip">Holders: invite a friend from Menu → Invite. New holders who join through your link count for the November referral season (250 bananas each).</p>
+  <p class="tip">Holders: invite a friend from Menu → Invite.</p>
 </main>
 <script>
 (function(){var S=${e.start},E=${end};
