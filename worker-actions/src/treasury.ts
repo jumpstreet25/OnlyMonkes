@@ -97,16 +97,30 @@ function encodeU64LE(n: bigint): Buffer {
 // native mint) — confirmed by direct curl before writing this. A real
 // same-domain Jupiter quote (1 SOL -> USDC) sidesteps both problems.
 export async function fetchSolUsdPrice(env: Env): Promise<number | null> {
+  const KV_KEY = `${TREASURY_KV_PREFIX}lastSolPriceUsd`;
   try {
     const res = await fetchWithTimeout(
       `https://api.jup.ag/swap/v2/quote?inputMint=${SOL_MINT}&outputMint=${USDC_MINT.toBase58()}&amount=1000000000&slippageBps=50`,
       { headers: env.JUP_API_KEY ? { "x-api-key": env.JUP_API_KEY } : {} },
       8_000,
     );
-    if (!res.ok) return null;
-    const d = await res.json() as any;
-    const out = Number(d?.outAmount);
-    return Number.isFinite(out) && out > 0 ? out / 1e6 : null;
+    if (res.ok) {
+      const d = await res.json() as any;
+      const out = Number(d?.outAmount);
+      if (Number.isFinite(out) && out > 0) {
+        const price = out / 1e6;
+        try {
+          const prev = Number(await env.FRAME_ALERTS.get(KV_KEY));
+          if (shouldRememberPrice(prev, price)) await env.FRAME_ALERTS.put(KV_KEY, String(price));
+        } catch { /* non-fatal */ }
+        return price;
+      }
+    }
+  } catch { /* fall through */ }
+  // 2026-12-26: one failed quote used to drop every SOL-priced figure (and the Saga Monkes value) for the request.
+  try {
+    const cached = Number(await env.FRAME_ALERTS.get(KV_KEY));
+    return Number.isFinite(cached) && cached > 0 ? cached : null;
   } catch { return null; }
 }
 
@@ -465,10 +479,28 @@ export async function refreshTreasurySnapshotCache(env: Env): Promise<void> {
 // and the first request after it go live.
 const STATUS_FRESH_MS = 10 * 60_000;
 
+/** Tensor floor with a last-known-good copy: the bot read behind it fails now and then, and a null floor would drop the
+ *  Saga Monkes value from the total for that request. Writes only when the floor moves 2%+ (KV budget). */
+async function floorWithMemory(env: Env) {
+  const KV_KEY = `${TREASURY_KV_PREFIX}lastFloor`;
+  const f = await liveFloor(env).catch(() => null);
+  if (f) {
+    try {
+      const prev = JSON.parse((await env.FRAME_ALERTS.get(KV_KEY)) ?? "null") as { floorSol?: number } | null;
+      if (!prev?.floorSol || Math.abs(f.floorSol / prev.floorSol - 1) >= 0.02) await env.FRAME_ALERTS.put(KV_KEY, JSON.stringify(f));
+    } catch { /* non-fatal */ }
+    return f;
+  }
+  try {
+    const m = JSON.parse((await env.FRAME_ALERTS.get(KV_KEY)) ?? "null");
+    return m && typeof m.floorSol === "number" && m.floorSol > 0 ? m : null;
+  } catch { return null; }
+}
+
 export async function handleTreasuryStatus(env: Env): Promise<Response> {
   const recent = await readCachedSnapshot(env);
   // Floor comes from the 5-minute edge cache (floor.ts), so the NFT part is never older than that.
-  const floor = await liveFloor(env).catch(() => null);
+  const floor = await floorWithMemory(env);
   if (recent && Date.now() - recent.cachedAtMs < STATUS_FRESH_MS) {
     const { cachedAtMs, ...snap } = recent;
     return buildStatusResponse(snap, { stale: false, asOfMs: cachedAtMs, floor });
