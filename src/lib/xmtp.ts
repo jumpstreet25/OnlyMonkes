@@ -2045,69 +2045,26 @@ async function readDmThread(client: XmtpClient, convo: any): Promise<DmThread | 
       await Promise.race([(convo as any).sync().catch(() => {}), new Promise((r) => setTimeout(r, 2_000))]);
       // Fetch up to 20 recent messages for unread counting
       const msgs: any[] = await (convo as any).messages({ limit: 20 });
+      // What the chat view would show is what the list shows: one rule, decodeMessage.
+      const visible = msgs.map((m) => decodeMessage(m, client.inboxId)).filter(Boolean) as ChatMessage[];
       const last = msgs[0];
-      let lastMessage: string | null = null;
-      let lastMessageAt: Date | null = null;
       let isJoinRequest = false;
-
       if (last) {
         try {
           const raw: unknown = last.content();
-          if (typeof raw === 'string') {
-            if (raw.startsWith('MSG:')) {
-              const parts = raw.split(':');
-              lastMessage = parts.slice(2).join(':');
-            } else if (raw.startsWith('JOIN_REQUEST:')) {
-              isJoinRequest = true;
-            } else if (isHiddenDmPreview(raw)) {
-              // System/protocol messages — skip as preview, look for the previous real message
-              for (let i = 1; i < Math.min(msgs.length, 10); i++) {
-                try {
-                  const prev: unknown = msgs[i].content();
-                  if (typeof prev !== 'string') continue;
-                  if (isHiddenDmPreview(prev)) continue;
-                  if (prev.startsWith('MSG:')) {
-                    const p = prev.split(':');
-                    lastMessage = p.slice(2).join(':');
-                  } else {
-                    lastMessage = prev;
-                  }
-                  break;
-                } catch { /* skip */ }
-              }
-            } else {
-              lastMessage = raw;
-            }
-          }
+          isJoinRequest = typeof raw === 'string' && raw.startsWith('JOIN_REQUEST:');
         } catch { /* skip */ }
-        lastMessageAt = last.sentNs
-          ? new Date(Number(last.sentNs) / 1_000_000)
-          : null;
       }
+      const lastMessage: string | null = visible[0]?.content ?? null;
+      // A hidden system message doesn't move the thread up or bring back a deleted one.
+      const lastMessageAt: Date | null = visible[0]?.sentAt
+        ?? (last?.sentNs ? new Date(Number(last.sentNs) / 1_000_000) : null);
 
       if (isJoinRequest) return null;
 
-      // Count unread messages from peer since last read
+      // Count unread messages from peer since last read (visible ones only; never opened = all).
       const lastRead = await getLastReadTimestamp(`dm_${peerInboxId}`);
-      let unreadCount = 0;
-      if (lastRead > 0) {
-        for (const m of msgs) {
-          try {
-            const sentMs = Number(m.sentNs) / 1_000_000;
-            if (sentMs <= lastRead) break; // msgs are newest-first, stop once we pass last-read
-            const sender = m.senderInboxId ?? '';
-            if (sender !== client.inboxId) unreadCount++;
-          } catch { /* skip */ }
-        }
-      } else {
-        // Never opened this DM — count all peer messages
-        for (const m of msgs) {
-          try {
-            const sender = m.senderInboxId ?? '';
-            if (sender !== client.inboxId) unreadCount++;
-          } catch { /* skip */ }
-        }
-      }
+      const unreadCount = visible.filter((m) => m.senderAddress !== client.inboxId && m.sentAt.getTime() > (lastRead > 0 ? lastRead : -Infinity)).length;
 
       return { peerInboxId, lastMessage, lastMessageAt, unreadCount };
     } catch {
@@ -2116,9 +2073,9 @@ async function readDmThread(client: XmtpClient, convo: any): Promise<DmThread | 
   }
 }
 
-const HIDDEN_DM_PREVIEW = ['READ:', 'TYPING:', 'PROFILE_UPDATE:', 'GIFT_ITEM:', 'PUSH_REGISTER:', 'PUSH_DM:', 'LOCATION_SYNC', 'BRIDGE_TAG'];
-function isHiddenDmPreview(text: string): boolean {
-  return HIDDEN_DM_PREVIEW.some((p) => text.startsWith(p));
+/** Whether a DM's text is something the holder would see (not a system message). */
+export function isVisibleDmText(senderInboxId: string, text: string, myInboxId: string): boolean {
+  return decodeMessage({ id: "", senderInboxId, sentNs: 0, content: () => text }, myInboxId) !== null;
 }
 
 export async function openOrCreateDm(client: XmtpClient, peerInboxId: string): Promise<any> {
