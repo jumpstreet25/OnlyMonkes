@@ -1,4 +1,4 @@
-jest.mock("@/lib/xmtpSdk", () => { class C {} return { Client: {}, Group: C, PublicIdentity: C, ReactionCodec: C, ReactionV2Codec: C, ReplyCodec: C, RemoteAttachmentCodec: C }; });
+jest.mock("@xmtp/react-native-sdk", () => { class C {} return { Client: {}, Group: C, PublicIdentity: C, ReactionCodec: C, ReactionV2Codec: C, ReplyCodec: C, RemoteAttachmentCodec: C }; });
 jest.mock("@/lib/constants", () => ({ BOT_INBOX_IDS: ["bot"], TREASURY_BOT_INBOX_IDS: [], REACTIONS: ["👍"] }));
 jest.mock("expo-secure-store", () => ({ getItemAsync: jest.fn(), setItemAsync: jest.fn(), deleteItemAsync: jest.fn() }));
 jest.mock("@/lib/progressSnapshot", () => ({ collectProgress: jest.fn() }));
