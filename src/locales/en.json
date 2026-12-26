@@ -71,7 +71,7 @@
     "title": "MonkeMarkets Fee Agreement",
     "bodyPart1": "A ",
     "feeHighlight": "2% fee",
-    "bodyPart2": " is deducted from every MonkeMarkets sale (in SKR, in the same atomic swap). That SKR goes to the OnlyMonkes vault — ads, tips, and market fees that get staked to pay the bot and servers. You receive 98%.",
+    "bodyPart2": " is deducted from every MonkeMarkets sale (in SKR, in the same atomic swap). That SKR goes to the OnlyMonkes vault — tips and market fees that get staked to pay the bot and servers. You receive 98%.",
     "exampleTitle": "Example",
     "youListFor": "You list for",
     "fee2pct": "Fee (2%)",
