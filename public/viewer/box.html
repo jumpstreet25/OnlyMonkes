@@ -131,6 +131,9 @@
   }
   #dbg { position: fixed; left: 6px; bottom: 6px; padding: 6px 8px; background: rgba(0,0,0,0.7); color: #9f9; font: 10px/1.35 ui-monospace, monospace; white-space: pre; pointer-events: none; z-index: 7; }
   #dbg[hidden] { display: none; }
+  #mash .p, body.pad #mash .t { display: none; } body.pad #mash .p { display: inline; }
+  body.pad #zones { display: none; }
+  body.pad #power.ready::after { content: "R: UPPERCUT"; white-space: nowrap; }
   .demo { background: var(--banana); color: var(--ink); padding: 0 5px; border-radius: 6px; font-weight: 700; font-family: var(--fun); }
 </style>
 </head>
@@ -148,7 +151,7 @@
 <div id="power"><span>🍌</span><div class="dots"><i></i><i></i><i></i></div></div>
 <div id="big"></div>
 <div id="say"></div>
-<div id="mash" hidden>TAP TAP TAP TO GET UP!<div class="bar"><i id="mashbar"></i></div></div>
+<div id="mash" hidden><span class="t">TAP TAP TAP TO GET UP!</span><span class="p">MASH A TO GET UP!</span><div class="bar"><i id="mashbar"></i></div></div>
 <button id="landbtn" class="landbtn" hidden>↻</button>
 <button id="pause" class="topbtn" aria-label="Pause">‖</button>
 <div id="menu" hidden></div>

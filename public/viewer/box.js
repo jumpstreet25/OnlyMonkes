@@ -25,6 +25,8 @@ const inApp = !!(window.ReactNativeWebView && window.__ONLYMONKES_APP === 1);
 // from our own origin (same rule as MonkeCaves). ?mode=demo forces the demo.
 const IN_APP = inApp || (() => { try { return parent !== window && parent.location.origin === location.origin; } catch { return false; } })();
 const DEMO = !IN_APP || params.get("mode") === "demo";
+// The username made on /viewer/psg1/ (the PSG1 app), shown instead of "Monke #n".
+const PLAYER = (() => { try { const v = localStorage.getItem("om:player:name") || ""; return /^[A-Za-z0-9_]{3,16}$/.test(v) ? v : ""; } catch { return ""; } })();
 const GET_URL = "/get", TENSOR_URL = "https://www.tensor.trade/trade/sagamonkes";
 
 // ── Options (‖ menu) ──
@@ -214,6 +216,59 @@ addEventListener("keydown", (e) => {
 });
 addEventListener("keyup", (e) => { if (e.code === "Space") keyQueue.push({ a: "block", on: false, t: e.timeStamp }); });
 
+// Controller (2026-12-28, PlaySolana PSG1: a touch screen with built-in controls; any standard pad
+// works). Punches sit where the buttons sit: X left jab, A right jab, Y left hook, B right hook.
+// Stick or D-pad: dodge left / right, duck; up catches the golden token. L block, R uppercut, Start
+// pause. On the cards A / Start is the main button and left / right picks the opponent.
+// The first pad input hides the touch hints; a touch or a key brings them back.
+const PAD_ACTS = { 2: { a: "punch", k: "jab", side: "L" }, 0: { a: "punch", k: "jab", side: "R" }, 3: { a: "punch", k: "hook", side: "L" }, 1: { a: "punch", k: "hook", side: "R" },
+  5: { a: "power" }, 7: { a: "power" }, L: { a: "dodge", side: "L" }, R: { a: "dodge", side: "R" }, D: { a: "duck" } };
+const PAD_HOW = `<li><b>X / A</b> left / right jab · <b>Y / B</b> left / right hook</li><li><b>Stick or D-pad</b> ← → dodge · ↓ duck</li><li><b>L</b> hold to block · <b>Start</b> pause</li><li>Counter openings to fill 🍌, then <b>R</b> to uppercut</li>`;
+let padMode = false, padHeld = new Set(), padBlock = false, padCardAt = 0;
+function setPadMode(on) {
+  if (on === padMode) return;
+  padMode = on;
+  document.body.classList.toggle("pad", on);
+  if (on) document.querySelector(".landpick")?.remove(); // tap-only card; no choice is saved
+  if (pageState === "title" && !$("msg").hidden) titleCard();
+}
+addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" || e.pointerType === "mouse") setPadMode(false); }, { capture: true });
+addEventListener("keydown", () => setPadMode(false), { capture: true });
+function pollPad(now) {
+  const p = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected);
+  const held = new Set();
+  if (p) {
+    p.buttons.forEach((b, i) => { if (b.pressed || b.value > 0.5) held.add(i); });
+    // The stick lets go later than it grabs, so a shaky thumb is one dodge, not three.
+    const ax = p.axes[0] || 0, ay = p.axes[1] || 0, far = (k) => (padHeld.has(k) ? 0.35 : 0.6);
+    if (held.has(14) || -ax > far("L")) held.add("L");
+    if (held.has(15) || ax > far("R")) held.add("R");
+    if (held.has(13) || ay > far("D")) held.add("D");
+    if (held.has(12) || -ay > far("U")) held.add("U");
+  }
+  const down = [...held].filter((k) => !padHeld.has(k)), hit = (k) => down.includes(k);
+  padHeld = held;
+  const fighting = pageState === "fight" && !paused;
+  // Block follows the button even when the pad disconnects or the fight is paused.
+  const block = fighting && (held.has(4) || held.has(6));
+  if (block !== padBlock) { padBlock = block; if (fighting) keyQueue.push({ a: "block", on: block, t: now }); }
+  if (fighting) padCardAt = now;
+  if (!down.length) return;
+  setPadMode(true); audio();
+  if (pageState === "fight") {
+    if (hit(9)) { togglePause(); return; }
+    if (paused) { if (hit(0)) togglePause(false); return; }
+    for (const k of down) if (PAD_ACTS[k]) keyQueue.push({ ...PAD_ACTS[k], id: ++keyId, t: now });
+    if (hit("U")) keyQueue.push({ a: f?.token > 0 ? "token" : "up", t: now });
+    return;
+  }
+  if ($("msg").hidden || now - padCardAt < 900) return; // a last punch must not press the card's button
+  if (hit(0) || hit(9)) { $("msg").querySelector("button.go, button.again")?.click(); return; }
+  if (pageState === "done" && hit(1)) { $("msg").querySelector("button.circuit")?.click(); return; }
+  const turn = hit("R") ? 1 : hit("L") ? -1 : 0;
+  if (turn && pageState === "title") $("msg").querySelector(`button[data-foe="${ROSTER[ROSTER.indexOf(foeDef.id) + turn]}"]`)?.click();
+}
+
 // ── Sound ──
 let ac = null;
 function audio() { if (!opts.sound) return null; if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { ac = null; } } if (ac?.state === "suspended") ac.resume(); return ac; }
@@ -321,7 +376,7 @@ function handleEvents(events) {
         if (e.round) pop(`ROUND ${e.round}`, "FIGHT!");
         else { pop("END OF ROUND"); showZones(false); }
         break;
-      case "token": callout("🪙 GOLDEN TOKEN! Tap it!", "good", 1600); tone(1568, 0.1, "triangle", 0.08); setTimeout(() => tone(2093, 0.16, "triangle", 0.08), 90); buzz([15, 30, 15]); break;
+      case "token": callout("🪙 GOLDEN TOKEN! " + (padMode ? "Press up!" : "Tap it!"), "good", 1600); tone(1568, 0.1, "triangle", 0.08); setTimeout(() => tone(2093, 0.16, "triangle", 0.08), 90); buzz([15, 30, 15]); break;
       case "token-got": callout(`🍌🍌🍌 FULL BANANA POWER`, "good", 1200); tone(1047, 0.08, "triangle", 0.08); setTimeout(() => tone(1319, 0.08, "triangle", 0.08), 70); setTimeout(() => tone(1568, 0.14, "triangle", 0.08), 140); buzz([20, 20, 30]); break;
       case "token-gone": callout("The token got away", "", 800); break;
       case "end": if (e.win) pop("DEPLOYED", e.how === "DEC" ? "on points" : e.how); setTimeout(showEnd, e.win ? 1700 : 1200); break;
@@ -354,6 +409,7 @@ function tick() {
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(100, now - lastT); lastT = now;
+  pollPad(now);
   frameTimes[ftI++ % frameTimes.length] = dt;
   if (f && pageState === "fight" && !paused && !api.hold) {
     acc += f.slow > 0 ? dt * 0.5 : dt;
@@ -826,10 +882,10 @@ function titleCard() {
   $("msg").innerHTML = `<div class="card"><h1>MONKE KO</h1>
     ${rosterStrip()}
     <div class="vs"><img src="${pic(n)}" alt=""><span>VS</span><img src="${foe.pic}" alt=""></div>
-    <div class="who"><span>${OWN ? `Monke #${n}` : `<b class="demo">DEMO</b> stand-in Monke #${n}`}</span><span>${foeDef.name}</span></div>
+    <div class="who"><span>${PLAYER ? `${DEMO ? `<b class="demo">DEMO</b> ` : ""}${PLAYER}` : OWN ? `Monke #${n}` : `<b class="demo">DEMO</b> stand-in Monke #${n}`}</span><span>${foeDef.name}</span></div>
     <div class="blurb">${foeDef.blurb || ""}</div>
-    <ul><li><b>Tap</b> left / right to jab · higher up to hook</li><li><b>Swipe</b> ← → to dodge · ↓ to duck</li><li><b>Two thumbs</b> at once to block</li><li>Counter openings to fill 🍌, then <b>tap the banana</b> to uppercut</li></ul>
-    <button class="go">FIGHT</button>
+    <ul>${padMode ? PAD_HOW : `<li><b>Tap</b> left / right to jab · higher up to hook</li><li><b>Swipe</b> ← → to dodge · ↓ to duck</li><li><b>Two thumbs</b> at once to block</li><li>Counter openings to fill 🍌, then <b>tap the banana</b> to uppercut</li>`}</ul>
+    <button class="go">FIGHT${padMode ? " (A)" : ""}</button>
     ${DEMO ? `<div class="note"><b class="demo">FREE DEMO</b> Rookie Rugrat. The full circuit is in the OnlyMonkes app, free with a Saga Monke, and you box as your own monke.</div>` : ""}</div>`;
   $("msg").querySelector(".go").addEventListener("click", () => { audio(); startFight(); });
   $("msg").querySelector(".roster").addEventListener("click", (e) => {
@@ -955,7 +1011,7 @@ window.__box = api;
 
 // ── Go ──
 $("mepic").src = pic(n); $("foepic").src = foe.pic;
-$("mename").textContent = OWN ? `Monke #${n}` : `DEMO · #${n}`; $("foename").textContent = foeDef.name;
+$("mename").textContent = PLAYER ? PLAYER : OWN ? `Monke #${n}` : `DEMO · #${n}`; $("foename").textContent = foeDef.name;
 addEventListener("resize", layout);
 layout();
 landscapeButton($("landbtn"), "box");

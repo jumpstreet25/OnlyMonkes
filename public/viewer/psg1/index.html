@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="robots" content="noindex">
+<title>MonkeGames</title>
+<meta name="theme-color" content="#0A0A0F">
+<!-- The first screen of the PSG1 game apps (PlaySolana handheld, 2026-12-28): one APK per game opens
+     /viewer/psg1/?g=<caves|ko|kart|stunt>. Every player makes a username before playing; then the free
+     demo opens (StuntMonke is the full game, it is free everywhere). No wallet, sign-in or payments yet.
+     The name stays on this device (localStorage "om:player:name"); nothing is sent anywhere, so it is
+     not reserved. Works with the D-pad, the left stick and touch: it has its own keys, no system keyboard. -->
+<style>
+@font-face{font-family:"Fredoka";src:url("/viewer/fonts/Fredoka-Bold.ttf") format("truetype");font-weight:600 800;font-display:swap}
+:root{--bg:#0A0A0F;--ink:#F8F8FF;--dim:#A9A9BD;--blue:#6CB4EE;--banana:#FFD23F;--fun:"Fredoka",system-ui,sans-serif}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);touch-action:manipulation;user-select:none;-webkit-user-select:none;-webkit-tap-highlight-color:transparent}
+body{color:var(--ink);font:500 16px/1.4 system-ui,-apple-system,Roboto,sans-serif}
+main{height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(8px,2vh,18px);padding:12px 16px;text-align:center;background:radial-gradient(ellipse at 50% 15%,#17407a 0%,#0e1c3a 40%,var(--bg) 80%)}
+header{display:flex;align-items:center;gap:14px}
+header img{width:clamp(48px,12vh,88px);height:clamp(48px,12vh,88px);border-radius:20px}
+h1{margin:0;font:700 clamp(26px,6vh,44px)/1.05 var(--fun);text-align:left}
+#kind{display:inline-block;margin-top:4px;padding:2px 10px;border-radius:10px;background:var(--banana);color:#0A0A0F;font:700 13px/1.4 var(--fun)}
+section{width:min(100%,640px);display:flex;flex-direction:column;align-items:center;gap:clamp(8px,2vh,16px)}
+p{margin:0;color:var(--dim)}
+#name{min-width:min(100%,340px);min-height:52px;padding:8px 18px;border-radius:16px;border:2px solid var(--blue);background:rgba(10,10,15,.7);font:700 26px/1.3 var(--fun);letter-spacing:1px}
+#name i{display:inline-block;width:3px;height:1em;margin-left:3px;vertical-align:-2px;background:var(--blue);animation:b 1s steps(2) infinite}
+@keyframes b{50%{opacity:0}}
+#keys{width:100%;display:grid;grid-template-columns:repeat(10,1fr);gap:6px}
+button{font:700 20px/1 var(--fun);color:var(--ink);background:#1A2C4C;border:2px solid transparent;border-radius:12px;min-height:clamp(42px,8.5vh,56px);padding:0 4px;cursor:pointer}
+button.w2{grid-column:span 2}button.w4{grid-column:span 4}
+button.ok,button.play{background:linear-gradient(180deg,#8CC8F6,#5BA3E0);color:#0A0A0F}
+button:disabled{opacity:.4}
+button.play{width:min(100%,380px);min-height:76px;font-size:36px;border-radius:22px}
+button.plain{width:min(100%,380px);background:transparent;color:var(--dim);font-size:17px}
+button.sel{border-color:#fff;box-shadow:0 0 0 3px rgba(108,180,238,.6)}
+#hi{font:700 clamp(22px,4.6vh,32px)/1.2 var(--fun);color:var(--ink)}
+#msg{min-height:1.4em;font-size:14px}
+</style>
+</head><body>
+<main>
+  <header><img id="icon" alt=""><div><h1 id="title"></h1><span id="kind"></span></div></header>
+  <section id="make" hidden>
+    <p id="ask">Create your username to play</p>
+    <div id="name" role="status" aria-label="Username"></div>
+    <div id="keys"></div>
+    <p id="msg"></p>
+  </section>
+  <section id="ready" hidden>
+    <div id="hi"></div>
+    <button class="play" id="play" type="button">PLAY</button>
+    <button class="plain" id="change" type="button">Change username</button>
+    <p id="about"></p>
+  </section>
+</main>
+<script type="module">
+const GAMES = {
+  caves: { title: "MonkeCaves", to: "/viewer/caves?mode=demo", about: "Free demo: cave 1." },
+  ko: { title: "Monke KO", to: "/viewer/box?mode=demo", about: "Free demo: fight Rookie Rugrat." },
+  kart: { title: "MonkeKart", to: "/viewer/racer?mode=demo", about: "Free demo: the demo track." },
+  stunt: { title: "StuntMonke", to: "/viewer/stunt", about: "The full game, free.", full: true },
+};
+const KEY = "om:player:name", MIN = 3, MAX = 16, OK = /^[A-Za-z0-9_]{3,16}$/;
+const $ = (id) => document.getElementById(id);
+const q = new URLSearchParams(location.search).get("g");
+const id = Object.hasOwn(GAMES, q || "") ? q : "stunt", game = GAMES[id];
+$("title").textContent = document.title = game.title;
+$("icon").src = `/viewer/psg1/${id}.png`;
+$("kind").textContent = game.full ? "FULL GAME" : "DEMO";
+$("about").textContent = game.about;
+
+let saved = null; // kept in memory too, so blocked storage never locks a player out
+try { const v = localStorage.getItem(KEY); if (OK.test(v || "")) saved = v; } catch { /* storage blocked */ }
+let text = saved || "", caps = true, sel = 0;
+
+// ── The username keys ── value: a character, or an action
+const ROWS = [..."1234567890QWERTYUIOPASDFGHJKL_"].map((c) => ({ c }))
+  .concat({ act: "caps", t: "abc" }, [..."ZXCVBNM"].map((c) => ({ c })), { act: "del", t: "⌫", w: 2 }, { act: "ok", t: "OK", w: 10 });
+const keyEls = ROWS.map((k) => {
+  const b = document.createElement("button");
+  b.type = "button"; if (k.act === "ok") b.className = "ok";
+  b.style.gridColumn = `span ${k.w || 1}`;
+  b.addEventListener("click", () => press(k));
+  $("keys").append(b);
+  return b;
+});
+function drawKeys() {
+  ROWS.forEach((k, i) => { keyEls[i].textContent = k.act === "caps" ? (caps ? "abc" : "ABC") : k.t || (caps ? k.c : k.c.toLowerCase()); });
+  $("name").textContent = text; $("name").append(document.createElement("i"));
+  keyEls.at(-1).disabled = !OK.test(text);
+}
+function press(k) {
+  $("msg").textContent = "";
+  if (k.act === "caps") caps = !caps;
+  else if (k.act === "del") text = text.slice(0, -1);
+  else if (k.act === "ok") return finish();
+  else type(caps ? k.c : k.c.toLowerCase());
+  drawKeys();
+}
+function type(c) {
+  if (text.length >= MAX) { $("msg").textContent = `${MAX} characters at most`; return; }
+  text += c;
+}
+function finish() {
+  if (!OK.test(text)) { $("msg").textContent = `At least ${MIN} characters: letters, numbers or _`; return; }
+  saved = text;
+  try { localStorage.setItem(KEY, saved); } catch { /* storage blocked: asked again next time */ }
+  show();
+}
+function show() {
+  $("make").hidden = !!saved; $("ready").hidden = !saved;
+  if (saved) $("hi").textContent = `Hi, ${saved}!`;
+  sel = saved ? 0 : 10; // "Q"
+  drawKeys(); mark();
+}
+$("play").addEventListener("click", () => location.replace(game.to)); // replace: Back leaves the app, not to this page
+$("change").addEventListener("click", () => { text = saved || ""; saved = null; show(); });
+
+// ── Controller and keyboard ──
+const items = () => (saved ? [$("play"), $("change")] : keyEls);
+function mark(on = padUsed) { document.querySelectorAll("button.sel").forEach((b) => b.classList.remove("sel")); if (on) items()[sel]?.classList.add("sel"); }
+let padUsed = false;
+// The nearest key in that direction, by where the keys are on screen (rows have wide keys).
+function move(dx, dy) {
+  const list = items(), at = list[sel].getBoundingClientRect(), cx = at.left + at.width / 2, cy = at.top + at.height / 2;
+  let best = -1, score = Infinity;
+  list.forEach((b, i) => {
+    if (i === sel) return;
+    const r = b.getBoundingClientRect(), x = r.left + r.width / 2 - cx, y = r.top + r.height / 2 - cy;
+    if (dx ? x * dx <= 1 || Math.abs(y) > at.height / 2 : y * dy <= 1) return;
+    const inside = !dx && r.left <= cx && r.right >= cx; // a wide key right below counts as straight down
+    const s = dx ? Math.abs(x) : Math.abs(y) * 4 + (inside ? 0 : Math.abs(x));
+    if (s < score) { score = s; best = i; }
+  });
+  if (best >= 0) sel = best;
+  mark(true);
+}
+const act = () => items()[sel]?.click();
+let was = null, dir = "", dirAt = 0;
+function poll(now) {
+  requestAnimationFrame(poll);
+  const p = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected);
+  if (!p) { was = null; return; }
+  const b = p.buttons.map((x) => x.pressed), ax = p.axes;
+  const d = b[14] || ax[0] < -0.6 ? "L" : b[15] || ax[0] > 0.6 ? "R" : b[12] || ax[1] < -0.6 ? "U" : b[13] || ax[1] > 0.6 ? "D" : "";
+  if (!was) { was = b; dir = d; return; } // buttons already down when the page opened don't count
+  const down = (i) => b[i] && !was[i];
+  if (b.some(Boolean) || d) padUsed = true;
+  if (d !== dir) { dir = d; dirAt = now + 350; if (d) step(d); }
+  else if (d && now > dirAt) { dirAt = now + 110; step(d); }
+  if (down(0)) act();
+  else if (down(1) && !saved) press({ act: "del" });
+  else if (down(3) && !saved) press({ act: "caps" });
+  else if (down(9)) saved ? $("play").click() : finish();
+  was = b;
+}
+const step = (d) => move(d === "R" ? 1 : d === "L" ? -1 : 0, d === "D" ? 1 : d === "U" ? -1 : 0);
+addEventListener("pointerdown", () => { padUsed = false; mark(false); }, { capture: true });
+addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const arrow = { ArrowLeft: "L", ArrowRight: "R", ArrowUp: "U", ArrowDown: "D" }[e.key];
+  if (arrow) { e.preventDefault(); padUsed = true; step(arrow); return; }
+  if (e.key === "Enter") { e.preventDefault(); if (e.repeat) return; padUsed ? act() : saved ? $("play").click() : finish(); return; }
+  if (saved) return;
+  if (e.key === "Backspace") { e.preventDefault(); press({ act: "del" }); }
+  else if (/^[A-Za-z0-9_]$/.test(e.key)) { $("msg").textContent = ""; type(e.key); drawKeys(); }
+});
+show();
+requestAnimationFrame(poll);
+</script>
+</body></html>
