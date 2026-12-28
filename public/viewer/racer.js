@@ -1390,7 +1390,26 @@ const HINT = {
   tilt: "Tilt to steer · hold DRIFT in a turn, let go to boost · tap DRIFT right before GO for a start boost",
   swipe: "Drag left / right to steer · drag far to drift · hold a drift longer for a bigger boost · tap right before GO for a start boost",
 };
-function setHint() { if (isTouch) $("hint").textContent = HINT[ctrl]; }
+// Controller mode (2026-12-28, PlaySolana PSG1: a touch screen with built-in controls). The pad already
+// drove the kart; now the first pad input also hides the touch pads / arrows and switches the hint and
+// the title card's how-to to the controller; a touch or a key brings the touch controls back.
+// Presentation only: input, the sim and replays are unchanged.
+let padMode = false;
+const PAD_HOW = "🎮 stick or D-pad steer · A / X / Y / L / R drift (let go to boost) · B or ↓ brake · Start pause";
+const howText = () => padMode ? PAD_HOW : isTouch ? HOW[ctrl] : "← → steer · Shift drift (let go to boost)<br>↓ brake · Esc pause<br>🎮 stick steer · A / RB / RT drift · B / LT brake · Start pause";
+function setHint() { if (isTouch) $("hint").textContent = padMode ? PAD_HOW : HINT[ctrl]; }
+function setPadMode(on) {
+  if (on === padMode) return;
+  padMode = on;
+  document.body.classList.toggle("pad", on);
+  showPads(); setHint();
+  // The tap-only "Portrait or Landscape?" card: a controller player (the PSG1 screen doesn't rotate)
+  // gets it out of the way without a choice being saved.
+  if (on) document.querySelector(".landpick")?.remove();
+  const how = card.querySelector(".how"); if (how) how.innerHTML = howText();
+}
+addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" || e.pointerType === "mouse") setPadMode(false); }, { capture: true });
+addEventListener("keydown", () => setPadMode(false), { capture: true });
 function showCard(html, onAct) {
   card.innerHTML = html; card.hidden = false; card.className = "card";
   card.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); onAct(b.dataset.act); }));
@@ -1433,7 +1452,7 @@ addEventListener("deviceorientation", (e) => {
 });
 const zeroTilt = () => { tilt0 = tiltG ?? 0; };
 function showPads() {
-  const on = isTouch && (state === "race" || state === "count");
+  const on = isTouch && !padMode && (state === "race" || state === "count");
   pads.hidden = !(on && ctrl !== "swipe"); arrows.hidden = !(on && ctrl === "arrows");
   document.body.classList.toggle("arrowson", !arrows.hidden);
 }
@@ -1483,6 +1502,7 @@ function pollPadButtons() {
   const pad = gamepad();
   if (!pad) { padPrev = []; return; }
   const now = pad.buttons.map((_, i) => btn(pad, i)), down = (i) => now[i] && !padPrev[i];
+  if (now.some(Boolean) || pad.axes.some((v) => Math.abs(v) > 0.5)) setPadMode(true);
   if (now.some((v, i) => v && !padPrev[i])) notePress();
   if (down(10) || down(11)) honk();
   if (!card.hidden && menu.hidden) { if (down(0) || down(9)) card.querySelector("button.go")?.click(); }
@@ -1606,7 +1626,7 @@ function title() {
     <h1>MONKEKART</h1>
     <div class="tag">${COURSE_NAME}</div>
     <div>MONKE #${n} <span class="dim">· <span class="swatch" style="background:${HULL}"></span>body <span class="swatch" style="background:${TRIM}"></span>trim</span></div>
-    <div class="how">${isTouch ? HOW[ctrl] : "← → steer · Shift drift (let go to boost)<br>↓ brake · Esc pause<br>🎮 stick steer · A / RB / RT drift · B / LT brake · Start pause"}</div>
+    <div class="how">${howText()}</div>
     <div class="dim">${LAPS} laps${best ? ` · your best ${fmt(best)}` : ""}</div>
     <div class="dim" id="medaltargets">${medalLine()}</div>
     <div class="dim longtip">In the air, press <b>DRIFT</b> to spin · land it for a boost · dodge 🍌 peels (spin) and oil (no steering) before bends</div>
