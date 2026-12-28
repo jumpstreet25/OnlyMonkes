@@ -103,6 +103,8 @@
   #live { top: calc(max(8px, env(safe-area-inset-top)) + 134px) !important; }
   #tricks { position: fixed; display: none; gap: 5px; }
   body.touch #tricks { display: grid; }
+  /* Controller mode (PSG1 etc.): the player is on the built-in pad, so the touch buttons hide. */
+  body.pad #pad, body.pad #tricks { display: none !important; }
   #tricks button { padding: 6px 4px; border-radius: 9px; border: 2px solid rgba(255,255,255,0.25); background: rgba(0,0,0,0.42); color: #fff; font: 800 clamp(9px, 2.6vmin, 11px)/1.1 system-ui, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; min-height: 34px; }
   @media (orientation: landscape) { #tricks { left: var(--l); bottom: calc(var(--m) + var(--big) + var(--gap) + 4px); width: calc(var(--big) * 2.2 + var(--gap)); grid-template-columns: repeat(3, 1fr); } body.tilt #tricks { bottom: calc(var(--m) + var(--big) * 0.62 + var(--gap)); } }
   @media (orientation: portrait) { #tricks { left: 8px; right: 8px; grid-template-columns: repeat(6, 1fr); bottom: calc(var(--m) + var(--big) * 1.74 + 3 * var(--gap) + var(--big) * 0.74 + 4px); } }

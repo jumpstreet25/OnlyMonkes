@@ -410,13 +410,15 @@ addEventListener("keydown", (e) => {
   if (e.code === "KeyP" || e.code === "Escape") togglePause();
   if (e.code === "KeyN" && state === "play" && mode === "training") nextLesson(true);
   if ((e.code === "Enter" || e.code === "NumpadEnter" || e.code === "KeyR") && state === "dead") { e.preventDefault(); restart(); }
-  else if (e.code === "Enter" || e.code === "NumpadEnter") {
-    // Enter on the other cards: the main button (resume, ride from the shop, the picked map)
-    if (state === "paused") togglePause();
-    else if (state === "shop") $("ride")?.click();
-    else if (state === "title") $("msg").querySelector(".map.on")?.click();
-  }
+  else if (e.code === "Enter" || e.code === "NumpadEnter") menuEnter();
 });
+// Enter on the other cards: the main button (resume, ride from the shop, the picked map)
+function menuEnter() {
+  if (state === "dead") restart();
+  else if (state === "paused") togglePause();
+  else if (state === "shop") $("ride")?.click();
+  else if (state === "title") $("msg").querySelector(".map.on")?.click();
+}
 addEventListener("keyup", (e) => {
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = 0; e.preventDefault(); }
   if (TRICK_CODES.has(e.code)) { down.delete(e.code); syncTricks(); e.preventDefault(); }
@@ -451,6 +453,38 @@ else addEventListener("touchstart", () => document.body.classList.add("touch"), 
   addEventListener("pointerup", lift); addEventListener("pointercancel", lift);
   addEventListener("blur", () => { fingers.clear(); sync(); });
   for (const [b] of padBtns) b.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
+// Controllers (2026-12-28, PlaySolana PSG1 — a touch screen with built-in controls; also any
+// standard pad on a computer). Same jobs as the keyboard: stick or D-pad = the arrows (→ gas, ← brake,
+// ↑ lean back, ↓ lean forward), R / L = gas / brake (the PSG1 has no triggers), A = pop (Space; on a
+// card it's Enter), B = tailwhip (T), X = Hand Drag (R), Y = Feet Back (Y), Start = pause / Enter.
+// A value is written into keys only when it changes, so keyboard, touch and pad never fight. The
+// first pad input hides the touch buttons; a touch or a key brings them back.
+let padMode = false;
+const padWas = {}, padHeld = new Set();
+function setPadMode(on) { if (on === padMode) return; padMode = on; document.body.classList.toggle("pad", on); }
+addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" || e.pointerType === "mouse") setPadMode(false); }, { capture: true });
+addEventListener("keydown", () => setPadMode(false), { capture: true });
+function pollPad() {
+  const gp = Array.from(navigator.getGamepads?.() ?? []).find((g) => g && g.connected);
+  if (!gp) return;
+  const b = (i) => !!gp.buttons[i]?.pressed, ax = (i) => gp.axes[i] || 0;
+  if (gp.buttons.some((x) => x.pressed) || gp.axes.some((v) => Math.abs(v) > 0.5)) setPadMode(true);
+  if (!padMode) return;
+  const tapped = (i) => b(i) && !padHeld.has(i);
+  const menu = state !== "play";
+  const want = {
+    gas: b(15) || b(5) || ax(0) > 0.5, brake: b(14) || b(4) || ax(0) < -0.5,
+    back: b(12) || ax(1) < -0.5, fwd: b(13) || ax(1) > 0.5,
+    pop: !menu && b(0), whip: !menu && b(1),
+  };
+  for (const k in want) { const v = want[k] ? 1 : 0; if (padWas[k] !== v) { padWas[k] = v; keys[k] = v; } }
+  for (const [id, i] of [["handdrag", 2], ["feetend", 3]]) { const v = !menu && b(i) ? 1 : 0; if (padWas[id] !== v) { padWas[id] = v; keys.tricks[id] = v; } }
+  if (tapped(9)) { if (state === "play" || state === "paused") togglePause(); else menuEnter(); }
+  else if (tapped(0) && menu) menuEnter();
+  if (tapped(0) || tapped(9)) kickMusic();
+  padHeld.clear(); gp.buttons.forEach((x, i) => { if (x.pressed) padHeld.add(i); });
 }
 
 // Tilt to lean (phones): turn the phone like a steering wheel. Left side down = lean back, right side
@@ -603,6 +637,7 @@ function titleCard() {
       <li><kbd>Space</kbd> Pop a wheelie &nbsp; <kbd>↓</kbd>+<kbd>Space</kbd> Bunny hop</li>
       <li>Tricks (hold): <kbd>R</kbd> Hand Drag &nbsp; <kbd>Y</kbd> Feet Back (feet on the very end of the bike)</li>
       <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>P</kbd> Pause</li>
+      <li>🎮 Controller: stick / D-pad drive &amp; lean · <kbd>R</kbd><kbd>L</kbd> gas / brake · <kbd>A</kbd> pop · <kbd>B</kbd> tailwhip · <kbd>X</kbd> Hand Drag · <kbd>Y</kbd> Feet Back · <kbd>Start</kbd> pause</li>
     </ul></details>`);
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => enterMap(b.dataset.map)));
   $("msg").querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { kindId = b.dataset.kind; store.set("kind", kindId); $("msg").querySelectorAll("[data-kind]").forEach((o) => o.classList.toggle("on", o === b)); }));
@@ -1004,6 +1039,7 @@ function faceDir(dir, dt) {
 }
 function frame(now) {
   requestAnimationFrame(frame);
+  pollPad();
   const dt = Math.min(0.1, (now - last) / 1000); last = now;
   if (state === "play" && ready) {
     acc += dt;
