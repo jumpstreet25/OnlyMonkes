@@ -642,7 +642,35 @@ const keys = new Set();
 const touch = { mx: 0, my: 0, turn: 0, fire: false };
 const isTouch = matchMedia("(pointer: coarse)").matches;
 if (!isTouch) document.body.classList.add("desktop");
-document.getElementById("help").textContent = isTouch ? "Left thumb anywhere: move · drag right side or FIRE: turn · hold FIRE to shoot · MAP" : "WASD move · mouse / ← → turn · click or space: fire · M map · F full screen · click to lock the mouse · or use a controller";
+// Controller mode (2026-12-28, PlaySolana PSG1: a touch screen with built-in controls). Once a
+// controller is used the touch stick/FIRE hide and prompts say "Press A"; a touch brings them back.
+// Presentation only: isTouch still decides auto-fire, aim assist and render scale, so runs and
+// replays are unchanged.
+let padMode = false;
+const tapWord = (lower) => padMode ? (lower ? "press A" : "Press A") : isTouch ? (lower ? "tap FIRE" : "Tap FIRE") : "Space";
+function syncHelp() {
+  document.getElementById("help").textContent = padMode ? "Left stick: move · right stick: turn · A or R: fire · Start: pause · Select: map"
+    : isTouch ? "Left thumb anywhere: move · drag right side or FIRE: turn · hold FIRE to shoot · MAP" : "WASD move · mouse / ← → turn · click or space: fire · M map · F full screen · click to lock the mouse · or use a controller";
+}
+syncHelp();
+function setPadMode(on) {
+  if (on === padMode) return;
+  padMode = on;
+  document.body.classList.toggle("pad", on);
+  syncHelp();
+  // The "Portrait or Landscape?" card only takes taps; a controller player (the PSG1's screen
+  // doesn't rotate) gets it out of the way without a choice being saved.
+  if (on) document.querySelector(".landpick")?.remove();
+  // A card already on screen keeps its words: swap the prompt in place.
+  const from = on ? /\b([Tt])ap FIRE\b/g : /\b([Pp])ress A\b/g;
+  const walk = document.createTreeWalker(msg, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) n.nodeValue = n.nodeValue.replace(from, (_, c) => on ? (c === "T" ? "Press A" : "press A") : (c === "P" ? "Tap FIRE" : "tap FIRE"));
+  fit();
+}
+// Back to touch / keyboard prompts on a touch, a key or a mouse click (the PSG1's controls send no
+// key events, so they can't flip it back by accident).
+addEventListener("pointerdown", (e) => { if (e.pointerType === "touch" || e.pointerType === "mouse") setPadMode(false); }, { capture: true });
+addEventListener("keydown", () => setPadMode(false), { capture: true });
 addEventListener("keydown", (e) => { keys.add(e.code); if (e.code === "Space") e.preventDefault(); unlockAudio(); });
 addEventListener("keyup", (e) => keys.delete(e.code));
 view.addEventListener("click", () => { unlockAudio(); if (!isTouch && document.pointerLockElement !== view) view.requestPointerLock?.(); });
@@ -663,6 +691,7 @@ function pollPad() {
   if (!gp) { gpad.mx = gpad.my = gpad.turn = 0; gpad.fire = false; padHeld.clear(); return; }
   const b = (i) => !!gp.buttons[i]?.pressed;
   const pressed = (i) => b(i) && !padHeld.has(i);
+  if (gp.buttons.some((x) => x.pressed) || gp.axes.some((v) => Math.abs(v) > 0.5)) setPadMode(true);
   gpad.mx = padAxis(gp.axes[0]);
   gpad.my = padAxis(gp.axes[1]) + (b(13) ? 1 : 0) - (b(12) ? 1 : 0);
   gpad.turn = padAxis(gp.axes[2]) + (b(15) ? 1 : 0) - (b(14) ? 1 : 0);
@@ -1139,7 +1168,7 @@ function startReplay(json, from = "clear", label = "YOUR RUN") {
     r, ms: r.ms, back, from, label, src: json,
     next: () => rd.next(), check: () => rd.check(), get drift() { return rd.drift; },
   };
-  say(`REPLAY · ${esc(label)}`, `${LEVELS[levelIx].name} · ${fmtRun(r.ms)} · ${isTouch ? "tap FIRE" : "Space"} to stop`);
+  say(`REPLAY · ${esc(label)}`, `${LEVELS[levelIx].name} · ${fmtRun(r.ms)} · ${tapWord(true)} to stop`);
   setTimeout(() => { if (replay && state === "play") say(""); }, 2200);
   return true;
 }
@@ -1150,7 +1179,7 @@ function endReplay(cleared = false) {
   if (!r) return;
   const { level, ...stats } = r.back; levelIx = level; Object.assign(player, stats);
   if (r.from === "title") { state = "title"; loadLevel(); titleCard(); return; }
-  const tap = isTouch ? "Tap FIRE" : "Space", last = DEMO || levelIx === LEVELS.length - 1;
+  const tap = tapWord(), last = DEMO || levelIx === LEVELS.length - 1;
   state = last ? "won" : "clear"; clearTime = r.ms;
   card(`REPLAY · ${esc(r.label)}`, [
     `<div class="big">${fmtRun(r.ms)}</div>`,
@@ -1205,7 +1234,7 @@ function update(dt) {
   if (!replay && !ROYALE && player.badges && player.badges.size > cpBadges) { cpBadges = player.badges.size; checkpoint = { x: player.x, y: player.y, dx: player.dx, dy: player.dy, px: player.px, py: player.py }; say("CHECKPOINT", "Die after this and you carry on from here", 1600); }
   if (out === "dead") {
     rec = null; if (replay) { endReplay(); return; } state = "dead"; if (!daily) funnel.cave(levelIx + 1, "d"); funnel.step("death");
-    const tap = isTouch ? "Tap FIRE" : "Space";
+    const tap = tapWord();
     if (APPMODE && !DEMO && !ROYALE && !AUTO) { menuCard("dead"); return; }
     say("REKT", checkpoint ? `${tap}: carry on from your last badge (no board time) · pause → restart for a clean run` : `${tap} to try ${currentLevel().name} again`);
   }
@@ -1215,7 +1244,7 @@ function update(dt) {
       clearTime = runTime(); sfx.clear(); noteBeaten(levelIx + 1); funnel.cave(levelIx + 1, "c"); funnel.step("clear");
       lastRun = rec && t0 && !cpRun ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null;
       if (lastRun && isBestRun(Math.round(clearTime))) store.set(`replay:${CAVES_VERSION}:${levelIx + 1}`, lastRun);
-      const last = DEMO || levelIx === LEVELS.length - 1, tap = isTouch ? "Tap FIRE" : "Space";
+      const last = DEMO || levelIx === LEVELS.length - 1, tap = tapWord();
       state = last ? "won" : "clear";
       const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10);
       const isBest = !cpRun && (!best || clearTime < best);
@@ -2050,8 +2079,8 @@ function fit() {
   // The real bar height (the 64 px face makes it taller in portrait); never less than the old 64.
   const hudH = Math.max(64, hud.offsetHeight || 64);
   const portrait = innerHeight > innerWidth * 1.15;
-  // Portrait leaves room under the HUD for the stick and FIRE (touch only).
-  const controls = portrait && isTouch ? 190 : 0;
+  // Portrait leaves room under the HUD for the stick and FIRE (touch only, not in controller mode).
+  const controls = portrait && isTouch && !padMode ? 190 : 0;
   // 3× only pays off on a big picture; a window under ~1000 px wide draws at 2×.
   const k = SC > 2 && Math.min(innerWidth, (innerHeight - hudH) * 1.6) < 1000 ? 2 : SC;
   if (portrait) setRes(Math.round(240 * k), Math.round(Math.max(200, Math.min(400, Math.round(240 * (innerHeight - hudH - controls) / innerWidth))) * k));
@@ -2087,7 +2116,7 @@ if (ROYALE) {
     `<div class="dim">MONKE #${n}</div>`,
     `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
     `<div class="dim">Up to ${VS.SEATS} holders · OnlyTreasury bot monkes fill empty seats<br>First to ${VS.KILLS_TO_WIN} kills · ${VS.TIME / 60} minutes · same weapon power for all</div>`,
-    hosted ? `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start</div>` : `<div class="tag">HOLDERS ONLY</div><div class="dim">${HOLDERS_ONLY}</div>`,
+    hosted ? `<div class="cta">${tapWord()} to start</div>` : `<div class="tag">HOLDERS ONLY</div><div class="dim">${HOLDERS_ONLY}</div>`,
   ]);
 } else if (DEMO) demoCard();
 else {
@@ -2144,7 +2173,7 @@ function demoCard() {
     dailyButton(),
     `<div class="dim">Hunt the jeets · find the pink exit<br>The full game (${LEVELS.length} caves) is for Saga Monke holders</div>`,
     `<div class="dim"><a href="/viewer/tester">Have a tester key?</a></div>`,
-    `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to start cave 1</div>`,
+    `<div class="cta">${tapWord()} to start cave 1</div>`,
   ]);
   wireDaily();
 }
@@ -2196,7 +2225,7 @@ function dailyClear() {
   const tries = parseInt(store.get(`dailytries:${day}`) || "1", 10) || 1;
   const g = grade(ms, (daily.par || 0) * 1000, 1, 1, p.items / (totals.items || 1)), filled = { S: 5, A: 4, B: 3, C: 2, D: 1 }[g];
   dailyShare = `MonkeCaves Daily #${num} 🕳️ ${g}\n${"🟩".repeat(filled)}${"⬛".repeat(5 - filled)} ${fmtRun(ms)}\n${tries === 1 ? "first try" : `try ${tries}`} · ${p.kills} monkes down\nonlymonkes.app/get`;
-  const tap = isTouch ? "Tap FIRE" : "Space";
+  const tap = tapWord();
   card(`DAILY #${num} CLEAR`, [
     `<div class="grade g${g}"><b>${g}</b><span>GRADE</span></div>`,
     `<div class="big">${fmtRun(ms)}</div>`,
@@ -2331,7 +2360,7 @@ function titleCard() {
     APPMODE ? `<div class="pick"><button data-shopmenu>SHOP · guns, ammo, looks</button></div>` : "",
     `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>${TESTER ? "Your times go on the TESTERS board" : "Clears pay bananas once per cave a day"}</div>`,
     boardHtml(),
-    `<div class="cta">${isTouch ? "Tap FIRE" : "Space"} to play cave ${levelIx + 1}</div>`,
+    `<div class="cta">${tapWord()} to play cave ${levelIx + 1}</div>`,
   ]);
   msg.querySelector("button[data-shop]")?.addEventListener("click", (e) => { e.stopPropagation(); location.href = SHOP_URL; });
   msg.querySelector("button[data-shopmenu]")?.addEventListener("click", (e) => { e.stopPropagation(); location.href = SHOP_URL; });
@@ -2441,7 +2470,7 @@ function startMatch() {
   state = "wait"; say("CHECKING HOLDER", "One moment");
   askHostForProof().then((r) => {
     if (r?.proof) connect(r.proof);
-    else { state = "over"; say("HOLDERS ONLY", `${r?.error ? `${r.error}<br>` : ""}${isTouch ? "Tap FIRE" : "Space"} to try again`); }
+    else { state = "over"; say("HOLDERS ONLY", `${r?.error ? `${r.error}<br>` : ""}${tapWord()} to try again`); }
   });
 }
 function begin() {
@@ -2461,12 +2490,12 @@ function connect(proof) {
   ws.onmessage = (e) => { let d; try { d = JSON.parse(e.data); } catch { return; } onServer(d); };
   ws.onclose = () => {
     if (net?.ws !== ws || net.closedByUs) return;
-    if (state === "play" || state === "wait") { state = "over"; say("CONNECTION LOST", `${isTouch ? "Tap FIRE" : "Space"} to rejoin`); }
+    if (state === "play" || state === "wait") { state = "over"; say("CONNECTION LOST", `${tapWord()} to rejoin`); }
     net = null;
   };
 }
 function onServer(d) {
-  if (d.t === "err") { net.closedByUs = true; state = "over"; say("CAN'T JOIN", `${d.msg}${APP && /unlock/i.test(d.msg) ? `<br><a href="${SHOP_URL}" style="color:#ffc41e">Unlock Jungle Royale</a>` : ""}<br>${isTouch ? "Tap FIRE" : "Space"} to try again`); net = null; return; }
+  if (d.t === "err") { net.closedByUs = true; state = "over"; say("CAN'T JOIN", `${d.msg}${APP && /unlock/i.test(d.msg) ? `<br><a href="${SHOP_URL}" style="color:#ffc41e">Unlock Jungle Royale</a>` : ""}<br>${tapWord()} to try again`); net = null; return; }
   if (d.t === "welcome" && d.n !== n) { n = d.n; equip(n); loadImage(imageFor(n)).then(readGrid).then(setFace).catch(() => {}); startFace3D(n); }
   else if (d.t === "wait") say("FINDING MONKES", `${d.holders} holder${d.holders === 1 ? "" : "s"} in · bots fill the rest in ${d.startsIn}s`);
   else if (d.t === "start") {
@@ -2633,7 +2662,7 @@ function bananaLine() {
 }
 function matchOver(refresh = false) {
   state = "over"; showScore();
-  const won = royale.winner === me.id, tap = isTouch ? "Tap FIRE" : "Space";
+  const won = royale.winner === me.id, tap = tapWord();
   const list = royale.standings ? royale.standings() : [...royale.fighters].sort((a, b) => b.kills - a.kills || a.deaths - b.deaths);
   const rows = list.map((f) => `<span>${f === me ? "You" : f.name}${f.bot ? " (bot)" : ""}</span><b>${f.kills} · ${f.deaths}</b>`).join("");
   if (!refresh) sfx.clear();
@@ -2737,9 +2766,9 @@ function camSet(a, b, t) {
 // time — walk, look, shoot, grab a badge — instead of a wall of text. Once per device; each step
 // ends when you've done it. Never in a replay, the autopilot or Jungle Royale.
 const COACH = [
-  { tag: "MOVE", say: isTouch ? "Left thumb: drag anywhere to walk" : "W A S D to walk (or a controller's left stick)", done: (c) => Math.hypot(player.x - c.x0, player.y - c.y0) > 1.6 },
-  { tag: "LOOK", say: isTouch ? "Right side: drag to look around" : "Mouse or ← → to look around", done: (c) => c.turned > 1.4 },
-  { tag: "FIGHT", say: isTouch ? (settings.autofire ? "Point at an enemy: auto-fire shoots for you" : "Hold FIRE to shoot an enemy") : "Click or Space to shoot an enemy", done: () => player.kills > 0 },
+  { tag: "MOVE", get say() { return padMode ? "Left stick to walk" : isTouch ? "Left thumb: drag anywhere to walk" : "W A S D to walk (or a controller's left stick)"; }, done: (c) => Math.hypot(player.x - c.x0, player.y - c.y0) > 1.6 },
+  { tag: "LOOK", get say() { return padMode ? "Right stick to look around" : isTouch ? "Right side: drag to look around" : "Mouse or ← → to look around"; }, done: (c) => c.turned > 1.4 },
+  { tag: "FIGHT", get say() { return isTouch && settings.autofire ? "Point at an enemy: auto-fire shoots for you" : padMode ? "Press A or R to shoot an enemy" : isTouch ? "Hold FIRE to shoot an enemy" : "Click or Space to shoot an enemy"; }, done: () => player.kills > 0 },
   { tag: "BADGE", say: "Badges open doors, and each one is a checkpoint. Find one", done: () => (player.badges?.size || 0) > 0 },
 ];
 const coachEl = document.getElementById("coach");

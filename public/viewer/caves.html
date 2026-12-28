@@ -47,6 +47,8 @@
   #fire.down { filter: brightness(1.25); transform: scale(0.95); }
   #fire { right: max(22px, env(safe-area-inset-right)); bottom: max(34px, env(safe-area-inset-bottom)); width: 86px; height: 86px; border-radius: 50%; background: rgba(233,22,113,0.55); border: 2px solid rgba(255,255,255,0.25); color: #fff; font-weight: 700; display: grid; place-items: center; }
   .desktop #pad, .desktop #fire, .desktop #turn, .desktop #movezone { display: none; }
+  /* Controller mode (PSG1 etc.): a touch screen whose player is on the built-in controls. */
+  .pad #pad, .pad #fire, .pad #turn, .pad #movezone { display: none; }
   /* Left-aligned and kept clear of the ↻ / MAP / II buttons on the right (they overlapped it in portrait). */
   #help { position: fixed; top: 8px; left: 10px; width: max-content; max-width: calc(100vw - 180px); text-align: left; color: var(--muted); font-size: 11px; pointer-events: none; transition: opacity .8s; }
   #help.gone { opacity: 0; }
