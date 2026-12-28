@@ -14,8 +14,16 @@ function labelFor(name: string): string {
 const CODE_CHOICE: WalletChoice = { key: CODE_CHOICE_KEY, label: "Code from the OnlyMonkes app (no camera)", icon: "🔢" };
 const PAIR_CHOICE: WalletChoice = { key: PAIR_CHOICE_KEY, label: "Phone wallet — scan to log in", icon: "📱" };
 
+// An Android phone is the wallet itself, so the computer logins (scan / code from the app) stay hidden
+// there. Chromium says mobile: false for Android devices that aren't phones (the PlaySolana PSG1
+// handheld, tablets): those log in like a computer, with a code from the OnlyMonkes app on the phone.
+export function isAndroidPhoneBrowser(): boolean {
+  if (!isAndroidBrowser()) return false;
+  return (navigator as Navigator & { userAgentData?: { mobile?: boolean } }).userAgentData?.mobile !== false;
+}
+
 function current(): WalletChoice[] {
-  const pair = isAndroidBrowser() ? [] : [PAIR_CHOICE, CODE_CHOICE];
+  const pair = isAndroidPhoneBrowser() ? [] : [PAIR_CHOICE, CODE_CHOICE];
   return [...pair, ...listWallets().map((w) => ({
     key: w.name,
     label: labelFor(w.name),
