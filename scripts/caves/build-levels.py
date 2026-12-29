@@ -1182,6 +1182,7 @@ def the_basement():
     c.put("Y", (24, 37), (29, 52), (11, 42), (17, 22), (38, 21), (28, 4), (52, 4), (46, 29), (57, 45), (45, 55))
     c.put("M", (8, 51), (27, 41), (7, 40), (27, 16), (24, 8), (52, 26), (50, 40))
     c.put("I", (4, 47)).put("Q", (6, 46))
+    c.put("H", (43, 46))  # v17: big health behind the gold gate, and one ad fewer in the elevator room
     c.put("I", (26, 55)).put("H", (28, 56))
     c.put("I", (5, 19)).put("Q", (7, 20))
     c.put("I", (33, 5)).put("H", (34, 7))
@@ -1195,7 +1196,7 @@ def the_basement():
     c.scatter(16, 14, 24, 15, "J4 c5 L3 a1 n1 G1 q10 h3 Q1 b2")
     c.scatter(20, 3, 12, 8, "J3 a1 L2 c2 h3 q4")
     c.scatter(46, 4, 12, 26, "J3 c5 L4 a1 n1 G2 q12 h4 H1 Q1 b2")
-    c.scatter(45, 36, 13, 20, "J5 c5 L4 a1 n1 G1 q12 h4 H1 Q1 b2")
+    c.scatter(45, 36, 13, 20, "J5 c5 L4 n1 G1 q12 h4 H1 Q1 b2")
     # Heights: a sunken boiler pit, the server row up on a raised floor, the dock's ramp down.
     c.lift(22, 41, 10, 7, -2)
     c.lift(16, 14, 24, 15, 2)

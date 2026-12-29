@@ -14,7 +14,7 @@ import { FACTORY_DECOR_LETTERS } from "./caves-factory.js";
 import { POWERUPS, POWERUP_SPOTS, RUSH_COOL, RUSH_SPEED, STRENGTH_HIT } from "./caves-powerups.js";
 export { POWERUPS };
 
-export const CAVES_VERSION = 17; // 17: caves 2–3 eased (health in the pit; the ad auction lost an ad and its Eye), cave 10's Banana Phone eased (22 hp, a shot every 1.3 s out of its case), HARD mode (caves 1 and 4–9 play as in 16 on normal); 16: power-ups (Banana Rush, Diamond Hands, Ape Strength, Moon Vision) in secret closets of every cave and on the route in caves 6–10, fresh boards; 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
+export const CAVES_VERSION = 17; // 17: caves 2–3 eased (health in the pit; the ad auction lost an ad and its Eye), cave 10's Banana Phone eased (22 hp, a shot every 1.3 s out of its case), cave 9 eased (an ad fewer by the elevator, big health at its door), HARD mode (caves 1 and 4–8 play as in 16 on normal); 16: power-ups (Banana Rush, Diamond Hands, Ape Strength, Moon Vision) in secret closets of every cave and on the route in caves 6–10, fresh boards; 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 // Banana Clips (MonkeCaves dApp shop, 2026-12-19): more ammo carried, nothing else. Index = clip level 0-3.
@@ -106,10 +106,10 @@ export const dmg = (n) => Math.round(n * (1 + 0.15 * Math.min(cave, 4)) * (hard 
 
 // ── HARD mode (v17, 2026-12-29, owner): a cave you've beaten, again, with elites in it. ──
 // One enemy in four wears a crown: twice the health, one new attack of its own kind, and it always
-// drops health when it falls. Every hit lands 5% harder. Ammo, guns and bosses are as on normal, and
+// drops health when it falls. Every hit lands 5% harder. Ammo, guns and the bear are as on normal (the Banana Phone gets a crown of its own), and
 // normal runs never touch this code's random numbers, so they play exactly as they would without it.
 export let hard = false;
-export const HARD_HIT = 1.05, ELITE_HP = 2;
+export const HARD_HIT = 1.05, ELITE_HP = 2, HARD_BOSS_HP = 1.2, BURST_EVERY = 8;
 export const eliteShare = () => (cave >= 8 ? 0.12 : 0.25); // caves 9–10 are packed already: one in eight there
 const ELITE_KINDS = new Set(["jeet", "goblin", "cookie", "bat", "ad", "keeper", "eye", "video", "hub"]); // Like Bombs stay as they are: they must pop when shot
 function crownElites() {
@@ -119,6 +119,8 @@ function crownElites() {
     if (!ELITE_KINDS.has(t.kind) || dhypot(t.x - player.x, t.y - player.y) < 9 || roll() >= eliteShare()) continue;
     t.elite = true; t.hp *= ELITE_HP; t.trick = 1.5;
   }
+  // The Banana Phone wears a crown too: more health, and out of its case it bursts (phoneAI).
+  if (boss?.kind === "phone") { boss.crown = true; boss.hp = boss.max = Math.round(boss.hp * HARD_BOSS_HP); boss.burst = 4; }
 }
 // The elites' own attacks that sit on top of the normal behaviour (the rest are in foeAI and the tick:
 // ads fire pairs, videos a fan of five, Eyes a second beam where you'll be, hubs hatch faster, goblins
@@ -692,6 +694,11 @@ export function phoneAI(e, dx, dy, d, dt) {
     e.spit = bare ? (e.minions ? 1.3 : 0.85) : 1.4; fx.sfx("spit");
     const spread = bare ? (e.minions ? [-0.16, 0.16] : [-0.18, 0, 0.18]) : [0];
     for (const a of spread) { const c = dcos(a), s2 = dsin(a); spits.push({ x: e.x, y: e.y, vx: (ux * c - uy * s2) * 5, vy: (uy * c + ux * s2) * 5, life: 3 }); }
+  }
+  // HARD: every few seconds a ring of slow slime, wide enough gaps to step through.
+  if (e.crown && bare && sees && (e.burst -= dt) <= 0) {
+    e.burst = BURST_EVERY; e.flash = 0.2; fx.sfx("tax"); fx.say("FORCED UPDATE", "Step between the blobs", 900);
+    for (let k = 0; k < 8; k++) { const a = (k + 0.5) / 8 * TWO_PI, c = dcos(a), s2 = dsin(a); spits.push({ x: e.x, y: e.y, vx: (ux * c - uy * s2) * 3, vy: (uy * c + ux * s2) * 3, life: 4 }); }
   }
   if (d < 1.2 && e.cool <= 0) { hurtPlayer(dmg(14), e, 0.4); e.cool = 1.2; }
   // Out of its case it pings for help: notification bats, never more than 2 alive.

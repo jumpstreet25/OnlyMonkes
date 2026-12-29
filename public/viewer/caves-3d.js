@@ -1469,7 +1469,7 @@ export function createToon(canvas) {
         const obj = make();
         bakeStatic(obj, key + (t.big ? ":big" : ""));
         if (F.isFoe(t) && !obj.userData.k) obj.userData.k = 1.25;
-        if (t.elite) { mkCrown(obj); obj.userData.k *= 1.15; }
+        if (t.elite || t.crown) { mkCrown(obj); obj.userData.k *= 1.15; }
         const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; sh.scale.setScalar(t.kind === "tree" || t.d === "tree" ? 0.34 : 0.2); obj.add(sh);
         entGroup.add(obj); e = { obj, key }; state.ents.set(t, e);
       }

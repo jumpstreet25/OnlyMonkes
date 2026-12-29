@@ -1785,8 +1785,8 @@ function render() {
     else if (t.kind === "power") { spr = SPR["pu_" + t.pu]; scale = 0.4; lift = 0.14 + Math.sin(now / 260) * 0.05; }
     else if (t.kind === "health" && t.big) { spr = SPR.healthBig; scale = 0.42; }
     else { spr = SPR[t.kind]; scale = 0.4; }
-    sprites.push({ age: t.dieAt ? simMs - t.dieAt : 0, x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale: t.elite ? scale * 1.15 : scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
-    if (t.elite && !t.dieAt) sprites.push({ x: t.x + p.dx * -0.01, y: t.y + p.dy * -0.01, z: sprites.at(-1).z, spr: SPR.crown, scale: 0.2, lift: lift + scale * 1.15 - 0.03, bright: true });
+    sprites.push({ age: t.dieAt ? simMs - t.dieAt : 0, x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale: t.elite || t.crown ? scale * 1.15 : scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
+    if ((t.elite || t.crown) && !t.dieAt) sprites.push({ x: t.x + p.dx * -0.01, y: t.y + p.dy * -0.01, z: sprites.at(-1).z, spr: SPR.crown, scale: 0.2, lift: lift + scale * 1.15 - 0.03, bright: true });
   }
   for (const s of shots) {
     const st = s.w ? shotStyle(s.w.shot.shape) : SST, z = s.z ?? floorH(s.x, s.y), mid = 0.31;
