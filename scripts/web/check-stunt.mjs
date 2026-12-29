@@ -7,6 +7,7 @@
 //  3. A backflip and the Backflip-Tailwhip land off the big ramp.
 //  4. Endo, burnout, bunny hop, tailwhip off a small kicker and a two-trick combo all bank.
 //  5. Every training lesson can be checked, and every crash has a title and Monke lines.
+//  6. #4151 and the run recorder.
 //
 //   node scripts/web/check-stunt.mjs
 import path from "node:path";
@@ -151,5 +152,36 @@ for (const ride of INFERNO_RIDES) {
   const r = createRun(makeTrack("redpipe", 1), { ride: "ultra" }); let flips = 0, let_go = false;
   for (let i = 0; i < 60 / DT && r.mode !== "crashed"; i++) { if (!r.air) let_go = false; else if (r.air.spin > 5.8) let_go = true; step(r, { gas: 1, back: r.air && !let_go ? 1 : 0 }); flips = Math.max(flips, r.stats.flips); }
   ok(r.mode !== "crashed" && flips >= 1, `a backflip over the lip lands (${flips} flips, ${r.crash ? r.crash.kind : "ok"})`); }
+// 6. #4151 (stunt-sim.js HUNT) and the run recorder: every ride can catch him, riding through on the gas can't, he never
+//    changes the street, and a recorded run rides again to the same result (that is what stops made-up scores).
+{ const { recorder, replay } = await load("stunt-replay.js"), sim = await load("stunt-sim.js");
+  const hunt = (ride, seed, ctl, map = "boulevard") => {
+    const up = { ride }, t = makeTrack(map, seed); t.hunt = { nth: 1 + (seed % 3) };
+    let r = createRun(t, up), wait = 0; const rec = recorder({ map, seed, hunt: t.hunt, upgrades: up }), evs = [];
+    for (let i = 0; i < 150 / DT; i++) {
+      step(r, rec.hold(ctl(r, t))); for (const e of r.events) evs.push(e.type);
+      if (r.mode === "crashed") { if (r.crash.deadly) break; if (++wait > 170) { rec.mark("mount", up); r = sim.remount(r, up); wait = 0; } }
+      if (t.monke && r.x > t.monke.x + 90) break;
+    }
+    const p = replay(JSON.parse(JSON.stringify(rec.rec)));
+    return { r, t, evs, rec: rec.rec, same: !p.error && p.pts === r.pts && p.dist === r.dist && !!p.caught === !!r.caught };
+  };
+  // a rider who holds a no-crash trick for a moment on the big ramps only
+  const trick = (id) => (r, t) => ({ gas: 1, tricks: r.air && !r.air.hop && t.ramps.some((p) => p.h >= 3 && p.kind === "kick" && r.air.cx - p.x < 90 && r.air.cx > p.x) && r.air.t < 0.45 ? { [id]: 1 } : {} });
+  let same = 0, all = 0; const missing = [];
+  for (const ride of Object.keys(RIDES)) {
+    let got = 0; for (let k = 0; k < 6; k++) { const o = hunt(ride, 500 + k * 91, trick("feetend")); all++; same += o.same; got += !!o.r.caught; }
+    if (!got) missing.push(ride);
+    const g = hunt(ride, 500, () => ({ gas: 1 })); all++; same += g.same; if (g.r.caught) missing.push(ride + " (caught on the gas alone)");
+  }
+  ok(!missing.length, `#4151 can be caught on every ride, and never on the gas alone${missing.length ? ": " + missing.join(", ") : ""}`);
+  let s = 7; const rnd = () => ((s = (s * 48271) % 2147483647) / 2147483647); let held = {}, crashes = 0;
+  for (let k = 0; k < 30; k++) { const o = hunt(["banana", "scooter", "storm"][k % 3], 9000 + k, () => { if (rnd() < 0.03) held = { gas: rnd() < 0.85 ? 1 : rnd(), brake: rnd() < 0.1 ? 1 : 0, back: rnd() < 0.2 ? rnd() : 0, fwd: rnd() < 0.15 ? rnd() : 0, pop: rnd() < 0.2 ? 1 : 0, whip: rnd() < 0.1 ? 1 : 0, bar: rnd() < 0.1 ? 1 : 0 }; return held; }); all++; same += o.same; crashes += !!o.r.crash; }
+  ok(same === all, `recorded runs ride again to the same points, distance and catch (${same}/${all}, ${crashes} ended in a crash)`);
+  const a = makeTrack("boulevard", 42), b = makeTrack("boulevard", 42); b.hunt = { nth: 1 }; extendTrack(a, 3000); extendTrack(b, 3000);
+  ok(JSON.stringify([a.ramps, a.pads, a.seed]) === JSON.stringify([b.ramps, b.pads, b.seed]) && !a.monke && !!b.monke, "#4151 doesn't change the street");
+  const o = hunt("storm", 500, trick("feetend")); const faked = { ...o.rec, seed: 501 };
+  ok(replay({ ...o.rec, keys: [0, 1] }).error && replay({ ...o.rec, marks: [[0, "mount", {}]] }).error && replay(faked).dist !== o.r.dist, "a broken or edited recording is refused or gives another result"); }
+
 if (bad) { console.log(`\n${bad} check(s) failed`); process.exit(1); 
 }

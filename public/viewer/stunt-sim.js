@@ -203,6 +203,7 @@ function crash(r, kind, deadly) {
   const speed = r.air ? Math.hypot(r.air.vx, r.air.vy) : r.v;
   if (deadly === undefined) deadly = kind === "endo" ? speed > 3 : speed > 4.5;
   r.crash = { kind, speed, deadly, x: r.x, lost: Math.round(r.line?.pts || 0) };
+  if (r.track.monke?.state === "held") { r.track.monke.state = "gone"; r.events.push({ type: "slipped", why: "crash" }); }
   r.air = null; r.v = Math.max(r.v, speed * 0.6);
   r.line = null;
   r.mode = "crashed";
@@ -211,6 +212,20 @@ function crash(r, kind, deadly) {
 
 // Wobble: two sines, so a trick shakes the balance the same way every time (fair, and testable).
 const wob = (t) => Math.sin(t * 5.3) * 0.6 + Math.sin(t * 8.9 + 1.3) * 0.4;
+
+/** After a slow crash the monke gets back on and rides on: the points, bests and time are kept. */
+export function remount(old, upgrades) {
+  const { x, pts, best, stats, t, dist, rideT, caught } = old;
+  return Object.assign(createRun(old.track, upgrades), { x, pts, best, stats, t, dist, rideT, caught });
+}
+/** Pause → Crash out: the run ends here, whatever was in the air is lost. */
+export function bail(r) {
+  r.line = null; r.air = null; r.mode = "crashed";
+  if (r.track.monke?.state === "held") r.track.monke.state = "gone";
+  r.crash = { type: "crash", kind: "bail", speed: Math.max(6, r.v), deadly: true, x: r.x, lost: 0 }; r.events.push(r.crash);
+}
+/** A different ride (or upgrade) in the middle of a run. */
+export function swapBike(r, upgrades) { r.bike = createRun(trainingTrack(), upgrades).bike; r.v = Math.min(r.v, r.bike.vMax); }
 
 /** keys: { gas, brake, back, fwd, pop, whip, bar } (0/1) and keys.tricks: { wave: 1, … } */
 export function step(r, k) {
@@ -379,6 +394,8 @@ function stepAir(r, k, back, fwd) {
   A.t += DT;
   A.vy -= G * DT;
   A.cx += A.vx * DT; A.cy += A.vy * DT;
+  const mk = T.monke;
+  if (mk?.state === "hang" && Math.hypot(A.cx - mk.x, A.cy - mk.y) < HUNT.reach) { mk.state = "held"; r.events.push({ type: "grab" }); }
   // lean spins the bike: ↑ backflip, ↓ frontflip
   A.w += (back - fwd) * 15 * DT;
   // hands off the lean, the rider levels the bike out for the landing (to the nearest full turn)
@@ -452,6 +469,12 @@ function stepAir(r, k, back, fwd) {
   if (impact > r.bike.impact + (T.impactBonus || 0)) return crash(r, "smash", true), r;
   if (handsOff && !A.hop) return crash(r, "handsoff", r.v > 3), r;
   r.air = null;
+  if (mk?.state === "held") {
+    const trick = r.line.used.size > 0 || r.line.moves.some((m) => m !== "hop");
+    mk.state = trick ? "caught" : "gone";
+    if (trick) r.caught = { t: r.t, x: r.x };
+    r.events.push({ type: trick ? "caught" : "slipped", why: "trick" });
+  }
   r.events.push({ type: "land", hard: impact > 7, air: true, time: A.t });
   if (rel > 4 * DEG) { r.a = rel; r.w = A.w * 0.3; bank(r); r.mode = "wheelie"; openLine(r, "wheelie"); }
   else if (rel < -4 * DEG) { r.a = rel; r.w = 0; bank(r); r.mode = "stoppie"; openLine(r, "stoppie"); }
@@ -526,6 +549,7 @@ export function extendTrack(track, x) {
       track.lastBig = at;
       if (rng(track) < P.pad) track.pads.push({ x: at - 10, len: PAD_LEN });
       track.ramps.push({ x: at, len: 5.5, h: 3, kind: "kick" }, { x: at + 8, len: 30, h: 3, kind: "hill" });
+      hangMonke(track, at);
       track.genX = at + 40 + gap();
     } else if (!early && roll < P.big + P.mid) {
       const h = 1.1 + rng(track) * 0.4;
@@ -543,6 +567,19 @@ export function extendTrack(track, x) {
     changed = true;
   }
   trimTrack(track, x, changed);
+}
+// #4151 (the OnlyTreasury monke, 2026-12-29): in a few runs he hangs in the air off one big ramp. track.hunt = { nth }
+// says which big ramp; it is dealt with the run's seed, never picked here, and changes nothing else about the street.
+// He hangs near the top of a full-speed jump for this ride. A catch = touch him, do a trick on that same jump and land it.
+// It pays no BananaPoints: points stay what the riding earned.
+export const HUNT = { reach: 2.1, ramps: 3 };
+function hangMonke(track, at) {
+  const H = track.hunt; if (!H || track.monke) return;
+  H.seen = (H.seen || 0) + 1; if (H.seen < H.nth) return;
+  const lip = at + 5.5, th = Math.atan2(3, 5.5), v = (track.pace || RIDES.banana.mph * MPH) * 0.96;   // the climb costs a little speed
+  const vx = v * Math.cos(th), vy = Math.min(track.launchVy ?? MAX_LAUNCH_VY, v * Math.sin(th)), t = Math.min(0.75, (vy / G) * 0.9);
+  const cx = lip + COM.x * Math.cos(th) - COM.y * Math.sin(th), cy = 3 + COM.x * Math.sin(th) + COM.y * Math.cos(th);
+  track.monke = { x: cx + vx * t, y: cy + vy * t - G * t * t / 2 + 0.6, ramp: at, state: "hang" };   // hang → held → caught | gone
 }
 function trimTrack(track, x, changed) {
   const keep = track.ramps.filter((r) => r.x + r.len > x - 120);
