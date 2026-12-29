@@ -17,6 +17,7 @@
  * "Monke #n" look-alikes, one name per tester). Each list keeps the best 200 players; one row per player (their best run).
  *   POST /api/stunt/guest { gid, name, v, pts, money, secs, dist, map?, ride? } → { ok, rank, world } | { error }  (a pts 0 run renames)
  *   GET  /api/stunt/leaderboard?map=<map> → { map, holders: Row[], testers: Row[] } (top 50 each, 30 s edge cache)
+ *   POST /api/stunt/deal → a run dealt by the server for the #4151 campaign (stuntDeal.ts)
  * KV: stunt:top[:map] (holders), stunt:toptest[:map] (testers): [{ id, name, n, pts, at }]
  * KV (COMMUNITY_DATA): stunt:best:<id>[:<map>] { pts, money, n, at }, stunt:world[:<map>] { pts: Rec, money: Rec }
  */
@@ -25,6 +26,7 @@ import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
 import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
+import { handleStuntDeal } from "./stuntDeal";
 
 /** stunt-sim.js STUNT_VERSION. Bump both together when scoring or money changes. */
 export const STUNT_VERSION = 1;
@@ -44,7 +46,7 @@ export const moneyFor = (pts: number) => Math.floor(pts / 2);
 type Rec = { v: number; n: number | null; name: string; at: number };
 type World = { pts: Rec | null; money: Rec | null };
 
-export const isStuntPath = (path: string) => path === "/api/stunt/run" || path === "/api/stunt/board" || path === "/api/stunt/guest" || path === "/api/stunt/leaderboard";
+export const isStuntPath = (path: string) => path === "/api/stunt/run" || path === "/api/stunt/board" || path === "/api/stunt/guest" || path === "/api/stunt/leaderboard" || path === "/api/stunt/deal";
 
 export function stuntProofMessage(pts: number, money: number, nonce: string): string {
   return `OnlyMonkes StuntMonke\naction:run:${pts}:${money}\nnonce:${nonce}`;
@@ -201,6 +203,7 @@ export async function handleStunt(request: Request, env: Env, path: string): Pro
     try { body = await request.json(); } catch { return json({ error: "bad json" }, 400); }
     return submit(env, body);
   }
+  if (path === "/api/stunt/deal" && request.method === "POST") return handleStuntDeal(request, env);
   return json({ error: "not found" }, 404);
 }
 

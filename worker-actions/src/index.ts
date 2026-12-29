@@ -183,6 +183,8 @@ export interface Env {
   BOT_HTTP_SECRET: string;
   /** StuntMonke push hook (stuntHook.ts): webhook HMAC secret + fine-grained token (Actions: write on OnlyMonkes). */
   STUNT_WEBHOOK_SECRET?: string;
+  /** #4151 campaign window "<from ISO>/<to ISO>", empty = off (stuntDeal.ts). */
+  STUNT_HUNT?: string;
   STUNT_DISPATCH_TOKEN?: string;
   // Bot Express on the VPS (`AGENT_HTTP_PORT`, default 3001, BIND_HOST 0.0.0.0).
   /** Bot base URL — the Cloudflare Tunnel at bot.onlymonkes.app (wrangler.toml). Workers
