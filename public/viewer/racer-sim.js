@@ -55,6 +55,13 @@ const BAIL_KEEP = 0.55;            // landing mid-spin keeps this much speed
 export const PEEL_R = 2.4, OIL_R = 5;  // hazard radius
 const SLIP_S = 0.7, SLIP_KEEP = 0.6, OIL_S = 0.55;
 export const LAYOUTS = ["circuit", "eight", "long"];
+// Solana Cup (2026-12-29, owner): special tracks named "cup-<era>", not dates. Same builder and rules as a
+// daily track, from a hand-picked seed (scripts/racer/pick-era-seed.mjs), with more kickers and bounce pads.
+// Daily tracks never read this table, so their shapes and times can't change.
+export const ERAS = {
+  "cup-2024": { seed: "monke-mania-863", layout: "long", jumps: 4, kickH: [4.5, 6.5], bounces: 4 },
+};
+export const BOUNCE_VY = 31, BOUNCE_R = 6; // bounce pad: thrown straight up (~0.9 s of air), radius on the road
 
 export function hashSeed(s) { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; }
 export function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
@@ -183,9 +190,10 @@ function ctrlEight(r) {
  * with at least CLEARANCE between them.
  */
 export function buildTrack(id) {
-  const seed = hashSeed(`monke-rc:${TRACK_V}:${id}`);
+  const era = ERAS[id] || null;
+  const seed = hashSeed(`monke-rc:${TRACK_V}:${era ? era.seed : id}`);
   const roll = rng(seed ^ 0x1a40)();
-  const layout = id === "demo" ? "circuit" : roll < 0.4 ? "circuit" : roll < 0.75 ? "eight" : "long";
+  const layout = era ? era.layout : id === "demo" ? "circuit" : roll < 0.4 ? "circuit" : roll < 0.75 ? "eight" : "long";
   for (let attempt = 0; attempt < 80; attempt++) {
     const r = rng(seed + attempt * 7919);
     const ctrl = layout === "eight" ? ctrlEight(r) : layout === "long" ? ctrlLong(r) : ctrlCircuit(r);
@@ -288,17 +296,19 @@ export function buildTrack(id) {
     // overpass, the tunnel, the river bridge and each other. Baked into the road heights; the lip
     // drops back to the road, so the car flies (step() handles the air).
     T.jumps = [];
-    const jr = rng(seed ^ 0x1ea9), want = id === "demo" ? 1 : jr() < 0.35 ? 2 : 1;
-    for (let tries = 0; tries < 300 && T.jumps.length < want; tries++) {
+    const jr = rng(seed ^ 0x1ea9), want = era ? era.jumps : id === "demo" ? 1 : jr() < 0.35 ? 2 : 1;
+    const bendMax = era ? 0.018 : 0.012, jumpGap = era ? N / (want + 2) : N / 4;
+    for (let tries = 0; tries < (era ? 3000 : 300) && T.jumps.length < want; tries++) {
       const i = 60 + Math.floor(jr() * (N - 120));
       let ok = true;
       for (let k = -KICK - 6; k <= LAND && ok; k++) {
         const q = (i + k + N) % N;
-        if (busy(q, 6) || inTunnel(T, q, 8) || Math.abs(T.curv[q]) > 0.012 || (T.river && cyc(q, T.river.i, N) < 22)) ok = false;
+        if (busy(q, 6) || inTunnel(T, q, 8) || Math.abs(T.curv[q]) > bendMax || (T.river && cyc(q, T.river.i, N) < 22)) ok = false;
       }
-      if (!ok || T.jumps.some((j) => cyc(j.i, i, N) < N / 4)) continue;
+      if (!ok || T.jumps.some((j) => cyc(j.i, i, N) < jumpGap)) continue;
+      const kh = era ? era.kickH[T.jumps.length % era.kickH.length] : KICK_H;
       T.jumps.push({ i });
-      for (let k = 0; k <= KICK; k++) T.y[(i - KICK + k + N) % N] += KICK_H * (k / KICK) ** 2;
+      for (let k = 0; k <= KICK; k++) T.y[(i - KICK + k + N) % N] += kh * (k / KICK) ** 2;
     }
     // Boost pads on the straighter parts, away from the start and out of the tunnel.
     T.pads = [];
@@ -325,6 +335,19 @@ export function buildTrack(id) {
       if (T.hazards.some((h) => cyc(h.i, i, N) < N / 12)) continue;
       const sgn = zr() < 0.5 ? -1 : 1;
       T.hazards.push({ i, kind, off: sgn * (kind === "oil" ? 5 + zr() * 5 : 3 + zr() * 9) });
+    }
+    // Bounce pads (Solana Cup only): on straighter road with room to come down, clear of everything above.
+    if (era?.bounces) {
+      T.bounces = [];
+      const br = rng(seed ^ 0xb0a7);
+      for (let tries = 0; tries < 3000 && T.bounces.length < era.bounces; tries++) {
+        const i = 45 + Math.floor(br() * (N - 90));
+        let ok = !busy(i, 4);
+        for (let k = -4; k <= 26 && ok; k++) if (Math.abs(T.curv[(i + k + N) % N]) > 0.02 || inTunnel(T, (i + k + N) % N, 4)) ok = false;
+        if (!ok || T.jumps.some((j) => cyc(j.i, i, N) < 34 || (i - j.i + N) % N < LAND + 4) || T.bounces.some((b) => cyc(b.i, i, N) < 40)) continue;
+        if (T.pads.some((p) => cyc(p.i, i, N) < 8) || T.hazards.some((h) => (h.i - i + N) % N < 30 || cyc(h.i, i, N) < 8)) continue;
+        T.bounces.push({ i, off: (br() < 0.5 ? -1 : 1) * (3 + br() * 4) });
+      }
     }
     T.checkpoints = [0.25, 0.5, 0.75].map((f) => Math.floor(N * f));
     return T;
@@ -475,6 +498,12 @@ export function step(r, input) {
   for (const p of T.pads) {
     const di = (r.idx - p.i + T.N) % T.N;
     if (!r.air && di <= 3 && Math.abs(side - p.off) < 6.5 && r.lastPad !== p.i) { r.lastPad = p.i; r.boost = Math.max(r.boost, BOOST_PAD_S); ev.push({ type: "pad" }); }
+  }
+  // bounce pads (Solana Cup): straight up, keeping the speed; the air code above brings the kart down
+  if (T.bounces && !r.air) for (const b of T.bounces) {
+    if (cyc(r.idx, b.i, T.N) > 2) continue;
+    const [bx, bz] = hazardXZ(T, b);
+    if (Math.hypot(r.x - bx, r.z - bz) < BOUNCE_R + 1) { r.air = true; r.airT = 0; r.vy = BOUNCE_VY; r.y += 0.05; r.drifting = false; r.driftCharge = 0; ev.push({ type: "bounce", i: b.i }); break; }
   }
   // hazards (on the ground only): a peel spins the kart out; oil locks the steering (a slide, full speed)
   if (!r.air && r.hazCd <= 0) for (const h of T.hazards || []) {

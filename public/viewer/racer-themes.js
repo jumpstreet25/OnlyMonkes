@@ -74,11 +74,22 @@ const THANKSGIVING = theme({
   ...AUTUMN, key: "thanksgiving", name: "THANKSGIVING", banner: { text: "MONKE FEAST", bg: "#8a3a1a", fg: "#ffd23f" },
 });
 
+/** Solana Cup 2024: a Solana-purple evening over green grass. */
+const MONKE_MANIA = theme({
+  key: "monkemania", name: "2024 · MONKE MANIA",
+  sky: ["#3b1a7a", "#9a5bd8", "#ffc98a"], fog: 0xc9a2d8, hemi: [0xeadcff, 0x3a4a3a], sun: 0xffd9a8,
+  hills: ["#6a4a9a", "#2f6a5a"], grass: ["#2f8a55", "#38a066", "#27774a", "#55b878"],
+  leaves: [0x14b87a, 0x7a3fd0, 0x2f8a4d], gateLeaf: 0x14b87a, bamboo: ["#9945ff", "#14f195", "#3b1a7a"],
+  banner: { text: "MONKE MANIA", bg: "#2a1060", fg: "#14f195" },
+});
+const ERA_THEMES = { "cup-2024": MONKE_MANIA };
+
 /** Fourth Thursday of November. */
 const thanksgiving = (y) => { const d = new Date(Date.UTC(y, 10, 1)).getUTCDay(); return 1 + ((4 - d + 7) % 7) + 21; };
 
 /** The theme for a race day id ("YYYY-MM-DD"). */
 export function themeFor(id) {
+  if (Object.hasOwn(ERA_THEMES, id)) return ERA_THEMES[id];
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(id || "");
   if (!m) return JUNGLE;
   const y = +m[1], mo = +m[2], d = +m[3], md = mo * 100 + d;

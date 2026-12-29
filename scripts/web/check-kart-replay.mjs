@@ -21,7 +21,7 @@ const UPDATE = process.argv.includes("--update");
 const MAX_STEPS = Math.round(600 / DT); // 10 minutes of race time
 
 // One track per layout plus a cup leg and the demo track (a new layout should be added here).
-const TRACKS = ["demo", "2026-11-14", "2026-11-21", "2026-11-26", "2026-12-01", "2026-W48-2"];
+const TRACKS = ["demo", "2026-11-14", "2026-11-21", "2026-11-26", "2026-12-01", "2026-W48-2", "cup-2024"];
 
 function race(id, inputs) {
   const T = buildTrack(id), r = createRun(T), rec = [];
