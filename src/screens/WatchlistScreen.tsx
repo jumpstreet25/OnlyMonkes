@@ -114,6 +114,7 @@ export default function WatchlistScreen() {
   const [loading, setLoading] = useState(false);
   const [addText, setAddText] = useState("");
   const [chartSymbol, setChartSymbol] = useState("");
+  const [chartMint, setChartMint] = useState<string | undefined>();
   const cardStyle = useWorldGlassCardStyle();
 
   // Fetch prices on mount — no-op while the list is empty (nothing real to
@@ -164,7 +165,7 @@ export default function WatchlistScreen() {
     const isUp = hasSparkline ? item.sparkline![item.sparkline!.length - 1] > item.sparkline![0] : undefined;
 
     return (
-      <Pressable style={[styles.tokenRow, cardStyle]} onPress={() => setChartSymbol(item.symbol)}>
+      <Pressable style={[styles.tokenRow, cardStyle]} onPress={() => { setChartSymbol(item.symbol); setChartMint(item.address); }}>
         <View style={styles.tokenInfo}>
           <Text style={styles.tokenSymbol}>${item.symbol}</Text>
           <Text style={styles.tokenPrice}>{formatPrice(item.price)}</Text>
@@ -243,6 +244,7 @@ export default function WatchlistScreen() {
       <ChartModal
         visible={!!chartSymbol}
         symbol={chartSymbol}
+        mint={chartMint}
         onClose={() => setChartSymbol("")}
       />
     </WorldScreenShell>

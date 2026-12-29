@@ -2,7 +2,7 @@
  * Small building blocks for the Trading screen. View-only (no SVG), brand colors from constants.
  */
 import React, { useEffect, useRef, useState } from "react";
-import { View, Text, StyleSheet, Pressable, Image, Animated, Easing, type LayoutChangeEvent } from "react-native";
+import { View, Text, StyleSheet, Pressable, Image, ScrollView, Animated, Easing, type LayoutChangeEvent } from "react-native";
 import { useTranslation } from "react-i18next";
 import { THEME, FONTS, MONKE_BLUE } from "@/lib/constants";
 import { fmtPct, fmtSol, pctFrom, railPos, tokenLogoUrl, type Signal, type SignalStatus, type RecordWindow } from "@/lib/trading/feed";
@@ -190,18 +190,65 @@ export function SegTabs<K extends string>({ value, items, onChange }: { value: K
   );
 }
 
-export function FilterChips<K extends string>({ value, items, onChange }: { value: K; items: { key: K; label: string }[]; onChange: (k: K) => void }) {
+/** One scrolling line of filters; `n` shows how many are behind a chip (0 = no badge). */
+export function FilterChips<K extends string>({ value, items, onChange }: { value: K; items: { key: K; label: string; n?: number }[]; onChange: (k: K) => void }) {
   return (
-    <View style={st.filters}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} style={st.filterScroll} contentContainerStyle={st.filters} keyboardShouldPersistTaps="handled">
       {items.map((it) => {
         const on = it.key === value;
         return (
-          <Pressable key={it.key} onPress={() => onChange(it.key)} style={[st.filter, on && st.filterOn]}>
-            <Text style={[st.filterText, on && st.filterTextOn]}>{it.label}</Text>
+          <Pressable key={it.key} onPress={() => onChange(it.key)} style={[st.filter, on && st.filterOn]} accessibilityRole="button" accessibilityState={{ selected: on }}>
+            <Text style={[st.filterText, on && st.filterTextOn]}>{it.label}{it.n ? <Text style={st.filterN}>  {it.n}</Text> : null}</Text>
           </Pressable>
         );
       })}
+    </ScrollView>
+  );
+}
+
+export function SectionLabel({ text, right }: { text: string; right?: React.ReactNode }) {
+  return <View style={st.section}><Text style={st.sectionText}>{text}</Text>{right}</View>;
+}
+
+/** Explanations stay one tap away instead of sitting on top of the list. */
+export function InfoToggle({ label, children }: { label: string; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      <Pressable onPress={() => setOpen((o) => !o)} hitSlop={6} accessibilityRole="button" accessibilityState={{ expanded: open }}>
+        <Text style={st.info}>ⓘ {label} {open ? "▴" : "▾"}</Text>
+      </Pressable>
+      {open ? children : null}
     </View>
+  );
+}
+
+/** Three or four numbers in a row: the summary at the top of a tab. */
+export function StatRow({ items, style }: { items: { big: string; small: string; color?: string }[]; style?: object }) {
+  return (
+    <View style={[st.stats, style]}>
+      {items.map((x) => <Stat key={x.small} {...x} />)}
+    </View>
+  );
+}
+
+/** A finished trade as one line; a tap opens the full card. */
+export function DoneRow({ mint, symbol, tag, sub, pct, right, open, onPress }: { mint: string; symbol: string; tag?: React.ReactNode; sub: string; pct: number | null | undefined; right?: string; open?: boolean; onPress: () => void }) {
+  return (
+    <Pressable onPress={onPress} style={({ pressed }) => [st.done, pressed && { opacity: 0.7 }]} accessibilityRole="button" accessibilityState={{ expanded: !!open }}>
+      <TokenLogo mint={mint} symbol={symbol} size={28} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+          <Text style={st.doneSym} numberOfLines={1}>${symbol}</Text>
+          {tag}
+        </View>
+        <Text style={st.doneSub} numberOfLines={1}>{sub}</Text>
+      </View>
+      <View style={{ alignItems: "flex-end" }}>
+        <Text style={[st.donePct, { color: (pct ?? 0) >= 0 ? T.up : T.down }]}>{fmtPct(pct)}</Text>
+        {right ? <Text style={st.doneSub}>{right}</Text> : null}
+      </View>
+    </Pressable>
   );
 }
 
@@ -219,7 +266,7 @@ export function RecordStrip({ w, label, onToggle }: { w: RecordWindow | undefine
   );
 }
 
-function Stat({ big, small, color }: { big: string; small: string; color?: string }) {
+export function Stat({ big, small, color }: { big: string; small: string; color?: string }) {
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
       <Text style={[st.statBig, color ? { color } : null]} numberOfLines={1}>{big}</Text>
@@ -252,7 +299,17 @@ export const st = StyleSheet.create({
   segOn: { backgroundColor: "rgba(108,180,238,0.18)" },
   segText: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.textMuted },
   segTextOn: { color: MONKE_BLUE, fontFamily: FONTS.bodySemi },
-  filters: { flexDirection: "row", flexWrap: "wrap", gap: 6 },
+  filterScroll: { flexGrow: 0, marginHorizontal: -16 },
+  filters: { flexDirection: "row", gap: 6, paddingHorizontal: 16 },
+  filterN: { fontFamily: FONTS.mono, fontSize: 10, color: T.up },
+  section: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 4 },
+  sectionText: { fontFamily: FONTS.mono, fontSize: 11, color: THEME.textMuted, letterSpacing: 0.8 },
+  info: { fontFamily: FONTS.bodyMed, fontSize: 12, color: MONKE_BLUE },
+  stats: { flexDirection: "row", gap: 8, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16, borderWidth: 0.75 },
+  done: { flexDirection: "row", alignItems: "center", gap: 10, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: "rgba(255,255,255,0.08)" },
+  doneSym: { fontFamily: FONTS.bodySemi, fontSize: 14, color: THEME.text, flexShrink: 1 },
+  doneSub: { fontFamily: FONTS.mono, fontSize: 10, color: THEME.textMuted, marginTop: 1 },
+  donePct: { fontFamily: FONTS.bodySemi, fontSize: 14 },
   filter: { paddingHorizontal: 11, paddingVertical: 6, borderRadius: 999, backgroundColor: "rgba(255,255,255,0.05)", borderWidth: 1, borderColor: "transparent" },
   filterOn: { borderColor: MONKE_BLUE + "88", backgroundColor: MONKE_BLUE + "1A" },
   filterText: { fontFamily: FONTS.bodyMed, fontSize: 12, color: THEME.textMuted },

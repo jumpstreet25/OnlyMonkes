@@ -12,7 +12,6 @@ export function TopTraders({ traders, cardStyle }: { traders: TradersFeed; cardS
   const { cards, status } = traders;
   return (
     <View style={[s.box, cardStyle]}>
-      <Text style={s.title}>{t("trading.paper.traders.title")}</Text>
       <Text style={s.note}>{t("trading.paper.traders.intro")}</Text>
       {cards.length === 0 ? (
         <Text style={s.note}>{t("trading.paper.traders.collecting", { days: status.days, wallets: status.wallets })}</Text>
@@ -34,8 +33,7 @@ export function TopTraders({ traders, cardStyle }: { traders: TradersFeed; cardS
 }
 
 const s = StyleSheet.create({
-  box: { padding: 12, gap: 8 },
-  title: { fontFamily: FONTS.body, fontSize: 14, fontWeight: "700", color: THEME.text },
+  box: { padding: 12, gap: 8, borderRadius: 16, borderWidth: 0.75 },
   note: { fontFamily: FONTS.body, fontSize: 12, color: THEME.textDim, lineHeight: 17 },
   row: { gap: 2 },
   name: { fontFamily: FONTS.body, fontSize: 13, fontWeight: "700", color: "#A78BFA" },
