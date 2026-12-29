@@ -14,7 +14,7 @@ import { FACTORY_DECOR_LETTERS } from "./caves-factory.js";
 import { POWERUPS, POWERUP_SPOTS, RUSH_COOL, RUSH_SPEED, STRENGTH_HIT } from "./caves-powerups.js";
 export { POWERUPS };
 
-export const CAVES_VERSION = 17; // 17: caves 2–3 eased (health in the pit; the ad auction lost an ad and its Eye), HARD mode (caves 1 and 4–10 play as in 16 on normal); 16: power-ups (Banana Rush, Diamond Hands, Ape Strength, Moon Vision) in secret closets of every cave and on the route in caves 6–10, fresh boards; 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
+export const CAVES_VERSION = 17; // 17: caves 2–3 eased (health in the pit; the ad auction lost an ad and its Eye), cave 10's Banana Phone eased (22 hp, a shot every 1.3 s out of its case), HARD mode (caves 1 and 4–9 play as in 16 on normal); 16: power-ups (Banana Rush, Diamond Hands, Ape Strength, Moon Vision) in secret closets of every cave and on the route in caves 6–10, fresh boards; 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 // Banana Clips (MonkeCaves dApp shop, 2026-12-19): more ammo carried, nothing else. Index = clip level 0-3.
@@ -689,7 +689,7 @@ export function phoneAI(e, dx, dy, d, dt) {
   if (sees && e.spit <= 0) {
     // Out of its case: two blobs either side with a gap to stand in (the finale's phone used to fire
     // three, which a thumb couldn't dodge with the bats also coming).
-    e.spit = bare ? (e.minions ? 1.05 : 0.85) : 1.4; fx.sfx("spit");
+    e.spit = bare ? (e.minions ? 1.3 : 0.85) : 1.4; fx.sfx("spit");
     const spread = bare ? (e.minions ? [-0.16, 0.16] : [-0.18, 0, 0.18]) : [0];
     for (const a of spread) { const c = dcos(a), s2 = dsin(a); spits.push({ x: e.x, y: e.y, vx: (ux * c - uy * s2) * 5, vy: (uy * c + ux * s2) * 5, life: 3 }); }
   }

@@ -1216,7 +1216,7 @@ def big_tech_hq():
     each a glass panel with a banana sticker."""
     c = Cave("BIG TECH HQ", 60, 60, boss="phone", theme="hq", par=330, seed=53)
     c.face = 270
-    c.extra = {"bossHp": 28, "bossArmour": 8, "bossMinions": True, "rng": 4}  # rng: plays exactly as it did as cave 5
+    c.extra = {"bossHp": 22, "bossArmour": 8, "bossMinions": True, "rng": 4}  # rng: same random numbers as when it was cave 5; hp 28 → 22 in v17
 
     # 1. The street, under the night sky; a revolving door into the lobby.
     c.room(25, 53, 10, 5, floor="u", sky=True)
