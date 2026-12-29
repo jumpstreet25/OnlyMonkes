@@ -65,6 +65,10 @@ if (!dist) {
 const metadata = JSON.parse(readFileSync(join(dist, "metadata.json"), "utf8"));
 const android = metadata?.fileMetadata?.android;
 if (!android?.bundle) die("export has no Android bundle");
+// 2026-12-29: with node_modules as a symlink, Metro exported a 2.4 MB bundle holding only the router (no app code), and
+// it was live for two minutes. The real bundle is ~20 MB and always contains the chat code.
+const bundleBytes = readFileSync(join(dist, android.bundle));
+if (bundleBytes.length < 12e6 || !bundleBytes.includes("JOIN_REQUEST")) die(`the bundle is ${(bundleBytes.length / 1e6).toFixed(1)} MB or has no app code in it (is node_modules a real folder, not a symlink?)`);
 const expoClient = JSON.parse(execFileSync("npx", ["expo", "config", "--json", "--type", "public"], { encoding: "utf8" }));
 for (const k of ["livekitUrl", "livekitTokenUrl", "skrMint", "sentryDsn"]) {
   if (!expoClient?.extra?.[k]) die(`app config extra.${k} is empty — build settings didn't load`);
