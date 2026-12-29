@@ -1194,7 +1194,8 @@
       "lostN": "{{n}} lost track",
       "watchingNow": "WATCHING NOW ({{n}})",
       "finished": "FINISHED · LAST 7 DAYS",
-      "emptyLive": "Nothing inside the bar right now."
+      "emptyLive": "Nothing inside the bar right now.",
+      "how": "What gets watched"
     },
     "quick": {
       "buying": "Buying {{sol}} SOL of ${{symbol}} from your hot wallet…",
@@ -1217,7 +1218,8 @@
     },
     "filter": {
       "all": "All",
-      "open": "Live"
+      "open": "Live",
+      "wallets": "Wallets"
     },
     "book": {
       "established": "EST",
@@ -1262,7 +1264,8 @@
       "researchTitle": "Research · last 7 days",
       "researchNote": "MonkeBrain cards against the paper books the bot follows but never buys. Same window, after fees for the copy study.",
       "closed": "CLOSED",
-      "brainCards": "MonkeBrain"
+      "brainCards": "MonkeBrain",
+      "how": "How this is counted"
     },
     "sheet": {
       "title": "Buy ${{symbol}}",
@@ -1308,12 +1311,19 @@
       "houseMoney": "house money",
       "inOrders": "some in limit orders",
       "live": "● Live prices · {{s}}s ago · bags from {{ago}} ago",
-      "move": "{{pct}} since snapshot"
+      "move": "{{pct}} since snapshot",
+      "total": "WORTH SOL",
+      "netSol": "NET SOL",
+      "count": "BAGS",
+      "liveShort": "● Live prices · {{s}}s ago",
+      "chartA11y": "{{symbol}} chart"
     },
     "history": {
       "trades": "TRADES",
       "winRate": "WIN RATE",
-      "pnlSol": "P&L SOL"
+      "pnlSol": "P&L SOL",
+      "held": "held {{time}}",
+      "manual": "manual"
     },
     "empty": {
       "signals": "No cards here yet. New MonkeTrades cards show up the moment the bot posts them.",
@@ -1349,7 +1359,11 @@
       "researchOnly": "Research only · not a trade",
       "followNote": "Sells all of it when that wallet sells all of it.",
       "buyA11y": "Buy {{sol}} SOL: {{verdict}}",
-      "buyHint": { "yes": "Bot would buy this", "close": "Close to a bot buy", "no": "Bot would not buy this" },
+      "buyHint": {
+        "yes": "Bot would buy this",
+        "close": "Close to a bot buy",
+        "no": "Bot would not buy this"
+      },
       "confluence": "🔗 {{n}} tracked wallets agree",
       "holdFast": "⚡ Fast wallet · hard to copy at our speed",
       "holdSlow": "🐢 Holds minutes or longer",
@@ -1383,7 +1397,15 @@
         "chain": "On-chain 30d: {{wr}}% win · {{pnl}} · {{trades}} trades on {{coins}} coins",
         "paper": "Our paper copy: {{w}} won / {{l}} lost · avg {{avg}} · {{open}} open",
         "paperNone": "Our paper copy: no closed trades yet · {{open}} open"
-      }
+      },
+      "boughtBy": "{{wallet}} bought {{sol}} SOL",
+      "details": "Details",
+      "less": "Less",
+      "legsNote": "Copying 0.1 SOL at their price, and 3, 10 and 30 seconds later (after fees):",
+      "openN": "OPEN",
+      "closed7": "CLOSED 7D",
+      "won": "WON",
+      "how": "How paper trades work"
     },
     "offline": "Offline — showing the last update",
     "updatedShort": "Live · updated {{ago}} ago",
@@ -1400,7 +1422,8 @@
         "neutral": "neutral",
         "greed": "greed",
         "extremeGreed": "extreme greed"
-      }
+      },
+      "short": "No live setups. MonkeBrain only posts when a coin clears its bar."
     },
     "why": {
       "bounce": "Bounce off a 12-bar low",
@@ -1426,6 +1449,41 @@
       "title": "Targets for ${{symbol}}",
       "note": "Pick T1 / T2 as % from your average entry. The bot sells 15% at T1 and 33% at T2, then trails the rest. It checks the levels and replies in the bot DM.",
       "show": "Show current targets"
+    },
+    "liveNow": "LIVE NOW ({{n}})",
+    "finished": "FINISHED · LAST 7 DAYS",
+    "chart": {
+      "none": "No candles for this coin yet.",
+      "busy": "The chart service is busy. Try again in a minute.",
+      "retry": "Try again",
+      "full": "Open the full chart",
+      "entry": "Entry",
+      "usd": "Prices in USD (no SOL pool)"
+    },
+    "wallets": {
+      "winRate": "WIN RATE",
+      "pnl": "PNL SOL",
+      "sold": "COINS SOLD",
+      "hold": "HOLD TIME",
+      "wins": "{{wr}}% wins",
+      "noSells": "nothing sold yet",
+      "few": "only {{n}} sold",
+      "wallet": "Wallet {{label}}",
+      "since": "followed {{ago}}",
+      "unsold_one": "Still holds {{count}} coin that cost {{sol}} SOL. It is not in the PnL above.",
+      "unsold_other": "Still holds {{count}} coins that cost {{sol}} SOL. They are not in the PnL above.",
+      "copy": "Our paper copy 10 seconds later: {{n}} closed · {{wr}} won · avg",
+      "copyNone": "Our paper copy 10 seconds later: nothing closed yet.",
+      "small": "Only {{n}} coins sold so far. Too few to judge this wallet.",
+      "count_one": "{{count}} wallet",
+      "count_other": "{{count}} wallets",
+      "how": "How to read this",
+      "intro": "These are wallets the bot follows. The win rate and PnL are theirs, at their own prices, on the coins they have sold. A buy shows here about a minute or two after they make it, and copying late has mostly lost their edge, so check our copy result too. Buy buttons use your AutonoMonke hot wallet. The bot sells everything when that wallet sells everything. Green = the bot would buy, yellow = close, red = it would not.",
+      "live": "LIVE BUYS ({{n}})",
+      "liveNone": "LIVE BUYS",
+      "empty": "No followed wallet is in a coin right now. New buys show up here.",
+      "emptyOne": "{{label}} has no live buy right now. New ones show up here.",
+      "tileUnsold": "{{n}} unsold"
     }
   },
   "monkeGames": {

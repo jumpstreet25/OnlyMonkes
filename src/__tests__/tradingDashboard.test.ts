@@ -99,3 +99,51 @@ describe("screen v2 helpers (2026-12-03)", () => {
     expect(tokenLogoUrl("abc")).toBe("https://dd.dexscreener.com/ds-data/tokens/solana/abc.png");
   });
 });
+
+describe('tracked wallets + charts (2026-12-29)', () => {
+  const feedLib = require('@/lib/trading/feed') as typeof import('@/lib/trading/feed');
+  const candles = require('@/lib/trading/candles') as typeof import('@/lib/trading/candles');
+  const W = { coins: 1, closed: 1, wins: 1, winRate: 1, pnlSol: 1, unsoldCoins: 0, unsoldCostSol: 0, sinceTs: 1, lastBuyTs: 1 };
+  const P = (id: string, open: boolean, ts: number, walletLabels?: string[], kind: 'copy' | 'shadow' = 'copy') => ({ id, kind, symbol: 'X', mint: 'm', ts, open, walletLabels });
+
+  test('a wallet finds its trades with or without the ★, live ones first', () => {
+    const paper = [P('old', false, 9, ['#4★']), P('live', true, 1, ['#31', '#4']), P('ta', true, 5, undefined, 'shadow')];
+    expect(feedLib.walletTrades(paper, '#4').map((p) => p.id)).toEqual(['live', 'old']);
+    expect(feedLib.walletTrades(paper, null).map((p) => p.id)).toEqual(['live', 'old']);
+    expect(feedLib.walletTrades(paper, '#3')).toEqual([]);
+    expect(feedLib.walletFor([{ label: '#4★', ...W }], { walletLabels: ['#4'] })?.label).toBe('#4★');
+  });
+
+  test('several paper books combine by trade count', () => {
+    const r = feedLib.combineRecords([
+      { kind: 'copy', set: 'A', closed: 3, wins: 3, winRate: 1, avgPct: 10 }, { kind: 'copy', set: 'B', closed: 1, wins: 0, winRate: 0, avgPct: -30 },
+      { kind: 'shadow', closed: 0, wins: 0, winRate: null, avgPct: null },
+    ]);
+    expect(r).toEqual({ closed: 4, winRate: 0.75, avgPct: 0 });
+    expect(feedLib.combineRecords([])).toEqual({ closed: 0, winRate: null, avgPct: null });
+  });
+
+  test('the chart uses the deepest SOL pool of this exact mint', () => {
+    const sol = 'So11111111111111111111111111111111111111112';
+    const pair = (pairAddress: string, base: string, quote: string, usd: number) => ({ pairAddress, baseToken: { address: base }, quoteToken: { address: quote }, liquidity: { usd } });
+    const pairs = [pair('usdc', 'M', 'USDC', 900), pair('small', 'M', sol, 10), pair('big', 'M', sol, 50), pair('other', 'N', sol, 9999)];
+    expect(candles.poolFromPairs(pairs, 'M')).toEqual({ address: 'big', sol: true });
+    expect(candles.poolFromPairs(pairs.slice(0, 1), 'M')).toEqual({ address: 'usdc', sol: false });
+    expect(candles.poolFromPairs(null, 'M')).toBeNull();
+  });
+
+  test('candles come out oldest first, broken rows dropped, never invented', () => {
+    const json = { data: { attributes: { ohlcv_list: [[20, 2, 3, 1, 2, 5], [10, 1, 2, 1, 2, 5], [5, 0, 0, 0, 0, 0], 'x'] } } };
+    expect(candles.parseCandles(json).map((c) => c.t)).toEqual([10_000, 20_000]);
+    expect(candles.parseCandles({})).toEqual([]);
+  });
+
+  test('a far target is left off instead of flattening the candles', () => {
+    const c = [{ t: 1, o: 10, h: 12, l: 9, c: 11 }, { t: 2, o: 11, h: 13, l: 10, c: 12 }];
+    const r = candles.chartRange(c, [{ price: 12.5, color: '', label: 'Entry' }, { price: 100, color: '', label: 'T2' }]);
+    expect(r.shown.map((l) => l.label)).toEqual(['Entry']);
+    expect(r.hi).toBeLessThan(14);
+    expect(candles.frameForAge(0, 3 * 3600_000)).toBe('5m');
+    expect(candles.frameForAge(0, 100 * 3600_000)).toBe('4h');
+  });
+});
