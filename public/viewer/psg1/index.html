@@ -58,17 +58,17 @@ button.sel{border-color:#fff;box-shadow:0 0 0 3px rgba(108,180,238,.6)}
 </main>
 <script type="module">
 const GAMES = {
-  caves: { title: "MonkeCaves", to: "/viewer/caves?mode=demo", about: "Free demo: cave 1." },
-  ko: { title: "Monke KO", to: "/viewer/box?mode=demo", about: "Free demo: fight Rookie Rugrat." },
-  kart: { title: "MonkeKart", to: "/viewer/racer?mode=demo", about: "Free demo: the demo track." },
-  stunt: { title: "StuntMonke", to: "/viewer/stunt", about: "The full game, free.", full: true },
+  caves: { title: "MonkeCaves", icon: "monkecaves", to: "/viewer/caves?mode=demo", about: "Free demo: cave 1." },
+  ko: { title: "Monke KO", icon: "monkeko", to: "/viewer/box?mode=demo", about: "Free demo: fight Rookie Rugrat." },
+  kart: { title: "MonkeKart", icon: "monkekart", to: "/viewer/racer?mode=demo", about: "Free demo: the demo track." },
+  stunt: { title: "StuntMonke", icon: "stuntmonke", to: "/viewer/stunt", about: "The full game, free.", full: true },
 };
 const KEY = "om:player:name", MIN = 3, MAX = 16, OK = /^[A-Za-z0-9_]{3,16}$/;
 const $ = (id) => document.getElementById(id);
 const q = new URLSearchParams(location.search).get("g");
 const id = Object.hasOwn(GAMES, q || "") ? q : "stunt", game = GAMES[id];
 $("title").textContent = document.title = game.title;
-$("icon").src = `/viewer/psg1/${id}.png`;
+$("icon").src = `/viewer/icons/${game.icon}.png`;
 $("kind").textContent = game.full ? "FULL GAME" : "DEMO";
 $("about").textContent = game.about;
 
