@@ -31,6 +31,8 @@ p{margin:0;color:var(--dim)}
 button{font:700 20px/1 var(--fun);color:var(--ink);background:#1A2C4C;border:2px solid transparent;border-radius:12px;min-height:clamp(42px,8.5vh,56px);padding:0 4px;cursor:pointer}
 button.w2{grid-column:span 2}button.w4{grid-column:span 4}
 button.ok,button.play{background:linear-gradient(180deg,#8CC8F6,#5BA3E0);color:#0A0A0F}
+/* .sel is the one marker: Android would put its own focus on a key and press that too */
+button{outline:none}
 button:disabled{opacity:.4}
 button.play{width:min(100%,380px);min-height:76px;font-size:36px;border-radius:22px}
 button.plain{width:min(100%,380px);background:transparent;color:var(--dim);font-size:17px}
@@ -49,8 +51,8 @@ button.sel{border-color:#fff;box-shadow:0 0 0 3px rgba(108,180,238,.6)}
   </section>
   <section id="ready" hidden>
     <div id="hi"></div>
-    <button class="play" id="play" type="button">PLAY</button>
-    <button class="plain" id="change" type="button">Change username</button>
+    <button class="play" id="play" type="button" tabindex="-1">PLAY</button>
+    <button class="plain" id="change" type="button" tabindex="-1">Change username</button>
     <p id="about"></p>
   </section>
 </main>
@@ -79,7 +81,7 @@ const ROWS = [..."1234567890QWERTYUIOPASDFGHJKL_"].map((c) => ({ c }))
   .concat({ act: "caps", t: "abc" }, [..."ZXCVBNM"].map((c) => ({ c })), { act: "del", t: "⌫", w: 2 }, { act: "ok", t: "OK", w: 10 });
 const keyEls = ROWS.map((k) => {
   const b = document.createElement("button");
-  b.type = "button"; if (k.act === "ok") b.className = "ok";
+  b.type = "button"; b.tabIndex = -1; if (k.act === "ok") b.className = "ok";
   b.style.gridColumn = `span ${k.w || 1}`;
   b.addEventListener("click", () => press(k));
   $("keys").append(b);
@@ -137,16 +139,19 @@ function move(dx, dy) {
   mark(true);
 }
 const act = () => items()[sel]?.click();
-let was = null, dir = "", dirAt = 0;
+let was = null, dir = "", dirAt = 0, keyAt = -1e9;
 function poll(now) {
   requestAnimationFrame(poll);
   const p = [...(navigator.getGamepads?.() ?? [])].find((g) => g?.connected);
   if (!p) { was = null; return; }
   const b = p.buttons.map((x) => x.pressed), ax = p.axes;
   const d = b[14] || ax[0] < -0.6 ? "L" : b[15] || ax[0] > 0.6 ? "R" : b[12] || ax[1] < -0.6 ? "U" : b[13] || ax[1] > 0.6 ? "D" : "";
-  if (!was) { was = b; dir = d; return; } // buttons already down when the page opened don't count
+  // Buttons still down from before the page opened don't count. Later, the pad shows up because a
+  // button was pressed (browsers hide it until then), so that first press does count,
+  // unless Android already sent it as an arrow or Enter key.
+  if (!was) { const seen = now < 1200 || now - keyAt < 500; was = seen ? b : b.map(() => false); if (seen) { dir = d; dirAt = now + 350; } }
   const down = (i) => b[i] && !was[i];
-  if (b.some(Boolean) || d) padUsed = true;
+  if ((b.some(Boolean) || d) && !padUsed) mark(padUsed = true);
   if (d !== dir) { dir = d; dirAt = now + 350; if (d) step(d); }
   else if (d && now > dirAt) { dirAt = now + 110; step(d); }
   if (down(0)) act();
@@ -160,6 +165,7 @@ addEventListener("pointerdown", () => { padUsed = false; mark(false); }, { captu
 addEventListener("keydown", (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const arrow = { ArrowLeft: "L", ArrowRight: "R", ArrowUp: "U", ArrowDown: "D" }[e.key];
+  if (arrow || e.key === "Enter") keyAt = performance.now();
   if (arrow) { e.preventDefault(); padUsed = true; step(arrow); return; }
   if (e.key === "Enter") { e.preventDefault(); if (e.repeat) return; padUsed ? act() : saved ? $("play").click() : finish(); return; }
   if (saved) return;
