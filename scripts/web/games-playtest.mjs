@@ -179,6 +179,9 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   // Rival karts (2026-11-27): four on the grid, racing (past the line and lapping), drawn with a monke each.
   const rv = await page.evaluate(() => ({ n: window.__rc.rivals?.length ?? 0, prog: (window.__rc.rivals || []).map((v) => v.run.lap * v.run.T.N + v.run.idx), drawn: window.__rc.scene.children.filter((o) => o.isGroup && o.visible && o.children.some((c) => c.isSprite)).length }));
   (rv.n === 4 && rv.prog.every((p) => p > 20) && rv.drawn >= 1 ? ok : fail)(`kart: ${rv.n} rival karts racing (progress ${rv.prog.join(", ")}; ${rv.drawn} drawn near the camera)`);
+  // Roadside scenery (2026-12-29): a bridge flag that spread round the whole lap once hid all of it.
+  const pc = await page.evaluate(() => ({ gates: window.__rc.propCount.gates, crates: window.__rc.propCount.crates }));
+  (pc.gates >= 3 && pc.crates >= 10 ? ok : fail)(`kart: ${pc.gates} jungle gates and ${pc.crates} crates on the demo track`);
   if (errors.length) fail("kart errors: " + errors.slice(0, 3).join(" | ")); else ok("kart: no page errors");
   await page.close();
 }
