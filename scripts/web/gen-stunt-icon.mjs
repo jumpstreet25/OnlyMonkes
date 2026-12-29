@@ -3,6 +3,7 @@
 // game's own models (toonFor.js, stunt-rides.js).
 //
 //   node scripts/web/gen-stunt-icon.mjs <out.png> ['{"ride":"banana",...}']   → 1024×1024
+//   '{"cut":true}' leaves out the ring (game-icons/cut/stuntmonke.png, for the PSG1 covers)
 //   needs playwright-core (NODE_PATH) and a Chromium (CHROMIUM=path).
 import http from "node:http";
 import fs from "node:fs";
@@ -56,7 +57,7 @@ const gr = g.createRadialGradient(C, C * 0.9, 40, C, C, 430); gr.addColorStop(0,
 const k = Math.min(840 / (x1 - x0), 840 / (y1 - y0)) * o.zoom, w = (x1 - x0) * k, h = (y1 - y0) * k, X = C - w / 2 + o.dx, Y = C - h / 2 + o.dy;
 if (Math.max(k, 1) > 1.3) document.title = "upscaled " + k.toFixed(2);
 g.save(); g.shadowColor = "rgba(2,10,35,.55)"; g.shadowBlur = 26; g.shadowOffsetY = 14; g.imageSmoothingQuality = "high"; g.drawImage(src, x0, y0, x1 - x0, y1 - y0, X, Y, w, h); g.restore();
-window.OUT = cv.toDataURL("image/png");
+window.OUT = (o.cut ? src : cv).toDataURL("image/png"); // cut: just AshMonke and the bike, see-through
 </script>`;
 const TYPES = { ".js": "text/javascript", ".png": "image/png", ".html": "text/html" };
 const srv = http.createServer((q, s) => {
