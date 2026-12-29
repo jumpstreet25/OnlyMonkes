@@ -164,3 +164,23 @@ describe("watch cards (Meme / New)", () => {
     expect(parseFeed({ signals: [], watch: "x" })!.watch).toBeUndefined();
   });
 });
+
+describe("tracked wallets (2026-12-29)", () => {
+  const MINT_OK = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
+  const wallet = { label: "#31", featured: true, coins: 20, closed: 15, wins: 6, winRate: 0.4, pnlSol: 0.07, unsoldCoins: 5, unsoldCostSol: 12.71, medHoldMin: 0.7, sinceTs: 1, lastBuyTs: 2, curve: [0, 1, 0.07], copy: { closed: 23, winRate: 0.3, avgPct: -1.1 }, address: MINT_OK };
+  const feed = (over: object) => parseFeed({ at: 1, signals: [], record: {}, ...over })!;
+
+  test("keeps labelled results and drops everything else", () => {
+    const w = feed({ wallets: [wallet, { ...wallet, label: "#4★" }, { ...wallet, label: MINT_OK }, { ...wallet, label: "Bob" }] }).wallets!;
+    expect(w.map((x) => x.label)).toEqual(["#31", "#4★"]);
+    expect(w[0]).toMatchObject({ winRate: 0.4, pnlSol: 0.07, unsoldCostSol: 12.71, copy: { closed: 23, avgPct: -1.1 } });
+    expect(JSON.stringify(w)).not.toContain(MINT_OK);
+  });
+
+  test("is absent from older bots' feeds", () => { expect("wallets" in feed({})).toBe(false); });
+
+  test("copy cards keep starred labels, how many wallets agree, and the hold speed", () => {
+    const p = feed({ paper: [{ kind: "copy", mint: MINT_OK, symbol: "X", ts: 1, open: true, walletLabels: ["#4★", MINT_OK], confluence: 3, walletHold: "fast" }] }).paper![0];
+    expect(p).toMatchObject({ walletLabels: ["#4★"], confluence: 3, walletHold: "fast" });
+  });
+});
