@@ -129,6 +129,7 @@ export const FOES = {
 export const FOE_LETTERS = { c: "cookie", n: "bat", a: "ad", K: "keeper", E: "eye", A: "video", N: "hub", L: "heart" };
 /** What each enemy does, for the first time you meet it (caves.js shows it once per cave). */
 export const FOE_INTRO = {
+  elite: ["ELITE", "The crown means twice the health and a new attack. It always drops health."],
   jeet: ["JEET", "Paper hands: down to its last hit, it runs."],
   goblin: ["RUG GOBLIN", "Steals your bananas and vanishes. Shoot first."],
   cookie: ["TRACKING COOKIE", "Fast, small, comes in swarms. One hit each."],

@@ -102,7 +102,9 @@ export function makeAutopilot({ phase = 0 } = {}) {
       const err = aimAt(foe.x, foe.y), d = dhypot(foe.x - p.x, foe.y - p.y);
       // Aim assist (the phones' setting) bends a shot within ~6° onto the enemy.
       turn = err; fire = Math.abs(err) < 0.09 && p.ammo > 0 && d < 11;
-      fwd = p.hp < 35 && !finishing() ? -0.8 : d > 5 ? 0.5 : d < 2.5 ? -0.7 : 0;
+      // Low on health it backs off, but only from what is close: backing away from a far one it could
+      // just about see left it dithering at a corner for the rest of the run.
+      fwd = p.hp < 35 && d < 6 && !finishing() ? -0.8 : d > 5 ? 0.5 : d < 2.5 ? -0.7 : 0;
       side = Math.sin(tick / 25) * 0.6; // strafe while shooting
       // The boss: keep out of cable reach (5–7 tiles) and strafe hard across its spit spreads.
       if (foe === boss) { fwd = d < 5 ? -0.9 : d > 7 ? 0.5 : 0; side = Math.sin(tick / 18) > 0 ? 1 : -1; }

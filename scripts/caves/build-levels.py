@@ -566,7 +566,7 @@ def paper_hands_alley():
     # Exchange: ads on the ring, jeets and goblins in the pit.
     c.put("a", (47, 5), (56, 12)).put("J", (56, 5))
     c.put("J", (49, 9), (54, 17), (55, 8)).put("G", (49, 15)).put("c", (51, 16), (52, 17)).put("n", (52, 10))
-    c.put("q", (57, 8), (49, 19)).put("Q", (55, 19)).put("h", (57, 20), (47, 9)).put("b", (51, 7))
+    c.put("q", (57, 8), (49, 19)).put("Q", (55, 19)).put("h", (57, 20), (47, 9), (50, 12)).put("b", (51, 7))  # v17: health down in the pit
     # Cellars: bats in the dark. Rug Pit: the pink badge on the island.
     c.put("n", (47, 29), (53, 31), (50, 33)).put("G", (46, 31)).put("J", (52, 28), (54, 32)).put("c", (49, 31), (50, 31))
     c.put("q", (48, 33)).put("h", (55, 29)).put("b", (51, 29))
@@ -678,9 +678,11 @@ def data_center():
     c.put("G", (46, 27), (53, 31), (47, 35)).put("K", (50, 31)).put("n", (52, 26), (44, 32)).put("h", (45, 36))
     c.put("J", (49, 27), (52, 35)).put("q", (56, 30)).put("c", (46, 31), (47, 31), (53, 34))
     c.put("q", (56, 26), (43, 34), (50, 36)).put("Q", (44, 26)).put("h", (49, 36)).put("b", (54, 30))
-    # Ad auction: the gold badge, pop-up ads everywhere, an Eye on the block.
-    c.put("3", (38, 30)).put("a", (35, 27), (40, 27), (40, 33)).put("q", (37, 28)).put("E", (38, 33))
-    c.put("J", (36, 30)).put("q", (41, 34), (34, 26), (34, 30)).put("h", (41, 29)).put("b", (37, 32))
+    # Ad auction: the gold badge, pop-up ads.
+    # v17 (2026-12-29): most lost runs ended here, three ads and the Eye all firing at the door. Two ads,
+    # no Eye (the core has four), crates either side of the block to hide behind, big health on the way in.
+    c.put("3", (38, 30)).put("a", (35, 27), (40, 27)).put("q", (37, 28)).put("B", (39, 28), (39, 32))
+    c.put("H", (43, 28)).put("J", (36, 30)).put("q", (41, 34), (34, 26), (34, 30)).put("h", (41, 29)).put("b", (37, 32))
     # The core: four Eyes round the server core, Gatekeepers, cookies, jeets.
     c.put("E", (29, 46), (37, 46), (29, 52), (37, 52)).put("K", (24, 48), (42, 49)).put("q", (33, 54), (41, 53))
     c.put("c", (20, 45), (21, 46), (45, 45), (44, 46)).put("J", (26, 44), (40, 44), (25, 53))

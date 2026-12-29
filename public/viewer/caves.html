@@ -74,6 +74,11 @@
   #msg .pick.wide { grid-template-columns: 1fr 1fr; max-width: 360px; gap: 4px; }
   #msg .pick.wide button { font-size: 11px; padding: 7px 6px; letter-spacing: 0; }
   #msg .pick.wide button:disabled { grid-column: 1 / -1; }
+  #msg .mode { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; width: 100%; max-width: 300px; }
+  #msg .mode button { pointer-events: auto; min-height: 38px; font: 700 14px/1 inherit; font-family: inherit; letter-spacing: 1px; background: rgba(30,26,44,0.9); color: var(--text); border: 2px solid #3a3150; cursor: pointer; }
+  #msg .mode button.on { background: var(--banana); color: #1a1408; border-color: #000; }
+  #msg .mode button.hard.on { background: #ff5d6c; }
+  #msg[data-toon] .mode { max-width: none; } #msg[data-toon] .mode button { border-radius: 14px; }
   #msg .pick button.on { background: var(--banana); color: #1a1408; border-color: #000; }
   #msg .pick button:disabled { color: var(--muted); opacity: 0.6; cursor: default; }
   #msg .stats { display: grid; grid-template-columns: auto auto; gap: 2px 18px; color: var(--muted); }

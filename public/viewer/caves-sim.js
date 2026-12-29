@@ -14,7 +14,7 @@ import { FACTORY_DECOR_LETTERS } from "./caves-factory.js";
 import { POWERUPS, POWERUP_SPOTS, RUSH_COOL, RUSH_SPEED, STRENGTH_HIT } from "./caves-powerups.js";
 export { POWERUPS };
 
-export const CAVES_VERSION = 16; // 16: power-ups (Banana Rush, Diamond Hands, Ape Strength, Moon Vision) in secret closets of every cave and on the route in caves 6–10, fresh boards; 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
+export const CAVES_VERSION = 17; // 17: caves 2–3 eased (health in the pit; the ad auction lost an ad and its Eye), HARD mode (caves 1 and 4–10 play as in 16 on normal); 16: power-ups (Banana Rush, Diamond Hands, Ape Strength, Moon Vision) in secret closets of every cave and on the route in caves 6–10, fresh boards; 15: checkpoints (die after a badge → carry on from it; no board time); 14: every secret has its own closet (4 were open from the start), no banana-marked secret walls, cave 2 canyon has steps back up, sky only outside, real falling (drawing); 13: doors stay open, enemies are bodies (no sinking into walls), at most 3 melee enemies attack at once (the rest hold), likes piles heal, controller aim assist, caves 1 and 7 rebalanced; 12: caves 1–2 rebuilt, secrets rebuilt in every cave, monke eyes (shoot to open); 11: caves 5–9 added (Big Tech HQ is cave 10) with three new enemies; caves 1–4 unchanged; 10: smarter enemies (memory, alerts, flanking, dodging); 9: heights in caves 2–5; 8: floor heights (cave 1); 7: rules moved here with fixed math (2026-11-23)
 export const TICK = 1 / 60, TICK_MS = 1000 / 60;
 export const AMMO_START = 50, AMMO_MAX = 150;
 // Banana Clips (MonkeCaves dApp shop, 2026-12-19): more ammo carried, nothing else. Index = clip level 0-3.
@@ -102,7 +102,37 @@ export const isFoe = (t) => t.kind === "jeet" || t.kind === "goblin" || t.kind =
 // Every cave hits a little harder than the one before (one difficulty for everyone): +15% a cave
 // up to cave 5; caves 6–10 get harder through what's in them, not bigger hits (Big Tech HQ, now
 // cave 10, hits exactly as hard as it did as cave 5).
-export const dmg = (n) => Math.round(n * (1 + 0.15 * Math.min(cave, 4)));
+export const dmg = (n) => Math.round(n * (1 + 0.15 * Math.min(cave, 4)) * (hard ? HARD_HIT : 1));
+
+// ── HARD mode (v17, 2026-12-29, owner): a cave you've beaten, again, with elites in it. ──
+// One enemy in four wears a crown: twice the health, one new attack of its own kind, and it always
+// drops health when it falls. Every hit lands 5% harder. Ammo, guns and bosses are as on normal, and
+// normal runs never touch this code's random numbers, so they play exactly as they would without it.
+export let hard = false;
+export const HARD_HIT = 1.05, ELITE_HP = 2;
+export const eliteShare = () => (cave >= 8 ? 0.12 : 0.25); // caves 9–10 are packed already: one in eight there
+const ELITE_KINDS = new Set(["jeet", "goblin", "cookie", "bat", "ad", "keeper", "eye", "video", "hub"]); // Like Bombs stay as they are: they must pop when shot
+function crownElites() {
+  let q = 4243 + cave * 977;
+  const roll = () => ((q = (q * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff);
+  for (const t of things) {
+    if (!ELITE_KINDS.has(t.kind) || dhypot(t.x - player.x, t.y - player.y) < 9 || roll() >= eliteShare()) continue;
+    t.elite = true; t.hp *= ELITE_HP; t.trick = 1.5;
+  }
+}
+// The elites' own attacks that sit on top of the normal behaviour (the rest are in foeAI and the tick:
+// ads fire pairs, videos a fan of five, Eyes a second beam where you'll be, hubs hatch faster, goblins
+// hit as they steal, cookies break in two).
+function eliteTrick(e, dx, dy, d, dt) {
+  e.trick -= dt;
+  if (e.kind === "jeet") { // slings slime from a distance
+    if (e.los && d > 1.5 && d < 8 && e.trick <= 0) { e.trick = 3.2; fx.sfx("spit"); spits.push({ x: e.x, y: e.y, vx: dx / d * 4.2, vy: dy / d * 4.2, life: 3, dmg: dmg(6) }); }
+  } else if (e.kind === "bat" || e.kind === "keeper") { // dives / charges: a short rush, straight, so a sidestep beats it
+    const reach = e.kind === "bat" ? 5 : 6;
+    if (e.los && d > 1.4 && d < reach && e.trick <= 0) { e.trick = e.kind === "bat" ? 3.5 : 4.5; e.rushT = 0.45; e.rushX = dx / d; e.rushY = dy / d; fx.sfx("ping"); }
+    if (e.rushT > 0) { e.rushT -= dt; if (d > 0.6) move(e, e.rushX * 4 * dt, e.rushY * 4 * dt); }
+  }
+}
 // Walking into a secret wall slides it open.
 export function bump(x, y) {
   const w = wallAt(x, y), need = DOOR_BADGE[w];
@@ -167,9 +197,9 @@ export function movePlayer(fwd, side, dt) {
   p.vx = dt ? (p.x - ox) / dt : 0; p.vy = dt ? (p.y - oy) / dt : 0;
 }
 
-export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
+export function simLoad(lv, ix, { keepStats = false, royale = false, hard: hardRun = false } = {}) {
   const LEVEL = lv.rows, theme = lv.theme;
-  cave = ix; arena = !!lv.arena; simMs = 0; t0 = 0; gseed = 9001 + (lv.rng ?? ix) * 7919; flowCell = -1; // lv.rng: Big Tech HQ keeps the seed it had as cave 5
+  cave = ix; hard = !!hardRun && !royale && !lv.arena; arena = !!lv.arena; simMs = 0; t0 = 0; gseed = 9001 + (lv.rng ?? ix) * 7919; flowCell = -1; // lv.rng: Big Tech HQ keeps the seed it had as cave 5
   MW = Math.max(...LEVEL.map((r) => r.length)); MH = LEVEL.length;
   const decorOf = DECOR_BY_THEME[theme] || DECOR_LETTERS;
   fh = new Float32Array(MW * MH);
@@ -218,6 +248,7 @@ export function simLoad(lv, ix, { keepStats = false, royale = false } = {}) {
     doors.set(y * MW + x, { x, y, alongX: solid(map[y][x - 1]) && solid(map[y][x + 1]), open: 0, want: 0, wait: 0, stay: false });
   }
   if (!royale && !arena) for (const [x, y, pu] of POWERUP_SPOTS[lv.name] || []) things.push({ kind: "power", x: x + 0.5, y: y + 0.5, pu });
+  if (hard) crownElites();
   totals = { foes: things.filter(isFoe).length, items: things.filter((t) => t.kind === "banana" || t.kind === "idol").length };
   player.items = 0;
 }
@@ -319,11 +350,12 @@ export function simPlay(inp, dt = TICK) {
       if (since > TRACK_MS) { searchMove(e, dt); continue; }
     }
     if (e.postX === undefined) { e.postX = e.x; e.postY = e.y; }
+    if (e.elite) { if (e.los && d < 12) fx.meet("elite"); eliteTrick(e, dx, dy, d, dt); }
     if (MELEE.has(e.kind) && !attackers.has(e)) { holdMove(e, dx, dy, d, dt); continue; }
     if (e.kind === "phone") { phoneAI(e, dx, dy, d, dt); continue; }
     if (FOES[e.kind]) { foeAI(e, dx, dy, d, dt); continue; }
     // Paper hands: a jeet down to its last hit runs away instead of fighting.
-    const flee = e.kind === "jeet" && e.hp === 1;
+    const flee = e.kind === "jeet" && e.hp === 1 && !e.elite;
     // The bear charges in bursts: slow, then a rush every few seconds.
     const rush = e.kind === "bear" && dsin(simMs / 700) > 0.6;
     const sp = (e.kind === "goblin" ? 2.3 : e.kind === "bear" ? (rush ? 3.4 : 0.9) : 1.5) * dt * (flee ? -1.3 : 1);
@@ -338,7 +370,7 @@ export function simPlay(inp, dt = TICK) {
       else if (e.kind === "bear") { hurtPlayer(dmg(22), e, 0.5); e.cool = 1.2; fx.sfx("roar"); }
       else {
         // The rug pull: grabs bananas and vanishes somewhere else in the cave.
-        const took = Math.min(p.bananas, 4); p.bananas -= took; e.cool = 1.5; fx.sfx("steal");
+        const took = Math.min(p.bananas, 4); p.bananas -= took; e.cool = 1.5; fx.sfx("steal"); if (e.elite) hurtPlayer(dmg(8), e);
         for (let k = 0; k < 40; k++) {
           const nx = 1.5 + Math.floor(grnd() * (MW - 2)), ny = 1.5 + Math.floor(grnd() * (MH - 2));
           if (!wallAt(nx, ny) && dhypot(nx - p.x, ny - p.y) > 6) { e.x = nx; e.y = ny; e.seen = false; break; }
@@ -405,6 +437,10 @@ export function killFoe(e) {
   e.dieAt = simMs || 1; fx.sfx("die"); fx.death(e);
   const r = grnd();
   if (r < 0.4) things.push({ kind: "ammo", x: e.x, y: e.y }); else if (r < 0.7) things.push({ kind: "banana", x: e.x, y: e.y, dropped: true });
+  if (e.elite) {
+    things.push({ kind: "health", x: e.x, y: e.y });
+    if (e.kind === "cookie") for (const k of [-1, 1]) if (!solidAt(e.x + k * 0.35, e.y)) things.push({ kind: "cookie", x: e.x + k * 0.35, y: e.y, hp: 1, cool: 0.8, seen: true, phase: grnd() * 6, face: 0, summoned: true });
+  }
   if (e.kind === "video") adBreak(e);
   else if (e.kind === "heart") heartPop(e, true);
 }
@@ -561,7 +597,7 @@ export function foeAI(e, dx, dy, d, dt) {
     const sees = lineOfSight(e.x, e.y, player.x, player.y);
     const want = d > 6 ? 1 : d < 3.5 ? -0.6 : 0, side = dsin(e.phase * 0.25);
     if (!dodge(e, dx, dy, d, sp)) move(e, (ux * want - uy * side) * sp, (uy * want + ux * side) * sp);
-    if (sees && d < f.range && e.cool <= 0) { e.cool = f.cool; fx.sfx("pop"); spits.push({ x: e.x, y: e.y, vx: ux * 4.5, vy: uy * 4.5, life: 3, dmg: dmg(f.hit), spr: "xshot" }); }
+    if (sees && d < f.range && e.cool <= 0) { e.cool = f.cool; fx.sfx("pop"); for (const a of e.elite ? [-0.13, 0.13] : [0]) { const c = dcos(a), s2 = dsin(a); spits.push({ x: e.x, y: e.y, vx: a ? (ux * c - uy * s2) * 4.5 : ux * 4.5, vy: a ? (uy * c + ux * s2) * 4.5 : uy * 4.5, life: 3, dmg: dmg(f.hit), spr: "xshot" }); } }
     if (d < 1.8 && player.popup <= 0) { player.popup = 1.2; player.popupX = grnd(); fx.sfx("pop"); }
   } else if (e.kind === "keeper") {
     // Turns slowly to keep its shield on you; walk around it and hit it from behind.
@@ -576,6 +612,7 @@ export function foeAI(e, dx, dy, d, dt) {
       // Aims where you're heading: half the lead a perfect shot would take.
       const t = d / 3.2 * 0.5, ax = dx + (player.vx || 0) * t, ay = dy + (player.vy || 0) * t, an = dhypot(ax, ay) || 1;
       e.cool = f.cool; fx.sfx("beam"); spits.push({ x: e.x, y: e.y, vx: ax / an * 3.2, vy: ay / an * 3.2, life: 5, dmg: dmg(f.hit), spr: "beam" });
+      if (e.elite) { const bx = dx + (player.vx || 0) * t * 2, by = dy + (player.vy || 0) * t * 2, bn = dhypot(bx, by) || 1; spits.push({ x: e.x, y: e.y, vx: bx / bn * 4, vy: by / bn * 4, life: 4, dmg: dmg(f.hit), spr: "beam" }); }
     }
   } else if (e.kind === "video") {
     // Hangs back further than an ad and fires a fan of ▶ with gaps to step into.
@@ -583,15 +620,16 @@ export function foeAI(e, dx, dy, d, dt) {
     move(e, (ux * want - uy * side) * sp, (uy * want + ux * side) * sp);
     if (sees && d < f.range && e.cool <= 0) {
       e.cool = f.cool; fx.sfx("play");
-      for (let k = 0; k < f.fan; k++) {
-        const a = (k - (f.fan - 1) / 2) * 0.24, c = dcos(a), s2 = dsin(a), vx = (dx / d * c - dy / d * s2) * 4.2, vy = (dy / d * c + dx / d * s2) * 4.2;
+      const fan = e.elite ? f.fan + 2 : f.fan;
+      for (let k = 0; k < fan; k++) {
+        const a = (k - (fan - 1) / 2) * 0.24, c = dcos(a), s2 = dsin(a), vx = (dx / d * c - dy / d * s2) * 4.2, vy = (dy / d * c + dx / d * s2) * 4.2;
         spits.push({ x: e.x, y: e.y, vx, vy, life: 3, dmg: dmg(f.hit), spr: "play" });
       }
     }
   } else if (e.kind === "hub") {
     // Hatches a bat every few seconds while it can see you (or you're close), two of its own at a time.
     if ((e.los || d < 7) && d < f.range && e.cool <= 0) {
-      e.cool = f.cool;
+      e.cool = e.elite ? f.cool * 0.65 : f.cool;
       let alive = 0;
       for (const t of things) if (t.parent === e && t.hp > 0 && !t.dieAt) alive++;
       // v13: at most HATCHED_MAX hatched bats alive in the whole cave (nine hubs used to bury you).
@@ -709,7 +747,7 @@ export function cleanCarry(c) {
 export function simulateRun(lv, ix, r, maxTicks = 60 * 60 * 30) {
   const carry = cleanCarry(r.carry);
   if (carry) Object.assign(player, carry);
-  simLoad(lv, ix, { keepStats: !!carry });
+  simLoad(lv, ix, { keepStats: !!carry, hard: !!r.hard });
   const rd = replayReader(r);
   for (let i = 0; i < maxTicks; i++) {
     const inp = rd.next();

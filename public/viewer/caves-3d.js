@@ -655,6 +655,17 @@ function mkBanana() {
   g.userData.keep = [];
   return g;
 }
+// HARD mode's elites: a gold crown over the head and a gold ring on the floor, seen from any side.
+const CROWN_MAT = new THREE.MeshBasicMaterial({ color: 0xffd23f }), RING_MAT = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.75, side: THREE.DoubleSide, depthWrite: false });
+const CROWN_BAND = new THREE.CylinderGeometry(0.085, 0.075, 0.045, 12), CROWN_SPIKE = new THREE.ConeGeometry(0.026, 0.075, 6), ELITE_RING = new THREE.RingGeometry(0.2, 0.25, 28);
+function mkCrown(obj) {
+  const top = new THREE.Box3().setFromObject(obj).max.y, c = new THREE.Group();
+  c.add(new THREE.Mesh(CROWN_BAND, CROWN_MAT));
+  for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2, s = new THREE.Mesh(CROWN_SPIKE, CROWN_MAT); s.position.set(Math.cos(a) * 0.07, 0.055, Math.sin(a) * 0.07); c.add(s); }
+  c.position.y = top + 0.05;
+  const r = new THREE.Mesh(ELITE_RING, RING_MAT); r.rotation.x = -Math.PI / 2; r.position.y = 0.016;
+  obj.add(c, r);
+}
 function mkHealth(big) {
   const g = new THREE.Group(), s = big ? 1.3 : 1;
   g.add(part(G.box, tm([248, 248, 250]), { scale: [0.2 * s, 0.15 * s, 0.14 * s], pos: [0, 0.12 * s, 0] }));
@@ -1458,6 +1469,7 @@ export function createToon(canvas) {
         const obj = make();
         bakeStatic(obj, key + (t.big ? ":big" : ""));
         if (F.isFoe(t) && !obj.userData.k) obj.userData.k = 1.25;
+        if (t.elite) { mkCrown(obj); obj.userData.k *= 1.15; }
         const sh = new THREE.Mesh(SHADOW_GEO, SHADOW_MAT); sh.rotation.x = -Math.PI / 2; sh.position.y = 0.012; sh.scale.setScalar(t.kind === "tree" || t.d === "tree" ? 0.34 : 0.2); obj.add(sh);
         entGroup.add(obj); e = { obj, key }; state.ents.set(t, e);
       }

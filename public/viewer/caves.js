@@ -531,6 +531,7 @@ const SPR = {
   ...Object.fromEntries(Object.entries(FEED_DECOR_ROWS).map(([k, rows]) => [k, makeSprite(rows, FEED_DECOR_PAL)])),
   ...Object.fromEntries(Object.entries(FACTORY_DECOR_ROWS).map(([k, rows]) => [k, makeSprite(rows, FACTORY_DECOR_PAL)])),
   // Ammo: a Seeker battery (small) and a Seeker phone (big pack). Health: small kit, big kit.
+  crown: makeSprite(["........", "k..kk..k", "yk.yy.ky", "yykyykyy", "yyyyyyyy", "yyyyyyyy", "kkkkkkkk", "........"], PAL),
   ammo: makeSprite([
     "................", "................", "................", "................", "................", "......kkkk......",
     ".....kggggk.....", ".....kgwwgk.....", ".....kggggk.....", ".....kgGGgk.....", ".....kgGGgk.....", ".....kgGGgk.....",
@@ -589,6 +590,10 @@ let seen = new Uint8Array(1); // map cells the player has seen (automap)
 // The Daily Cave is off (owner 2026-12-19: focus on the game, not daily caves). Flip to bring the button back.
 const DAILY_ON = false;
 let daily = null, dailyShare = "", dailyTop = null;
+// HARD mode (v17): a switch on the cave menu for caves you've beaten. Off for the daily, the demo and Royale.
+// Test version: a HARD clear keeps its best time on this device only; nothing is posted (no board, no bananas).
+let hardOn = /[?&]debug\b/.test(location.search) && /[?&]hard\b/.test(location.search); // ?debug=1&hard: play-tests
+const hardRun = () => hardOn && !daily && !DEMO && !ROYALE;
 const currentLevel = () => (ROYALE ? ARENAS[0] : daily ?? LEVELS[levelIx]);
 function loadLevel(keepStats = false) {
   splats.length = 0;
@@ -602,7 +607,7 @@ function loadLevel(keepStats = false) {
   eyes = {};
   for (const base of new Set(["#", ...(lv.looks || []).map((l) => l[2])])) if (TEXTURES[base]) eyes[base] = [eyeTex(TEXTURES[base], eyeGlow, 1), eyeTex(TEXTURES[base], eyeGlow, 0.62), eyeTex(TEXTURES[base], [60, 60, 60], 1)];
   looks = new Map((lv.looks || []).map(([x, y, ch]) => [y * (lv.rows[0]?.length || 0) + x, ch]));
-  simLoad(lv, daily ? 3 : levelIx, { keepStats, royale: ROYALE }); // the daily hits like cave 4
+  simLoad(lv, daily ? 3 : levelIx, { keepStats, royale: ROYALE, hard: hardRun() }); // the daily hits like cave 4
   seen = new Uint8Array(MW * MH);
   // Per-cell floor/ceiling textures; light is buildLight (sky clearings bright, tunnels dim, lamps).
   floorAt = new Array(MW * MH); ceilAt = new Array(MW * MH);
@@ -1127,7 +1132,7 @@ let runHurt = 0;
 let weekly = null; // this week's challenge (GET /api/caves/weekly), see weeklyButton
 function startRecording(carry) {
   player.clip = APP ? appAccess.clip | 0 : 0; // fixed for the whole run; replays carry it
-  rec = ROYALE ? null : { v: CAVES_VERSION, cave: levelIx + 1, n: OWN_MONKE ? n : 0, clip: player.clip, carry, inputs: [], sums: [] };
+  rec = ROYALE ? null : { v: CAVES_VERSION, cave: levelIx + 1, n: OWN_MONKE ? n : 0, clip: player.clip, carry, hard: hardRun(), inputs: [], sums: [] };
 }
 function recordTick(inp) {
   rec.inputs.push(inp);
@@ -1143,7 +1148,7 @@ function encodeReplay(r, ms = 0) {
     while (i + k < r.inputs.length && k < 32767) { const b = r.inputs[i + k]; if (b[0] !== a[0] || b[1] !== a[1] || b[2] !== a[2] || b[3] !== a[3]) break; k++; }
     out.push(k, a[0], a[1], a[2], a[3]); i += k;
   }
-  return JSON.stringify({ f: REPLAY_FORMAT, v: r.v, cave: r.cave, n: r.n, ...(r.clip ? { clip: r.clip } : {}), carry: r.carry, ms, wk: { h: runHurt }, ticks: r.inputs.length, data: b64(Int16Array.from(out)), sums: b64(Int16Array.from(r.sums.flat().map((x) => Math.max(-32768, Math.min(32767, x))))) });
+  return JSON.stringify({ f: REPLAY_FORMAT, v: r.v, cave: r.cave, n: r.n, ...(r.clip ? { clip: r.clip } : {}), ...(r.hard ? { hard: 1 } : {}), carry: r.carry, ms, wk: { h: runHurt }, ticks: r.inputs.length, data: b64(Int16Array.from(out)), sums: b64(Int16Array.from(r.sums.flat().map((x) => Math.max(-32768, Math.min(32767, x))))) });
 }
 // Clear-time best check before the clear card overwrites the stored best.
 const isBestRun = (ms) => { const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10); return !best || ms < best; };
@@ -1156,8 +1161,8 @@ function startReplay(json, from = "clear", label = "YOUR RUN") {
   if (DEMO && r.cave !== 1) return false; // the demo is cave 1 only, replays too
   // What the real clear left you with, put back when the replay ends (a stopped replay
   // mustn't hand its half-way health and ammo to the next cave).
-  const back = { clip: player.clip | 0, level: levelIx, hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills };
-  levelIx = r.cave - 1;
+  const back = { hard: hardOn, clip: player.clip | 0, level: levelIx, hp: player.hp, bananas: player.bananas, ammo: player.ammo, kills: player.kills };
+  levelIx = r.cave - 1; hardOn = !!r.hard;
   player.clip = Math.max(0, Math.min(3, r.clip | 0)); // the run's own clip, so its ammo plays out the same
   const carry = cleanCarry(r.carry);
   if (carry) Object.assign(player, carry);
@@ -1177,7 +1182,7 @@ function startReplay(json, from = "clear", label = "YOUR RUN") {
 function endReplay(cleared = false) {
   const r = replay; replay = null;
   if (!r) return;
-  const { level, ...stats } = r.back; levelIx = level; Object.assign(player, stats);
+  const { level, hard: wasHard, ...stats } = r.back; levelIx = level; hardOn = wasHard; Object.assign(player, stats);
   if (r.from === "title") { state = "title"; loadLevel(); titleCard(); return; }
   const tap = tapWord(), last = DEMO || levelIx === LEVELS.length - 1;
   state = last ? "won" : "clear"; clearTime = r.ms;
@@ -1205,6 +1210,7 @@ function update(dt) {
       if (state === "dead" && checkpoint && !AUTO) { respawnAtCheckpoint(); return; }
       const next = state === "clear";
       levelIx = next ? levelIx + 1 : state === "won" ? 0 : levelIx;
+      if (hardOn && levelIx >= beaten && !AUTO) hardOn = false; // HARD is for caves you've beaten: the next new one is on normal
       // Play-tests: ?debug=1&auto&cave=N starts the autopilot in cave N (fresh loadout).
       if (AUTO && AUTO_CAVE && state === "title") levelIx = AUTO_CAVE - 1;
       startCave(next);
@@ -1241,6 +1247,7 @@ function update(dt) {
   else if (out === "clear") {
       if (replay) { endReplay(true); return; }
       if (daily) { dailyClear(); return; }
+      if (hardRun()) { hardClear(); return; }
       clearTime = runTime(); sfx.clear(); noteBeaten(levelIx + 1); funnel.cave(levelIx + 1, "c"); funnel.step("clear");
       lastRun = rec && t0 && !cpRun ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null;
       if (lastRun && isBestRun(Math.round(clearTime))) store.set(`replay:${CAVES_VERSION}:${levelIx + 1}`, lastRun);
@@ -1778,7 +1785,8 @@ function render() {
     else if (t.kind === "power") { spr = SPR["pu_" + t.pu]; scale = 0.4; lift = 0.14 + Math.sin(now / 260) * 0.05; }
     else if (t.kind === "health" && t.big) { spr = SPR.healthBig; scale = 0.42; }
     else { spr = SPR[t.kind]; scale = 0.4; }
-    sprites.push({ age: t.dieAt ? simMs - t.dieAt : 0, x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
+    sprites.push({ age: t.dieAt ? simMs - t.dieAt : 0, x: t.x, y: t.y, z: t.kind === "bat" ? Math.max(floorH(t.x, t.y), camZ - 0.1) : floorH(t.x, t.y), spr, scale: t.elite ? scale * 1.15 : scale, lift, flash: t.flash > 0, dying: !!t.dieAt });
+    if (t.elite && !t.dieAt) sprites.push({ x: t.x + p.dx * -0.01, y: t.y + p.dy * -0.01, z: sprites.at(-1).z, spr: SPR.crown, scale: 0.2, lift: lift + scale * 1.15 - 0.03, bright: true });
   }
   for (const s of shots) {
     const st = s.w ? shotStyle(s.w.shot.shape) : SST, z = s.z ?? floorH(s.x, s.y), mid = 0.31;
@@ -1824,7 +1832,7 @@ function render() {
       for (let k = clipN[x] - 1; k >= 0; k--) if (clipD[x * CLIPS + k] < tY) { yEnd = Math.min(yEnd, clipY[x * CLIPS + k]); break; }
       for (let y = Math.max(0, y0); y < yEnd; y++) {
         const c = s.spr.data[Math.floor((y - y0) * s.spr.h / sizeY) * s.spr.w + tx];
-        if (c) buf[y * W + x] = s.flash ? rgb(255, 255, 255) : shade3(c, sr, sg, sb);
+        if (c) buf[y * W + x] = s.flash ? rgb(255, 255, 255) : s.bright ? c : shade3(c, sr, sg, sb);
       }
     }
   }
@@ -2302,30 +2310,66 @@ function noteBeaten(c) {
   beaten = Math.min(LEVELS.length, c); store.set(BEATEN_KEY, String(beaten));
   if (state === "title") { if (!picked) { levelIx = unlocked() - 1; loadLevel(); } titleCard(); }
 }
+// NORMAL | HARD on the cave menu, once a cave is beaten. In HARD only beaten caves can be picked.
+function caveOpen(i) { return i >= 0 && i < (hardOn ? Math.min(beaten, unlocked()) : unlocked()); }
+function caveMark(i) { return hardOn ? (hardBest(i) || store.get(`harddone:${CAVES_VERSION}:${i + 1}`) ? "<i> 👑</i>" : "") : i < beaten ? "<i> ✓</i>" : ""; }
+function hardBest(i) { return parseInt(store.get(`hardbest:${CAVES_VERSION}:${i + 1}`) || "0", 10); }
+function modeSwitch() {
+  if (DEMO || ROYALE || beaten < 1) return "";
+  return `<div class="mode"><button data-mode="0" class="${hardOn ? "" : "on"}">NORMAL</button><button data-mode="1" class="${hardOn ? "on hard" : "hard"}">👑 HARD</button></div>`
+    + (hardOn ? `<div class="dim">Caves you've beaten, with elites. Test version: no board or bananas yet</div>` : "");
+}
+function wireMode(redraw) {
+  msg.querySelectorAll("button[data-mode]").forEach((b) => b.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const on = b.dataset.mode === "1"; if (on === hardOn) return;
+    hardOn = on; if (state === "dead") checkpoint = null; // the other mode is a fresh run
+    if (!caveOpen(levelIx) || daily) { daily = null; levelIx = Math.max(0, (hardOn ? Math.min(beaten, unlocked()) : unlocked()) - 1); }
+    picked = true; if (state === "title") loadLevel(); sfx.pick?.(); redraw();
+  }));
+}
+function hardClear() {
+  clearTime = runTime(); sfx.clear();
+  lastRun = rec && t0 && !cpRun ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null; lastClear = null;
+  const p = player, best = hardBest(levelIx), isBest = !cpRun && (!best || clearTime < best), last = levelIx === LEVELS.length - 1;
+  if (isBest) store.set(`hardbest:${CAVES_VERSION}:${levelIx + 1}`, String(Math.round(clearTime)));
+  if (cpRun && !best) store.set(`harddone:${CAVES_VERSION}:${levelIx + 1}`, "1");
+  state = last ? "won" : "clear";
+  const pct = (a, b) => `${b ? Math.round((100 * a) / b) : 100}%`;
+  card("HARD CLEAR", [
+    `<div class="big">👑 ${fmtRun(clearTime)}</div>`,
+    cpRun ? `<div class="dim">Checkpoint run: cleared, no best time</div>` : isBest ? `<div class="tag">${best ? "NEW HARD BEST" : "FIRST HARD CLEAR"}</div>` : `<div class="dim">hard best ${fmtRun(best)}</div>`,
+    `<div class="stats"><span>KILLS</span><b>${pct(p.kills, totals.foes)}</b><span>ITEMS</span><b>${pct(p.items, totals.items)}</b><span>SECRETS</span><b>${secretsFound}/${secrets}</b></div>`,
+    lastRun ? `<button class="share" id="replaybtn">WATCH REPLAY</button>` : "",
+    `<div class="cta">${tapWord()} ${last ? "for the cave menu" : `for cave ${levelIx + 2}${levelIx + 1 < beaten ? " · HARD" : " · normal"}`}</div>`,
+  ]);
+  document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun, "clear", "YOUR HARD RUN"); });
+}
 function pickCave(i) {
-  if (state !== "title" || i < 0 || i >= unlocked() || i === levelIx) return;
+  if (state !== "title" || !caveOpen(i) || i === levelIx) return;
   picked = true; levelIx = i; loadLevel(); titleCard(); sfx.pick?.();
 }
 // ── On-brand cave menu (2026-12-23, owner): the dApp (and the website, which plays the same page) no
 // longer opens on the retro cave select. The first play of a day goes straight into the cave; the
 // OnlyMonkes-blue menu comes up after a death (Retry is the big button) and on later opens.
 function playCave(i) {
-  if (i < 0 || i >= unlocked() || (state !== "title" && state !== "dead")) return;
+  if (!caveOpen(i) || (state !== "title" && state !== "dead")) return;
   daily = null; picked = true; levelIx = i; sfx.pick?.(); startCave(false);
 }
 function menuCard(kind) {
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const dead = kind === "dead", open = unlocked(), more = LEVELS.length - open - 1;
-  const caves = LEVELS.slice(0, open).map((lv, i) => `<button data-play="${i}" class="chip${i === levelIx && !daily ? " on" : ""}"><b>${i + 1}</b><span>${esc(lv.name)}</span>${i < beaten ? "<i>✓</i>" : ""}</button>`).join("")
+  const caves = LEVELS.slice(0, open).map((lv, i) => `<button data-play="${i}"${caveOpen(i) ? "" : " disabled"} class="chip${i === levelIx && !daily ? " on" : ""}"><b>${i + 1}</b><span>${esc(lv.name)}</span>${caveMark(i)}</button>`).join("")
     + (capped() && open >= FREE_CAVES ? `<button data-shop class="chip lock"><b>${FREE_CAVES + 1}–${LEVELS.length}</b><span>Unlock the full game · $3</span></button>`
     : open < LEVELS.length ? `<button disabled class="chip lock"><b>${open + 1}</b><span>Locked · beat cave ${open}${more > 0 ? ` · ${more} more` : ""}</span></button>` : "");
   const name = daily ? daily.name : LEVELS[levelIx].name;
-  const go = dead ? (checkpoint ? "CARRY ON" : daily ? "RETRY DAILY" : "RETRY") : daily ? "PLAY DAILY" : `PLAY CAVE ${levelIx + 1}`;
+  const go = dead ? (checkpoint ? "CARRY ON" : daily ? "RETRY DAILY" : "RETRY") : daily ? "PLAY DAILY" : `PLAY CAVE ${levelIx + 1}${hardOn ? " · HARD" : ""}`;
   const sub = dead && checkpoint ? "from your last badge · no board time" : esc(name);
   card(dead ? "REKT" : "MONKECAVES", [
     TESTER ? `<div class="tag">${esc(testerLine(TESTER))}</div>` : "",
     `<button class="tgo" data-go>${go}<small>${sub}</small></button>`,
     dead && checkpoint ? `<button class="talt" data-clean>RETRY CLEAN RUN<small>counts for the board</small></button>` : "",
+    modeSwitch(),
     `<div class="tchips${open > 5 ? " wide" : ""}">${caves}</div>`,
     dailyButton(),
     weeklyButton(),
@@ -2340,6 +2384,7 @@ function menuCard(kind) {
   q("button[data-shopmenu]", () => { location.href = SHOP_URL; });
   q("button[data-home]", () => { location.href = "/viewer/caves-app/"; });
   msg.querySelectorAll("button[data-play]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); playCave(+b.dataset.play); }));
+  wireMode(() => menuCard(kind));
   wireDaily(); wireWeekly();
 }
 function titleCard() {
@@ -2347,7 +2392,7 @@ function titleCard() {
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   // Unlocked caves, then the next locked one and a count of the rest (10 rows didn't fit a phone).
   const open = unlocked(), more = LEVELS.length - open - 1;
-  const caves = LEVELS.slice(0, open).map((lv, i) => `<button data-cave="${i}" class="${i === levelIx ? "on" : ""}">${i + 1} · ${esc(lv.name)}${i < beaten ? " ✓" : ""}</button>`).join("")
+  const caves = LEVELS.slice(0, open).map((lv, i) => `<button data-cave="${i}"${caveOpen(i) ? "" : " disabled"} class="${i === levelIx ? "on" : ""}">${i + 1} · ${esc(lv.name)}${caveMark(i)}</button>`).join("")
     + (capped() && open >= FREE_CAVES ? `<button data-shop>${FREE_CAVES + 1}–${LEVELS.length} · UNLOCK THE FULL GAME · $3</button>`
     : open < LEVELS.length ? `<button disabled>${open + 1} · LOCKED · beat cave ${open}${more > 0 ? ` · ${more} more after it` : ""}</button>` : "");
   card("MONKECAVES", [
@@ -2356,15 +2401,17 @@ function titleCard() {
     `<div class="weapon"><i style="background:${swatch(WEAPON.shot.color)}"></i>${WEAPON.name}</div>`,
     dailyButton(),
     weeklyButton(),
+    modeSwitch(),
     `<div class="pick${open > 5 ? " wide" : ""}">${caves}</div>`,
     APPMODE ? `<div class="pick"><button data-shopmenu>SHOP · guns, ammo, looks</button></div>` : "",
-    `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>${TESTER ? "Your times go on the TESTERS board" : "Clears pay bananas once per cave a day"}</div>`,
+    hardOn ? "" : `<div class="dim">${beaten >= LEVELS.length ? "Every cave beaten · more caves are coming" : `Beat a cave to unlock the next · ${LEVELS.length} caves so far`}<br>${TESTER ? "Your times go on the TESTERS board" : "Clears pay bananas once per cave a day"}</div>`,
     boardHtml(),
-    `<div class="cta">${tapWord()} to play cave ${levelIx + 1}</div>`,
+    `<div class="cta">${tapWord()} to play cave ${levelIx + 1}${hardOn ? " on HARD" : ""}</div>`,
   ]);
   msg.querySelector("button[data-shop]")?.addEventListener("click", (e) => { e.stopPropagation(); location.href = SHOP_URL; });
   msg.querySelector("button[data-shopmenu]")?.addEventListener("click", (e) => { e.stopPropagation(); location.href = SHOP_URL; });
   msg.querySelectorAll("button[data-cave]").forEach((b) => b.addEventListener("click", (e) => { e.stopPropagation(); pickCave(+b.dataset.cave); }));
+  wireMode(titleCard);
   wireDaily(); wireWeekly();
 }
 addEventListener("keydown", (e) => {
@@ -2391,10 +2438,11 @@ function startCave(keepLoadout) {
     rec = null; // no replays for the daily (yet): its board keeps times only
     const k = `dailytries:${daily.daily}`; store.set(k, String((parseInt(store.get(k) || "0", 10) || 0) + 1));
     say(daily.name, `Daily Cave #${dailyNumber(daily.daily)} · beat every enemy to open the exit · the clock starts when you move`);
-  } else say(LEVELS[levelIx].name, `${DEMO ? "Demo" : `Cave ${levelIx + 1} of ${LEVELS.length}`} · the clock starts when you move`);
+  } else if (hardRun()) say(`${LEVELS[levelIx].name} · HARD`, "Crowned enemies are elites: twice the health, a new attack, health when they fall");
+  else say(LEVELS[levelIx].name, `${DEMO ? "Demo" : `Cave ${levelIx + 1} of ${LEVELS.length}`} · the clock starts when you move`);
   setTimeout(() => { if (state === "play") say(""); }, 2200);
   // This week's challenge is on this cave: say so once the name has shown.
-  if (!daily && !DEMO && weekly && weekly.cave === levelIx + 1 && store.get(`weekly:${weekly.week}`) !== "1")
+  if (!daily && !DEMO && !hardOn && weekly && weekly.cave === levelIx + 1 && store.get(`weekly:${weekly.week}`) !== "1")
     setTimeout(() => { if (state === "play" && !daily) say("WEEKLY CHALLENGE", weekly.text, 2600); }, 2400);
 }
 
