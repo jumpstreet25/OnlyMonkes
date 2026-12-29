@@ -47,7 +47,7 @@ function clean(raw: Partial<TradingPrefs>): TradingPrefs {
     sizeIdx: p.sizeIdx === 0 || p.sizeIdx === 1 || p.sizeIdx === 2 ? p.sizeIdx : DEFAULTS.sizeIdx,
     slippageBps: (SLIPPAGE_CHOICES as readonly number[]).includes(p.slippageBps) ? p.slippageBps : DEFAULTS.slippageBps,
     tab: ["signals", "paper", "bags", "history", "record"].includes(p.tab) ? p.tab : DEFAULTS.tab,
-    filter: ["all", "open", "established", "meme", "newToken", "bounce"].includes(p.filter) ? p.filter : DEFAULTS.filter,
+    filter: ["all", "open", "wallets", "established", "meme", "newToken", "bounce"].includes(p.filter) ? p.filter : DEFAULTS.filter,
     recordWindow: p.recordWindow === "d30" ? "d30" : "d7",
   };
 }

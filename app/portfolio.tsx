@@ -122,6 +122,7 @@ export default function PortfolioScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [chartSymbol, setChartSymbol] = useState("");
+  const [chartMint, setChartMint] = useState<string | undefined>();
 
   const loadPortfolio = useCallback(async () => {
     if (!wallet?.address) return;
@@ -286,7 +287,7 @@ export default function PortfolioScreen() {
                 <Pressable
                   key={t.mint}
                   style={[styles.tokenRow, cardStyle]}
-                  onPress={() => t.symbol.length <= 10 && setChartSymbol(t.symbol)}
+                  onPress={() => t.symbol.length <= 10 && (setChartSymbol(t.symbol), setChartMint(t.mint))}
                 >
                   <View style={styles.tokenLeft}>
                     <Text style={styles.tokenSymbol}>{t.symbol}</Text>
@@ -329,6 +330,7 @@ export default function PortfolioScreen() {
       <ChartModal
         visible={!!chartSymbol}
         symbol={chartSymbol}
+        mint={chartMint}
         onClose={() => setChartSymbol("")}
       />
     </WorldScreenShell>

@@ -4,13 +4,13 @@
  * New = under 7 days old). Moves count from when the coin passed the gate. No buy, no Blink: a DexScreener
  * chart link only (by mint, so a look-alike symbol can never open the wrong coin).
  */
-import React, { memo } from "react";
+import React, { memo, useState } from "react";
 import { View, Text, StyleSheet, Pressable, Linking } from "react-native";
 import { useTranslation } from "react-i18next";
 import { THEME, FONTS, MONKE_BLUE } from "@/lib/constants";
 import { fmtAge, fmtPct, fmtUsd } from "@/lib/trading/feed";
 import { ageShort, xPct, type WatchBook, type WatchCard as Card, type WatchRecord } from "@/lib/trading/watch";
-import { T, TokenLogo } from "./parts";
+import { DoneRow, InfoToggle, T, TokenLogo } from "./parts";
 
 const BOOK_COLOR: Record<WatchBook, string> = { meme: "#A78BFA", newToken: "#F472B6" };
 const chartUrl = (mint: string) => `https://dexscreener.com/solana/${mint}`;
@@ -95,6 +95,18 @@ function WatchCardInner({ c, cardStyle }: { c: Card; cardStyle: object }) {
 
 export const WatchCard = memo(WatchCardInner);
 
+/** A finished watch as one line; a tap opens its card. */
+function WatchDone({ c, cardStyle }: { c: Card; cardStyle: object }) {
+  const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
+  if (open) return <View style={{ paddingVertical: 6 }}><WatchCard c={c} cardStyle={cardStyle} /></View>;
+  const word = c.dead ? t("trading.watch.status.died") : c.lostTrack ? t("trading.watch.status.lost") : t("trading.watch.status.done");
+  return (
+    <DoneRow mint={c.mint} symbol={c.symbol} pct={xPct(c.x24) ?? xPct(c.nowX)} right={word} onPress={() => setOpen(true)}
+      sub={`${fmtAge(c.ts)}${c.peakX !== undefined && c.peakX > 1.005 ? ` · ${t("trading.watch.peak", { pct: fmtPct(xPct(c.peakX), 0) })}` : ""}`} />
+  );
+}
+
 /** Header + cards for the MEME / New filter: what the gate is, the 30-day record, watching now, finished. */
 export function WatchSection({ book, live, done, record, cardStyle }: { book: WatchBook; live: Card[]; done: Card[]; record: WatchRecord | null; cardStyle: object }) {
   const { t } = useTranslation();
@@ -103,7 +115,9 @@ export function WatchSection({ book, live, done, record, cardStyle }: { book: Wa
     <View style={{ gap: 10 }}>
       <View style={[s.intro, cardStyle, book === "newToken" && s.introRisk]}>
         <Text style={s.introTitle}>{book === "meme" ? t("trading.watch.memeTitle") : t("trading.watch.newTitle")}</Text>
-        <Text style={s.introText}>{book === "meme" ? t("trading.watch.memeIntro") : t("trading.watch.newIntro")}</Text>
+        {book === "meme"
+          ? <InfoToggle label={t("trading.watch.how")}><Text style={s.introText}>{t("trading.watch.memeIntro")}</Text></InfoToggle>
+          : <Text style={s.introText}>{t("trading.watch.newIntro")}</Text>}
         {record && record.n > 0 ? (
           <Text style={s.recordText}>
             {t("trading.watch.record", { days: record.days, n: record.n, ran2x: record.ran2x, died: record.died })}
@@ -117,7 +131,7 @@ export function WatchSection({ book, live, done, record, cardStyle }: { book: Wa
       {done.length ? (
         <>
           <Text style={s.section}>{t("trading.watch.finished")}</Text>
-          {done.map((c) => <WatchCard key={c.id} c={c} cardStyle={cardStyle} />)}
+          {done.map((c) => <WatchDone key={c.id} c={c} cardStyle={cardStyle} />)}
         </>
       ) : null}
     </View>

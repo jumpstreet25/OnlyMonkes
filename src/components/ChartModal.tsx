@@ -2,7 +2,8 @@
  * ChartModal — Interactive candlestick chart for token prices.
  *
  * Uses react-native-wagmi-charts for 60fps Reanimated-powered charts.
- * Fetches OHLCV data from DexScreener or Birdeye on open.
+ * Real candles by mint from lib/trading/candles.ts (2026-12-29: it used to search by ticker, which could open a
+ * look-alike coin, and drew random candles when there was no data).
  */
 
 import React, { useEffect, useState } from 'react';
@@ -11,6 +12,7 @@ import {
   Text,
   StyleSheet,
   Pressable,
+  Linking,
   ActivityIndicator,
   useWindowDimensions,
 } from 'react-native';
@@ -20,94 +22,53 @@ import { GlassBottomSheet } from '@/components/GlassBottomSheet';
 import { fetchWithTimeout } from '@/lib/fetchWithTimeout';
 import { fetchRugCheckSummary, type RugCheckSummary } from '@/lib/rugCheck';
 import { TransferHookNotice } from '@/components/TransferHookNotice';
-import { pickSolPair, solMarkFromPair, usdToSolScale, type DexScreenerPair } from '@/lib/solQuote';
+import { pickSolPair, type DexScreenerPair } from '@/lib/solQuote';
+import { fetchCandles, isCandleError } from '@/lib/trading/candles';
 import { recordTokenView, recordEngagementEnd } from '@/lib/sentimentSignal';
 
 interface ChartModalProps {
   visible: boolean;
   symbol: string;
+  /** Pass it whenever it's known: a ticker can match another coin. */
+  mint?: string;
   onClose: () => void;
 }
 
-/**
- * Fetch real OHLCV data.
- * 1. DexScreener search → find Solana pair + pool address
- * 2. DexPaprika OHLCV endpoint (free, no auth, 10k req/day) → real 1h candles
- *
- * Returns { candles, mint } — mint is exposed so the caller can fire other
- * mint-keyed lookups (e.g. RugCheck) in parallel.
- */
-async function fetchOHLCV(symbol: string): Promise<{ candles: TCandle[]; mint: string | null }> {
-  // Step 1: Find Solana pair via DexScreener
-  const searchRes = await fetchWithTimeout(
+/** A ticker only names a coin loosely: take the SOL pair DexScreener ranks deepest. Callers that know the mint pass it. */
+async function mintForSymbol(symbol: string): Promise<string | null> {
+  const res = await fetchWithTimeout(
     `https://api.dexscreener.com/latest/dex/search?q=${encodeURIComponent(symbol)}`,
     { timeoutMs: 8000 },
   );
-  if (!searchRes.ok) return { candles: [], mint: null };
-
-  const searchData = (await searchRes.json()) as { pairs?: DexScreenerPair[] };
-  const solanaPairs = (searchData?.pairs ?? []).filter(
+  if (!res.ok) return null;
+  const data = (await res.json()) as { pairs?: DexScreenerPair[] };
+  const pairs = (data?.pairs ?? []).filter(
     (p) => p.chainId === 'solana' && p.baseToken?.symbol?.toUpperCase() === symbol.toUpperCase(),
   );
-  // Prefer the pool quoted in SOL (or SKR) — same unit AutonoMonke / Monke Traders use.
-  const pair = pickSolPair(solanaPairs);
-  if (!pair?.pairAddress) return { candles: [], mint: null };
-  const mint: string | null = pair.baseToken?.address ?? null;
-
-  // Step 2: Fetch real 1h OHLCV from DexPaprika (free, no auth)
-  const start = Math.floor((Date.now() - 48 * 3600000) / 1000); // 48h ago
-  try {
-    const dpRes = await fetchWithTimeout(
-      `https://api.dexpaprika.com/networks/solana/pools/${pair.pairAddress}/ohlcv?start=${start}&limit=48&interval=1h`,
-      { timeoutMs: 8000 },
-    );
-    if (dpRes.ok) {
-      const dpData = await dpRes.json();
-      if (Array.isArray(dpData) && dpData.length > 0) {
-        const scale = usdToSolScale(pair);
-        const candles = dpData.map((c: any) => ({
-          timestamp: new Date(c.time_open ?? c.time_close).getTime(),
-          open: parseFloat(c.open) * scale,
-          high: parseFloat(c.high) * scale,
-          low: parseFloat(c.low) * scale,
-          close: parseFloat(c.close) * scale,
-        })).filter((c: TCandle) => !isNaN(c.open) && c.open > 0);
-        return { candles, mint };
-      }
-    }
-  } catch { /* fall through to synthetic */ }
-
-  // Step 3: Fallback — synthetic candles from DexScreener 24h change (better than nothing)
-  const price = solMarkFromPair(pair) || parseFloat(String(pair.priceUsd ?? '0')) || 0;
-  if (!price) return { candles: [], mint };
-
-  const priceChange24h = parseFloat(String(pair.priceChange?.h24 ?? '0')) || 0;
-  const startPrice = price / (1 + priceChange24h / 100);
-  const candles: TCandle[] = [];
-  const now = Date.now();
-
-  for (let i = 47; i >= 0; i--) {
-    const t = now - i * 3600000;
-    const progress = (47 - i) / 47;
-    const basePrice = startPrice + (price - startPrice) * progress;
-    const variance = basePrice * 0.005;
-    const open = basePrice + (Math.random() - 0.5) * variance;
-    const close = basePrice + (Math.random() - 0.5) * variance;
-    const high = Math.max(open, close) + Math.random() * variance;
-    const low = Math.min(open, close) - Math.random() * variance;
-    candles.push({ timestamp: t, open, high, low, close });
-  }
-
-  return { candles, mint };
+  return pickSolPair(pairs)?.baseToken?.address ?? null;
 }
 
-export function ChartModal({ visible, symbol, onClose }: ChartModalProps) {
+/** Real 1h candles, or 15m for a coin too new to have them (lib/trading/candles.ts). No data = no chart, never a made-up one. */
+async function loadChart(symbol: string, known?: string): Promise<{ candles: TCandle[]; mint: string | null; unit: string }> {
+  const mint = known || (await mintForSymbol(symbol));
+  if (!mint) return { candles: [], mint: null, unit: 'SOL' };
+  let r = await fetchCandles(mint, '1h');
+  if (!isCandleError(r) && r.candles.length < 12) {
+    const finer = await fetchCandles(mint, '15m');
+    if (!isCandleError(finer) && finer.candles.length > r.candles.length) r = finer;
+  }
+  if (isCandleError(r)) return { candles: [], mint, unit: 'SOL' };
+  return { candles: r.candles.map((c) => ({ timestamp: c.t, open: c.o, high: c.h, low: c.l, close: c.c })), mint, unit: r.unit };
+}
+
+export function ChartModal({ visible, symbol, mint: knownMint, onClose }: ChartModalProps) {
   const { width: SCREEN_W } = useWindowDimensions();
   const [candles, setCandles] = useState<TCandle[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [rug, setRug] = useState<RugCheckSummary | null>(null);
   const [mint, setMint] = useState<string | null>(null);
+  const [unit, setUnit] = useState('SOL');
 
   useEffect(() => {
     if (!visible || !symbol) return;
@@ -117,10 +78,11 @@ export function ChartModal({ visible, symbol, onClose }: ChartModalProps) {
     setRug(null);
     setMint(null);
 
-    fetchOHLCV(symbol)
-      .then(({ candles, mint }) => {
+    loadChart(symbol, knownMint)
+      .then(({ candles, mint, unit }) => {
         if (!alive) return;
         setCandles(candles);
+        setUnit(unit);
         setMint(mint ?? null);
         if (candles.length === 0) setError(true);
         // Kick off RugCheck in parallel — don't block the chart on it
@@ -132,7 +94,7 @@ export function ChartModal({ visible, symbol, onClose }: ChartModalProps) {
       .finally(() => { if (alive) setLoading(false); });
 
     return () => { alive = false; };
-  }, [visible, symbol]);
+  }, [visible, symbol, knownMint]);
 
   // Data Oracle Phase 1 signal — only records while the user has opted in
   // (sentimentSignal.ts's own gate); this component doesn't need to know that state.
@@ -146,7 +108,7 @@ export function ChartModal({ visible, symbol, onClose }: ChartModalProps) {
   const chartHeight = 300;
 
   return (
-    <GlassBottomSheet visible={visible} onClose={onClose} snapPoints={['70%', '95%']}>
+    <GlassBottomSheet visible={visible} onClose={onClose} snapPoints={['70%', '95%']} glassBg="rgba(14,14,22,0.97)">
       {/* Header */}
       <View style={styles.header}>
         <Text style={styles.symbol}>${symbol}</Text>
@@ -196,7 +158,12 @@ export function ChartModal({ visible, symbol, onClose }: ChartModalProps) {
 
       {error && !loading && (
         <View style={styles.center}>
-          <Text style={styles.errorText}>No chart data for ${symbol}</Text>
+          <Text style={styles.errorText}>No chart data for ${symbol} right now</Text>
+          {mint ? (
+            <Pressable onPress={() => Linking.openURL(`https://dexscreener.com/solana/${mint}`).catch(() => {})} hitSlop={10}>
+              <Text style={styles.link}>Open on DexScreener ↗</Text>
+            </Pressable>
+          ) : null}
         </View>
       )}
 
@@ -222,8 +189,8 @@ export function ChartModal({ visible, symbol, onClose }: ChartModalProps) {
                   'worklet';
                   const n = parseFloat(value);
                   if (isNaN(n)) return '';
-                  if (n >= 1) return `${n.toFixed(4)} SOL`;
-                  return `${n.toPrecision(6)} SOL`;
+                  if (n >= 1) return `${n.toFixed(4)} ${unit}`;
+                  return `${n.toPrecision(6)} ${unit}`;
                 }}
               />
               <CandlestickChart.DatetimeText
@@ -295,6 +262,12 @@ const styles = StyleSheet.create({
     fontFamily: FONTS.body,
     fontSize: 14,
     color: THEME.textDim,
+  },
+  link: {
+    fontFamily: FONTS.bodySemi,
+    fontSize: 13,
+    color: '#6CB4EE',
+    marginTop: 10,
   },
   chartContainer: {
     alignItems: 'center',

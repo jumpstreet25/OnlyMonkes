@@ -118,6 +118,14 @@ export interface TraderCard {
   name: string; days: number; wr: number; pnlUsd: number; trades: number; coins: number;
   paper?: { wins: number; losses: number; open: number; avgPct: number | null };
 }
+/** A tracked wallet's own results, by label ("#31"), never an address. `copy` = our paper copy of it at +10 s, after fees. */
+export interface WalletStat {
+  label: string; featured?: boolean; coins: number; closed: number; wins: number; winRate: number | null;
+  /** SOL on what it sold; the coins it still holds are apart, because unsold losers would hide in this number. */
+  pnlSol: number; unsoldCoins: number; unsoldCostSol: number;
+  medHoldMin?: number; sinceTs: number; lastBuyTs: number; curve?: number[];
+  copy?: { closed: number; winRate: number | null; avgPct: number | null };
+}
 export interface TradersFeed { cards: TraderCard[]; status: { days: number; wallets: number; qualified: number; inD: number } }
 
 export interface Feed {
@@ -130,6 +138,8 @@ export interface Feed {
   status?: FeedStatus;
   /** Meme / New watch cards (lib/trading/watch.ts): research only, never a buy. Absent from older bots. */
   watch?: WatchFeed;
+  /** Tracked wallets (Signals → Wallets). Absent from older bots. */
+  wallets?: WalletStat[];
   record: {
     d7: RecordWindow;
     d30: RecordWindow;
@@ -315,13 +325,14 @@ export function fmtAge(ts: number, now = Date.now()): string {
   return h < 48 ? `${h}h` : `${Math.round(h / 24)}d`;
 }
 
-export type SignalFilter = "all" | "open" | "established" | "meme" | "newToken" | "bounce";
+export type SignalFilter = "all" | "open" | "wallets" | "established" | "meme" | "newToken" | "bounce";
 
 export function filterSignals(list: Signal[], f: SignalFilter): Signal[] {
   switch (f) {
     case "open": return list.filter(isOpen);
     case "bounce": return list.filter((s) => s.kind === "bounce");
     case "all": return list;
+    case "wallets": return [];
     default: return list.filter((s) => s.kind === "brain" && s.book === f);
   }
 }
@@ -329,4 +340,38 @@ export function filterSignals(list: Signal[], f: SignalFilter): Signal[] {
 /** Open cards first (newest first), then finished ones (newest first). */
 export function sortSignals(list: Signal[]): Signal[] {
   return [...list].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || b.ts - a.ts);
+}
+
+// ─── Tracked wallets ────────────────────────────────────────────────────────
+
+/** "#4★" → "#4": the ★ (possibly the same operator as #1) is display only. */
+export const plainLabel = (l: string) => l.replace("★", "");
+
+/** Under this many closed coins a win rate says little; the screen marks it. */
+export const SMALL_SAMPLE = 20;
+
+export function walletFor(wallets: WalletStat[] | undefined, p: Pick<PaperCard, "walletLabels">): WalletStat | undefined {
+  const l = p.walletLabels?.[0];
+  return l ? wallets?.find((w) => plainLabel(w.label) === plainLabel(l)) : undefined;
+}
+
+/** Copy trades of one wallet (any of its buyers), or of all: open ones first, then newest. */
+export function walletTrades(paper: PaperCard[] | undefined, label: string | null): PaperCard[] {
+  return (paper ?? [])
+    .filter((p) => p.kind === "copy" && (!label || (p.walletLabels ?? []).some((l) => plainLabel(l) === plainLabel(label))))
+    .sort((a, b) => Number(b.open) - Number(a.open) || b.ts - a.ts);
+}
+
+/** One line over several paper books: closed, wins and the average weighted by trades. */
+export function combineRecords(recs: PaperRecord[]): { closed: number; winRate: number | null; avgPct: number | null } {
+  const ok = recs.filter((x) => x.closed > 0);
+  const closed = ok.reduce((a, x) => a + x.closed, 0);
+  if (!closed) return { closed: 0, winRate: null, avgPct: null };
+  return { closed, winRate: ok.reduce((a, x) => a + x.wins, 0) / closed, avgPct: ok.reduce((a, x) => a + (x.avgPct ?? 0) * x.closed, 0) / closed };
+}
+
+export const fmtSolSigned = (v: number, d = 2) => `${v > 0 ? "+" : ""}${v.toFixed(d)}`;
+export function fmtMins(m: number | undefined): string {
+  if (m === undefined) return "—";
+  return m < 1 ? `${Math.round(m * 60)}s` : m < 60 ? `${Math.round(m)}m` : m < 2880 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
 }
