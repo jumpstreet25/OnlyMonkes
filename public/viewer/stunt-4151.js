@@ -2,7 +2,8 @@
 // ramp, in a few StuntMonke runs. Where he hangs and what counts as a catch are riding rules (stunt-sim.js); this file
 // is only how he looks, plus the private test switch.
 // While testing: /viewer/stunt?monke=1&k=<key> puts him in every run. Only the key's hash is here. Without it the game
-// is unchanged. In the campaign the server deals { seed, hunt } per run (so nobody can pick or reroll him on the phone).
+// is unchanged. monke=2 is the real thing: the server deals each run's street and whether he is in it (worker
+// stuntDeal.ts), the same for everyone's repeat asks inside two minutes, so nobody can pick or reroll him on the phone.
 import * as THREE from "three";
 import { S } from "/viewer/stunt-parts.js";
 
@@ -10,10 +11,35 @@ export const NUMBER = 4151;
 const KEY_HASH = 64047408;
 const hash = (s) => { let h = 2166136261; for (const c of String(s)) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return h >>> 0; };
 export function testing(params) {
-  if (params.get("monke") !== "1") return false;
+  if (!["1", "2"].includes(params.get("monke"))) return false;
   return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || hash(params.get("k") || "") === KEY_HASH;
 }
 export const dealTest = () => ({ nth: 1 + Math.floor(Math.random() * 2) });
+
+/** Runs dealt by the server, asked for ahead of time so a restart never waits. No answer = a normal run without him. */
+export function dealer({ gid, k }) {
+  let next = null, busy = false;
+  const usedKey = "stunt:dealslot";
+  const ask = async () => {
+    if (busy) return; busy = true;
+    try {
+      const r = await fetch("/api/stunt/deal", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ gid, k }) });
+      const d = r.ok ? await r.json() : null;
+      if (d?.on && Number.isInteger(d.seed) && (d.nth === null || [1, 2, 3].includes(d.nth))) next = { ...d, at: Date.now() };
+    } catch { /* offline: a normal run */ }
+    busy = false;
+  };
+  ask();
+  return {
+    /** The deal for the run starting now, or null. He shows up once per two-minute window, not on every quick restart. */
+    take() {
+      const d = next; next = null; ask();
+      if (!d || Date.now() - d.at > 30 * 60_000) return null;
+      if (d.nth !== null) { let used = null; try { used = localStorage.getItem(usedKey); localStorage.setItem(usedKey, String(d.slot)); } catch { /* private mode */ } if (used === String(d.slot)) return { ...d, nth: null }; }
+      return d;
+    },
+  };
+}
 
 /** g: the whole thing, its origin at the monke's middle. */
 export function buildHanger(scene, monke) {
