@@ -2,6 +2,9 @@
 // The other games there use cover art: the name in big lettering, a full scene, a large character.
 // Each cover = the approved monke (game-icons/cut/) in a drawn scene + the game's name + a DEMO tag.
 //
+// monkecaves-full = the full MonkeCaves app's PSG1 cover (no DEMO ribbon). monkecaves-phone = the same scene as an
+// adaptive icon layer: phones show the middle 2/3 of it, often as a circle, so everything that matters sits inside that.
+//
 //   node scripts/web/gen-psg1-covers.mjs <out-dir>   → <game>.png, 1024×1024 (env as gen-stunt-icon.mjs)
 import fs from "node:fs";
 import path from "node:path";
@@ -62,6 +65,17 @@ const COVERS = {
   ${img("stuntmonke", 100, 24, 830, 'filter="url(#sh)"')}
   ${word("MONKE", 555, 974, 222, "yel", { tilt: -5 })}${word("STUNT", 330, 796, 176, "red", { tilt: -5 })}`,
 };
+COVERS["monkecaves-full"] = COVERS.monkecaves;
+const defs = COVERS.monkecaves.slice(0, COVERS.monkecaves.indexOf("</defs>") + 7);
+const crystal = ([x, y, s, g, r]) => `<g transform="translate(${x} ${y}) rotate(${r}) scale(${s})" stroke="#0b1030" stroke-width="9" stroke-linejoin="round"><polygon points="0,-150 46,-80 34,60 -34,60 -46,-80" fill="url(#${g})"/><polygon points="0,-150 10,-70 4,60 -34,60 -46,-80" fill="#fff" opacity=".4" stroke="none"/></g>`;
+COVERS["monkecaves-phone"] = `${defs}<rect width="1024" height="1024" fill="url(#bg)"/>${rays(560, 430, 14, "#fff", 0.09)}
+  <path d="M0 0H1024V260L900 330 850 220 780 290 720 200 640 250 560 180 470 245 390 185 320 280 250 215 170 340 0 260Z" fill="#101a4c"/><path d="M0 0H1024V190L880 250 820 175 700 215 580 160 450 200 330 165 240 240 150 180 0 250Z" fill="#0a1136"/>
+  ${[[212, 600, 0.95, "cr", -14], [290, 640, 0.6, "cp", 10], [822, 590, 0.95, "cr", 12], [745, 640, 0.6, "cp", -10]].map(crystal).join("")}
+  <path d="M0 650 L140 632 320 650 520 632 720 650 900 632 1024 648 V1024 H0Z" fill="#101a4c"/>
+  <clipPath id="legs"><rect width="1024" height="690"/></clipPath><g clip-path="url(#legs)"><image href="data:image/png;base64,${b64("game-icons/cut/monkecaves.png")}" x="278" y="226" width="474" filter="url(#lift)"/></g>
+  <g transform="translate(780 446) scale(.5) translate(-930 -470)"><circle cx="930" cy="470" r="190" fill="url(#fl)"/></g>
+  ${word("CAVES", 516, 772, 138, "ice", { tilt: -4 })}${word("MONKE", 430, 656, 104, "yel", { tilt: -4 })}`;
+const NO_RIBBON = new Set(["stuntmonke", "monkecaves-full", "monkecaves-phone"]);
 const b = await chromium.launch({ executablePath: process.env.CHROMIUM, args: ["--no-sandbox"] });
 try {
   fs.mkdirSync(OUT, { recursive: true });
@@ -70,7 +84,7 @@ try {
     await p.setContent(`<style>@font-face{font-family:Fredoka;font-weight:600 800;src:url(data:font/ttf;base64,${b64("../../public/viewer/fonts/Fredoka-Bold.ttf")})}body{margin:0;font-family:Fredoka}</style><svg width="1024" height="1024" viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" style="display:block">
       <clipPath id="top"><rect width="1024" height="${n === "stuntmonke" ? 1024 : 790}"/></clipPath><filter id="sh" x="-20%" y="-20%" width="140%" height="140%"><feMorphology in="SourceAlpha" operator="dilate" radius="7" result="d"/><feFlood flood-color="#fff"/><feComposite in2="d" operator="in" result="e"/><feMerge><feMergeNode in="e"/><feMergeNode in="SourceGraphic"/></feMerge></filter>
       <filter id="lift" x="-20%" y="-20%" width="140%" height="140%"><feMorphology in="SourceAlpha" operator="dilate" radius="6" result="d"/><feFlood flood-color="#c9f6ff"/><feComposite in2="d" operator="in" result="e"/><feComponentTransfer in="SourceGraphic" result="g"><feFuncR type="gamma" exponent=".84" amplitude="1.14"/><feFuncG type="gamma" exponent=".84" amplitude="1.14"/><feFuncB type="gamma" exponent=".84" amplitude="1.14"/></feComponentTransfer><feMerge><feMergeNode in="e"/><feMergeNode in="g"/></feMerge></filter>
-      ${body}${n === "stuntmonke" ? "" : demo}</svg>`);
+      ${body}${NO_RIBBON.has(n) ? "" : demo}</svg>`);
     await p.evaluate(() => document.fonts.ready); await p.waitForTimeout(150);
     await p.screenshot({ path: path.join(OUT, `${n}.png`) });
   }
