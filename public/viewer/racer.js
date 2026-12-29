@@ -11,12 +11,13 @@ import { weaponFor } from "/viewer/caves-weapons.js";
 import { perfMeter } from "/viewer/perf.js";
 import { funnelMeter } from "/viewer/funnel.js";
 import { themeFor } from "/viewer/racer-themes.js";
+import { buildEra } from "/viewer/racer-eras.js";
 import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/viewer/racer-rivals.js";
 import { landscapeButton } from "/viewer/landscape.js";
 import { toonDriver } from "/viewer/racer-toon.js";
 import { buildLogoEngine, EXHAUST } from "/viewer/kart-engine.js";
 import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
-import { KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, weekDays, openDays, isSunday, addDays, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
+import { ERAS, BOUNCE_R, KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, weekDays, openDays, isSunday, addDays, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
 const params = new URLSearchParams(location.search);
 // Only our own app counts (its WebView sets __ONLYMONKES_APP; wallet in-app browsers also have a
@@ -26,7 +27,11 @@ const inApp = (() => { if (window.ReactNativeWebView && window.__ONLYMONKES_APP 
 // A tester key (tester.js, 2026-12-03) opens the daily track and the cup in a plain browser; times go
 // to the TESTERS board only (?board=testers), never bananas. The page plays the host itself (testerPost).
 const TESTER = !inApp && params.get("mode") !== "demo" ? testerSeat() : null;
-const DEMO = (!inApp || params.get("mode") === "demo") && !TESTER;
+// Solana Cup test (2026-12-29): ?era=2024 opens a cup track that isn't out yet. On the site it also needs the
+// test link's key (&k=); without it the page is the normal game. No board, no bananas, no saved times sent.
+const ERA_LOCAL = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), ERA_KEY = 64047408;
+const ERA = ERAS[`cup-${params.get("era")}`] && (ERA_LOCAL || (ERA_KEY && hashSeed(params.get("k") || "") === ERA_KEY)) ? `cup-${params.get("era")}` : null;
+const DEMO = (!inApp || params.get("mode") === "demo" || !!ERA) && (!TESTER || !!ERA);
 const BOARD_Q = TESTER ? "&board=testers" : "";
 const GET_APP = `<a href="https://onlymonkes.app/get" target="_blank" rel="noopener">Get OnlyMonkes</a>`;
 const isTouch = matchMedia("(pointer: coarse)").matches;
@@ -57,11 +62,11 @@ const PREVIEW = DEMO && LOCAL && /^\d{4}-\d{2}-\d{2}$/.test(params.get("track") 
 const WEEK = DEMO ? null : cupWeek(todayId());
 const OPEN = WEEK ? openDays() : [];
 const PICK = OPEN.includes(params.get("day")) ? params.get("day") : null;
-const COURSE = PREVIEW || (DEMO ? "demo" : PICK || OPEN[OPEN.length - 1]);
+const COURSE = ERA || PREVIEW || (DEMO ? "demo" : PICK || OPEN[OPEN.length - 1]);
 let cupBoardFirst = !DEMO && params.get("cup") === "1";
 const TH = themeFor(COURSE);
 const wdName = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(undefined, { weekday: "short", timeZone: "UTC" }).toUpperCase();
-const COURSE_NAME = DEMO && !PREVIEW ? "DEMO TRACK" : `${wdName(COURSE)} ${new Date(`${COURSE}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })} · ${TH.name}`;
+const COURSE_NAME = ERA ? `SOLANA CUP TEST · ${TH.name}` : DEMO && !PREVIEW ? "DEMO TRACK" : `${wdName(COURSE)} ${new Date(`${COURSE}T12:00:00Z`).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" })} · ${TH.name}`;
 const T = buildTrack(COURSE);
 
 // ── Storage (per device, never required) ──
@@ -882,6 +887,9 @@ function offTrack(x, z, clear) {
     scene.add(im);
   }
 }
+
+// ── Solana Cup scenery ── (racer-eras.js; null on every daily track)
+const era = ERA ? buildEra(ERA, { scene, T, canvasTex, groundY, offTrack, heightAt, hazardXZ, rng, high: HIGH, inTunnel, ROAD_W, SHOULDER, BOUNCE_R, halo, haloTex }) : null;
 
 // ── The kart ── (2026-11-14, owner: Monke RC → MonkeKart, "do the go-kart look"): a low tube
 // frame, fat slicks, side pods, nose fairing with a number plate, bumpers, steering wheel, bucket
@@ -1972,6 +1980,7 @@ function handle(events) {
       else if (e.boost) { sfx.pad(); toast("AIR BOOST", `${e.air.toFixed(1)}s`); }
       else if (e.air > 1) toast("BIG AIR", `${e.air.toFixed(1)}s`);
     }
+    if (e.type === "bounce") { sfx.air(); sfx.pad(); buzz(25); toast("BOUNCE!"); era?.bounce(e.i); sus.heave[1] += 4; }
     if (e.type === "pad") { sfx.pad(); buzz(15); toast("BOOST"); sus.pitch[1] += 0.9; sus.heave[1] += 1.2; }
     if (e.type === "driftBoost") { sfx.boost(e.s); buzz(8 + e.tier * 6); toast(["BOOST", "SUPER BOOST", "ULTRA BOOST"][e.tier - 1]); sus.pitch[1] += 0.4 + e.tier * 0.25; }
     if (e.type === "spin") { sfx.spin(); buzz(8); }
@@ -2033,6 +2042,7 @@ function frame(now) {
   padTex.offset.y -= dt * 1.6;
   if (river) river.tex.offset.y -= dt * 0.25;
   if (snowFx) snowFx(dt);
+  if (era) era.tick(dt);
   renderer.render(scene, camera);
   if (real) Object.assign(run, real);
   requestAnimationFrame(frame);
@@ -2185,4 +2195,4 @@ warmShaders().finally(() => requestAnimationFrame(frame));
 // Par for the medals, once the title is up (about 0.1 s of CPU; cached per track after that).
 if (!par) setTimeout(() => { computePar(); const el = document.getElementById("medaltargets"); if (el) el.innerHTML = medalLine(); }, 500);
 if (AUTO) setTimeout(() => card.querySelector("button.go")?.click(), 600);
-if (params.has("debug")) window.__rc = { fakeFinish(ms, laps, reply) { run.laps = laps; state = "done"; finish(ms); if (reply) setTimeout(() => showBoard(reply), 2600); }, get par() { return par; }, get result() { return result; }, get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; }, get rivals() { return rivals; }, get place() { return place; }, renderer };
+if (params.has("debug")) window.__rc = { era, fakeFinish(ms, laps, reply) { run.laps = laps; state = "done"; finish(ms); if (reply) setTimeout(() => showBoard(reply), 2600); }, get par() { return par; }, get result() { return result; }, get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; }, get rivals() { return rivals; }, get place() { return place; }, renderer };
