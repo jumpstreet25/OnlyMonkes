@@ -463,13 +463,16 @@ wall(ROAD_W / 2 + SHOULDER, 2.6);
 // underside, girders along both edges and pillars down to the ground.
 const OUT = ROAD_W / 2 + SHOULDER;
 const onBridge = new Uint8Array(T.N);
+const propCount = {}; // how much roadside scenery went in (games-playtest.mjs checks it)
 for (let i = 0; i < T.N; i++) {
   const p = T.pts[i], nn = T.nor[i];
   if (inTunnel(T, i, 2)) continue;
   const gs = [0, -1, 1].map((sg) => groundY(p[0] + nn[0] * sg * OUT * 0.9, p[1] + nn[1] * sg * OUT * 0.9));
   if (Math.min(...gs) < T.y[i] - 2.4) onBridge[i] = 1;
 }
-for (let i = 0; i < T.N; i++) if (onBridge[i]) for (const d of [-2, -1, 1, 2]) onBridge[(i + d + T.N) % T.N] |= 2; // overlap a little into the banks
+// Overlap a little into the banks. Only from real bridge points (& 1): spreading from the points just added
+// ran round the whole lap, so one bridge hid every gate, crate, cone and marker post (fixed 2026-12-29).
+for (let i = 0; i < T.N; i++) if (onBridge[i] & 1) for (const d of [-2, -1, 1, 2]) onBridge[(i + d + T.N) % T.N] |= 2;
 {
   const concreteTex = canvasTex(32, 32, (g, w, h) => { g.fillStyle = "#b9b4aa"; g.fillRect(0, 0, w, h); for (let i = 0; i < 120; i++) { g.fillStyle = R() < 0.5 ? "#a9a49a" : "#c6c1b7"; g.fillRect(R() * w, R() * h, 2, 2); } g.fillStyle = "#8f8a80"; g.fillRect(0, h - 3, w, 3); });
   const conc = new THREE.MeshLambertMaterial({ map: concreteTex, side: THREE.DoubleSide });
@@ -837,23 +840,30 @@ function offTrack(x, z, clear) {
   const bannerM = new THREE.MeshBasicMaterial({ map: campTex, side: THREE.DoubleSide });
   const leafM = new THREE.MeshLambertMaterial({ color: TH.gateLeaf, flatShading: true, side: THREE.DoubleSide });
   const gateAt = [];
-  const straight = (i) => { for (let d = -8; d <= 8; d++) { const k = (i + d + T.N) % T.N; if (Math.abs(T.curv[k]) > 0.01 || onBridge[k] || inTunnel(T, k, 4)) return false; } return true; };
+  const straight = (i) => { for (let d = -8; d <= 8; d++) { const k = (i + d + T.N) % T.N; if (Math.abs(T.curv[k]) > 0.01 || inTunnel(T, k, 4)) return false; } return true; };
   const nearPad = (i) => T.pads.some((p) => Math.min(Math.abs(p.i - i), T.N - Math.abs(p.i - i)) < 14);
-  for (const f of [0.1, 0.3, 0.5, 0.7, 0.88]) {
+  if (!ERA) for (const f of [0.1, 0.3, 0.5, 0.7, 0.88]) { // Solana Cup tracks hang their own signs (racer-eras.js)
     for (let d = 0; d < T.N * 0.08; d++) { const i = Math.floor(T.N * f + d) % T.N; if (straight(i) && !nearPad(i) && i > 20) { gateAt.push(i); break; } }
   }
-  for (const i of gateAt) {
-    const p = T.pts[i], t = T.tan[i], gate = new THREE.Group(), span = outer + 3;
-    for (const sg of [-1, 1]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(3, 15, 3), [tikiM, tikiM, dark, dark, tikiM, tikiM]); post.position.set(0, 6.9, sg * span); gate.add(post);
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(2.6, 3.4, 4), leafM); cap.position.set(0, 16, sg * span); cap.rotation.y = Math.PI / 4; gate.add(cap);
+  // Each kind of part is one instanced mesh for all the gates. On raised road (RV 6 viaducts) the feet
+  // stand on stilts down to the ground, so every track gets its gates.
+  if (gateAt.length) {
+    const span = outer + 3, G = gateAt.length, base = new THREE.Matrix4(), loc = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    const part = (geo, mat, n) => { const m = new THREE.InstancedMesh(geo, mat, n * G); m.count = 0; m.frustumCulled = false; scene.add(m); return m; };
+    const put = (m, x, y, z, rx = 0, ry = 0, rz = 0, sy = 1) => m.setMatrixAt(m.count++, loc.compose(v.set(x, y, z), q.setFromEuler(e.set(rx, ry, rz)), sc.set(1, sy, 1)).premultiply(base));
+    const posts = part(new THREE.BoxGeometry(3, 15, 3), [tikiM, tikiM, dark, dark, tikiM, tikiM], 2), caps = part(new THREE.ConeGeometry(2.6, 3.4, 4), leafM, 2), stilts = part(new THREE.BoxGeometry(2.6, 1, 2.6), dark, 2);
+    const bars = part(new THREE.CylinderGeometry(0.9, 0.9, span * 2 + 6, 8), barM, 1), banners = part(new THREE.PlaneGeometry(span * 1.1, span * 0.14), bannerM, 1), fringe = part(new THREE.PlaneGeometry(1.4, 3.2), leafM, 7);
+    for (const i of gateAt) {
+      const p = T.pts[i], t = T.tan[i], nn = T.nor[i], y0 = T.y[i] - 0.6;
+      base.makeRotationY(-Math.atan2(t[1], t[0])).setPosition(p[0], y0, p[1]);
+      for (const sg of [-1, 1]) {
+        put(posts, 0, 6.9, sg * span); put(caps, 0, 16, sg * span, 0, Math.PI / 4);
+        const drop = y0 - 0.6 - groundY(p[0] + nn[0] * sg * span, p[1] + nn[1] * sg * span);
+        if (drop > 0.5) put(stilts, 0, -0.6 - drop / 2 - 0.5, sg * span, 0, 0, 0, drop + 1);
+      }
+      put(bars, 0, 14, 0, Math.PI / 2); put(banners, -0.3, 11.4, 0, 0, -Math.PI / 2);
+      for (let k = -3; k <= 3; k++) put(fringe, 0.7, 12.3, k * span * 0.3 + (k % 2) * 2, 0, Math.PI / 2, (k % 2) * 0.3);
     }
-    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, span * 2 + 6, 8), barM); bar.rotation.x = Math.PI / 2; bar.position.y = 14; gate.add(bar);
-    const banner = new THREE.Mesh(new THREE.PlaneGeometry(span * 1.1, span * 0.14), bannerM); banner.rotation.y = -Math.PI / 2; banner.position.y = 11.4; gate.add(banner);
-    for (let k = -3; k <= 3; k++) { const lf = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 3.2), leafM); lf.position.set(0, 12.3, k * span * 0.3 + (k % 2) * 2); lf.rotation.set(0, Math.PI / 2, (k % 2) * 0.3); gate.add(lf); }
-    gate.position.set(p[0], T.y[i] - 0.6, p[1]); gate.rotation.y = -Math.atan2(t[1], t[0]);
-    gate.traverse((o) => { if (o.isMesh) o.receiveShadow = false; });
-    scene.add(gate);
   }
   // crates
   const crateTex = canvasTex(32, 32, (g, w, h) => {
@@ -875,7 +885,8 @@ function offTrack(x, z, clear) {
     if (Math.abs(T.curv[i]) < 0.006 || gateAt.some((g) => Math.abs(g - i) < 10) || onBridge[i] || inTunnel(T, i, 4)) continue;
     pile(i, T.curv[i] > 0 ? -1 : 1, outer + 3 + CR() * 3, 2 + Math.floor(CR() * 4));
   }
-  for (const i of gateAt) for (const sg of [-1, 1]) pile((i + 3) % T.N, sg, outer + 6.5, 3 + Math.floor(CR() * 3));
+  for (const i of gateAt) if (!onBridge[(i + 3) % T.N]) for (const sg of [-1, 1]) pile((i + 3) % T.N, sg, outer + 6.5, 3 + Math.floor(CR() * 3));
+  propCount.gates = gateAt.length; propCount.crates = crates.length; propCount.gateAt = gateAt;
   if (crates.length) {
     const im = new THREE.InstancedMesh(new THREE.BoxGeometry(C, C, C), new THREE.MeshLambertMaterial({ map: crateTex }), crates.length);
     const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), v = new THREE.Vector3(), one = new THREE.Vector3(1, 1, 1);
@@ -2195,4 +2206,4 @@ warmShaders().finally(() => requestAnimationFrame(frame));
 // Par for the medals, once the title is up (about 0.1 s of CPU; cached per track after that).
 if (!par) setTimeout(() => { computePar(); const el = document.getElementById("medaltargets"); if (el) el.innerHTML = medalLine(); }, 500);
 if (AUTO) setTimeout(() => card.querySelector("button.go")?.click(), 600);
-if (params.has("debug")) window.__rc = { era, fakeFinish(ms, laps, reply) { run.laps = laps; state = "done"; finish(ms); if (reply) setTimeout(() => showBoard(reply), 2600); }, get par() { return par; }, get result() { return result; }, get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; }, get rivals() { return rivals; }, get place() { return place; }, renderer };
+if (params.has("debug")) window.__rc = { era, propCount, get bridgeShare() { return onBridge.filter(Boolean).length / T.N; }, fakeFinish(ms, laps, reply) { run.laps = laps; state = "done"; finish(ms); if (reply) setTimeout(() => showBoard(reply), 2600); }, get par() { return par; }, get result() { return result; }, get run() { return run; }, get state() { return state; }, T, countdown, inApp, DEMO, camera, scene, groundY, river, finishMove() { state = "done"; startFinishMove(); }, get finFx() { return finFx; }, get rivals() { return rivals; }, get place() { return place; }, renderer };
