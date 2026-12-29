@@ -6,7 +6,7 @@
 import * as THREE from "three";
 import { createMusic } from "/viewer/stunt-music.js";
 import { HATS, HAT_PRICE, buildHat } from "/viewer/stunt-hats.js";
-import { COP, DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_MAX, MPH, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES, PIPE, pipeView, pipeProfile } from "/viewer/stunt-sim.js";
+import { COP, DT, BIKE, ZONES, TRICKS, trickOn, TRICK_BINDS, SPEED_PRICE, SPEED_MAX, MPH, COM, makeTrack, createRun, step, meter, heightAt, groundAngle, pitAt, trainingTrack, comboMult, moneyFor, STUNT_VERSION, UPGRADES, RIDES, remount, swapBike, bail, PIPE, pipeView, pipeProfile } from "/viewer/stunt-sim.js";
 import { S, R, WB, V, lam, tube, box, lerp } from "/viewer/stunt-parts.js";
 import { PAD_LEN } from "/viewer/stunt-sim.js";
 import { PAINTS, setPaint, buildRide } from "/viewer/stunt-rides.js";
@@ -15,6 +15,8 @@ import { buildPipe } from "/viewer/stunt-pipe.js";
 import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
+import { recorder, replay } from "/viewer/stunt-replay.js";
+import { NUMBER as WANTED, testing, dealTest, buildHanger } from "/viewer/stunt-4151.js";
 import { imageFor, bustImg } from "/viewer/monkeModel.js";
 
 const params = new URLSearchParams(location.search);
@@ -213,7 +215,7 @@ function setRide(id) {
   SEAT.copy(bike.seat); Object.assign(cur, basePose()); applyPose(monke, cur);
   if (monke) monke.root.rotation.y = bike.stand === "board" ? 0.3 : Math.PI / 2;
   if (rider.parent === tilt) rider.position.copy(SEAT);
-  const v = run.v; run.bike = createRun(trainingTrack(), upgrades()).bike; run.v = Math.min(v, run.bike.vMax);
+  swapBike(run, upgrades()); rec?.mark("swap", upgrades());
 }
 
 // distance marks painted on the road every 25 m
@@ -534,6 +536,10 @@ function wireTiltBtn() {
 if (store.get("tilt", false) && document.body.classList.contains("touch") && typeof DeviceMotionEvent?.requestPermission !== "function") setTilt(true);
 
 // ── Game state ──
+// #4151 (stunt-4151.js): private test only for now. A run with him in it is recorded and ridden again at the end.
+const HUNTING = testing(params);
+let rec = null, hanger = null;
+if (HUNTING) buildToonFor(WANTED, { lod: 0.7 }).then((m) => { if (m) hanger = buildHanger(scene, m); }).catch((e) => console.warn("[stunt] 4151", e));
 let mode = "level";          // level | training
 let track = makeTrack(MAPS[mapId].ramps);
 const upgrades = () => ({ ...store.get("upg", {}), ride: rideId });
@@ -556,7 +562,12 @@ function newTrack() {
   return mode === "level" ? makeTrack(MAPS[mapId].locked || kindId === "classic" ? MAPS[mapId].ramps : KINDS[kindId].gen) : trainingTrack();
 }
 function restart() {
-  track = newTrack(); run = createRun(track, upgrades()); fall = null; paid = false; clearDebris();
+  track = newTrack(); rec = null;
+  if (HUNTING && mode === "level") {
+    const map = MAPS[mapId].locked || kindId === "classic" ? MAPS[mapId].ramps : KINDS[kindId].gen;
+    track.hunt = dealTest(); rec = recorder({ map, seed: track.seed, hunt: track.hunt, upgrades: upgrades() });
+  }
+  run = createRun(track, upgrades()); fall = null; paid = false; clearDebris();
   syncRamps(track); lessonRamps = null;
   tilt.position.set(0, 0, 0); tilt.rotation.set(0, 0, 0); whip.rotation.set(0, 0, 0);
   if (rider.parent !== tilt) tilt.add(rider);
@@ -597,7 +608,7 @@ function toMainMenu() {
 }
 function crashOut() {
   $("msg").hidden = true; state = "play"; last = performance.now();
-  if (run.mode !== "crashed") { run.line = null; run.air = null; run.mode = "crashed"; run.events.push({ type: "crash", kind: "bail", speed: Math.max(6, run.v), deadly: true, x: run.x, lost: 0 }); run.crash = run.events.at(-1); onEvents(); }
+  if (run.mode !== "crashed") { rec?.mark("bail"); bail(run); onEvents(); }
 }
 document.addEventListener("visibilitychange", () => { if (document.hidden && state === "play") togglePause(); });
 
@@ -661,6 +672,7 @@ function payRun() {
   if (mode === "level") {
     if (run.pts > bestOf()) { store.set("best:" + bestKey(), run.pts); out.bestPts = true; }
     if (earned > store.get("bestMoney", 0)) { store.set("bestMoney", earned); out.bestMoney = true; }
+    if (HUNTING) return drawBoard(), out;   // test runs never go on a board
     if (run.pts > 0) post({ event: "run", v: STUNT_VERSION, pts: run.pts, money: earned, secs: Math.round(run.t * 10) / 10, dist: Math.round(run.dist * 10) / 10, n, map: boardKey(), ride: rideId });
     if (run.pts > 0) guestPost(run.pts, earned, run.t, run.dist);
   }
@@ -859,6 +871,9 @@ function onEvents() {
     if (e.type === "land" && tailTip) sparkBurst(e.hard ? 30 : 14);
     if (e.type === "escape") { popText("LOST THEM!", `+${e.pts} · they send a faster car`); feed("LOST THE POLICE", 3, e.pts); }
     if (e.type === "crash") startFall(e);
+    if (e.type === "grab") feed("GOT HIM! Trick + land it", 3);
+    if (e.type === "caught") { toast(`🍌 YOU CAUGHT #${WANTED}! …and off he floats`); burst(rig.position.x + 10, rig.position.y + 20, 0xffd23f, 60, 240, 12); }
+    if (e.type === "slipped") toast(e.why === "crash" ? `#${WANTED} got away: land it next time` : `#${WANTED} got away: he wants a trick first`);
     if (e.type === "minute") feed(`${e.minutes} MINUTE${e.minutes > 1 ? "S" : ""} RIDING`, 1, e.pts);
   }
   if (mode === "training") checkLesson();
@@ -961,11 +976,14 @@ function stepFall(dt) {
   const floor = groundY(rider.position.x / S) * S + HIP_Y;
   if (rider.position.y < floor) { rider.position.y = floor; f.vel.set(0, 0, 0); rider.rotation.z = 0; }
   if (f.t > 1.4) {
-    const keep = { x: run.x, pts: run.pts, best: run.best, stats: run.stats, t: run.t, dist: run.dist, rideT: run.rideT };
-    run = createRun(track, upgrades()); Object.assign(run, keep);
+    rec?.mark("mount", upgrades()); run = remount(run, upgrades());
     fall = null; clearDebris(); tilt.rotation.set(0, 0, 0); tilt.add(rider); rider.position.copy(SEAT); rider.rotation.set(0, 0, 0);
     Object.assign(cur, basePose()); applyPose(monke, cur);
   }
+}
+function huntNote() {
+  const out = replay(rec.rec), same = !out.error && out.pts === run.pts && out.dist === run.dist && !!out.caught === !!run.caught;
+  return `<div class="note">TEST · #${WANTED}: <b>${run.caught ? "CAUGHT" : track.monke ? "got away" : "not reached"}</b> · replay check ${same ? "✅ matches" : `❌ ${esc(out.error || `${out.pts} points on replay`)}`}</div>`;
 }
 function deadCard() {
   state = "dead";
@@ -979,7 +997,7 @@ function deadCard() {
       <div><b>${Math.round(run.dist).toLocaleString()} m</b><span>${mode === "level" ? "Ridden" : "Lesson " + (lesson + 1)}</span></div>
       <div><b>${run.stats.flips}</b><span>Flips landed</span></div>
     </div>
-    <button class="go" id="again">🔄 RESTART</button>
+    ${rec ? huntNote() : ""}<button class="go" id="again">🔄 RESTART</button>
     <button class="go alt" id="shop">🛒 SHOP</button>
     <div class="note">Enter = restart</div>`);
   $("again").onclick = restart; $("shop").onclick = () => shopCard(false);
@@ -1045,7 +1063,7 @@ function frame(now) {
     acc += dt;
     while (acc >= DT) {
       acc -= DT;
-      step(run, run.mode === "crashed" ? {} : controls());
+      { const held = rec ? rec.hold(controls()) : controls(); step(run, run.mode === "crashed" ? {} : held); }
       onEvents();
       if (track.dirty) syncRamps(track);
       if (state !== "play") break;
@@ -1097,6 +1115,11 @@ function frame(now) {
   const gx = run.air ? run.air.cx : run.x, gv = track.pipe ? pipeView(gx) : null;
   shadow.position.set((gv ? gv.x : gx) * S + (run.air ? 0 : (WB / 2) * (gv ? gv.dir : 1)), heightAt(track, gx) * S + 0.2, 0);
   shadow.rotation.y = 0;
+  if (hanger) {
+    const mk = mode === "level" ? track.monke : null;
+    hanger.update(state === "play" ? dt : 0, mk, rig.position);
+    if (mk?.state === "hang" && track.told !== mk && mk.x - run.x < Math.max(60, run.v * 4)) { track.told = mk; toast(`#${WANTED} IS UP THERE! Grab him, do a trick, land it`); }
+  }
 
   // camera: a little ahead of the bike, pulls back with speed, rises with jumps
   const mid = (PIPE.W * S) / 2, high = !!track.gen?.sky, deep = !!track.pipe;   // Cloud Breaker climbs 40 m, the pipe is ridden across: both pull the camera back
@@ -1123,7 +1146,7 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 
-window.__stunt = { ctl: () => { const c = controls(); return { back: +c.back.toFixed(2), fwd: +c.fwd.toFixed(2) }; }, get run() { return run; }, get scenery() { return scenery; }, scene, get state() { return state; }, get ready() { return ready; }, get lesson() { return lesson; }, keys, start, restart, n: () => n };
+window.__stunt = { get track() { return track; }, get rec() { return rec?.rec; }, ctl: () => { const c = controls(); return { back: +c.back.toFixed(2), fwd: +c.fwd.toFixed(2) }; }, get run() { return run; }, get scenery() { return scenery; }, scene, get state() { return state; }, get ready() { return ready; }, get lesson() { return lesson; }, keys, start, restart, n: () => n };
 loadMonke(n);
 syncRamps(track); placeTail();
 loadWorld();
