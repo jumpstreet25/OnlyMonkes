@@ -631,7 +631,20 @@ function enterMap(id) {
   }
   start("level", id);
 }
-function showCard(html) { const m = $("msg"); m.innerHTML = `<div class="card">${html}</div>`; m.hidden = false; }
+function showCard(html, cls = "") { const m = $("msg"); m.innerHTML = `<div class="card ${cls}">${html}</div>`; m.hidden = false; fitCard(); }
+/** Shrinks a menu that is taller than the screen, down to a readable limit; past that it scrolls. */
+function fitCard() {
+  const m = $("msg"), c = m.firstElementChild; if (!c || m.hidden) return;
+  c.style.zoom = c.style.width = c.style.maxHeight = "";
+  if (c.scrollHeight <= c.clientHeight + 1) return;
+  const pad = getComputedStyle(m), w = c.offsetWidth, h = m.clientHeight - parseFloat(pad.paddingTop) - parseFloat(pad.paddingBottom) - 6;
+  for (let z = 0.96; z >= 0.75; z -= 0.04) {
+    c.style.zoom = z; c.style.width = `${w / z}px`; c.style.maxHeight = `${h / z}px`;
+    if (c.scrollHeight <= c.clientHeight + 1) return;
+  }
+  c.style.zoom = c.style.width = c.style.maxHeight = "";
+}
+addEventListener("resize", fitCard); document.fonts?.ready.then(fitCard);
 function titleCard() {
   state = "title"; shopFromRun = false;
   const trained = store.get("trained", false), b1 = bestOf();
@@ -641,10 +654,10 @@ function titleCard() {
     <div class="shopHead">PICK A MAP</div>
     <div class="maps">${holiday ? mapBtn(holiday) : ""}${MAIN_MAPS.map(mapBtn).join("")}</div>
     <div class="shopHead">🔥 INFERNO LEVELS · Storm Kong, Ultra Ape, Big Banana, Magma Deck, Hellfire Kick</div>
-    <div class="maps">${INFERNO_MAPS.map(mapBtn).join("")}</div>
+    <div class="maps inferno">${INFERNO_MAPS.map(mapBtn).join("")}</div>
     <div class="shopHead">🎯 KIND OF RIDE · then tap a map</div>
     <div class="kinds">${Object.entries(KINDS).map(([id, k]) => `<button class="kind${id === kindId ? " on" : ""}" data-kind="${id}"><b>${k.emoji} ${esc(k.name)}</b><span>${esc(k.blurb)}</span></button>`).join("")}</div>
-    <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Monke Shop</button></div><div class="acts"><button id="goBoard">🏆 Leaderboard</button></div>${tiltBtnHtml()}
+    <div class="acts"><button id="goTrain">🎓 Training ${trained ? "✓" : ""}</button><button id="goShop">🛍️ Shop</button><button id="goBoard">🏆 Leaderboard</button>${tiltBtnHtml()}</div>
     <div class="note">Riding: <b>${esc(RIDES[rideId].name)}</b> · ${RIDES[rideId].mph} mph · ${fmt$(money())}${b1 ? ` · best 🍌 ${b1.toLocaleString()}` : ""}<br>The street never ends: ride until you crash.</div>
     <details><summary>Controls</summary><ul>
       <li><kbd>→</kbd> Gas &nbsp; <kbd>←</kbd> Brake &nbsp; <kbd>↑</kbd><kbd>↓</kbd> Lean / flip</li>
@@ -652,7 +665,7 @@ function titleCard() {
       <li>Tricks (hold): <kbd>R</kbd> Hand Drag &nbsp; <kbd>Y</kbd> Feet Back (feet on the very end of the bike)</li>
       <li><kbd>T</kbd> Tailwhip (in the air; a kickflip on the skateboard) &nbsp; <kbd>P</kbd> Pause</li>
       <li>🎮 Controller: stick / D-pad drive &amp; lean · <kbd>R</kbd><kbd>L</kbd> gas / brake · <kbd>A</kbd> pop · <kbd>B</kbd> tailwhip · <kbd>X</kbd> Hand Drag · <kbd>Y</kbd> Feet Back · <kbd>Start</kbd> pause</li>
-    </ul></details>`);
+    </ul></details>`, "title");
   $("msg").querySelectorAll("[data-map]").forEach((b) => (b.onclick = () => enterMap(b.dataset.map)));
   $("msg").querySelectorAll("[data-kind]").forEach((b) => (b.onclick = () => { kindId = b.dataset.kind; store.set("kind", kindId); $("msg").querySelectorAll("[data-kind]").forEach((o) => o.classList.toggle("on", o === b)); }));
   $("goTrain").onclick = () => start("training");
@@ -991,18 +1004,18 @@ function huntNote() {
 function deadCard() {
   state = "dead";
   const e = fall.info, kind = e.kind === "whip" && onBoard() ? "kickflip" : e.kind, line = pickLine(kind, e), pay = payRun() || { earned: 0 };
-  showCard(`<h1>${CRASH_TITLE[kind] || "WIPEOUT!"}</h1>
+  showCard(`<h1>${CRASH_TITLE[kind] || "WIPEOUT!"}</h1>${rec ? huntNote() : ""}
     <div class="talk">${bustImg(n, 'alt=""')}<p>${esc(line.text)}</p></div>
     <div class="mood">Monke is feeling ${line.mood}</div>
     <div class="stats big">
       <div><b>🍌 ${run.pts.toLocaleString()}</b><span>BananaPoints${pay.bestPts ? " · NEW BEST!" : ""}</span></div>
-      <div><b class="cash">+${Math.round(pay.earned).toLocaleString()} 💵</b><span>Banana Cash${pay.bestMoney ? " · NEW BEST!" : ""} · you have <i class="cash-have">${fmt$(money())}</i></span></div>
+      <div><b class="cash">+${Math.round(pay.earned).toLocaleString()} 💵</b><span>Banana Cash${pay.bestMoney ? " · NEW BEST!" : ""} · you <span class="have">have <i class="cash-have">${fmt$(money())}</i></span></span></div>
       <div><b>${Math.round(run.dist).toLocaleString()} m</b><span>${mode === "level" ? "Ridden" : "Lesson " + (lesson + 1)}</span></div>
       <div><b>${run.stats.flips}</b><span>Flips landed</span></div>
     </div>
-    ${rec ? huntNote() : ""}<button class="go" id="again">🔄 RESTART</button>
-    <button class="go alt" id="shop">🛒 SHOP</button>
-    <div class="note">Enter = restart</div>`);
+    <div class="deadBtns"><button class="go" id="again">🔄 RESTART</button>
+    <button class="go alt" id="shop">🛒 SHOP</button></div>
+    <div class="note keysOnly">Enter = restart</div>`, "dead");
   $("again").onclick = restart; $("shop").onclick = () => shopCard(false);
 }
 
