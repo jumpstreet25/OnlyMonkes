@@ -10,6 +10,7 @@
 // a crash loses the open line. Levels are endless: a run ends only in a fast crash (game over),
 // and pays half its points as money for the shop (moneyFor). A slow tip-over is a bail: hop back on.
 
+import * as fm from "./fixed-math.js";   // same bits on every device, so a run can be ridden again by the referee
 export const DT = 1 / 120;
 /** Scoring/money version, checked by the worker (worker-actions/src/stunt.ts STUNT_VERSION). */
 export const STUNT_VERSION = 1;
@@ -85,8 +86,8 @@ const kickAt = (track, x) => track.ramps.find((r) => r.kind === "kick" && x >= r
 /** Ground angle under the bike when its back wheel is at x. */
 export function groundAngle(track, x) {
   const k = kickAt(track, x);
-  if (k) return Math.atan2(k.h, k.len);                 // back wheel on a kicker: the ramp's angle
-  return Math.atan2(heightAt(track, x + WB) - heightAt(track, x), WB);
+  if (k) return fm.atan2(k.h, k.len);                 // back wheel on a kicker: the ramp's angle
+  return fm.atan2(heightAt(track, x + WB) - heightAt(track, x), WB);
 }
 
 // Shop upgrades (levels 0–3): motor = acceleration, battery = top speed, suspension = harder
@@ -125,7 +126,7 @@ export const PAD_BOOST = 1.05;
 export const PAD_LEN = 8;
 function bikeFor(u = {}) {
   const lv = (k) => Math.max(0, Math.min(3, u[k] | 0));
-  const ride = RIDES[u.ride] || RIDES.banana, top = (ride.mph + Math.max(0, Math.min(SPEED_MAX, u.speed | 0))) * MPH, pull = Math.pow(top / BIKE.vMax, 0.7);
+  const ride = RIDES[u.ride] || RIDES.banana, top = (ride.mph + Math.max(0, Math.min(SPEED_MAX, u.speed | 0))) * MPH, pull = fm.pow(top / BIKE.vMax, 0.7);
   const accel = BIKE.accel * pull * (1 + 0.12 * lv("motor")), k = BIKE.drag / accel;
   const settle = (-k + Math.sqrt(k * k + 4)) / 2;   // drag holds you at this share of vMax: aim so the real top speed is the shop's
   return { ...BIKE, ride: RIDES[u.ride] ? u.ride : "banana", bars: ride.kind !== "board", brake: BIKE.brake * Math.max(1, pull), accel, topMs: top * (1 + 0.05 * lv("battery")), vMax: (top / settle) * (1 + 0.05 * lv("battery")), impact: 13.5 + 2 * lv("susp") + 0.15 * Math.max(0, Math.min(SPEED_MAX, u.speed | 0)) + 0.09 * Math.max(0, ride.mph - 110), landTol: (50 + 4 * lv("susp")) * DEG, damp: 2 + 0.6 * lv("gyro"), steady: 1 - 0.15 * lv("gyro") };
@@ -200,7 +201,7 @@ function addMove(r, id) {
 }
 
 function crash(r, kind, deadly) {
-  const speed = r.air ? Math.hypot(r.air.vx, r.air.vy) : r.v;
+  const speed = r.air ? fm.hypot(r.air.vx, r.air.vy) : r.v;
   if (deadly === undefined) deadly = kind === "endo" ? speed > 3 : speed > 4.5;
   r.crash = { kind, speed, deadly, x: r.x, lost: Math.round(r.line?.pts || 0) };
   if (r.track.monke?.state === "held") { r.track.monke.state = "gone"; r.events.push({ type: "slipped", why: "crash" }); }
@@ -211,7 +212,7 @@ function crash(r, kind, deadly) {
 }
 
 // Wobble: two sines, so a trick shakes the balance the same way every time (fair, and testable).
-const wob = (t) => Math.sin(t * 5.3) * 0.6 + Math.sin(t * 8.9 + 1.3) * 0.4;
+const wob = (t) => fm.sin(t * 5.3) * 0.6 + fm.sin(t * 8.9 + 1.3) * 0.4;
 
 /** After a slow crash the monke gets back on and rides on: the points, bests and time are kept. */
 export function remount(old, upgrades) {
@@ -237,7 +238,7 @@ export function step(r, k) {
     return r;
   }
   // riding time: 1 point every 5 seconds and 10 more every minute (not while stopped)
-  const moving = (r.air ? Math.hypot(r.air.vx, r.air.vy) : r.v) > 0.3;
+  const moving = (r.air ? fm.hypot(r.air.vx, r.air.vy) : r.v) > 0.3;
   if (moving) {
     const before = r.rideT; r.rideT += DT;
     if (Math.floor(r.rideT / 5) > Math.floor(before / 5)) { r.pts += RATE.ride5s; r.events.push({ type: "ride", pts: RATE.ride5s }); }
@@ -275,12 +276,12 @@ export function step(r, k) {
   const th = groundAngle(T, r.x);
   const sp = r.v / B.vMax;
   const burning = r.mode === "ride" && gas0 && brake && r.v < 0.8 && !noGas;
-  let acc = gas * B.accel * Math.max(0, 1 - sp * sp) - B.drag * sp - G * Math.sin(th);
+  let acc = gas * B.accel * Math.max(0, 1 - sp * sp) - B.drag * sp - G * fm.sin(th);
   if (brake && !burning) acc -= (r.mode === "wheelie" ? B.rearBrake : B.brake) * brake * (r.v > 0.05 ? 1 : 0);
   if (burning) acc = -r.v * 8;
   r.v = Math.max(0, r.v + acc * DT);
   const xBefore = r.x;
-  r.x += r.v * Math.cos(th) * DT; r.dist += r.v * DT;
+  r.x += r.v * fm.cos(th) * DT; r.dist += r.v * DT;
 
   // burnout: gas + brake when stopped spins the back wheel on the spot
   if (burning) {
@@ -294,7 +295,7 @@ export function step(r, k) {
   let al = 0;
   if (r.a >= 0) {
     // On the back wheel. Gravity pulls the front down below the balance point and over above it.
-    al -= 9.5 * Math.sin(B.wheelieBP - r.a) / Math.max(0.25, Math.cos(r.a) * 0.6 + 0.4);
+    al -= 9.5 * fm.sin(B.wheelieBP - r.a) / Math.max(0.25, fm.cos(r.a) * 0.6 + 0.4);
     // Gas lifts the front by the same amount at any speed (the motor's torque): on its own it
     // can't lift the front off the flat, but once it's up it holds it — feather it to balance.
     if (!burning) al += gas * 7.2;
@@ -313,7 +314,7 @@ export function step(r, k) {
     if (r.a < 1e-4 && brake && !burning && r.v > 1 && r.mode !== "wheelie") al -= 15 * brake * Math.min(1, r.v / 6) + fwd * 6;
   } else {
     // On the front wheel. Gravity brings the back down below the balance point, over above it.
-    al += 12 * Math.sin(B.stoppieBP + r.a);
+    al += 12 * fm.sin(B.stoppieBP + r.a);
     if (brake && r.v > 0.05) al -= 15 * brake * Math.min(1, r.v / 6);
     al += (back - fwd) * 9 * ctrl - tipBack;
     if (gas) al += 14 * gas;
@@ -321,7 +322,7 @@ export function step(r, k) {
   }
   if (!k.pop) r.popReady = true;
   r.w += al * DT;
-  r.w *= Math.exp(-(r.a < 0 ? 2 + B.damp : B.damp) * DT);   // damping: the rider soaks some up (more on the nose)
+  r.w *= fm.exp(-(r.a < 0 ? 2 + B.damp : B.damp) * DT);   // damping: the rider soaks some up (more on the nose)
   r.a += r.w * DT;
 
   // touching down / starting a wheelie or stoppie
@@ -349,7 +350,7 @@ export function step(r, k) {
 
   // off the end of a kicker: fly
   const k0 = kickAt(T, xBefore);
-  if (k0 && r.x >= k0.x + k0.len) { takeoff(r, Math.atan2(k0.h, k0.len), k0.h, false); return r; }
+  if (k0 && r.x >= k0.x + k0.len) { takeoff(r, fm.atan2(k0.h, k0.len), k0.h, false); return r; }
   // half pipe: the lip (every W metres of the unfolded ride) throws you up; a stalled climb gets a nudge over so nobody sticks to the wall
   if (T.pipe) {
     const W = T.pipe.W;
@@ -357,7 +358,7 @@ export function step(r, k) {
     if (r.v < 1.5 && th > 0.35) r.v = 1.5;
   }
   // no ground: the back wheel (or a front wheel that isn't up in a wheelie) in a toxic pit
-  if (T.pits && (pitAt(T, r.x) || (r.mode !== "wheelie" && !kickAt(T, r.x) && pitAt(T, r.x + WB * Math.cos(th))))) return crash(r, "toxic", true), r;
+  if (T.pits && (pitAt(T, r.x) || (r.mode !== "wheelie" && !kickAt(T, r.x) && pitAt(T, r.x + WB * fm.cos(th))))) return crash(r, "toxic", true), r;
 
   // points while up: per metre, by how high the bike is and the tricks held
   if (r.line && (r.mode === "wheelie" || r.mode === "stoppie")) {
@@ -376,10 +377,10 @@ function hop(r, th) {
 }
 
 function takeoff(r, th, h, isHop) {
-  const p = th + r.a, c = Math.cos(p), s = Math.sin(p);
+  const p = th + r.a, c = fm.cos(p), s = fm.sin(p);
   r.air = {
     cx: r.x + COM.x * c - COM.y * s, cy: h + COM.x * s + COM.y * c,
-    vx: r.v * Math.cos(th), vy: Math.min(r.track.launchVy ?? MAX_LAUNCH_VY, r.v * Math.sin(th)),
+    vx: r.v * fm.cos(th), vy: Math.min(r.track.launchVy ?? MAX_LAUNCH_VY, r.v * fm.sin(th)),
     p, w: r.w * 0.6, spin: 0, whip: -1, whips: 0, bar: -1, bars: 0, nb: 0, nf: 0, bftw: null, t: 0, hop: isHop,
   };
   if (r.line && (r.line.kind === "wheelie" || r.line.kind === "stoppie")) { r.line.kind = "air"; r.line.time = 0; }
@@ -395,7 +396,7 @@ function stepAir(r, k, back, fwd) {
   A.vy -= G * DT;
   A.cx += A.vx * DT; A.cy += A.vy * DT;
   const mk = T.monke;
-  if (mk?.state === "hang" && Math.hypot(A.cx - mk.x, A.cy - mk.y) < HUNT.reach) { mk.state = "held"; r.events.push({ type: "grab" }); }
+  if (mk?.state === "hang" && fm.hypot(A.cx - mk.x, A.cy - mk.y) < HUNT.reach) { mk.state = "held"; r.events.push({ type: "grab" }); }
   // lean spins the bike: ↑ backflip, ↓ frontflip
   A.w += (back - fwd) * 15 * DT;
   // hands off the lean, the rider levels the bike out for the landing (to the nearest full turn)
@@ -403,12 +404,12 @@ function stepAir(r, k, back, fwd) {
     let tgt = 0;   // Inferno levels with an assist (Sky ramps, half pipe): hands off, the bike levels out to the slope it will land on
     if (T.gen?.assist) {
       if (T.pipe && A.vy > 0.5) tgt = T.pipe.alpha;
-      else { const c0 = Math.cos(A.p), s0 = Math.sin(A.p), x0 = A.cx - COM.x * c0 + COM.y * s0, lim = T.pipe ? 1.5 : 0.6; tgt = Math.max(-lim, Math.min(T.pipe ? lim : 0.25, groundAngle(T, x0))); }
+      else { const c0 = fm.cos(A.p), s0 = fm.sin(A.p), x0 = A.cx - COM.x * c0 + COM.y * s0, lim = T.pipe ? 1.5 : 0.6; tgt = Math.max(-lim, Math.min(T.pipe ? lim : 0.25, groundAngle(T, x0))); }
     }
-    let off = Math.atan2(Math.sin(A.p - tgt), Math.cos(A.p - tgt)); if (T.gen?.assist && Math.abs(off) > 2.6) off = Math.abs(off);   // almost upside down to the landing: always roll nose-down, never stall halfway
+    let off = fm.atan2(fm.sin(A.p - tgt), fm.cos(A.p - tgt)); if (T.gen?.assist && Math.abs(off) > 2.6) off = Math.abs(off);   // almost upside down to the landing: always roll nose-down, never stall halfway
     A.w -= (off * 10 + A.w * 6) * DT;
   }
-  A.w = Math.max(-11, Math.min(11, A.w)) * Math.exp(-0.6 * DT);
+  A.w = Math.max(-11, Math.min(11, A.w)) * fm.exp(-0.6 * DT);
   A.p += A.w * DT; A.spin += A.w * DT;
   // tailwhip: the bike spins round under the monke
   if (k.whip && r.whipReady && A.whip < 0) { A.whip = 0; r.whipReady = false; r.events.push({ type: "whip" }); }
@@ -448,7 +449,7 @@ function stepAir(r, k, back, fwd) {
   if (nf > A.nf) { A.nf = nf; r.stats.flips++; addMove(r, "frontflip"); }
 
   // where the wheels are
-  const c = Math.cos(A.p), s = Math.sin(A.p);
+  const c = fm.cos(A.p), s = fm.sin(A.p);
   const rx = A.cx - COM.x * c + COM.y * s, ry = A.cy - COM.x * s - COM.y * c;  // back wheel contact
   const fx = rx + WB * c, fy = ry + WB * s;
   if (T.pits && ((ry <= 0 && pitAt(T, rx)) || (fy <= 0 && pitAt(T, fx)))) return crash(r, "toxic", true), r;
@@ -456,11 +457,11 @@ function stepAir(r, k, back, fwd) {
 
   // touchdown
   const th = groundAngle(T, rx);
-  const rel = Math.atan2(Math.sin(A.p - th), Math.cos(A.p - th));     // bike vs ground, −π..π
-  const along = A.vx * Math.cos(th) + A.vy * Math.sin(th);
+  const rel = fm.atan2(fm.sin(A.p - th), fm.cos(A.p - th));     // bike vs ground, −π..π
+  const along = A.vx * fm.cos(th) + A.vy * fm.sin(th);
   // speed into the ground; landing on the up side of a ramp mostly rolls up it (fast rides fly far
   // and often come down on the next ramp's face), so only a little of that counts
-  const into = A.vx * Math.sin(th), impact = (th > 0 ? into * 0.15 : into) - A.vy * Math.cos(th);
+  const into = A.vx * fm.sin(th), impact = (th > 0 ? into * 0.15 : into) - A.vy * fm.cos(th);
   const handsOff = Object.keys(r.tricks).some((id) => TRICKS[id].noGas || TRICKS[id].handsOffLand);
   r.x = rx; r.v = Math.max(0, along);
   if (A.whip >= 0) return crash(r, "whip", r.v > 3), r;
@@ -512,8 +513,8 @@ export const MAP_RAMPS = {
 const PDEG = Math.PI / 180;
 /** The half pipe (metres). R = wall radius, alpha = how far up the wall goes (85° ≈ vertical), B = half the flat bottom, top = the pipe's top speed (m/s). */
 export const PIPE = (() => {
-  const R = 10.5, alpha = 85 * PDEG, B = 7, E = R * Math.sin(alpha);
-  return { R, alpha, B, E, H: R * (1 - Math.cos(alpha)), W: 2 * E + 2 * B, top: 19 };
+  const R = 10.5, alpha = 85 * PDEG, B = 7, E = R * fm.sin(alpha);
+  return { R, alpha, B, E, H: R * (1 - fm.cos(alpha)), W: 2 * E + 2 * B, top: 19 };
 })();
 /** Pipe height at a view position v (0 … W, the two lips are at 0 and W). */
 export function pipeProfile(v) {
@@ -576,9 +577,9 @@ export const HUNT = { reach: 2.1, ramps: 3 };
 function hangMonke(track, at) {
   const H = track.hunt; if (!H || track.monke) return;
   H.seen = (H.seen || 0) + 1; if (H.seen < H.nth) return;
-  const lip = at + 5.5, th = Math.atan2(3, 5.5), v = (track.pace || RIDES.banana.mph * MPH) * 0.96;   // the climb costs a little speed
-  const vx = v * Math.cos(th), vy = Math.min(track.launchVy ?? MAX_LAUNCH_VY, v * Math.sin(th)), t = Math.min(0.75, (vy / G) * 0.9);
-  const cx = lip + COM.x * Math.cos(th) - COM.y * Math.sin(th), cy = 3 + COM.x * Math.sin(th) + COM.y * Math.cos(th);
+  const lip = at + 5.5, th = fm.atan2(3, 5.5), v = (track.pace || RIDES.banana.mph * MPH) * 0.96;   // the climb costs a little speed
+  const vx = v * fm.cos(th), vy = Math.min(track.launchVy ?? MAX_LAUNCH_VY, v * fm.sin(th)), t = Math.min(0.75, (vy / G) * 0.9);
+  const cx = lip + COM.x * fm.cos(th) - COM.y * fm.sin(th), cy = 3 + COM.x * fm.sin(th) + COM.y * fm.cos(th);
   track.monke = { x: cx + vx * t, y: cy + vy * t - G * t * t / 2 + 0.6, ramp: at, state: "hang" };   // hang → held → caught | gone
 }
 function trimTrack(track, x, changed) {
@@ -618,7 +619,7 @@ function extendSky(track, x) {
   let changed = false;
   while (track.genX < x + 800) {
     const at = track.genX, n = track.n++, kh = SKY.kicks[n % SKY.kicks.length], kl = SKY.kickLen;
-    const v = (track.pace || 40) * PAD_BOOST, th0 = Math.atan2(kh, kl), vx = v * Math.cos(th0), vy = Math.min(track.launchVy, v * Math.sin(th0));
+    const v = (track.pace || 40) * PAD_BOOST, th0 = fm.atan2(kh, kl), vx = v * fm.cos(th0), vy = Math.min(track.launchVy, v * fm.sin(th0));
     const D = vx * (vy + Math.sqrt(vy * vy + 2 * G * kh)) / G;       // from the kicker's end to the ground
     const xa = D * 0.42, ya = kh + (vy / vx) * xa - (G * xa * xa) / (2 * vx * vx);   // the slope's top sits under the flight, early enough that a rider a bit under full speed still clears it
     const ha = Math.max(8, ya - 3), len = Math.max(D * 1.2 - xa, ha / SKY.slopeMax);

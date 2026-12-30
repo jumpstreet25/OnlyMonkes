@@ -1,0 +1,21 @@
+# The fair-play referee on the VPS. Low priority and capped, so it can never slow the bot down.
+[Unit]
+Description=monke-referee: rides game runs again to check them (127.0.0.1:3004)
+After=network-online.target
+
+[Service]
+User=monke
+WorkingDirectory=/home/monke/monke-referee
+EnvironmentFile=/home/monke/secrets/monke-referee.env
+ExecStart=/home/monke/.bun/bin/bun scripts/referee/server.mjs
+Restart=on-failure
+RestartSec=5
+Nice=15
+CPUQuota=50%
+MemoryMax=400M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+// The owner's review pile, read on the server itself:  bun review.mjs [test]          every catch that counts
+//                                                      bun review.mjs recording <id>  one run's recording, to watch it
+import { DatabaseSync } from "node:sqlite";
+import { gunzipSync } from "node:zlib";
+const [what, id] = process.argv.slice(2), db = new DatabaseSync(process.env.FAIR_DB, { readOnly: true });
+if (what === "recording") { const r = db.prepare("SELECT rec FROM runs WHERE id=?").get(id ?? ""); console.log(r?.rec ? gunzipSync(r.rec).toString() : "not found"); }
+else for (const r of db.prepare("SELECT id, player, holder, at, pts, secs, signs FROM runs WHERE counts=1 AND test=? ORDER BY signs IS NULL, at").all(what === "test" ? 1 : 0))
+  console.log(new Date(r.at).toISOString().slice(0, 16), r.id, r.holder ? "holder" : "guest ", r.player.slice(0, 8), `${Math.round(r.secs)}s`, `${Math.round(r.pts)} pts`, r.signs ? `⚠ ${r.signs}` : "");
