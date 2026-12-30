@@ -16,7 +16,7 @@ import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
 import { recorder, replay } from "/viewer/stunt-replay.js";
-import { NUMBER as WANTED, testing, dealTest, buildHanger } from "/viewer/stunt-4151.js";
+import { NUMBER as WANTED, testing, dealTest, buildHanger, result, tip } from "/viewer/stunt-4151.js";
 import { referee } from "/viewer/fair.js";
 import { imageFor, bustImg } from "/viewer/monkeModel.js";
 
@@ -539,9 +539,9 @@ if (store.get("tilt", false) && document.body.classList.contains("touch") && typ
 // ── Game state ──
 // #4151 (stunt-4151.js): private test only for now. A run with him in it is recorded and ridden again at the end.
 const HUNTING = testing(params);
-let rec = null, hanger = null, deal = null, sent = false;
+let huntSaid = "", rec = null, hanger = null, deal = null, sent = false;
 const newReferee = () => referee({ game: "stunt", gid: gid(), k: params.get("k") ?? "", every: params.get("monke") === "1", store, pass: inFrame() ? askPass : null });
-let gotPass = null;
+let gotPass = null, guestWhy = null;
 /** Inside the app or website: the holder's games pass, for the referee only. */
 function askPass() { return new Promise((r) => { gotPass = r; post({ event: "pass" }); }); }
 let fair = null;
@@ -766,7 +766,7 @@ function post(m) {
 function onReply(raw) {
   let d; try { d = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
   const rec = (r) => (r && Number.isFinite(r.v) && typeof r.name === "string" ? { v: r.v, name: r.name.slice(0, 40) } : null);
-  if (d?.type === "gamesPass") { gotPass?.(d.pass); gotPass = null; return; }
+  if (d?.type === "gamesPass") { if (typeof d.why === "string") guestWhy = d.why.slice(0, 40); gotPass?.(d.pass); gotPass = null; return; }
   if (d?.type === "stuntRun" && d.world) { hostReplied = true; store.set("holder", true); worlds[typeof d.map === "string" ? d.map : "boulevard"] = { pts: rec(d.world.pts), money: rec(d.world.money) }; drawBoard(); }
 }
 const onHost = (e) => { if (window.ReactNativeWebView || e.origin === location.origin) onReply(e.data); };
@@ -896,6 +896,7 @@ function onEvents() {
     if (e.type === "crash") startFall(e);
     if (e.type === "grab") feed("GOT HIM! Trick + land it", 3);
     if (e.type === "caught") { toast(`🍌 YOU CAUGHT #${WANTED}! …and off he floats`); burst(rig.position.x + 10, rig.position.y + 20, 0xffd23f, 60, 240, 12); }
+    if (e.type === "slipped") run.slipped = e.why;
     if (e.type === "slipped") toast(e.why === "crash" ? `#${WANTED} got away: land it next time` : `#${WANTED} got away: he wants a trick first`);
     if (e.type === "minute") feed(`${e.minutes} MINUTE${e.minutes > 1 ? "S" : ""} RIDING`, 1, e.pts);
   }
@@ -1004,6 +1005,10 @@ function stepFall(dt) {
     Object.assign(cur, basePose()); applyPose(monke, cur);
   }
 }
+function huntResult() {
+  const h = rec && result(run, track);
+  return h ? `<div class="hunt ${h.kind}"><b>${h.title}</b><span>${h.text}</span></div>` : "";
+}
 /** The finished run goes to the referee. Its answer lands in the crash card, if that card is still up. */
 function sendRun() {
   if (!rec || !deal || sent) return; sent = true;
@@ -1012,20 +1017,20 @@ function sendRun() {
     const el = $("fairV"); if (!el || rec !== mine) return;
     if (v.offline) el.textContent = v.sent ? "⏳ sent, no answer yet" : "⏳ can't reach the referee, it will be sent later";
     else if (v.error) el.textContent = `❌ refused: ${v.error}`;
-    else el.textContent = v.pts === pts && v.caught === caught ? `✅ agrees: ${v.pts} points${v.caught ? ", CAUGHT" : ""} (${v.holder ? "holder" : "guest"})` : `❌ got ${v.pts} points${v.caught ? ", caught" : ""}`;
+    else el.textContent = v.pts === pts && v.caught === caught ? `✅ agrees: ${v.pts} points${v.caught ? ", CAUGHT" : ""} (${v.holder ? "holder" : `guest: ${guestWhy || (inFrame() ? "no answer from the app" : "opened outside the app")}`})` : `❌ got ${v.pts} points${v.caught ? ", caught" : ""}`;
   });
 }
 /** Leaving a run without crashing (main menu): a catch in it still counts. */
 function leaveRun() { if (run?.caught) sendRun(); }
 function huntNote() {
   const out = replay(rec.rec), same = !out.error && out.pts === run.pts && out.dist === run.dist && !!out.caught === !!run.caught;
-  return `<div class="note">TEST · #${WANTED}: <b>${run.caught ? "CAUGHT" : track.monke ? "got away" : track.hunt ? "not reached" : "not in this run"}</b> · this phone ${same ? "✅ matches" : `❌ ${esc(out.error || `${out.pts} points on replay`)}`}<br>Referee: <b id="fairV">${deal ? "checking…" : "didn't answer, so this run isn't checked"}</b></div>`;
+  return `<div class="note">TEST · ${track.hunt ? "" : "not in this run · "}this phone ${same ? "✅ matches" : `❌ ${esc(out.error || `${out.pts} points on replay`)}`}<br>Referee: <b id="fairV">${deal ? "checking…" : "didn't answer, so this run isn't checked"}</b></div>`;
 }
 function deadCard() {
   state = "dead";
   sendRun();
   const e = fall.info, kind = e.kind === "whip" && onBoard() ? "kickflip" : e.kind, line = pickLine(kind, e), pay = payRun() || { earned: 0 };
-  showCard(`<h1>${CRASH_TITLE[kind] || "WIPEOUT!"}</h1>${rec ? huntNote() : ""}
+  showCard(`<h1>${CRASH_TITLE[kind] || "WIPEOUT!"}</h1>${huntResult()}
     <div class="talk">${bustImg(n, 'alt=""')}<p>${esc(line.text)}</p></div>
     <div class="mood">Monke is feeling ${line.mood}</div>
     <div class="stats big">
@@ -1036,7 +1041,7 @@ function deadCard() {
     </div>
     <div class="deadBtns"><button class="go" id="again">🔄 RESTART</button>
     <button class="go alt" id="shop">🛒 SHOP</button></div>
-    <div class="note keysOnly">Enter = restart</div>`, "dead");
+    <div class="note keysOnly">Enter = restart</div>${rec ? huntNote() : ""}`, "dead");
   $("again").onclick = restart; $("shop").onclick = () => shopCard(false);
 }
 
@@ -1155,7 +1160,7 @@ function frame(now) {
   if (hanger) {
     const mk = mode === "level" ? track.monke : null;
     hanger.update(state === "play" ? dt : 0, mk, rig.position);
-    if (mk?.state === "hang" && track.told !== mk && mk.x - run.x < Math.max(60, run.v * 4)) { track.told = mk; toast(`#${WANTED} IS UP THERE! Grab him, do a trick, land it`); }
+const say = state === "play" && mk ? tip(run, track) : ""; if (say !== huntSaid) { const el = $("huntTip"); el.hidden = !say; el.textContent = huntSaid = say; }
   }
 
   // camera: a little ahead of the bike, pulls back with speed, rises with jumps

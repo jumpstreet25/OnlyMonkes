@@ -14,16 +14,17 @@ async function call(path, body) {
 
 /**
  * every: he is in every run (private test key only). store: the game's own get/set.
- * pass: asks the app for the holder's games pass; no answer in 4 s = a guest.
+ * pass: asks the app for the holder's games pass; the first ride waits 4 s for it, later rides use it once it is there.
  */
 export function referee({ game, gid, k, every = false, store, pass = null }) {
   let next = null, busy = false;
-  const signedIn = pass ? Promise.race([pass(), wait(4000)]).then((t) => (typeof t === "string" ? t : undefined), () => undefined) : Promise.resolve(undefined);
+  let token; const asked = pass ? pass().then((t) => { if (typeof t === "string") token = t; }, () => {}) : null;
   const who = { game, gid, k };
   async function ask() {
     if (busy) return; busy = true;
-    const token = await signedIn, d = await call("/fair/deal", { ...who, every, token });
-    if (d.status === 200 && d.on && typeof d.deal === "string" && Number.isInteger(d.seed) && (d.nth === null || [1, 2, 3].includes(d.nth))) next = { ...d, token, at: Date.now() };
+    if (asked && !token) await Promise.race([asked, wait(4000)]);
+    const mine = token, d = await call("/fair/deal", { ...who, every, token: mine });
+    if (d.status === 200 && d.on && typeof d.deal === "string" && Number.isInteger(d.seed) && (d.nth === null || [1, 2, 3].includes(d.nth))) next = { ...d, token: mine, at: Date.now() };
     busy = false;
   }
   /** Sends one finished run, trying again on a bad connection. Resolves to the referee's verdict, { error } or { offline }. */

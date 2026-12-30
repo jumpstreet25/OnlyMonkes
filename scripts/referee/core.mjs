@@ -84,7 +84,7 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     const p = who({ token: body.token, gid: body.gid, ip }); if (!p) return { error: "bad id", status: 400 };
     if (over(`dn|${p.net}`, LIMITS.dealsPerNetMin, 60_000) || over(`dp|${p.player}`, LIMITS.dealsPerPlayerMin, 60_000)) return { error: "slow down", status: 429 };
     const slot = Math.floor(t / SLOT_MS);
-    const d = { i: b64(randomBytes(9)), g: body.game, s: randomInt(1_000_000_000), n: test && body.every === true ? randomInt(1, 3) : sighting(`${test ? "test|" : ""}${p.holder ? p.player : p.net}`, slot), p: p.player, t, w: slot, ...(test ? { x: 1 } : {}) };
+    const d = { i: b64(randomBytes(9)), g: body.game, s: randomInt(1_000_000_000), n: test && body.every === true ? 1 /* the first big ramp: quick to try */ : sighting(`${test ? "test|" : ""}${p.holder ? p.player : p.net}`, slot), p: p.player, t, w: slot, ...(test ? { x: 1 } : {}) };
     const raw = b64(JSON.stringify(d));
     return { on: true, seed: d.s, nth: d.n, slot, deal: `${raw}.${b64(mac(`deal|${raw}`))}`, ...(test ? { test: true } : {}) };
   }
