@@ -4,15 +4,16 @@ jest.mock("expo-secure-store", () => ({
   setItemAsync: jest.fn(async (k: string, v: string) => { mockKept.set(k, v); }),
 }));
 jest.mock("@/lib/royaleProof", () => ({ holderGameProof: jest.fn(async () => ({ kind: "device" })) }));
-let mockWallet: string | null = "W1";
+let mockWallet: string | null = "W1", mockSaved: string | null = null;
 jest.mock("@/store/appStore", () => ({ useAppStore: { getState: () => ({ wallet: mockWallet ? { address: mockWallet } : null }) } }));
+jest.mock("@/lib/session", () => ({ signedInWallet: jest.fn(async () => mockWallet ?? mockSaved) }));
 
 import { answerPassRequest, gamesPass, testParams } from "@/lib/gamesPass";
 import { holderGameProof } from "@/lib/royaleProof";
 
 const soon = () => Math.floor(Date.now() / 1000) + 24 * 3600;
 const api = (ok: boolean, body: unknown) => { (globalThis as any).fetch = jest.fn(async () => ({ ok, json: async () => body })); return (globalThis as any).fetch as jest.Mock; };
-beforeEach(() => { mockKept.clear(); mockWallet = "W1"; });
+beforeEach(() => { mockKept.clear(); mockWallet = "W1"; mockSaved = null; });
 
 test("one request a day: the kept pass is used again, but never for another wallet", async () => {
   const f = api(true, { pass: "P1", expiresAt: soon() });
@@ -38,6 +39,19 @@ test("not signed in or refused: a guest, without asking again for every game", a
   expect(f).toHaveBeenCalledTimes(1);
 });
 
+test("opened straight from a link: the saved sign-in is used", async () => {
+  mockWallet = null; mockSaved = "W5"; api(true, { pass: "P5", expiresAt: soon() });
+  expect(await gamesPass()).toBe("P5");
+});
+
+test("a guest is told why", async () => {
+  const ask = async () => { const post = jest.fn(); answerPassRequest({ event: "pass" }, post); await new Promise((r) => setTimeout(r, 5)); return JSON.parse(post.mock.calls[0][0]); };
+  mockWallet = null;
+  expect(await ask()).toEqual({ type: "gamesPass", pass: null, why: "signed out" });
+  mockWallet = "W6"; api(false, {});
+  expect(await ask()).toEqual({ type: "gamesPass", pass: null, why: "sign-in not accepted" });
+});
+
 test("answers a game page's question only", async () => {
   api(true, { pass: "P3", expiresAt: soon() });
   const post = jest.fn();
@@ -45,7 +59,7 @@ test("answers a game page's question only", async () => {
   expect(answerPassRequest(null, post)).toBe(false);
   expect(answerPassRequest({ event: "pass" }, post)).toBe(true);
   await new Promise((r) => setTimeout(r, 5));
-  expect(JSON.parse(post.mock.calls[0][0])).toEqual({ type: "gamesPass", pass: "P3" });
+  expect(JSON.parse(post.mock.calls[0][0])).toEqual({ type: "gamesPass", pass: "P3", why: null });
 });
 
 test("only a well-formed test link is passed on", () => {
