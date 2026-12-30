@@ -540,7 +540,10 @@ if (store.get("tilt", false) && document.body.classList.contains("touch") && typ
 // #4151 (stunt-4151.js): private test only for now. A run with him in it is recorded and ridden again at the end.
 const HUNTING = testing(params);
 let rec = null, hanger = null, deal = null, sent = false;
-const newReferee = () => referee({ game: "stunt", gid: gid(), k: params.get("k") ?? "", every: params.get("monke") === "1", store });
+const newReferee = () => referee({ game: "stunt", gid: gid(), k: params.get("k") ?? "", every: params.get("monke") === "1", store, pass: inFrame() ? askPass : null });
+let gotPass = null;
+/** Inside the app or website: the holder's games pass, for the referee only. */
+function askPass() { return new Promise((r) => { gotPass = r; post({ event: "pass" }); }); }
 let fair = null;
 if (HUNTING) buildToonFor(WANTED, { lod: 0.7 }).then((m) => { if (m) hanger = buildHanger(scene, m); }).catch((e) => console.warn("[stunt] 4151", e));
 let mode = "level";          // level | training
@@ -763,6 +766,7 @@ function post(m) {
 function onReply(raw) {
   let d; try { d = typeof raw === "string" ? JSON.parse(raw) : raw; } catch { return; }
   const rec = (r) => (r && Number.isFinite(r.v) && typeof r.name === "string" ? { v: r.v, name: r.name.slice(0, 40) } : null);
+  if (d?.type === "gamesPass") { gotPass?.(d.pass); gotPass = null; return; }
   if (d?.type === "stuntRun" && d.world) { hostReplied = true; store.set("holder", true); worlds[typeof d.map === "string" ? d.map : "boulevard"] = { pts: rec(d.world.pts), money: rec(d.world.money) }; drawBoard(); }
 }
 const onHost = (e) => { if (window.ReactNativeWebView || e.origin === location.origin) onReply(e.data); };
@@ -1008,7 +1012,7 @@ function sendRun() {
     const el = $("fairV"); if (!el || rec !== mine) return;
     if (v.offline) el.textContent = v.sent ? "⏳ sent, no answer yet" : "⏳ can't reach the referee, it will be sent later";
     else if (v.error) el.textContent = `❌ refused: ${v.error}`;
-    else el.textContent = v.pts === pts && v.caught === caught ? `✅ agrees: ${v.pts} points${v.caught ? ", CAUGHT" : ""}` : `❌ got ${v.pts} points${v.caught ? ", caught" : ""}`;
+    else el.textContent = v.pts === pts && v.caught === caught ? `✅ agrees: ${v.pts} points${v.caught ? ", CAUGHT" : ""} (${v.holder ? "holder" : "guest"})` : `❌ got ${v.pts} points${v.caught ? ", caught" : ""}`;
   });
 }
 /** Leaving a run without crashing (main menu): a catch in it still counts. */

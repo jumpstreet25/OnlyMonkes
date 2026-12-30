@@ -12,14 +12,18 @@ async function call(path, body) {
   } catch { return { status: 0 }; } finally { clearTimeout(t); }
 }
 
-/** every: he is in every run (private test key only). store: the game's own get/set. */
-export function referee({ game, gid, k, every = false, store }) {
+/**
+ * every: he is in every run (private test key only). store: the game's own get/set.
+ * pass: asks the app for the holder's games pass; no answer in 4 s = a guest.
+ */
+export function referee({ game, gid, k, every = false, store, pass = null }) {
   let next = null, busy = false;
+  const signedIn = pass ? Promise.race([pass(), wait(4000)]).then((t) => (typeof t === "string" ? t : undefined), () => undefined) : Promise.resolve(undefined);
   const who = { game, gid, k };
   async function ask() {
     if (busy) return; busy = true;
-    const d = await call("/fair/deal", { ...who, every });
-    if (d.status === 200 && d.on && typeof d.deal === "string" && Number.isInteger(d.seed) && (d.nth === null || [1, 2, 3].includes(d.nth))) next = { ...d, at: Date.now() };
+    const token = await signedIn, d = await call("/fair/deal", { ...who, every, token });
+    if (d.status === 200 && d.on && typeof d.deal === "string" && Number.isInteger(d.seed) && (d.nth === null || [1, 2, 3].includes(d.nth))) next = { ...d, token, at: Date.now() };
     busy = false;
   }
   /** Sends one finished run, trying again on a bad connection. Resolves to the referee's verdict, { error } or { offline }. */
@@ -27,7 +31,7 @@ export function referee({ game, gid, k, every = false, store }) {
     let id = null;
     for (let i = 0; i < 4 && !id; i++) {
       if (i) await wait(1500 * i);
-      const r = await call("/fair/run", { deal: p.deal, gid, k, rec: p.rec });
+      const r = await call("/fair/run", { deal: p.deal, gid, k, token: p.token, rec: p.rec });
       if (r.id) id = r.id;
       else if (r.status >= 400 && r.status < 500 && r.status !== 429) { drop(p); return { error: r.error || "refused" }; }
     }
@@ -35,7 +39,7 @@ export function referee({ game, gid, k, every = false, store }) {
     drop(p);
     for (let i = 0; i < 25; i++) {
       const r = await call("/fair/run?id=" + encodeURIComponent(id));
-      if (r.state === "checked") return { pts: r.pts, caught: !!r.caught };
+      if (r.state === "checked") return { pts: r.pts, caught: !!r.caught, holder: !!r.holder };
       if (r.state === "refused") return { error: r.why || "refused" };
       await wait(i < 5 ? 300 : 1500);
     }
@@ -56,10 +60,10 @@ export function referee({ game, gid, k, every = false, store }) {
       return d;
     },
     send(deal, rec, caught) {
-      const p = { deal: deal.deal, rec: JSON.parse(JSON.stringify(rec)), caught: !!caught, at: Date.now() };
+      const p = { deal: deal.deal, token: deal.token, rec: JSON.parse(JSON.stringify(rec)), caught: !!caught, at: Date.now() };
       keep(p); return deliver(p);
     },
     /** The page is closing: put it aside, it goes up next time. */
-    save(deal, rec, caught) { keep({ deal: deal.deal, rec, caught: !!caught, at: Date.now() }); },
+    save(deal, rec, caught) { keep({ deal: deal.deal, token: deal.token, rec, caught: !!caught, at: Date.now() }); },
   };
 }

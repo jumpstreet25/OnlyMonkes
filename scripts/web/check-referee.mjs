@@ -13,7 +13,7 @@ let bad = 0; const ok = (c, what) => { console.log(`${c ? "ok  " : "FAIL"} ${wha
 const { publicKey, privateKey } = generateKeyPairSync("ed25519"), jwtKey = publicKey.export({ format: "jwk" }).x, ISS = "iss";
 const b = (o) => Buffer.from(typeof o === "string" ? o : JSON.stringify(o)).toString("base64url");
 let clock = Date.parse("2027-01-10T12:00:00Z");
-const token = (sub, over = {}, key = privateKey) => { const s = `${b({ alg: "EdDSA" })}.${b({ iss: ISS, aud: "xmtp", tier: "monke", sub, exp: clock / 1000 + 36000, ...over })}`; return `${s}.${sign(null, Buffer.from(s), key).toString("base64url")}`; };
+const token = (sub, over = {}, key = privateKey) => { const s = `${b({ alg: "EdDSA" })}.${b({ iss: ISS, aud: "om-play", tier: "monke", sub, exp: clock / 1000 + 36000, ...over })}`; return `${s}.${sign(null, Buffer.from(s), key).toString("base64url")}`; };
 const secret = "s".repeat(40), W = [clock - 864e5, clock + 864e5 * 30];
 const make = (o = {}) => createReferee({ secret, jwtKey, jwtIssuer: ISS, window: W, now: () => clock, ride: async (g, r) => GAMES[g].replay(r), ...o });
 /** Rides a dealt street like a player. aim: jump for #4151. */
@@ -50,7 +50,11 @@ const fresh = (ref, who = A, ip = IP) => { const d = ref.deal(who, ip), p = play
 { // sign-in
   const ref = make(), other = generateKeyPairSync("ed25519").privateKey, holder = (t) => { const d = ref.deal({ game: "stunt", gid, token: t }, IP); return JSON.parse(Buffer.from(d.deal.split(".")[0], "base64url")).p; }, guest = holder(undefined);
   ok(holder(token("wallet1")) !== guest && holder(token("wallet1")) !== holder(token("wallet2")), "a holder is recognised from the signed sign-in alone");
-  ok([token("wallet1", {}, other), token("wallet1", { exp: 1 }), token("wallet1", { tier: "genesis" }), token("wallet1", { aud: "x" }), "a.b.c", 5].every((t) => holder(t) === guest), "forged, expired, non-monke and junk sign-ins are not holders");
+  ok([token("wallet1", {}, other), token("wallet1", { exp: 1 }), token("wallet1", { tier: "genesis" }), token("wallet1", { aud: "xmtp" }), token("wallet1", { aud: "om-trading" }), token("wallet1", { iss: "x" }), "a.b.c", 5].every((t) => holder(t) === guest), "forged, expired, non-monke, other sign-ins and junk are not holders");
+  const T = token("wallet1", { exp: clock / 1000 + 5 }), w = { ...A, token: T }, x = fresh(ref, w), sent = ref.submit(x, "9.9.9.9"); await ref.work();   // on mobile data by now, pass ended mid-run
+  ok(sent.ok && ref.result(sent.id).holder === 1, "a pass that ends during the run still counts, from any network");
+  ok(ref.submit({ ...fresh(ref, { ...A, token: token("wallet1") }), token: undefined }, IP).error === "another player's run" && ref.submit({ ...fresh(ref), token: token("wallet1") }, IP).error === "another player's run", "a run can't move between a holder and a guest");
+  ok(holder(token("wallet1")) === ref.playerOf("wallet1"), "the owner can look up which player a wallet is");
 }
 { // catches: real ones, kept for review, capped per day
   /** A rider who holds a no-crash trick on the big ramps, which is what reaches him. */
