@@ -1,10 +1,12 @@
-import React, { memo, useCallback, useRef, useState } from "react";
+import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { View, Text, StyleSheet, Pressable, Platform } from "react-native";
 import { useTranslation } from "react-i18next";
 import * as Haptics from "expo-haptics";
 import { toast } from "sonner-native";
 import { THEME, FONTS, MONKE_BLUE } from "@/lib/constants";
 import { entryNote, fmtAge, fmtPct, fmtUsd, isOpen, pctFrom, whyParts, type Signal } from "@/lib/trading/feed";
+import { frameForAge, type Level } from "@/lib/trading/candles";
+import { ChartPanel } from "./CandleChart";
 import { BookChip, LevelRail, LineChart, StatusPill, STATUS_COLOR, T, TokenLogo, BANANA } from "./parts";
 
 interface Props {
@@ -23,6 +25,8 @@ interface Props {
 
 const bandColor = (s: Signal) =>
   s.band === "legendary" ? T.gold : s.band === "high_quality" ? T.up : s.kind === "bounce" ? BANANA : MONKE_BLUE;
+/** A card this new opens with its candles showing, so a tapped alert lands on the chart. */
+const FRESH_MS = 30 * 60_000;
 const NOTE_COLOR = { under: T.up, near: T.up, over: "#F59E0B", chasing: T.down } as const;
 
 function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showBotBuy = true, hotWallet = false, onOwnBuy }: Props) {
@@ -30,6 +34,15 @@ function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showB
   const ref = useRef<React.ComponentRef<typeof View>>(null);
   const [sharing, setSharing] = useState(false);
   const open = isOpen(s);
+  const [chartOpen, setChartOpen] = useState(() => isOpen(s) && Date.now() - s.ts < FRESH_MS);
+  const toggleChart = () => setChartOpen((v) => !v);
+  const [frame] = useState(() => frameForAge(s.ts));
+  const levels = useMemo<Level[]>(() => [
+    { price: s.stop, color: T.down, label: "Stop" },
+    { price: s.entry, color: "#E5E7EB", label: t("trading.chart.entry") },
+    { price: s.t1, color: T.up, label: "T1" },
+    { price: s.t2, color: T.gold, label: "T2" },
+  ], [s.stop, s.entry, s.t1, s.t2, t]);
   const nowPct = s.last ? pctFrom(s.last, s.entry) : 0;
   const shown = open ? nowPct : s.resultPct ?? nowPct;
   const accent = STATUS_COLOR[s.status];
@@ -79,10 +92,14 @@ function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showB
         </View>
       </View>
 
-      {s.spark && s.spark.length >= 2 ? (
+      {chartOpen ? (
         <View style={styles.spark}>
-          <LineChart values={s.spark} base={s.entry} color={shown >= 0 ? T.up : T.down} height={34} />
+          <ChartPanel mint={s.mint} initial={frame} levels={levels} onFull={() => onChart(s)} />
         </View>
+      ) : s.spark && s.spark.length >= 2 ? (
+        <Pressable onPress={toggleChart} style={styles.spark} accessibilityRole="button" accessibilityLabel={t("trading.bags.chartA11y", { symbol: s.symbol })}>
+          <LineChart values={s.spark} base={s.entry} color={shown >= 0 ? T.up : T.down} height={34} />
+        </Pressable>
       ) : null}
 
       {why.length ? (
@@ -104,7 +121,7 @@ function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showB
         // 2026-12-26 (owner): Bounce cards are watch-only — their record is measured on card levels, real bounce bags lost.
         <View style={styles.closedRow}>
           <Text style={styles.watchOnly}>{t("trading.watch.watchOnly")}</Text>
-          <Pressable onPress={() => onChart(s)} hitSlop={8}>
+          <Pressable onPress={toggleChart} hitSlop={8}>
             <Text style={styles.link}>{t("trading.card.chart")}</Text>
           </Pressable>
         </View>
@@ -122,7 +139,7 @@ function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showB
               <Text style={styles.ghostText}>{t("trading.card.botBuy")}</Text>
             </Pressable>
           ) : null}
-          <Pressable onPress={() => onChart(s)} style={({ pressed }) => [styles.btn, styles.icon, pressed && styles.pressed]} accessibilityRole="button" accessibilityLabel={t("trading.card.chart")}>
+          <Pressable onPress={toggleChart} style={({ pressed }) => [styles.btn, styles.icon, pressed && styles.pressed]} accessibilityRole="button" accessibilityState={{ expanded: chartOpen }} accessibilityLabel={t("trading.card.chart")}>
             <Text style={styles.ghostText}>📈</Text>
           </Pressable>
         </View>
@@ -135,7 +152,7 @@ function SignalCardInner({ s, buySol, cardStyle, onBuy, onBotBuy, onChart, showB
                 <Text style={[styles.link, sharing && { opacity: 0.5 }]}>↗ {t("trading.share.button")}</Text>
               </Pressable>
             ) : null}
-            <Pressable onPress={() => onChart(s)} hitSlop={8}>
+            <Pressable onPress={toggleChart} hitSlop={8}>
               <Text style={styles.link}>{t("trading.card.chart")}</Text>
             </Pressable>
           </View>
