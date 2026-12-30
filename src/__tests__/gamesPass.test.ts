@@ -64,5 +64,6 @@ test("answers a game page's question only", async () => {
 
 test("only a well-formed test link is passed on", () => {
   expect(testParams({ monke: "1", k: "abcDEF12_-" })).toBe("&monke=1&k=abcDEF12_-");
-  for (const p of [{}, { monke: "3", k: "abcdefgh" }, { monke: "1" }, { monke: "1", k: "a&x=1" }, { monke: ["1"], k: "abcdefgh" }]) expect(testParams(p)).toBe("");
+  expect(testParams({ era: "2024", k: "abcDEF12_-" })).toBe("&era=2024&k=abcDEF12_-");
+  for (const p of [{}, { monke: "3", k: "abcdefgh" }, { monke: "1" }, { era: "2024" }, { era: "24", k: "abcdefgh" }, { monke: "1", k: "a&x=1" }, { monke: ["1"], k: "abcdefgh" }]) expect(testParams(p)).toBe("");
 });
