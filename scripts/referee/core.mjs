@@ -53,19 +53,19 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     return ++h.n > max;
   }
 
-  /** The wallet in a live Saga Monke holder sign-in, or null. */
-  function holderOf(token) {
+  /** The wallet in a games pass (worker-actions fairPass.ts) that was live at that time, or null. No other sign-in counts. */
+  function holderOf(token, at) {
     if (!pub || typeof token !== "string" || token.length > 2000) return null;
     const p = token.split("."); if (p.length !== 3) return null;
     try {
       const head = JSON.parse(Buffer.from(p[0], "base64url")), c = JSON.parse(Buffer.from(p[1], "base64url"));
       if (head.alg !== "EdDSA" || !verify(null, Buffer.from(`${p[0]}.${p[1]}`), pub, Buffer.from(p[2], "base64url"))) return null;
-      return c.iss === jwtIssuer && ["xmtp", "om-trading"].includes(c.aud) && c.tier === "monke" && c.exp * 1000 > now() && typeof c.sub === "string" ? c.sub : null;
+      return c.iss === jwtIssuer && c.aud === "om-play" && c.tier === "monke" && c.exp * 1000 > at && typeof c.sub === "string" ? c.sub : null;
     } catch { return null; }
   }
   /** Who is playing. Stored only as a keyed hash: no wallets and no addresses in the file. */
-  function who({ token, gid, ip }) {
-    const wallet = holderOf(token), net = b64(mac(`net|${networkOf(ip)}`)).slice(0, 22);
+  function who({ token, gid, ip }, at = now()) {
+    const wallet = holderOf(token, at), net = b64(mac(`net|${networkOf(ip)}`)).slice(0, 22);
     if (wallet) return { player: b64(mac(`w|${wallet}`)).slice(0, 22), net, holder: true };
     if (typeof gid !== "string" || !/^[A-Za-z0-9-]{12,64}$/.test(gid)) return null;
     return { player: b64(mac(`g|${gid}`)).slice(0, 22), net, holder: false };
@@ -97,7 +97,8 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
   function submit(body, ip) {
     const t = now(), no = (error, status = 400) => ({ error, status });
     const d = openDeal(body?.deal); if (!d) return no("bad deal");
-    const p = who({ token: body.token, gid: body.gid, ip }); if (!p || p.player !== d.p) return no("another player's run");
+    const p = who({ token: body.token, gid: body.gid, ip }, d.t);   // the pass may end during the run
+    if (!p || p.player !== d.p) return no("another player's run");
     const G = Object.hasOwn(GAMES, d.g) ? GAMES[d.g] : null; if (!G) return no("unknown game");
     if (t - d.t > DEAL_TTL_MS || t < d.t) return no("run too old");
     if (!d.x && !open(d.t)) return no("not open");
@@ -136,8 +137,10 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     return true;
   }
 
-  const result = (id) => (typeof id === "string" && id.length < 32 && one("SELECT state, why, pts, secs, caught, counts FROM runs WHERE id=?", id)) || null;
+  const result = (id) => (typeof id === "string" && id.length < 32 && one("SELECT state, why, pts, secs, caught, counts, holder FROM runs WHERE id=?", id)) || null;
   return {
+    /** Which player in the pile a wallet is (owner only): the file itself holds no wallets. */
+    playerOf: (wallet) => b64(mac(`w|${wallet}`)).slice(0, 22),
     deal, submit, work, result,
     /** Owner only (never routed to the internet): every catch that counts, runs with warning signs first. */
     review: (test = 0) => q("SELECT id, game, player, holder, dealt, at, pts, secs, signs FROM runs WHERE counts=1 AND test=? ORDER BY signs IS NULL, at").all(test),

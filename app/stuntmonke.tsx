@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { WebView } from "react-native-webview";
@@ -17,6 +17,7 @@ import { FONTS, THEME } from "@/lib/constants";
 import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { submitStuntRun } from "@/lib/stunt/run";
+import { answerPassRequest, testParams } from "@/lib/gamesPass";
 
 const GAME_URL = Platform.OS === "web" ? "/viewer/stunt" : "https://onlymonkes.app/viewer/stunt";
 
@@ -26,7 +27,8 @@ export default function StuntMonkeRoute() {
   const verifiedNft = useAppStore((s) => s.verifiedNft);
   const allNfts = useAppStore((s) => s.allNfts);
   const monkeN = useMemo(() => parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null) ?? null, [verifiedNft, allNfts]);
-  const uri = monkeN ? `${GAME_URL}?n=${monkeN}&h=1` : GAME_URL;   // h=1: a holder, so the page skips the tester name and the app posts the run
+  const test = testParams(useLocalSearchParams<{ monke?: string; k?: string }>());   // the private #4151 test link
+  const uri = monkeN ? `${GAME_URL}?n=${monkeN}&h=1${test}` : test ? `${GAME_URL}?${test.slice(1)}` : GAME_URL;   // h=1: a holder, so the page skips the tester name and the app posts the run
   const web = useRef<WebView>(null);
   // Landscape mode (Ashman, 2026-12-17): the app is locked to portrait (native setting, OTA can't change it), so this turns the
   // game view a quarter turn and hides the header: hold the phone sideways. Phones only; browsers rotate by themselves.
@@ -38,7 +40,8 @@ export default function StuntMonkeRoute() {
   const onMessage = useCallback((e: { nativeEvent: { data: string } }) => {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
-    if (d?.type !== "stunt" || d.event !== "run") return;
+    if (d?.type !== "stunt") return;
+    if (answerPassRequest(d, (m) => web.current?.postMessage(m)) || d.event !== "run") return;
     void submitStuntRun(d).then((r) => { if (r) web.current?.postMessage(JSON.stringify({ type: "stuntRun", ...r })); });
   }, []);
   return (
