@@ -10,7 +10,7 @@
  */
 import { Buffer } from "buffer";
 import { Platform } from "react-native";
-import { useAppStore } from "@/store/appStore";
+import { signedInWallet } from "@/lib/session";
 import { getDevicePublicKeyBase64, isDeviceAttestAvailable, signWithDeviceKey } from "@/lib/deviceAttest";
 import { fetchDeviceIntegrityStatus } from "@/lib/deviceIntegrity";
 import { holderProof } from "@/lib/livekitProof";
@@ -20,7 +20,7 @@ const WORKER_BASE = "https://onlymonkes.app";
 export const royaleProof = (canPrompt = true) => holderGameProof((nonce) => `OnlyMonkes Jungle Royale\nnonce:${nonce}`, canPrompt);
 
 export async function holderGameProof(messageFor: (nonce: string) => string, canPrompt = true): Promise<Record<string, string>> {
-  const wallet = useAppStore.getState().wallet?.address;
+  const wallet = await signedInWallet();
   if (!wallet) throw new Error("Connect your wallet first");
   if (Platform.OS === "android" && isDeviceAttestAvailable()) {
     const status = await fetchDeviceIntegrityStatus(wallet);
