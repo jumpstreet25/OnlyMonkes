@@ -104,6 +104,8 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
   const [week, setWeek] = useState<Week>(null);
   const [today, setToday] = useState(raceDay());
   const [caves, setCaves] = useState<Caves>(null);
+  const [hardCaves, setHardCaves] = useState<Caves>(null);
+  const [hard, setHard] = useState(false);
   const [streaks, setStreaks] = useState<StreakRow[]>([]);
   const [openCave, setOpenCave] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -112,21 +114,23 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
     // The player's own race day (local date, 3am→3am) picks the week, the same one the game shows them.
     const day = raceDay(), wk = cupWeek(day), t = book === "testers";
     setLoading(true); setOpenCave(null); setToday(day);
-    const [r, c, st] = await Promise.all([
+    const [r, c, h, st] = await Promise.all([
       getJson(`/api/racer/week?week=${wk}${t ? "&board=testers" : ""}`),
       getJson(`/api/caves/board${t ? "?board=testers" : ""}`),
+      getJson(`/api/caves/board?mode=hard${t ? "&board=testers" : ""}`),
       getJson(`/api/play/streaks${t ? "?board=testers" : ""}`),
     ]);
     setStreaks(cleanStreaks(st?.top));
     setWeek(weekFrom(r, wk));
-    setCaves(c && c.caves && typeof c.caves === "object"
-      ? Object.fromEntries(Object.entries(c.caves).map(([k, v]) => [k, cleanRows(v, 10)]))
-      : null);
+    const rowsOf = (b: any): Caves => (b?.caves && typeof b.caves === "object" ? Object.fromEntries(Object.entries(b.caves).map(([k, v]) => [k, cleanRows(v, 10)])) : null);
+    setCaves(rowsOf(c));
+    setHardCaves(h?.mode === "hard" ? rowsOf(h) : null); // a worker without HARD answers with the normal board
     setLoading(false);
   }, [book]);
   useEffect(() => { void load(); }, [load, refreshKey]);
 
-  const caveKeys = caves ? Object.keys(caves).sort((a, b) => Number(a) - Number(b)) : [];
+  const isHard = hard && !!hardCaves, shownCaves = isHard ? hardCaves : caves;
+  const caveKeys = shownCaves ? Object.keys(shownCaves).sort((a, b) => Number(a) - Number(b)) : [];
 
   return (
     <>
@@ -157,11 +161,20 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
       ) : null}
 
       <Text style={[styles.section, styles.spaced]}>🎯 MONKECAVES · ALL-TIME</Text>
+      {hardCaves ? (
+        <View style={styles.tabs} accessibilityRole="tablist">
+          {[false, true].map((h) => (
+            <Pressable key={String(h)} onPress={() => { setHard(h); setOpenCave(null); }} style={[styles.tab, hard === h && styles.tabOn]} accessibilityRole="tab" accessibilityState={{ selected: hard === h }} hitSlop={4}>
+              <Text style={[styles.tabText, hard === h && styles.tabTextOn]}>{h ? "👑 HARD" : "NORMAL"}</Text>
+            </Pressable>
+          ))}
+        </View>
+      ) : null}
       {loading ? <Text style={styles.empty}>Loading…</Text>
-        : !caves ? <Text style={styles.empty}>Board opens soon</Text>
-        : book === "testers" && caveKeys.every((k) => caves[k].length === 0) ? <Text style={styles.empty}>No tester clears yet</Text>
+        : !shownCaves ? <Text style={styles.empty}>Board opens soon</Text>
+        : book === "testers" && caveKeys.every((k) => shownCaves[k].length === 0) ? <Text style={styles.empty}>No tester clears yet</Text>
         : caveKeys.map((k) => {
-          const rows = caves[k];
+          const rows = shownCaves[k];
           const open = openCave === k;
           if (rows.length === 0) {
             return <View key={`c${k}`} style={[styles.row, cardStyle]}><Text style={styles.caveTag}>C{k}</Text><Text style={[styles.name, styles.dim]}>No clears yet</Text></View>;
@@ -179,7 +192,7 @@ export function GamesSections({ refreshKey = 0 }: { refreshKey?: number }) {
             </Pressable>
           );
         })}
-      {caves ? <Text style={styles.hint}>Fastest clear per cave · tap a cave for its top 10</Text> : null}
+      {caves ? <Text style={styles.hint}>{isHard ? "Fastest HARD clear per cave · beat a cave to unlock it on Hard" : "Fastest clear per cave · tap a cave for its top 10"}</Text> : null}
     </>
   );
 }

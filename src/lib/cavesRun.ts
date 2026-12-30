@@ -10,7 +10,7 @@ import { holderGameProof } from "@/lib/royaleProof";
 
 const WORKER_BASE = "https://onlymonkes.app";
 
-export type CavesRunReply = { ok: true; week: string; best: number; improved: boolean; rank: number | null; top: { name: string; n: number | null; t: number; rp?: true }[]; max?: number; bananas?: number; today?: number; cap?: number };
+export type CavesRunReply = { ok: true; week: string; best: number; improved: boolean; rank: number | null; top: { name: string; n: number | null; t: number; rp?: true }[]; max?: number; bananas?: number; today?: number; cap?: number; hard?: number[]; bonus?: number };
 
 /** Same cap as the worker (caves.ts REPLAY_MAX_CHARS); a bigger one is left off and the time still counts. */
 const REPLAY_MAX_CHARS = 200_000;
@@ -37,7 +37,7 @@ export async function submitCavesRun(run: { v?: unknown; level?: unknown; timeMs
 }
 
 /** Saved campaign progress: the highest cave this holder has beaten (phone and web share it). */
-export async function fetchCavesProgress(): Promise<{ max: number; today: number; cap: number } | null> {
+export async function fetchCavesProgress(): Promise<{ max: number; today: number; cap: number; hard?: number[] } | null> {
   try {
     const proof = await holderGameProof((nonce) => `OnlyMonkes Caves\naction:progress\nnonce:${nonce}`, false);
     const res = await fetch(`${WORKER_BASE}/api/caves/progress`, {
@@ -45,9 +45,9 @@ export async function fetchCavesProgress(): Promise<{ max: number; today: number
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ proof }),
     });
-    const out = (await res.json().catch(() => null)) as { max?: unknown; today?: unknown; cap?: unknown } | null;
+    const out = (await res.json().catch(() => null)) as { max?: unknown; today?: unknown; cap?: unknown; hard?: unknown } | null;
     if (!res.ok || !out || !Number.isInteger(out.max)) return null;
-    return { max: out.max as number, today: Number(out.today) || 0, cap: Number(out.cap) || 100 };
+    return { max: out.max as number, today: Number(out.today) || 0, cap: Number(out.cap) || 100, ...(Array.isArray(out.hard) ? { hard: out.hard.filter((c): c is number => Number.isInteger(c)) } : {}) };
   } catch {
     return null;
   }
