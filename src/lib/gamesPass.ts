@@ -61,6 +61,8 @@ export function answerPassRequest(msg: { event?: unknown } | null | undefined, p
 }
 
 /** The private test link's switches, passed on to the game page; anything else is ignored. */
-export function testParams(p: { monke?: unknown; k?: unknown }): string {
-  return typeof p.monke === "string" && /^[12]$/.test(p.monke) && typeof p.k === "string" && /^[A-Za-z0-9_-]{8,64}$/.test(p.k) ? `&monke=${p.monke}&k=${p.k}` : "";
+export function testParams(p: { monke?: unknown; era?: unknown; k?: unknown }): string {
+  if (typeof p.k !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(p.k)) return "";
+  if (typeof p.monke === "string" && /^[12]$/.test(p.monke)) return `&monke=${p.monke}&k=${p.k}`;
+  return typeof p.era === "string" && /^20\d\d$/.test(p.era) ? `&era=${p.era}&k=${p.k}` : "";
 }

@@ -11,7 +11,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { WebView } from "react-native-webview";
@@ -21,6 +21,7 @@ import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { getRacerConfig, racerVisible } from "@/lib/racer/config";
 import { buyKartItem, buyKartSet, kartItemBuyable, kartSetBuyable, racerGarage, submitRacerCup, submitRacerRun } from "@/lib/racer/run";
+import { answerPassRequest, testParams } from "@/lib/gamesPass";
 import { KART_USD } from "@/lib/racer/kartItems";
 import { CurrencyPickerSheet } from "@/components/CurrencyPickerSheet";
 import { shareKartFinish } from "@/lib/shareToX";
@@ -43,7 +44,8 @@ export default function RacerRoute() {
     if (allowed === false) router.back();
   }, [allowed]);
   const monkeN = useMemo(() => parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null) ?? null, [verifiedNft, allNfts]);
-  const uri = monkeN ? `${GAME_URL}?n=${monkeN}` : GAME_URL;
+  const test = testParams(useLocalSearchParams<{ era?: string; k?: string }>());   // the private Solana Cup test link
+  const uri = monkeN ? `${GAME_URL}?n=${monkeN}${test}` : test ? `${GAME_URL}?${test.slice(1)}` : GAME_URL;
   const web = useRef<WebView<{}>>(null);
   const onFullscreen = useGameFullscreen(web);
   const [buying, setBuying] = useState<{ id: string; name: string; usd: number; set?: boolean } | null>(null);
@@ -52,7 +54,7 @@ export default function RacerRoute() {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
     if (d?.type !== "racer") return;
-    if (onFullscreen(d)) return;
+    if (onFullscreen(d) || answerPassRequest(d, (m) => web.current?.postMessage(m))) return;
     // Share a finish: our own monke number, never the page's (2026-11-26).
     if (d.event === "share") { if (monkeN != null) shareKartFinish(monkeN, String(d.day), Number(d.ms), String(d.medal), Number(d.rank) || 0); return; }
     if (d.event === "clear") void submitRacerRun(d).then((r) => { if (r) reply({ type: "racerRun", ...r }); });
