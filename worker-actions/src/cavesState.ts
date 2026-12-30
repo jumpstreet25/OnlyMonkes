@@ -10,6 +10,7 @@
  *   caves_day      the clears paid on one UTC day                         (was caves:day)
  *   caves_weekly   who finished the weekly challenge in a week            (was caves:wkc)
  *   caves_marks    last-run / last-collect time, for the 10 s slow-down   (was caves:last / caves:collect)
+ *   caves_hard     the caves beaten on HARD, one row each (migrations/0005; KV caves:hard:<holder> without D1)
  *   caves_nonce    used sign-in and payment nonces                        (was <purpose>:used:*)
  *
  * Moving without losing anyone: a player's row is made the first time D1 sees them, copied from their KV keys
@@ -20,6 +21,7 @@
  */
 import { nextStreak, type Streak } from "./cavesWeekly";
 import { useNonceOnce } from "./challengeNonce";
+import { sha256Hex } from "./cryptoVerify";
 
 type KV = { get(k: string): Promise<string | null>; put(k: string, v: string, o?: { expirationTtl?: number }): Promise<void> };
 /** Just what this file needs, so the auth and shop envs fit too. */
@@ -157,6 +159,39 @@ export async function takeBananas(env: Env, holder: string, cap = 10_000): Promi
   const bananas = Math.max(0, Math.min(cap, earned - paid));
   if (bananas) await kv.put(`caves:paid:${holder}`, String(earned));
   return bananas;
+}
+
+// ---- HARD mode ----
+
+/** A player's id in every caves store: 40 hex of sha256("om-caves:" + wallet). */
+export const cavesHolderId = async (wallet: string) => (await sha256Hex(new TextEncoder().encode(`om-caves:${wallet}`))).slice(0, 40);
+
+/** Records a HARD clear. True only the first time this player beats this cave on Hard; `bonus` is added to earned in the same step. */
+export async function markHard(env: Env, holder: string, cave: number, bonus: number, now: number): Promise<boolean> {
+  const d = db(env);
+  if (d) return guard(async () => {
+    await player(env, holder);
+    // One transaction: pay only if this cave has no row yet, then add the row. Two requests at once can't both be paid.
+    const r = await d.batch([
+      d.prepare("UPDATE caves_player SET earned = earned + ?2 WHERE holder = ?1 AND NOT EXISTS (SELECT 1 FROM caves_hard WHERE holder = ?1 AND cave = ?3)").bind(holder, bonus, cave),
+      d.prepare("INSERT OR IGNORE INTO caves_hard (holder, cave, at) VALUES (?1, ?2, ?3)").bind(holder, cave, now),
+    ]);
+    return (r[1].meta?.changes ?? 0) === 1;
+  });
+  const list = await kvHard(env, holder);
+  if (list.includes(cave)) return false;
+  await env.COMMUNITY_DATA.put(`caves:hard:${holder}`, JSON.stringify([...list, cave]));
+  await addEarned(env, holder, bonus);
+  return true;
+}
+const kvHard = async (env: Env, holder: string) => JSON.parse((await env.COMMUNITY_DATA.get(`caves:hard:${holder}`)) ?? "[]") as number[];
+/** The caves beaten on HARD, in order. Never throws: a hiccup shows none rather than failing the shop or a progress request. */
+export async function readHard(env: Env, holder: string): Promise<number[]> {
+  try {
+    const d = db(env);
+    const list = d ? (await d.prepare("SELECT cave FROM caves_hard WHERE holder = ?1").bind(holder).all<{ cave: number }>()).results.map((r) => r.cave) : await kvHard(env, holder);
+    return list.sort((a, b) => a - b);
+  } catch { return []; }
 }
 
 // ---- streak ----

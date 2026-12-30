@@ -14,17 +14,17 @@
 export type WeeklyKind = "speed" | "secrets" | "hunter" | "untouched";
 export type Weekly = { cave: number; kind: WeeklyKind; goal: number };
 
-/** Per cave (caves-levels.js v16): name, par (s), foes and secrets at the start of a run. */
+/** Per cave (caves-levels.js v17): name, par (s), foes and secrets at the start of a run. */
 export const CAVE_FACTS: Record<number, { name: string; par: number; foes: number; secrets: number }> = {
   1: { name: "Lost Temple", par: 160, foes: 29, secrets: 6 },
   2: { name: "Paper Hands Alley", par: 220, foes: 59, secrets: 7 },
-  3: { name: "Data Center", par: 270, foes: 62, secrets: 7 },
+  3: { name: "Data Center", par: 270, foes: 60, secrets: 7 },
   4: { name: "Walled Garden", par: 300, foes: 71, secrets: 7 },
   5: { name: "The Feed", par: 300, foes: 77, secrets: 6 },
   6: { name: "Ad Factory", par: 330, foes: 79, secrets: 6 },
   7: { name: "Notification Center", par: 330, foes: 60, secrets: 6 },
   8: { name: "The Cloud", par: 360, foes: 81, secrets: 6 },
-  9: { name: "The Basement", par: 390, foes: 101, secrets: 6 },
+  9: { name: "The Basement", par: 390, foes: 100, secrets: 6 },
   10: { name: "Big Tech HQ", par: 330, foes: 52, secrets: 7 },
 };
 const hunt = (cave: number) => Math.round(CAVE_FACTS[cave].foes * 0.9);

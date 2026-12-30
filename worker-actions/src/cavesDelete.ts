@@ -12,7 +12,7 @@
 import { cavesPlayerFromToken } from "./cavesAuth";
 import { allowedOrigin, type WebAuthEnv } from "./webAuth";
 import { walletHash } from "./cavesShop";
-import { sha256Hex } from "./cryptoVerify";
+import { cavesHolderId } from "./cavesState";
 
 type KV = { get(k: string): Promise<string | null>; put(k: string, v: string): Promise<void>; delete(k: string): Promise<void>; list(o: { prefix: string; cursor?: string }): Promise<{ keys: { name: string }[]; list_complete: boolean; cursor?: string }> };
 export interface DeleteEnv extends WebAuthEnv { COMMUNITY_DATA: KV; PLAY_DB?: D1Database; DEVICE_INTEGRITY: any; WEB_RPC_LIMITER?: { limit(o: { key: string }): Promise<{ success: boolean }> } }
@@ -20,9 +20,7 @@ export interface DeleteEnv extends WebAuthEnv { COMMUNITY_DATA: KV; PLAY_DB?: D1
 export const isCavesDeletePath = (p: string) => p === "/api/caves/data/delete";
 const MAX_PAGES = 40;
 
-export async function cavesHolderId(wallet: string): Promise<string> {
-  return (await sha256Hex(new TextEncoder().encode(`om-caves:${wallet}`))).slice(0, 40);
-}
+export { cavesHolderId };
 
 /** Board keys that end in this holder id: caves:wk:<period>:<slot>:<id> and caves:rp:… (top list at caves:top:<period>:<slot>), caves:daily:e:v<n>:<day>:<id> (top at caves:daily:top:v<n>:<day>). */
 async function boardKeys(kv: KV, holder: string): Promise<string[]> {
@@ -56,12 +54,13 @@ export async function deleteCavesData(env: DeleteEnv, wallet: string, purchases:
       d.prepare("DELETE FROM caves_player WHERE holder = ?1").bind(holder),
       d.prepare("DELETE FROM caves_day WHERE holder = ?1").bind(holder),
       d.prepare("DELETE FROM caves_weekly WHERE holder = ?1").bind(holder),
+      d.prepare("DELETE FROM caves_hard WHERE holder = ?1").bind(holder),
       d.prepare("DELETE FROM caves_marks WHERE k IN (?1, ?2)").bind(`last:${holder}`, `collect:${holder}`),
     ]);
     removed += r.reduce((n, x) => n + (x.meta?.changes ?? 0), 0);
   }
 
-  const legacy = [`caves:prog:${holder}`, `caves:earned:${holder}`, `caves:paid:${holder}`, `caves:streak:${holder}`];
+  const legacy = [`caves:prog:${holder}`, `caves:earned:${holder}`, `caves:paid:${holder}`, `caves:streak:${holder}`, `caves:hard:${holder}`];
   for (const k of legacy) if (await kv.get(k) != null) { await kv.delete(k); removed++; }
 
   const keys = await boardKeys(kv, holder);

@@ -31,7 +31,7 @@ describe("MonkeCaves delete my data", () => {
     const sql: string[] = [];
     const d: any = { prepare: (q: string) => ({ bind: () => { sql.push(q); return q; } }), batch: async (s: string[]) => s.map(() => ({ meta: { changes: 1 } })) };
     const r = await deleteCavesData({ COMMUNITY_DATA: mk(), DEVICE_INTEGRITY: mk(), PLAY_DB: d } as any, "me", false);
-    expect(r.removed).toBe(4);
+    expect(r.removed).toBe(5);
     expect(sql.every((q) => q.startsWith("DELETE FROM caves_"))).toBe(true);
   });
 });

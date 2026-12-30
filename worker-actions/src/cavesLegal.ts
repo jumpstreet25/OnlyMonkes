@@ -70,7 +70,7 @@ function privacy(contact: string) {
     <h2>What we collect and keep</h2>
     <ul>
       <li><strong>Your wallet address</strong>, to sign you in and to check whether you hold a Saga Monke. Wallet addresses are public on the Solana blockchain. We store your wallet only as a one-way hash (SHA-256) in our records; the address itself is kept only while a purchase's receipt NFT waits to be issued to you, and on the blockchain itself.</li>
-      <li><strong>Game progress:</strong> the furthest cave you reached, bananas earned, daily streak, which daily and weekly challenges you finished.</li>
+      <li><strong>Game progress:</strong> the furthest cave you reached, the caves you beat on Hard, bananas earned, daily streak, which daily and weekly challenges you finished.</li>
       <li><strong>Leaderboard data:</strong> your best times and the replay of the run, shown with your Saga Monke number or a generated player id (never a typed name).</li>
       <li><strong>Purchases:</strong> which items you own, the payment's transaction signature, currency and amount, and whether the receipt NFT was issued. Payments are also public on the blockchain.</li>
       <li><strong>Test access:</strong> a hash of the wallet that took a seat in a limited free test, and when it started.</li>

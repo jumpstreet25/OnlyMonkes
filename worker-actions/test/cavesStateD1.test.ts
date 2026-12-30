@@ -1,13 +1,13 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { addEarned, bumpStreak, firstUse, markWeekly, rateOk, raiseTop, readDay, readTop, saveDay, StateUnavailable, takeBananas, weeklyCount, weeklyDone } from "../src/cavesState";
+import { addEarned, bumpStreak, firstUse, markHard, markWeekly, readHard, rateOk, raiseTop, readDay, readTop, saveDay, StateUnavailable, takeBananas, weeklyCount, weeklyDone } from "../src/cavesState";
 
 // A real SQLite behind the D1 calls, running the real migration file.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
 const { DatabaseSync } = require("node:sqlite");
 function d1(opts: { fail?: boolean } = {}) {
   const sql = new DatabaseSync(":memory:");
-  sql.exec(readFileSync(join(__dirname, "../migrations/0004_caves_state.sql"), "utf8"));
+  for (const f of ["0004_caves_state.sql", "0005_caves_hard.sql"]) sql.exec(readFileSync(join(__dirname, "../migrations", f), "utf8"));
   const mk = (q: string) => {
     let args: unknown[] = [];
     const st = {
@@ -18,13 +18,35 @@ function d1(opts: { fail?: boolean } = {}) {
     };
     return st;
   };
-  return { prepare: mk, async batch(list: any[]) { if (opts.fail) throw new Error("d1 down"); const out = []; for (const s of list) out.push(await s.run()); return out; }, sql };
+  return { prepare: mk, async batch(list: any[]) { if (opts.fail) throw new Error("d1 down"); return Promise.all(list.map((s) => s.run())); /* no gaps between statements: a D1 batch is one transaction */ }, sql };
 }
 function kv(init: Record<string, string> = {}) {
   const m = new Map(Object.entries(init)), puts: string[] = [];
   return { m, puts, async get(k: string) { return m.get(k) ?? null; }, async put(k: string, v: string) { puts.push(k); m.set(k, v); } };
 }
 const NOW = Date.parse("2026-12-22T15:00:00Z"), H = "a".repeat(40);
+
+describe("HARD clears", () => {
+  test("the first clear of a cave pays its bonus once, even for two requests together (D1), and is listed in order", async () => {
+    const env: any = { PLAY_DB: d1(), COMMUNITY_DATA: kv() };
+    const two = await Promise.all([markHard(env, H, 3, 100, NOW), markHard(env, H, 3, 100, NOW + 1)]);
+    expect(two.filter(Boolean)).toHaveLength(1);
+    expect(await markHard(env, H, 1, 100, NOW)).toBe(true);
+    expect(await markHard(env, H, 3, 100, NOW)).toBe(false);
+    expect(await readHard(env, H)).toEqual([1, 3]);
+    expect(await takeBananas(env, H)).toBe(200);
+    expect(env.COMMUNITY_DATA.puts).toEqual([]);
+  });
+  test("the same without D1, and a D1 fault fails the clear but only empties the list", async () => {
+    const env: any = { COMMUNITY_DATA: kv() };
+    expect(await markHard(env, H, 2, 100, NOW)).toBe(true);
+    expect(await markHard(env, H, 2, 100, NOW)).toBe(false);
+    expect(await takeBananas(env, H)).toBe(100);
+    const down: any = { PLAY_DB: d1({ fail: true }), COMMUNITY_DATA: kv() };
+    await expect(markHard(down, H, 2, 100, NOW)).rejects.toBeInstanceOf(StateUnavailable);
+    expect(await readHard(down, H)).toEqual([]);
+  });
+});
 
 describe("D1 path", () => {
   test("a run's writes never touch KV", async () => {
