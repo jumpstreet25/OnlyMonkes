@@ -24,26 +24,42 @@ const CACHE_TTL_MS = 6 * 3600 * 1000;
 
 let _cache: { wallet: string; hasSgt: boolean; checkedAt: number } | null = null;
 
+/**
+ * The wallet's Token-2022 mints. Agave 5.0 (mainnet ~2027-01-25) removes getTokenAccountsByOwner; when it
+ * fails, the wallet's group-member NFTs come from the indexer instead. Either way the caller checks the
+ * mint authority on chain, so a look-alike never passes.
+ */
+async function token2022Mints(connection: Connection, wallet: string): Promise<string[]> {
+  try {
+    const resp = await connection.getParsedTokenAccountsByOwner(new PublicKey(wallet), { programId: TOKEN_2022_PROGRAM_ID });
+    return resp.value
+      .map((a) => a.account.data.parsed?.info?.mint as string | undefined)
+      .filter((m): m is string => !!m);
+  } catch {
+    const res = await fetch(HELIUS_RPC_URL, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "sgt", method: "getAssetsByOwner", params: { ownerAddress: wallet, page: 1, limit: 1000, displayOptions: { showFungible: false } } }),
+    });
+    const items = (await res.json())?.result?.items;
+    if (!Array.isArray(items)) throw new Error("no asset list");
+    return items.filter((a: any) => typeof a?.id === "string" && !a.burnt && a.mint_extensions?.token_group_member).map((a: any) => a.id);
+  }
+}
+
 export async function hasSeekerGenesisToken(walletAddress: string): Promise<boolean> {
   if (_cache && _cache.wallet === walletAddress && Date.now() - _cache.checkedAt < CACHE_TTL_MS) {
     return _cache.hasSgt;
   }
   try {
     const connection = new Connection(HELIUS_RPC_URL, "confirmed");
-    const owner = new PublicKey(walletAddress);
-    const resp = await connection.getParsedTokenAccountsByOwner(owner, {
-      programId: TOKEN_2022_PROGRAM_ID,
-    });
-
-    const mints = resp.value
-      .map((a) => a.account.data.parsed?.info?.mint as string | undefined)
-      .filter((m): m is string => !!m);
+    const mints = await token2022Mints(connection, walletAddress);
     if (mints.length === 0) {
       _cache = { wallet: walletAddress, hasSgt: false, checkedAt: Date.now() };
       return false;
     }
 
-    const mintInfos = await connection.getMultipleParsedAccounts(mints.map((m) => new PublicKey(m)));
+    const mintInfos = await connection.getMultipleParsedAccounts(mints.slice(0, 100).map((m) => new PublicKey(m)));
     const hasSgt = mintInfos.value.some((info) => {
       const parsed = (info?.data as { parsed?: { info?: { mintAuthority?: string } } } | undefined)?.parsed;
       return parsed?.info?.mintAuthority === SGT_MINT_AUTHORITY;
