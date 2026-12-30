@@ -98,6 +98,11 @@ function rpcError(id: unknown, code: number, message: string) {
   return { jsonrpc: "2.0", id: id ?? null, error: { code, message } };
 }
 
+/** This node doesn't have the method. Agave 5.0 drops getTokenAccountsByOwner and others, and providers upgrade on different days. */
+export function methodGone(text: string): boolean {
+  return text.length < 2_000 && /"code"\s*:\s*-32601\b/.test(text);
+}
+
 export async function handleWebRpc(request: Request, env: WebRpcEnv): Promise<Response> {
   const rawOrigin = request.headers.get("Origin");
   const origin = allowedOrigin(rawOrigin, env);
@@ -154,7 +159,7 @@ export async function handleWebRpc(request: Request, env: WebRpcEnv): Promise<Re
         const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: AbortSignal.timeout(8_000) });
         if (!res.ok) continue;
         const text = await res.text();
-        if (quotaAnswer(text)) continue;
+        if (quotaAnswer(text) || methodGone(text)) continue;
         return answer(text, res.status, "plain");
       } catch { /* slow or down: next one */ }
     }
