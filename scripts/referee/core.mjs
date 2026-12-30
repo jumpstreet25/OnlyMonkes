@@ -84,7 +84,7 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     const p = who({ token: body.token, gid: body.gid, ip }); if (!p) return { error: "bad id", status: 400 };
     if (over(`dn|${p.net}`, LIMITS.dealsPerNetMin, 60_000) || over(`dp|${p.player}`, LIMITS.dealsPerPlayerMin, 60_000)) return { error: "slow down", status: 429 };
     const slot = Math.floor(t / SLOT_MS);
-    const d = { i: b64(randomBytes(9)), g: body.game, s: randomInt(1_000_000_000), n: sighting(`${test ? "test|" : ""}${p.holder ? p.player : p.net}`, slot), p: p.player, t, w: slot, ...(test ? { x: 1 } : {}) };
+    const d = { i: b64(randomBytes(9)), g: body.game, s: randomInt(1_000_000_000), n: test && body.every === true ? randomInt(1, 3) : sighting(`${test ? "test|" : ""}${p.holder ? p.player : p.net}`, slot), p: p.player, t, w: slot, ...(test ? { x: 1 } : {}) };
     const raw = b64(JSON.stringify(d));
     return { on: true, seed: d.s, nth: d.n, slot, deal: `${raw}.${b64(mac(`deal|${raw}`))}`, ...(test ? { test: true } : {}) };
   }
@@ -104,7 +104,7 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     const bad = G.check(body.rec); if (bad) return no(bad);
     if (!G.dealt(body.rec, d)) return no("not the run you were given");
     if (G.secs(body.rec) * 1000 > t - d.t + 2000) return no("faster than real time");
-    if (one("SELECT 1 x FROM runs WHERE id=?", d.i)) return no("already sent", 409);
+    if (one("SELECT 1 x FROM runs WHERE id=?", d.i)) return { ...no("already sent", 409), id: d.i };
     if (over(`rp|${p.player}`, LIMITS.runsPerHour, 3_600_000) || over(`rn|${p.net}`, LIMITS.runsPerNetHour, 3_600_000)) return no("slow down", 429);
     if (one("SELECT COUNT(*) n FROM runs WHERE state='waiting'").n >= LIMITS.waiting || one("SELECT COUNT(*) n FROM runs").n >= LIMITS.rows) return no("busy, try again", 503);
     if (one("SELECT COUNT(*) n FROM runs WHERE state='waiting' AND player=?", p.player).n >= LIMITS.waitingPerPlayer) return no("slow down", 429);
@@ -127,8 +127,9 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
       if (o.error) q("UPDATE runs SET state='refused', why=?, rec=NULL WHERE id=?").run(o.error, r.id);
       else {
         // A day's catches count up to a cap, per player and (for people who aren't signed in) per network.
-        const used = o.caught ? one(`SELECT COUNT(*) n FROM runs WHERE counts=1 AND test=? AND dealt>=? AND dealt<? AND ${r.holder ? "player" : "holder=0 AND net"}=?`, r.test, Math.floor(r.dealt / DAY) * DAY, (Math.floor(r.dealt / DAY) + 1) * DAY, r.holder ? r.player : r.net).n : 0;
-        const counts = o.caught && used < LIMITS.catchesPerDay ? 1 : 0;
+        // And one per two-minute window: he was one sighting, however often the run was restarted.
+        const used = (ms) => one(`SELECT COUNT(*) n FROM runs WHERE counts=1 AND test=? AND dealt>=? AND dealt<? AND ${r.holder ? "player" : "holder=0 AND net"}=?`, r.test, Math.floor(r.dealt / ms) * ms, (Math.floor(r.dealt / ms) + 1) * ms, r.holder ? r.player : r.net).n;
+        const counts = o.caught && used(SLOT_MS) < 1 && used(DAY) < LIMITS.catchesPerDay ? 1 : 0;
         q("UPDATE runs SET state='checked', pts=?, secs=?, caught=?, counts=?, rec=? WHERE id=?").run(o.pts, o.secs, +o.caught, counts, o.caught ? r.rec : null, r.id);   // only catches keep their recording
       }
     } finally { busy = false; }
