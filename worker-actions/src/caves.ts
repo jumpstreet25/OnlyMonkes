@@ -15,6 +15,7 @@
  * one submit per 10 s per holder. Wallets are stored only as hashes.
  *   POST /api/caves/run   { proof, v, cave, timeMs, kills?, secrets?, n?, name? } → { ok, week, best, improved, rank, top }
  *   GET  /api/caves/board ?week=2026-W45                                     → { week, caves: { 1: [...], …, 10: [...] } }
+ *   GET  /api/caves/board ?mode=hard  and  /replay ?mode=hard&…              → the HARD boards (see HARD below)
  *   GET  /api/caves/replay ?week=2026-W45&cave=1&rank=1                      → that board row's replay (JSON text)
  *   POST /api/caves/progress { proof }                                       → { max, today, cap }
  *   POST /api/caves/collect  { proof }                                       → { bananas }   (phone only, everything owed, once)
@@ -50,7 +51,7 @@ import { noteBeaten, passedBy } from "./gameAlerts";
 import type { Env } from "./index";
 import { holderClaimsFromToken } from "./webAuth";
 import { cavesPlayerFromToken } from "./cavesAuth";
-import { accessFor, clipLevel, looksFor, readEntitlements } from "./cavesShop";
+import { accessFor, clipLevel, looksFor, readEntitlements, withHard, type Looks } from "./cavesShop";
 import { testPassUntil, withTestPass } from "./cavesTestPass";
 import { walletFromDeviceProof } from "./livekitAuth";
 import { sha256Hex } from "./cryptoVerify";
@@ -58,10 +59,10 @@ import { playWho, recordPlay } from "./play";
 import { monkeImageForNumber } from "./shareCard";
 import { testerFromProof, type Tester } from "./testers";
 import { meetsWeekly, weeklyFor, WEEKLY_BANANAS } from "./cavesWeekly";
-import { addEarned, bumpStreak, markWeekly, rateOk, raiseTop, readDay, readTop as readTopCave, saveDay, StateUnavailable, takeBananas, weeklyCount, weeklyDone } from "./cavesState";
+import { addEarned, bumpStreak, markHard, markWeekly, readHard, rateOk, raiseTop, readDay, readTop as readTopCave, saveDay, StateUnavailable, takeBananas, weeklyCount, weeklyDone } from "./cavesState";
 
 /** Level set the floors below were measured on (caves.js LEVELS). Bump both together. */
-export const CAVES_VERSION = 16;
+export const CAVES_VERSION = 17;
 /** Older game versions still accepted for the caves they didn't change (v2 → v3 rebuilt cave 2 only;
  *  v3 → v4 added Data Center as cave 3 and moved Big Tech HQ to cave 4), so a page cached through
  *  the deploy doesn't lose a run. A v3 "cave 3" run was Big Tech HQ, so it isn't accepted as cave 3;
@@ -85,8 +86,21 @@ export const CAVES_VERSION = 16;
  *  carried on is sent with replay "checkpoint": progress and bananas, no board time); the caves are
  *  unchanged, so a v14 run counts everywhere. v15 → v16 (2026-12-12, owner: "start fresh boards") added
  *  power-ups (caves-powerups.js) to every cave: every board starts a new edition and no older run counts
- *  (the old times stay stored, unshown). */
-const STILL_VALID: Record<number, number[]> = {};
+ *  (the old times stay stored, unshown). v16 → v17 (2026-12-30) only made caves 2, 3, 9 and 10 easier (like
+ *  v13) and added HARD mode; caves 1 and 4–8 play tick for tick the same. A v16 run counts everywhere on the
+ *  normal boards and they carry on. */
+const STILL_VALID: Record<number, number[]> = { 16: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] };
+/**
+ * HARD mode (2026-12-30, owner): a beaten cave again, with elites. The game sends a Hard clear as cave 100 + N
+ * (101–110), so every app and web host already forwards it (they pass the cave number through, like the Daily
+ * Cave's date). It has its own board and replays per cave, never touches the weekly challenge, and pays
+ * HARD_BANANAS once per cave a day inside the same daily cap, plus HARD_FIRST_BANANAS the first time ever
+ * (outside the cap, 100 × 10 caves in all). All ten beaten earns the Crown gun finish (cavesShop.ts withHard).
+ */
+const HARD = 100;
+export const isHard = (cave: number) => Number.isInteger(cave) && cave > HARD && cave < 2 * HARD;
+/** The cave itself: 103 → 3. */
+export const baseCave = (cave: number) => (isHard(cave) ? cave - HARD : cave);
 /**
  * Fastest possible clear per cave (ms), a little under the shortest walkable route at full
  * speed (3.2 cells/s, secret walls and doors counted open) plus the boss kill. v2 (Lost Temple
@@ -118,6 +132,9 @@ export const isCavesPath = (path: string) => path === "/api/caves/run" || path =
  *  cave per UTC day, DAILY_BANANAS a day. */
 export const CLEAR_BANANAS = (cave: number) => 15 + 10 * cave;
 export const DAILY_BANANAS = 100;
+/** Hard clears pay double, and the first Hard clear of each cave a bonus on top (once ever). */
+export const HARD_BANANAS = (cave: number) => 2 * CLEAR_BANANAS(cave);
+export const HARD_FIRST_BANANAS = 100;
 const utcDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const num = async (kv: KVNamespace, key: string) => parseInt((await kv.get(key)) ?? "0", 10) || 0;
 
@@ -129,11 +146,11 @@ async function readMax(env: Env, holder: string): Promise<{ max: number }> {
 }
 
 async function recordClear(env: Env, holder: string, cave: number, now: number, tester = false): Promise<{ max: number; bananas: number; today: number }> {
-  const max = await raiseTop(env, holder, cave);
+  const max = await raiseTop(env, holder, baseCave(cave));
   if (tester) return { max, bananas: 0, today: 0 }; // testers save progress, never earn bananas
   const dayKey = utcDay(now), day = await readDay(env, holder, dayKey);
   if (day.caves.includes(cave)) return { max, bananas: 0, today: day.total };
-  const bananas = Math.max(0, Math.min(CLEAR_BANANAS(cave), DAILY_BANANAS - day.total));
+  const bananas = Math.max(0, Math.min(isHard(cave) ? HARD_BANANAS(baseCave(cave)) : CLEAR_BANANAS(cave), DAILY_BANANAS - day.total));
   day.caves.push(cave); day.total += bananas;
   await saveDay(env, holder, dayKey, day, bananas);
   return { max, bananas, today: day.total };
@@ -157,7 +174,8 @@ async function progress(env: Env, body: any, now = Date.now()): Promise<Response
   const holder = await holderId(id);
   const { max } = await readMax(env, holder);
   const day = await readDay(env, holder, utcDay(now));
-  return json({ max, today: day.total, cap: DAILY_BANANAS, ...("access" in id && id.access ? { access: id.access, freeCaves: FREE_CAVES, clip: id.clip ?? 0, looks: (id as any).looks ?? { finishes: [], tracers: false } } : {}) });
+  const hard = await readHard(env, holder);
+  return json({ max, today: day.total, cap: DAILY_BANANAS, hard, ...("access" in id && id.access ? { access: id.access, freeCaves: FREE_CAVES, clip: id.clip ?? 0, looks: withHard(id.looks!, hard) } : {}) });
 }
 
 async function collect(env: Env, body: any, now = Date.now()): Promise<Response> {
@@ -188,15 +206,15 @@ const enc = new TextEncoder();
 const idFor = async (wallet: string) => (await sha256Hex(enc.encode(`om-caves:${wallet}`))).slice(0, 40);
 const walletHash = async (wallet: string) => sha256Hex(enc.encode(wallet));
 /** `access` is set only for MonkeCaves dApp players (proof kind "caves"): holders and phone/web proofs always have the full game. */
-type Who = { wallet: string; access?: { full: boolean; royale: boolean }; clip?: number; looks?: { finishes: string[]; tracers: boolean } } | Tester;
+type Who = { wallet: string; access?: { full: boolean; royale: boolean }; clip?: number; looks?: Looks } | Tester;
 /** Caves 1–5 are free for everyone; 6 and up need the full game (holder or the $3 unlock). */
 export const FREE_CAVES = 5;
 const holderId = async (id: Who) => ("tester" in id ? id.tester : idFor(id.wallet));
 
 /** Server-side checks on a submitted run. Returns the reason it's refused, or null. */
 export function runProblem(r: { v?: unknown; cave?: unknown; timeMs?: unknown; kills?: unknown }): string | null {
-  const cave = r.cave as number;
-  if (r.v !== CAVES_VERSION && !STILL_VALID[r.v as number]?.includes(cave)) return "old game version";
+  const hard = isHard(r.cave as number), cave = baseCave(r.cave as number);
+  if (r.v !== CAVES_VERSION && (hard || !STILL_VALID[r.v as number]?.includes(cave))) return "old game version";
   if (!Number.isInteger(cave) || !MIN_MS[cave]) return "unknown cave";
   const t = r.timeMs as number;
   if (!Number.isFinite(t)) return "bad time";
@@ -212,7 +230,7 @@ export function replayFor(r: { v?: unknown; cave?: unknown; timeMs?: unknown; re
   if (typeof r.replay !== "string" || r.replay.length > REPLAY_MAX_CHARS) return null;
   let p: any;
   try { p = JSON.parse(r.replay); } catch { return null; }
-  if (!p || p.f !== 1 || p.v !== r.v || p.cave !== r.cave || p.ms !== Math.round(r.timeMs as number)) return null;
+  if (!p || p.f !== 1 || p.v !== r.v || p.cave !== baseCave(r.cave as number) || !!p.hard !== isHard(r.cave as number) || p.ms !== Math.round(r.timeMs as number)) return null;
   if (!Number.isInteger(p.ticks) || p.ticks <= 0 || p.ticks * TICK_MS + 1 < p.ms) return null;
   if (typeof p.data !== "string" || typeof p.sums !== "string" || !/^[A-Za-z0-9+/=]*$/.test(p.data + p.sums)) return null;
   return r.replay;
@@ -250,7 +268,8 @@ type TopRow = Entry & { id: string };
 // v12 (2026-12-04, owner: "fresh boards"): caves 1–2 rebuilt, new slots; the old times stay stored.
 // v16 (2026-12-12, owner: power-ups, "start fresh boards"): every cave gets a new slot. The slots before
 // it (c1v12, c2v12, c3v4, c4v5, c5v11, c6–c9, Big Tech HQ's c5v6) stay stored, unshown.
-const caveSlot = (cave: number) => `c${cave}v16`;
+// HARD boards (v17) are their own slots: "h3v17" for cave 3 on Hard.
+const caveSlot = (cave: number) => (isHard(cave) ? `h${baseCave(cave)}v17` : `c${cave}v16`);
 /** Board book: "" holders, "t" tester-key seats (testers.ts) — separate keys, never mixed. */
 type Book = "" | "t";
 const topKey = (week: string, cave: number, book: Book = "") => `caves:${book}top:${week}:${caveSlot(cave)}`;
@@ -378,7 +397,7 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const id = await who(env, body?.proof, `run:${body.cave}:${body.timeMs}`);
   if ("error" in id) return json({ error: id.error }, id.status);
   const tester = "tester" in id, book: Book = tester ? "t" : "";
-  if (!tester && id.access && !id.access.full && (body.cave as number) > FREE_CAVES) return json({ error: "unlock the full game to play this cave", locked: "full" }, 403);
+  if (!tester && id.access && !id.access.full && baseCave(body.cave) > FREE_CAVES) return json({ error: "unlock the full game to play this cave", locked: "full" }, 403);
   // Banana Clips (more ammo carried): only a dApp player who owns that tier may claim it; every other proof plays without.
   const claimedClip = body.clip === undefined ? 0 : body.clip;
   if (!Number.isInteger(claimedClip) || claimedClip < 0 || claimedClip > 3) return json({ error: "bad clip" }, 400);
@@ -393,10 +412,14 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   await recordPlay(env, "caves", playWho(id, body), now);
 
   const cleared = await recordClear(env, holder, body.cave as number, now, tester);
-  const weekly = await checkWeekly(env, holder, body, now, tester);
+  const weekly = await checkWeekly(env, holder, body, now, tester); // null for a Hard run
+  // The first Hard clear of a cave, ever: a bonus, and a step towards the Crown finish.
+  const hard = isHard(body.cave);
+  const first = hard && (await markHard(env, holder, baseCave(body.cave), tester ? 0 : HARD_FIRST_BANANAS, now));
+  const hardOut: { hard?: number[]; bonus?: number } = hard ? { hard: await readHard(env, holder), bonus: first && !tester ? HARD_FIRST_BANANAS : 0 } : {};
   const week = ALL_TIME;
   const cave = body.cave as number;
-  let top = tester ? await readTop(env, week, cave, book) : await ensureAllTime(env, cave, now);
+  let top = tester || hard ? await readTop(env, week, cave, book) : await ensureAllTime(env, cave, now);
   const key = entryKey(week, cave, holder, book);
   const stored = JSON.parse((await kv.get(key)) ?? "null") as Entry | null;
   const prev = stored ?? top.find((r) => r.id === holder) ?? null;
@@ -405,8 +428,9 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const t = Math.round(body.timeMs);
   const reply = (best: number, improved: boolean) => {
     const at = top.findIndex((r) => r.id === holder);
-    const pay = tester ? { tester: true } : { bananas: cleared.bananas, today: cleared.today, cap: DAILY_BANANAS };
-    return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, ...pay, ...(weekly ? { weekly } : {}) });
+    // `bananas` is everything this clear paid (the phone collects when it's above 0); `bonus` is the part outside the cap.
+    const pay = tester ? { tester: true } : { bananas: cleared.bananas + (hardOut.bonus ?? 0), today: cleared.today, cap: DAILY_BANANAS };
+    return json({ ok: true, week, best, improved, rank: at < 0 ? null : at + 1, top: top.map(shown), max: cleared.max, ...pay, ...hardOut, ...(weekly ? { weekly } : {}) });
   };
   // A checkpoint run (game v14.1+: died and carried on from a badge) unlocks the next cave and pays
   // its bananas, but never posts a board time. The game marks it in the replay field, which every app
@@ -422,8 +446,15 @@ async function submit(env: Env, body: any, now = Date.now()): Promise<Response> 
   const before = top;
   top = [...top.filter((r) => r.id !== holder), { ...entry, id: holder }].sort((a, b) => a.t - b.t || a.at - b.at).slice(0, TOP);
   await kv.put(topKey(week, cave, book), JSON.stringify(top));
-  if (!tester) await noteBeaten(env, "caves", String(cave), passedBy(before, top, holder), { name: entry.name, n: entry.n, t }, now);
+  if (!tester) await noteBeaten(env, "caves", hard ? `${baseCave(cave)} (Hard)` : String(cave), passedBy(before, top, holder), { name: entry.name, n: entry.n, t }, now);
   return reply(t, true);
+}
+
+/** HARD boards, all-time, keyed by the cave itself (1–10). */
+export async function hardBoard(env: Env, book: Book = ""): Promise<Record<number, ReturnType<typeof shown>[]>> {
+  const caves = Object.keys(MIN_MS).map(Number);
+  const rows = await Promise.all(caves.map((c) => readTop(env, ALL_TIME, HARD + c, book)));
+  return Object.fromEntries(caves.map((c, i) => [c, rows[i].map(shown)]));
 }
 
 export async function board(env: Env, week: string = ALL_TIME, book: Book = ""): Promise<Record<number, ReturnType<typeof shown>[]>> {
@@ -454,6 +485,9 @@ async function handleCavesInner(request: Request, env: Env, path: string): Promi
     if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
     const sp = new URL(request.url).searchParams, q = sp.get("week") ?? "";
     const book: Book = sp.get("board") === "testers" ? "t" : "";
+    if (sp.get("mode") === "hard") return new Response(JSON.stringify({ week: ALL_TIME, mode: "hard", ...(book ? { board: "testers" } : {}), caves: await hardBoard(env, book) }), {
+      headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
+    });
     const week = book ? ALL_TIME : PERIOD_RE.test(q) ? q : ALL_TIME; // default: all-time (old weeks stay readable while stored)
     return new Response(JSON.stringify({ week, ...(book ? { board: "testers" } : {}), caves: await board(env, week, book) }), {
       headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
@@ -478,9 +512,9 @@ async function handleCavesInner(request: Request, env: Env, path: string): Promi
   if (path === "/api/caves/replay" && request.method === "GET") {
     if (env.CAVES_BOARD !== "on") return json({ error: "not released" }, 404);
     const q = new URL(request.url).searchParams;
-    const week = q.get("week") ?? "", cave = Number(q.get("cave")), rank = Number(q.get("rank") ?? "1");
+    const week = q.get("week") ?? "", cave = Number(q.get("cave")) + (q.get("mode") === "hard" ? HARD : 0), rank = Number(q.get("rank") ?? "1");
     const book: Book = q.get("board") === "testers" ? "t" : "";
-    if (!PERIOD_RE.test(week) || !MIN_MS[cave] || !Number.isInteger(rank) || rank < 1 || rank > TOP) return json({ error: "bad request" }, 400);
+    if (!PERIOD_RE.test(week) || !MIN_MS[baseCave(cave)] || !Number.isInteger(rank) || rank < 1 || rank > TOP) return json({ error: "bad request" }, 400);
     const row = (await readTop(env, week, cave, book))[rank - 1];
     const replay = row?.rp ? await env.COMMUNITY_DATA.get(replayKey(week, cave, row.id, book)) : null;
     if (!replay) return json({ error: "no replay" }, 404);

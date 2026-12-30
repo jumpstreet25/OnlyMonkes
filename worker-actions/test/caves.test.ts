@@ -276,13 +276,13 @@ describe("campaign: progress + bananas", () => {
   const proof = { kind: "holder", token: "good" };
   test("a clear saves progress, pays once per cave per day, 100 a day, and the phone collects once", async () => {
     const env: any = { COMMUNITY_DATA: kv(), CAVES_BOARD: "on" };
-    expect(await (await __test.progress(env, { proof }, T)).json()).toEqual({ max: 0, today: 0, cap: 100 });
+    expect(await (await __test.progress(env, { proof }, T)).json()).toEqual({ max: 0, today: 0, cap: 100, hard: [] });
     // A cave 3 clear (only reachable through 1 and 2 before progress was saved) unlocks up to 3.
     expect(await (await __test.submit(env, run({ cave: 3, timeMs: 200_000 }), T)).json()).toMatchObject({ max: 3, bananas: 45, today: 45 });
     expect(await (await __test.submit(env, run({ cave: 3, timeMs: 190_000 }), T + 20_000)).json()).toMatchObject({ max: 3, bananas: 0, today: 45 });
     expect(await (await __test.submit(env, run({ cave: 1 }), T + 40_000)).json()).toMatchObject({ max: 3, bananas: 25, today: 70 });
     expect(await (await __test.submit(env, run({ cave: 2, timeMs: 90_000 }), T + 60_000)).json()).toMatchObject({ bananas: 30, today: 100 });
-    expect(await (await __test.progress(env, { proof }, T + 61_000)).json()).toEqual({ max: 3, today: 100, cap: 100 });
+    expect(await (await __test.progress(env, { proof }, T + 61_000)).json()).toEqual({ max: 3, today: 100, cap: 100, hard: [] });
     expect(await (await __test.collect(env, { proof }, T + 70_000)).json()).toEqual({ bananas: 100 });
     expect(await (await __test.collect(env, { proof }, T + 90_000)).json()).toEqual({ bananas: 0 });
     // Next UTC day pays again.

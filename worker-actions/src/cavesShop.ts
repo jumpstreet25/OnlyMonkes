@@ -22,7 +22,7 @@
  */
 
 import { checkNonce, mintNonce } from "./challengeNonce";
-import { firstUse as nonceFirstUse } from "./cavesState";
+import { cavesHolderId, firstUse as nonceFirstUse, readHard } from "./cavesState";
 import { allowedOrigin, type WebAuthEnv } from "./webAuth";
 import { cavesPlayerFromToken, type CavesTier } from "./cavesAuth";
 import { testPassUntil, withTestPass } from "./cavesTestPass";
@@ -140,6 +140,10 @@ export function looksFor(ent: Entitlements): Looks {
   };
 }
 
+/** The one finish nobody can buy: beat every cave on HARD (2026-12-30). Looks only, like every finish. */
+export const HARD_FINISH = "crown", HARD_CAVES = 10;
+export const withHard = (looks: Looks, hard: number[]): Looks => (hard.length >= HARD_CAVES ? { ...looks, finishes: [...looks.finishes, HARD_FINISH] } : looks);
+
 /** What this player may use. Holders (live tier) get the unlocks free; everyone else needs the purchase. */
 export function accessFor(tier: CavesTier, ent: Entitlements): { full: boolean; royale: boolean } {
   const holder = tier === "monke";
@@ -181,7 +185,7 @@ export function checkPayment(tx: ParsedTx | null, p: { wallet: string; nonce: st
 
 // ---- http ----
 
-export interface ShopEnv extends WebAuthEnv { DEVICE_INTEGRITY: KV }
+export interface ShopEnv extends WebAuthEnv { DEVICE_INTEGRITY: KV; COMMUNITY_DATA?: any; PLAY_DB?: D1Database }
 export interface ShopDeps {
   /** USD per whole SOL / SKR, or null if unknown. */
   usdPrice(currency: "sol" | "skr"): Promise<number | null>;
@@ -221,7 +225,8 @@ export async function handleCavesShop(path: string, request: Request, env: ShopE
   if (passUntil) ent = withTestPass(ent);
 
   if (path === "/api/caves/shop/me") {
-    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), looks: looksFor(ent), catalog: publicCatalog(), treasury: TREASURY, currencies: CURRENCY_ORDER, skrDiscountPct: SKR_DISCOUNT_PCT, ...(passUntil ? { testPass: { until: passUntil } } : {}) }, 200, origin);
+    const hard = await readHard(env as any, await cavesHolderId(player.wallet));
+    return reply({ tier: player.tier, access: accessFor(player.tier, ent), owned: Object.keys(ent.items), clip: clipLevel(ent), looks: withHard(looksFor(ent), hard), hard: { beaten: hard.length, of: HARD_CAVES }, catalog: publicCatalog(), treasury: TREASURY, currencies: CURRENCY_ORDER, skrDiscountPct: SKR_DISCOUNT_PCT, ...(passUntil ? { testPass: { until: passUntil } } : {}) }, 200, origin);
   }
 
   const text = await request.text();
