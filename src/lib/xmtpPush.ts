@@ -22,12 +22,13 @@ import * as BackgroundTask from "expo-background-task";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState } from "react-native";
 import { currentClient, type Client } from "@/lib/xmtpSdk";
-import { decodeMessage, openStoredXmtpClient } from "@/lib/xmtp";
+import { decodeMessage, openOrCreateDm, openStoredXmtpClient } from "@/lib/xmtp";
 import { lastXmtpWallet } from "@/lib/xmtpCredential";
 import { BOT_INBOX_IDS } from "@/lib/constants";
-import { CH_ALL, notificationPreviewText, showLocalNotification } from "@/lib/notifications";
+import { CH_ALL, CH_BOT, notificationPreviewText, showLocalNotification } from "@/lib/notifications";
 import { isXmtpHint } from "@/lib/xmtpPushHint";
 import { handleLiveTradePush } from "@/lib/liveTrade";
+import { handleReviewTap } from "@/lib/tradeReviewAnswer";
 
 export const XMTP_PUSH_TASK = "om-xmtp-push";
 export const XMTP_SYNC_TASK = "om-xmtp-sync";
@@ -125,10 +126,26 @@ async function runCatchUp(): Promise<void> {
   await saveSeen({ afterNs: newest, ids: [...known] });
 }
 
+// ─── Yes / No on a trade review ──────────────────────────────────────────────
+
+/** Sends the answer to the bot from the open chat, or from the stored one when the app is closed. */
+export function answerReviewTap(payload: unknown): Promise<boolean> {
+  return handleReviewTap(payload, {
+    send: async (text) => {
+      const client = currentClient() ?? await openStoredXmtpClient(await lastXmtpWallet());
+      if (!client) throw new Error("chat isn't set up on this phone");
+      await (await openOrCreateDm(client, BOT_INBOX_IDS[0])).send(text);
+    },
+    dismiss: (id) => Notifications.dismissNotificationAsync(id),
+    failed: () => showLocalNotification("Your answer didn't send", "Nothing ran. Tap Yes or No again, or answer in the bot chat.", CH_BOT),
+  });
+}
+
 // ─── Task definitions (module scope) ─────────────────────────────────────────
 
 TaskManager.defineTask(XMTP_PUSH_TASK, async ({ data, error }) => {
   if (error) return;
+  if (await answerReviewTap(data)) return;
   if (handleLiveTradePush(data)) return;
   if (!isXmtpHint(data)) return;
   await catchUpAndNotify().catch(() => {});

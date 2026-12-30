@@ -14,6 +14,7 @@
  * on startup — their importance was locked to LOW by users so v3 replaces them.
  */
 
+import { REVIEW_CATEGORY, REVIEW_NO, REVIEW_YES, parseReviewTap } from "@/lib/tradeReviewAnswer";
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
 import { Platform, NativeModules, AppState } from "react-native";
@@ -314,6 +315,12 @@ try {
       },
     ]).catch((e: unknown) => console.warn('[Notifications] category error:', e));
 
+    // Claude trade reviews: Yes / No answer in the background (tradeReviewAnswer.ts, xmtpPush.ts).
+    Notifications.setNotificationCategoryAsync(REVIEW_CATEGORY, [
+      { identifier: REVIEW_YES, buttonTitle: "Yes", options: { opensAppToForeground: false } },
+      { identifier: REVIEW_NO, buttonTitle: "No", options: { opensAppToForeground: false } },
+    ]).catch((e: unknown) => console.warn('[Notifications] review category error:', e));
+
     // ── Receipt listener — foreground suppression for popup-backed pushes ────
     // Fires on arrival (unlike the response listener below, which only fires
     // on tap). Deliberately NOT using setNotificationHandler on Android (see
@@ -342,6 +349,10 @@ try {
 
     // ── Response listener (module-level, registered once) ─────────────────────
     Notifications.addNotificationResponseReceivedListener((response: any) => {
+      if (parseReviewTap(response)) {
+        void import("@/lib/xmtpPush").then((m) => m.answerReviewTap(response)).catch(() => {});
+        return;
+      }
       if (
         response.actionIdentifier === "reply" &&
         typeof response.userText === "string" &&
