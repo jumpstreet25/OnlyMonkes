@@ -9,6 +9,7 @@
 // The field is fixed per track (seeded from the course id): the same four rivals, at the same pace,
 // all day. The ACE drives a little faster than par (beating it means a gold-medal race); the others sit
 // around silver and bronze pace.
+import * as fm from "./fixed-math.js";   // same bits on every device, so a run can be ridden again by the referee
 import { DT, LAPS, ROAD_W, V_MAX, createRun, launch, step, nearest, speedOf, sideOf, rng, hashSeed, heightAt } from "./racer-sim.js";
 
 export const RIVALS = 4;
@@ -57,11 +58,11 @@ export function progress(run) {
 /** One rival's inputs: the autopilot's line, offset into its own lane, moving over for karts ahead. */
 function drive(rv, others) {
   const r = rv.run, T = r.T, p = rv.prof;
-  let want = rv.lane + Math.sin(r.idx / 61 + rv.phase) * rv.wander;
+  let want = rv.lane + fm.sin(r.idx / 61 + rv.phase) * rv.wander;
   // a hazard coming up: aim at the far side of the road from it
   for (const h of T.hazards || []) { const d = (h.i - r.idx + T.N) % T.N; if (d > 0 && d < 40) want = h.off > 0 ? h.off - 11 : h.off + 11; }
   // traffic: a kart just ahead in my line → go round it on the roomier side
-  const ca = Math.cos(r.a), sa = Math.sin(r.a), mySide = sideOf(T, r.idx, r.x, r.z);
+  const ca = fm.cos(r.a), sa = fm.sin(r.a), mySide = sideOf(T, r.idx, r.x, r.z);
   for (const o of others) {
     if (o === r || o.done) continue;
     const dx = o.x - r.x, dz = o.z - r.z, ahead = dx * ca + dz * sa, lat = -dx * sa + dz * ca;
@@ -74,8 +75,8 @@ function drive(rv, others) {
   want = Math.max(-HALF, Math.min(HALF, want));
   rv.off += (want - rv.off) * Math.min(1, DT * 2.5); // ease across the road, no twitching
   const i = (r.idx + p.look) % T.N, pt = T.pts[i], n = T.nor[i];
-  const aim = Math.atan2(pt[1] + n[1] * rv.off - r.z, pt[0] + n[0] * rv.off - r.x);
-  const da = Math.atan2(Math.sin(aim - r.a), Math.cos(aim - r.a));
+  const aim = fm.atan2(pt[1] + n[1] * rv.off - r.z, pt[0] + n[0] * rv.off - r.x);
+  const da = fm.atan2(fm.sin(aim - r.a), fm.cos(aim - r.a));
   let curveAhead = 0; for (let k = 4; k < 30; k += 2) curveAhead = Math.max(curveAhead, Math.abs(T.curv[(r.idx + k) % T.N]));
   const target = V_MAX * p.top * (1 - Math.min(0.62, (curveAhead * 11) / p.skill));
   const spd = speedOf(r);
@@ -85,11 +86,11 @@ function drive(rv, others) {
 /** After the line a rival rolls on and slows down (step() freezes a finished run in place). */
 function coast(rv) {
   const r = rv.run, T = r.T;
-  r.vf *= Math.exp(-1.1 * DT); r.vl *= Math.exp(-4 * DT);
+  r.vf *= fm.exp(-1.1 * DT); r.vl *= fm.exp(-4 * DT);
   const i = (r.idx + 8) % T.N, pt = T.pts[i], n = T.nor[i];
-  const aim = Math.atan2(pt[1] + n[1] * rv.off - r.z, pt[0] + n[0] * rv.off - r.x);
-  r.a += Math.atan2(Math.sin(aim - r.a), Math.cos(aim - r.a)) * Math.min(1, DT * 2);
-  r.x += Math.cos(r.a) * r.vf * DT; r.z += Math.sin(r.a) * r.vf * DT;
+  const aim = fm.atan2(pt[1] + n[1] * rv.off - r.z, pt[0] + n[0] * rv.off - r.x);
+  r.a += fm.atan2(fm.sin(aim - r.a), fm.cos(aim - r.a)) * Math.min(1, DT * 2);
+  r.x += fm.cos(r.a) * r.vf * DT; r.z += fm.sin(r.a) * r.vf * DT;
   r.idx = nearest(T, r.x, r.z, r.idx); r.y = heightAt(T, r.idx, r.x, r.z); r.drifting = false; r.boost = 0;
 }
 
@@ -118,17 +119,17 @@ export function stepRivals(rivals, player, racing, k) {
   for (let a = 0; a < cars.length; a++) for (let b = a + 1; b < cars.length; b++) {
     const A = cars[a], B = cars[b];
     if (Math.abs((A.y ?? 0) - (B.y ?? 0)) > 4) continue;
-    let dx = B.x - A.x, dz = B.z - A.z; const d = Math.hypot(dx, dz);
+    let dx = B.x - A.x, dz = B.z - A.z; const d = fm.hypot(dx, dz);
     if (d >= R_CAR * 2 || d < 1e-6) continue;
     dx /= d; dz /= d;
     const push = R_CAR * 2 - d;
     if (a === 0) { // the player: only the rival moves (and loses a little speed)
-      B.x += dx * push; B.z += dz * push; B.vf *= 0.994; B.vl += (dx * -Math.sin(B.a) + dz * Math.cos(B.a)) * 6;
+      B.x += dx * push; B.z += dz * push; B.vf *= 0.994; B.vl += (dx * -fm.sin(B.a) + dz * fm.cos(B.a)) * 6;
       bump = Math.max(bump, Math.abs((A.vf - B.vf)) + 4);
     } else {
       A.x -= dx * push / 2; A.z -= dz * push / 2; B.x += dx * push / 2; B.z += dz * push / 2;
       // the one behind (along its own heading) brakes into the one ahead
-      const behindA = dx * Math.cos(A.a) + dz * Math.sin(A.a) > 0;
+      const behindA = dx * fm.cos(A.a) + dz * fm.sin(A.a) > 0;
       (behindA ? A : B).vf *= 0.995;
     }
   }

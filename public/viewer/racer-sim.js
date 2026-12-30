@@ -2,6 +2,7 @@
 // on the worker. One track per local calendar day (3am→3am) built from the date; a fixed 120 Hz step so a run
 // plays the same everywhere. World: x/z ground plane, y up, heading a
 // (forward = (cos a, sin a) in x/z). Each track point also has a height T.y[i].
+import * as fm from "./fixed-math.js";   // same bits on every device, so a run can be ridden again by the referee
 export const RV = 6;
 /** Track shapes are seeded with this, not RV, so a physics-only bump keeps the day's track (RV 5). */
 export const TRACK_V = 5;
@@ -124,7 +125,7 @@ function sampleLoop(ctrl, step) {
   const pts = [dense[0]]; let acc = 0;
   for (let i = 1; i <= dense.length; i++) {
     const a = dense[i - 1], b = dense[i % dense.length];
-    let seg = Math.hypot(b[0] - a[0], b[1] - a[1]), from = a;
+    let seg = fm.hypot(b[0] - a[0], b[1] - a[1]), from = a;
     while (acc + seg >= step) {
       const t = (step - acc) / seg;
       const p = [from[0] + (b[0] - from[0]) * t, from[1] + (b[1] - from[1]) * t];
@@ -132,7 +133,7 @@ function sampleLoop(ctrl, step) {
     }
     acc += seg;
   }
-  if (Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < step * 0.5) pts.pop();
+  if (fm.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < step * 0.5) pts.pop();
   return pts;
 }
 
@@ -141,7 +142,7 @@ function overlaps(pts, clear) {
   const n = pts.length, gap = Math.ceil((clear * 2.2) / 4), out = [];
   for (let i = 0; i < n; i += 2) for (let j = i + gap; j < n; j += 2) {
     if (n - (j - i) < gap) continue;
-    const d = Math.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
+    const d = fm.hypot(pts[i][0] - pts[j][0], pts[i][1] - pts[j][1]);
     if (d < clear) out.push([i, j, d]);
   }
   return out;
@@ -156,7 +157,7 @@ function ctrlCircuit(r) {
     const ang = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.35;
     let rad = base * (0.62 + r() * 0.6);
     if (r() < 0.22) rad *= 0.55; // pinch → hairpin
-    ctrl.push([Math.cos(ang) * rad * 1.15, Math.sin(ang) * rad]);
+    ctrl.push([fm.cos(ang) * rad * 1.15, fm.sin(ang) * rad]);
   }
   return ctrl;
 }
@@ -167,7 +168,7 @@ function ctrlLong(r) {
     const ang = (i / n) * Math.PI * 2 + (r() - 0.5) * 0.25;
     let rad = base * (0.75 + r() * 0.4);
     if (r() < 0.18) rad *= 0.62;
-    ctrl.push([Math.cos(ang) * rad * ax, Math.sin(ang) * rad * 0.8]);
+    ctrl.push([fm.cos(ang) * rad * ax, fm.sin(ang) * rad * 0.8]);
   }
   return ctrl;
 }
@@ -176,9 +177,9 @@ function ctrlEight(r) {
   const n = 20, a = (300 + r() * 80) * 1.2, fat = 1.3 + r() * 0.5, tilt = (r() - 0.5) * 0.5, ctrl = [];
   for (let i = 0; i < n; i++) {
     const t = (i / n) * Math.PI * 2, nearX = Math.min(cyc(i, n / 4, n), cyc(i, (3 * n) / 4, n)) <= 1;
-    const den = 1 + Math.sin(t) ** 2, j = nearX ? 1 : 0.88 + r() * 0.24;
-    const x = ((a * Math.cos(t)) / den) * j, z = ((a * Math.sin(t) * Math.cos(t)) / den) * fat * j;
-    ctrl.push([x * Math.cos(tilt) - z * Math.sin(tilt), x * Math.sin(tilt) + z * Math.cos(tilt)]);
+    const den = 1 + fm.sin(t) * fm.sin(t), j = nearX ? 1 : 0.88 + r() * 0.24;
+    const x = ((a * fm.cos(t)) / den) * j, z = ((a * fm.sin(t) * fm.cos(t)) / den) * fat * j;
+    ctrl.push([x * fm.cos(tilt) - z * fm.sin(tilt), x * fm.sin(tilt) + z * fm.cos(tilt)]);
   }
   return ctrl;
 }
@@ -214,13 +215,13 @@ export function buildTrack(id) {
     const tan = [], nor = [], curv = [];
     for (let i = 0; i < N; i++) {
       const a = pts[(i - 1 + N) % N], b = pts[(i + 1) % N];
-      const dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz);
+      const dx = b[0] - a[0], dz = b[1] - a[1], l = fm.hypot(dx, dz);
       tan.push([dx / l, dz / l]); nor.push([-dz / l, dx / l]);
     }
     let maxCurv = 0;
     for (let i = 0; i < N; i++) {
       const t0 = tan[(i - 3 + N) % N], t1 = tan[(i + 3) % N];
-      const c = Math.atan2(t0[0] * t1[1] - t0[1] * t1[0], t0[0] * t1[0] + t0[1] * t1[1]) / 24;
+      const c = fm.atan2(t0[0] * t1[1] - t0[1] * t1[0], t0[0] * t1[0] + t0[1] * t1[1]) / 24;
       curv.push(c); maxCurv = Math.max(maxCurv, Math.abs(c));
     }
     if (maxCurv > 0.06) continue; // tighter than a ~17-unit radius: undriveable at RV 2 speeds
@@ -245,7 +246,7 @@ export function buildTrack(id) {
     // RV 6: long rolling hills, not short bumps — the short waves used up the grade cap before the hills got tall
     const waves = [1, 2, 3, 5].map((k) => ({ k, a: hr() / (k > 2 ? k : 1), ph: hr() * Math.PI * 2 }));
     const wsum = waves.reduce((s, w) => s + w.a, 0);
-    const raw = (i) => waves.reduce((s, w) => s + w.a * Math.sin((2 * Math.PI * w.k * i) / N + w.ph), 0) / wsum;
+    const raw = (i) => waves.reduce((s, w) => s + w.a * fm.sin((2 * Math.PI * w.k * i) / N + w.ph), 0) / wsum;
     const calm = (i) => {
       let w = smooth(10, 34, cyc(i, 0, N));
       if (T.cross) w *= smooth(T.cross.plateau + RAMP * 0.6, T.cross.plateau + RAMP * 1.4, Math.min(cyc(i, T.cross.up, N), cyc(i, T.cross.down, N)));
@@ -260,7 +261,7 @@ export function buildTrack(id) {
       for (let i = 0; i < N; i++) {
         const d = cyc(i, T.cross.up, N);
         if (d <= P) T.y[i] += H;
-        else if (d < P + RAMP) T.y[i] += (H * (1 + Math.cos((Math.PI * (d - P)) / RAMP))) / 2;
+        else if (d < P + RAMP) T.y[i] += (H * (1 + fm.cos((Math.PI * (d - P)) / RAMP))) / 2;
       }
       if (overlaps(T.pts, clear).some(([i, j]) => Math.abs(T.y[i] - T.y[j]) < CLEARANCE)) continue;
     }
@@ -287,8 +288,8 @@ export function buildTrack(id) {
         if (busy(i, 14) || (T.tunnel && cyc(i, (T.tunnel.a + T.tunnel.len / 2) % N, N) < T.tunnel.len / 2 + 40)) continue;
         let s = 0; for (let k = -8; k <= 8; k++) s += Math.abs(T.curv[(i + k + N) % N]);
         if (s > 0.25) continue;
-        const t = T.tan[i], skew = (fr() - 0.5) * 0.7, ang = Math.atan2(t[1], t[0]) + Math.PI / 2 + skew;
-        T.river = { i, x: T.pts[i][0], z: T.pts[i][1], dx: Math.cos(ang), dz: Math.sin(ang) };
+        const t = T.tan[i], skew = (fr() - 0.5) * 0.7, ang = fm.atan2(t[1], t[0]) + Math.PI / 2 + skew;
+        T.river = { i, x: T.pts[i][0], z: T.pts[i][1], dx: fm.cos(ang), dz: fm.sin(ang) };
         break;
       }
     }
@@ -308,7 +309,7 @@ export function buildTrack(id) {
       if (!ok || T.jumps.some((j) => cyc(j.i, i, N) < jumpGap)) continue;
       const kh = era ? era.kickH[T.jumps.length % era.kickH.length] : KICK_H;
       T.jumps.push({ i });
-      for (let k = 0; k <= KICK; k++) T.y[(i - KICK + k + N) % N] += kh * (k / KICK) ** 2;
+      for (let k = 0; k <= KICK; k++) T.y[(i - KICK + k + N) % N] += kh * (k / KICK) * (k / KICK);
     }
     // Boost pads on the straighter parts, away from the start and out of the tunnel.
     T.pads = [];
@@ -371,7 +372,7 @@ export function heightAt(T, i, x, z) {
 export function nearest(T, x, z, hint, w = 30) {
   let best = hint, bd = Infinity;
   for (let k = -w; k <= w; k++) {
-    const i = (hint + k + T.N) % T.N, p = T.pts[i], d = (p[0] - x) ** 2 + (p[1] - z) ** 2;
+    const i = (hint + k + T.N) % T.N, p = T.pts[i], d = (p[0] - x) * (p[0] - x) + (p[1] - z) * (p[1] - z);
     if (d < bd) { bd = d; best = i; }
   }
   return best;
@@ -386,14 +387,14 @@ export function hazardXZ(T, h) { const p = T.pts[h.i], n = T.nor[h.i]; return [p
 export function createRun(T) {
   const p = T.pts[0], t = T.tan[0];
   return {
-    T, x: p[0] - t[0] * 10, z: p[1] - t[1] * 10, a: Math.atan2(t[1], t[0]), y: T.y[T.N - 3], vy: 0, air: false, airT: 0,
+    T, x: p[0] - t[0] * 10, z: p[1] - t[1] * 10, a: fm.atan2(t[1], t[0]), y: T.y[T.N - 3], vy: 0, air: false, airT: 0,
     vf: 0, vl: 0, steer: 0, idx: T.N - 3, lap: 0, cp: 0, t: 0, started: false, done: false,
     lapStart: 0, laps: [], boost: 0, driftCharge: 0, drifting: false, grass: false, hitWall: 0, lastPad: -1,
     cpTimes: [], spin: 0, spinA: 0, spins: 0, trickHeld: false, slip: 0, oil: 0, hazCd: 0, slipA: 0, slideA: 0,
   };
 }
 
-export const speedOf = (r) => Math.hypot(r.vf, r.vl);
+export const speedOf = (r) => fm.hypot(r.vf, r.vl);
 
 /** Start boost: called once at GO with how well the press was timed (0..1). */
 export function launch(r, quality) {
@@ -423,7 +424,7 @@ export function step(r, input) {
     if (r.spinA >= Math.PI * 2) { r.spins++; ev.push({ type: "spin", n: r.spins }); r.spin = 0; r.spinA = 0; }
   }
   if (r.slip > 0) { r.slip -= DT; r.slipA += 14 * DT; } else r.slipA = 0;
-  if (r.oil > 0) { r.oil -= DT; r.slideA = Math.sin(r.oil * 22) * 0.16 * (r.oil / OIL_S); } else r.slideA = 0;
+  if (r.oil > 0) { r.oil -= DT; r.slideA = fm.sin(r.oil * 22) * 0.16 * (r.oil / OIL_S); } else r.slideA = 0;
   if (r.hazCd > 0) r.hazCd -= DT;
   const spd = speedOf(r);
   const drift = !r.air && !!input.drift && spd > 40 && Math.abs(r.steer) > 0.35;
@@ -450,8 +451,8 @@ export function step(r, input) {
   // turning pushes velocity sideways; grip pulls it back in line
   const turnRate = r.steer * turnK * Math.sign(r.vf || 1);
   r.vl += -turnRate * r.vf * DT * (drift ? 0.55 : 0.18);
-  r.vl *= Math.exp(-(drift ? DRIFT_GRIP : GRIP) * DT * (r.oil > 0 ? 0.15 : 1));
-  const ca = Math.cos(r.a), sa = Math.sin(r.a);
+  r.vl *= fm.exp(-(drift ? DRIFT_GRIP : GRIP) * DT * (r.oil > 0 ? 0.15 : 1));
+  const ca = fm.cos(r.a), sa = fm.sin(r.a);
   r.x += (ca * r.vf - sa * r.vl) * DT;
   r.z += (sa * r.vf + ca * r.vl) * DT;
   // where on the track
@@ -483,12 +484,12 @@ export function step(r, input) {
     // barrier: put the car back inside, lose speed, bounce off the wall's angle
     const n = T.nor[r.idx], push = Math.abs(side) - lim, sg = Math.sign(side);
     r.x -= n[0] * sg * (push + 0.3); r.z -= n[1] * sg * (push + 0.3);
-    const t = T.tan[r.idx], along = Math.atan2(t[1], t[0]);
-    let da = Math.atan2(Math.sin(r.a - along), Math.cos(r.a - along));
-    const hit = Math.abs(Math.sin(da)) * Math.abs(r.vf);
+    const t = T.tan[r.idx], along = fm.atan2(t[1], t[0]);
+    let da = fm.atan2(fm.sin(r.a - along), fm.cos(r.a - along));
+    const hit = Math.abs(fm.sin(da)) * Math.abs(r.vf);
     r.a -= da * 0.35;
     // a shallow scrape keeps ~90% of the speed, a head-on hit keeps ~42%
-    r.vf *= 0.97 - Math.min(0.55, Math.abs(Math.sin(da)) * 0.8);
+    r.vf *= 0.97 - Math.min(0.55, Math.abs(fm.sin(da)) * 0.8);
     r.vl = -r.vl * 0.3 - sg * 4;
     if (r.hitWall <= 0 && hit > 8) ev.push({ type: "wall", speed: hit });
     r.hitWall = 0.25;
@@ -503,12 +504,12 @@ export function step(r, input) {
   if (T.bounces && !r.air) for (const b of T.bounces) {
     if (cyc(r.idx, b.i, T.N) > 2) continue;
     const [bx, bz] = hazardXZ(T, b);
-    if (Math.hypot(r.x - bx, r.z - bz) < BOUNCE_R + 1) { r.air = true; r.airT = 0; r.vy = BOUNCE_VY; r.y += 0.05; r.drifting = false; r.driftCharge = 0; ev.push({ type: "bounce", i: b.i }); break; }
+    if (fm.hypot(r.x - bx, r.z - bz) < BOUNCE_R + 1) { r.air = true; r.airT = 0; r.vy = BOUNCE_VY; r.y += 0.05; r.drifting = false; r.driftCharge = 0; ev.push({ type: "bounce", i: b.i }); break; }
   }
   // hazards (on the ground only): a peel spins the kart out; oil locks the steering (a slide, full speed)
   if (!r.air && r.hazCd <= 0) for (const h of T.hazards || []) {
     if (cyc(r.idx, h.i, T.N) > 3) continue;
-    const [hx, hz] = hazardXZ(T, h), d = Math.hypot(r.x - hx, r.z - hz);
+    const [hx, hz] = hazardXZ(T, h), d = fm.hypot(r.x - hx, r.z - hz);
     if (h.kind === "peel" && d < PEEL_R + 1.4) { r.slip = SLIP_S; r.vf *= SLIP_KEEP; r.hazCd = 1; r.drifting = false; r.driftCharge = 0; ev.push({ type: "slip" }); }
     else if (h.kind === "oil" && d < OIL_R + 1) { r.oil = OIL_S; r.steer *= 0.25; r.hazCd = 1; r.drifting = false; r.driftCharge = 0; ev.push({ type: "oil" }); }
   }
@@ -540,8 +541,8 @@ export function autopilot(r, look = 9, skill = 1) {
   let off = 0;
   for (const h of T.hazards || []) { const d = (h.i - r.idx + T.N) % T.N; if (d > 0 && d < 40) off = h.off > 0 ? h.off - 11 : h.off + 11; }
   off = Math.max(-ROAD_W / 2 + 3, Math.min(ROAD_W / 2 - 3, off));
-  const n = T.nor[i], want = Math.atan2(p[1] + n[1] * off - r.z, p[0] + n[0] * off - r.x);
-  const da = Math.atan2(Math.sin(want - r.a), Math.cos(want - r.a));
+  const n = T.nor[i], want = fm.atan2(p[1] + n[1] * off - r.z, p[0] + n[0] * off - r.x);
+  const da = fm.atan2(fm.sin(want - r.a), fm.cos(want - r.a));
   let curveAhead = 0; for (let k = 4; k < 30; k += 2) curveAhead = Math.max(curveAhead, Math.abs(T.curv[(r.idx + k) % T.N]));
   const target = V_MAX * (1 - Math.min(0.62, curveAhead * 11 / skill));
   const spd = speedOf(r);
