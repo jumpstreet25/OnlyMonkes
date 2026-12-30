@@ -15,8 +15,9 @@ async function call(path, body) {
 /**
  * every: he is in every run (private test key only). store: the game's own get/set.
  * pass: asks the app for the holder's games pass; the first ride waits 4 s for it, later rides use it once it is there.
+ * atStart: ask when a run begins (begin) and not ahead of time, so the referee's clock starts with the race.
  */
-export function referee({ game, gid, k, every = false, store, pass = null }) {
+export function referee({ game, gid, k, every = false, store, pass = null, atStart = false }) {
   let next = null, busy = false;
   let token; const asked = pass ? pass().then((t) => { if (typeof t === "string") token = t; }, () => {}) : null;
   const who = { game, gid, k };
@@ -40,7 +41,7 @@ export function referee({ game, gid, k, every = false, store, pass = null }) {
     drop(p);
     for (let i = 0; i < 25; i++) {
       const r = await call("/fair/run?id=" + encodeURIComponent(id));
-      if (r.state === "checked") return { pts: r.pts, caught: !!r.caught, holder: !!r.holder };
+      if (r.state === "checked") return { pts: r.pts, caught: !!r.caught, ms: r.ms ?? null, holder: !!r.holder };
       if (r.state === "refused") return { error: r.why || "refused" };
       await wait(i < 5 ? 300 : 1500);
     }
@@ -49,8 +50,8 @@ export function referee({ game, gid, k, every = false, store, pass = null }) {
   // A run that couldn't be sent waits on the phone and goes up the next time the game opens.
   const held = () => { const a = store.get("fair:held", []); return Array.isArray(a) ? a : []; };
   const drop = (p) => store.set("fair:held", held().filter((x) => x.deal !== p.deal));
-  const keep = (p) => { const a = [...held().filter((x) => x.deal !== p.deal), p]; a.sort((x, y) => (y.caught ? 1 : 0) - (x.caught ? 1 : 0)); store.set("fair:held", a.slice(0, 3)); };
-  ask();
+  const keep = (p) => { const a = [p, ...held().filter((x) => x.deal !== p.deal)]; a.sort((x, y) => (y.caught ? 1 : 0) - (x.caught ? 1 : 0)); store.set("fair:held", a.slice(0, 3)); };
+  if (!atStart) ask();
   (async () => { for (const p of held()) { if (Date.now() - p.at > 80 * 60_000) drop(p); else await deliver(p); } })();
   return {
     /** The deal for the run starting now, or null (no answer: a normal run without him). He shows up on the first ride of a two-minute window. */
@@ -60,6 +61,8 @@ export function referee({ game, gid, k, every = false, store, pass = null }) {
       if (d.nth !== null && !every) { const used = store.get("fair:slot", null); store.set("fair:slot", d.slot); if (used === d.slot) return { ...d, nth: null }; }
       return d;
     },
+    /** atStart: the deal for the run about to begin, or null after 6 s without an answer. */
+    async begin() { next = null; await Promise.race([ask(), wait(6000)]); const d = next; next = null; return d; },
     send(deal, rec, caught) {
       const p = { deal: deal.deal, token: deal.token, rec: JSON.parse(JSON.stringify(rec)), caught: !!caught, at: Date.now() };
       keep(p); return deliver(p);

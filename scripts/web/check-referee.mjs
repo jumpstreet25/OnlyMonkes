@@ -8,6 +8,8 @@ import { createRider } from "../referee/rider.mjs";
 import { startServer } from "../referee/server.mjs";
 import { makeTrack, createRun, step, remount, DT } from "../../public/viewer/stunt-sim.js";
 import { recorder } from "../../public/viewer/stunt-replay.js";
+import { buildTrack, createRun as kartRun, launch, step as kartStep, autopilot, DT as KDT } from "../../public/viewer/racer-sim.js";
+import { recorder as kartRecorder } from "../../public/viewer/racer-replay.js";
 
 let bad = 0; const ok = (c, what) => { console.log(`${c ? "ok  " : "FAIL"} ${what}`); if (!c) bad++; };
 const { publicKey, privateKey } = generateKeyPairSync("ed25519"), jwtKey = publicKey.export({ format: "jwk" }).x, ISS = "iss";
@@ -120,6 +122,39 @@ const fresh = (ref, who = A, ip = IP) => { const d = ref.deal(who, ip), p = play
   ok(j.ok && o.state === "checked" && r.headers.get("access-control-allow-origin") === "https://onlymonkes.app", "dealt, sent and checked over HTTP");
   ok((await post("/fair/run", "{")).status === 400 && (await fetch(`${base}/fair/review`)).status === 404 && (await fetch(`${base}/fair/run?id=x`)).status === 404, "bad requests are refused and the review pile isn't on the internet");
   const big = await post("/fair/run", "x".repeat(LIMITS.bodyChars + 10)).then((x) => x.status, () => 413); ok(big === 413, "an oversized upload is cut off"); await s.stop();
+}
+/** A whole kart race: skill = how well the driver takes the bends. */
+const T24 = buildTrack("cup-2024");
+function drive(skill = 1, boost = 0.8, grid = 200) {
+  const r = kartRun(T24), rec = kartRecorder("cup-2024"); let ms = null;
+  for (let i = 0; i < grid; i++) kartStep(r, rec.idle());
+  launch(r, rec.boost(boost));
+  for (let i = 0; i < 60_000 && ms === null; i++) for (const e of kartStep(r, rec.hold(autopilot(r, 9, skill)))) if (e.type === "finish") ms = e.ms;
+  return { rec: JSON.parse(JSON.stringify(rec.rec)), ms };
+}
+{ // MonkeKart
+  const ref = make(), who = { game: "kart", gid }, slow = drive(0.8), fast = drive(1), secs = (x) => GAMES.kart.secs(x.rec) * 1000;
+  const race = async (x, extra = 500, over = {}) => { const d = ref.deal(who, IP); clock += secs(x) + extra; const s = ref.submit({ ...who, deal: d.deal, rec: x.rec, ...over }, IP); await ref.work(); return { d, s, o: s.ok ? ref.result(s.id) : null }; };
+  const a = await race(slow); ok(a.d.nth === null && a.o.state === "checked" && a.o.ms === slow.ms && a.o.counts === 1, `a kart race gets its real time (${a.o.ms / 1000} s)`);
+  const c = await race(fast); ok(c.o.ms === fast.ms && fast.ms < slow.ms && c.o.counts === 1 && ref.result(a.s.id).counts === 0, "a faster race replaces the player's best");
+  const e = await race(slow); ok(e.o.counts === 0 && ref.recording(e.s.id) === null && ref.recording(a.s.id) === null && ref.recording(c.s.id), "only the best race keeps its recording");
+  const board = ref.times("cup-2024"); ok(board.length === 1 && board[0].ms === fast.ms && !board[0].signs && ref.review().length === 0, "the race list is separate from the #4151 pile");
+  clock += 3_600_000; const again = await race(fast), top = ref.times("cup-2024"); ok(again.o.counts === 0 && top.length === 1 && top[0].id === c.s.id, "sending the same race again gains nothing");
+  const thief = { game: "kart", gid: "player-bbbb-0002" }, td = ref.deal(thief, IP); clock += secs(fast) + 500; const ts = ref.submit({ ...thief, deal: td.deal, rec: fast.rec }, IP); await ref.work(); ok(/same key presses/.test(ref.times("cup-2024").find((x) => x.id === ts.id)?.signs), "someone else's race sent as your own is marked for review");
+  const lie = await race(slow, 500, { ms: 1000, laps: [1, 1, 1] }); ok(lie.o.ms === slow.ms, "a time sent along with a race is never read");
+  const early = ref.deal(who, IP); clock += secs(fast) - 5000; ok(ref.submit({ ...who, deal: early.deal, rec: fast.rec }, IP).error === "faster than real time", "a kart race can't be faster than the clock");
+  ok(GAMES.kart.signs(fast.rec, secs(fast) + 1000).length === 0 && GAMES.kart.signs(fast.rec, secs(fast) * 1.5).length === 1, "slow motion is marked for review");
+  const R = fast.rec, n = R.keys.length, bads = [{ ...R, course: "2026-12-30" }, { ...R, course: "__proto__" }, { ...R, grid: 9999 }, { ...R, grid: -1 }, { ...R, boost: [0, 500] }, { ...R, boost: [5000, 100] }, { ...R, boost: 7 }, { ...R, keys: [] }, { ...R, keys: [1, 255] }, { ...R, keys: [1, 4096] }, { ...R, keys: [1.5, 100] }, { ...R, keys: Array(200_002).fill(1) }, { ...R, keys: [90_000, 356] }, null];
+  ok(bads.every((x) => typeof GAMES.kart.check(x) === "string"), "malformed races are refused before any driving");
+  ok(GAMES.kart.replay({ ...R, keys: R.keys.slice(0, n - 40) }).error === "didn't finish" && GAMES.kart.replay({ ...R, keys: [...R.keys, 500, 356] }).error === "goes on after the finish" && GAMES.kart.replay({ ...R, rv: 1 }).error === "old game version", "a cut, padded or old race has no time");
+  const st = ref.deal(A, IP); clock += 200_000; ok(ref.submit({ ...A, deal: st.deal, rec: fast.rec }, IP).error === "bad recording", "a kart race can't use a StuntMonke deal");
+  const h = createHash("sha256"); for (const [s, q, g] of [[1, 1, 252], [0.7, 0, 0], [0.9, 0.5, 120]]) { const x = drive(s, q, g), o = GAMES.kart.replay(x.rec); if (o.ms !== x.ms) ok(false, `replay ${o.ms ?? o.error} but drove ${x.ms}`); h.update(JSON.stringify(o)); }
+  const got = h.digest("hex").slice(0, 16); ok(got === "ccf3e786831b8155", `kart times are identical on every engine (${got})`);
+}
+{ // a file from before MonkeKart keeps working
+  const { DatabaseSync } = await import("node:sqlite"), fs = await import("node:fs"), os = await import("node:os"), file = `${fs.mkdtempSync(os.tmpdir() + "/ref-")}/old.db`, old = new DatabaseSync(file);
+  old.exec("CREATE TABLE runs (id TEXT PRIMARY KEY, game TEXT NOT NULL, player TEXT NOT NULL, net TEXT NOT NULL, holder INTEGER NOT NULL, test INTEGER NOT NULL, dealt INTEGER NOT NULL, at INTEGER NOT NULL, state TEXT NOT NULL, why TEXT, pts REAL, secs REAL, caught INTEGER, counts INTEGER NOT NULL DEFAULT 0, signs TEXT, same TEXT, rec BLOB); INSERT INTO runs (id,game,player,net,holder,test,dealt,at,state,pts,counts) VALUES ('old1','stunt','p','n',0,0,1,1,'checked',5,1)"); old.close();
+  const ref = make({ file }); ok(ref.result("old1").pts === 5 && ref.review().length === 1 && ref.times("cup-2024").length === 0, "the runs already stored survive the update"); ref.close(); make({ file }).close();
 }
 { // the same bits everywhere: these results were made on Chrome's engine and must never change without a version bump
   const h = createHash("sha256"); for (let i = 0; i < 12; i++) { const o = GAMES.stunt.replay(play({ seed: 70 + i, nth: 1 + (i % 3) }, 40).rec); h.update(JSON.stringify(o)); }

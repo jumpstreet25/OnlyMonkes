@@ -41,6 +41,8 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     CREATE TABLE IF NOT EXISTS runs (id TEXT PRIMARY KEY, game TEXT NOT NULL, player TEXT NOT NULL, net TEXT NOT NULL, holder INTEGER NOT NULL, test INTEGER NOT NULL,
       dealt INTEGER NOT NULL, at INTEGER NOT NULL, state TEXT NOT NULL, why TEXT, pts REAL, secs REAL, caught INTEGER, counts INTEGER NOT NULL DEFAULT 0, signs TEXT, same TEXT, rec BLOB);
     CREATE INDEX IF NOT EXISTS runs_state ON runs(state, at); CREATE INDEX IF NOT EXISTS runs_player ON runs(player, at); CREATE INDEX IF NOT EXISTS runs_same ON runs(same);`);
+  const has = new Set(db.prepare("PRAGMA table_info(runs)").all().map((c) => c.name));   // added for MonkeKart
+  for (const [c, type] of [["map", "TEXT"], ["ms", "INTEGER"]]) if (!has.has(c)) db.exec(`ALTER TABLE runs ADD COLUMN ${c} ${type}`);
   const mac = (s) => createHmac("sha256", secret).update(s).digest();
   const q = (sql) => db.prepare(sql), one = (sql, ...a) => q(sql).get(...a);
 
@@ -84,7 +86,7 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     const p = who({ token: body.token, gid: body.gid, ip }); if (!p) return { error: "bad id", status: 400 };
     if (over(`dn|${p.net}`, LIMITS.dealsPerNetMin, 60_000) || over(`dp|${p.player}`, LIMITS.dealsPerPlayerMin, 60_000)) return { error: "slow down", status: 429 };
     const slot = Math.floor(t / SLOT_MS);
-    const d = { i: b64(randomBytes(9)), g: body.game, s: randomInt(1_000_000_000), n: test && body.every === true ? 1 /* the first big ramp: quick to try */ : sighting(`${test ? "test|" : ""}${p.holder ? p.player : p.net}`, slot), p: p.player, t, w: slot, ...(test ? { x: 1 } : {}) };
+    const d = { i: b64(randomBytes(9)), g: body.game, s: randomInt(1_000_000_000), n: !GAMES[body.game].hunt ? null : test && body.every === true ? 1 /* the first big ramp: quick to try */ : sighting(`${test ? "test|" : ""}${p.holder ? p.player : p.net}`, slot), p: p.player, t, w: slot, ...(test ? { x: 1 } : {}) };
     const raw = b64(JSON.stringify(d));
     return { on: true, seed: d.s, nth: d.n, slot, deal: `${raw}.${b64(mac(`deal|${raw}`))}`, ...(test ? { test: true } : {}) };
   }
@@ -111,7 +113,7 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     if (one("SELECT COUNT(*) n FROM runs WHERE state='waiting' AND player=?", p.player).n >= LIMITS.waitingPerPlayer) return no("slow down", 429);
     // The same key presses on two different streets is a script, not a rider.
     const same = sha(JSON.stringify(body.rec.keys)).slice(0, 32), twin = body.rec.keys.length > 40 && one("SELECT 1 x FROM runs WHERE same=?", same);
-    const signs = [...G.signs(body.rec), ...(twin ? ["same key presses as another run"] : [])];
+    const signs = [...G.signs(body.rec, t - d.t), ...(twin ? ["same key presses as another run"] : [])];
     q("INSERT INTO runs (id,game,player,net,holder,test,dealt,at,state,signs,same,rec) VALUES (?,?,?,?,?,?,?,?,'waiting',?,?,?)")
       .run(d.i, d.g, p.player, p.net, +p.holder, d.x ? 1 : 0, d.t, t, signs.length ? signs.join("; ") : null, same, gzipSync(JSON.stringify(body.rec)));
     return { ok: true, id: d.i };
@@ -126,7 +128,12 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     try {
       let o; try { o = await ride(r.game, JSON.parse(gunzipSync(r.rec))); } catch { o = { error: "could not be checked" }; }
       if (o.error) q("UPDATE runs SET state='refused', why=?, rec=NULL WHERE id=?").run(o.error, r.id);
-      else {
+      else if (GAMES[r.game].timed) {
+        // Only a player's fastest race on a track counts, and only that one keeps its recording.
+        const best = one("SELECT id, ms FROM runs WHERE counts=1 AND game=? AND test=? AND player=? AND map=?", r.game, r.test, r.player, o.map), wins = !best || o.ms < best.ms;
+        if (wins && best) q("UPDATE runs SET counts=0, rec=NULL WHERE id=?").run(best.id);
+        q("UPDATE runs SET state='checked', map=?, ms=?, secs=?, caught=0, counts=?, rec=? WHERE id=?").run(o.map, o.ms, o.secs, +wins, wins ? r.rec : null, r.id);
+      } else {
         // A day's catches count up to a cap, per player and (for people who aren't signed in) per network.
         // And one per two-minute window: he was one sighting, however often the run was restarted.
         const used = (ms) => one(`SELECT COUNT(*) n FROM runs WHERE counts=1 AND test=? AND dealt>=? AND dealt<? AND ${r.holder ? "player" : "holder=0 AND net"}=?`, r.test, Math.floor(r.dealt / ms) * ms, (Math.floor(r.dealt / ms) + 1) * ms, r.holder ? r.player : r.net).n;
@@ -137,13 +144,14 @@ export function createReferee({ file = ":memory:", secret, jwtKey, jwtIssuer, wi
     return true;
   }
 
-  const result = (id) => (typeof id === "string" && id.length < 32 && one("SELECT state, why, pts, secs, caught, counts, holder FROM runs WHERE id=?", id)) || null;
+  const result = (id) => (typeof id === "string" && id.length < 32 && one("SELECT state, why, pts, secs, caught, counts, holder, ms FROM runs WHERE id=?", id)) || null;
   return {
     /** Which player in the pile a wallet is (owner only): the file itself holds no wallets. */
     playerOf: (wallet) => b64(mac(`w|${wallet}`)).slice(0, 22),
     deal, submit, work, result,
-    /** Owner only (never routed to the internet): every catch that counts, runs with warning signs first. */
-    review: (test = 0) => q("SELECT id, game, player, holder, dealt, at, pts, secs, signs FROM runs WHERE counts=1 AND test=? ORDER BY signs IS NULL, at").all(test),
+    /** Owner only (never routed to the internet): every catch that counts, runs with warning signs first. For a race: everyone's best time, fastest first. */
+    review: (test = 0) => q("SELECT id, game, player, holder, dealt, at, pts, secs, signs FROM runs WHERE counts=1 AND ms IS NULL AND test=? ORDER BY signs IS NULL, at").all(test),
+    times: (map, test = 0) => q("SELECT id, game, player, holder, at, ms, signs FROM runs WHERE counts=1 AND map=? AND test=? ORDER BY ms, at").all(map, test),
     recording: (id) => { const r = one("SELECT rec FROM runs WHERE id=?", id); return r?.rec ? JSON.parse(gunzipSync(r.rec)) : null; },
     status: () => ({ on: open(now()), waiting: one("SELECT COUNT(*) n FROM runs WHERE state='waiting'").n, checked: one("SELECT COUNT(*) n FROM runs WHERE state='checked'").n, refused: one("SELECT COUNT(*) n FROM runs WHERE state='refused'").n }),
     tidy: () => q("DELETE FROM runs WHERE at < ? AND counts=0").run(now() - LIMITS.keepDays * DAY).changes,
