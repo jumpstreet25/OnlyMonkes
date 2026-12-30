@@ -566,7 +566,7 @@ def paper_hands_alley():
     # Exchange: ads on the ring, jeets and goblins in the pit.
     c.put("a", (47, 5), (56, 12)).put("J", (56, 5))
     c.put("J", (49, 9), (54, 17), (55, 8)).put("G", (49, 15)).put("c", (51, 16), (52, 17)).put("n", (52, 10))
-    c.put("q", (57, 8), (49, 19)).put("Q", (55, 19)).put("h", (57, 20), (47, 9)).put("b", (51, 7))
+    c.put("q", (57, 8), (49, 19)).put("Q", (55, 19)).put("h", (57, 20), (47, 9), (50, 12)).put("b", (51, 7))  # v17: health down in the pit
     # Cellars: bats in the dark. Rug Pit: the pink badge on the island.
     c.put("n", (47, 29), (53, 31), (50, 33)).put("G", (46, 31)).put("J", (52, 28), (54, 32)).put("c", (49, 31), (50, 31))
     c.put("q", (48, 33)).put("h", (55, 29)).put("b", (51, 29))
@@ -678,9 +678,11 @@ def data_center():
     c.put("G", (46, 27), (53, 31), (47, 35)).put("K", (50, 31)).put("n", (52, 26), (44, 32)).put("h", (45, 36))
     c.put("J", (49, 27), (52, 35)).put("q", (56, 30)).put("c", (46, 31), (47, 31), (53, 34))
     c.put("q", (56, 26), (43, 34), (50, 36)).put("Q", (44, 26)).put("h", (49, 36)).put("b", (54, 30))
-    # Ad auction: the gold badge, pop-up ads everywhere, an Eye on the block.
-    c.put("3", (38, 30)).put("a", (35, 27), (40, 27), (40, 33)).put("q", (37, 28)).put("E", (38, 33))
-    c.put("J", (36, 30)).put("q", (41, 34), (34, 26), (34, 30)).put("h", (41, 29)).put("b", (37, 32))
+    # Ad auction: the gold badge, pop-up ads.
+    # v17 (2026-12-29): most lost runs ended here, three ads and the Eye all firing at the door. Two ads,
+    # no Eye (the core has four), crates either side of the block to hide behind, big health on the way in.
+    c.put("3", (38, 30)).put("a", (35, 27), (40, 27)).put("q", (37, 28)).put("B", (39, 28), (39, 32))
+    c.put("H", (43, 28)).put("J", (36, 30)).put("q", (41, 34), (34, 26), (34, 30)).put("h", (41, 29)).put("b", (37, 32))
     # The core: four Eyes round the server core, Gatekeepers, cookies, jeets.
     c.put("E", (29, 46), (37, 46), (29, 52), (37, 52)).put("K", (24, 48), (42, 49)).put("q", (33, 54), (41, 53))
     c.put("c", (20, 45), (21, 46), (45, 45), (44, 46)).put("J", (26, 44), (40, 44), (25, 53))
@@ -1180,6 +1182,7 @@ def the_basement():
     c.put("Y", (24, 37), (29, 52), (11, 42), (17, 22), (38, 21), (28, 4), (52, 4), (46, 29), (57, 45), (45, 55))
     c.put("M", (8, 51), (27, 41), (7, 40), (27, 16), (24, 8), (52, 26), (50, 40))
     c.put("I", (4, 47)).put("Q", (6, 46))
+    c.put("H", (43, 46))  # v17: big health behind the gold gate, and one ad fewer in the elevator room
     c.put("I", (26, 55)).put("H", (28, 56))
     c.put("I", (5, 19)).put("Q", (7, 20))
     c.put("I", (33, 5)).put("H", (34, 7))
@@ -1193,7 +1196,7 @@ def the_basement():
     c.scatter(16, 14, 24, 15, "J4 c5 L3 a1 n1 G1 q10 h3 Q1 b2")
     c.scatter(20, 3, 12, 8, "J3 a1 L2 c2 h3 q4")
     c.scatter(46, 4, 12, 26, "J3 c5 L4 a1 n1 G2 q12 h4 H1 Q1 b2")
-    c.scatter(45, 36, 13, 20, "J5 c5 L4 a1 n1 G1 q12 h4 H1 Q1 b2")
+    c.scatter(45, 36, 13, 20, "J5 c5 L4 n1 G1 q12 h4 H1 Q1 b2")
     # Heights: a sunken boiler pit, the server row up on a raised floor, the dock's ramp down.
     c.lift(22, 41, 10, 7, -2)
     c.lift(16, 14, 24, 15, 2)
@@ -1214,7 +1217,7 @@ def big_tech_hq():
     each a glass panel with a banana sticker."""
     c = Cave("BIG TECH HQ", 60, 60, boss="phone", theme="hq", par=330, seed=53)
     c.face = 270
-    c.extra = {"bossHp": 28, "bossArmour": 8, "bossMinions": True, "rng": 4}  # rng: plays exactly as it did as cave 5
+    c.extra = {"bossHp": 22, "bossArmour": 8, "bossMinions": True, "rng": 4}  # rng: same random numbers as when it was cave 5; hp 28 → 22 in v17
 
     # 1. The street, under the night sky; a revolving door into the lobby.
     c.room(25, 53, 10, 5, floor="u", sky=True)
