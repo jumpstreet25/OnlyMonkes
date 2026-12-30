@@ -1054,7 +1054,7 @@ function bakeStatic(root, key) {
 const DECOR_MODELS = { tree: mkTree, torch: mkTorch, mushroom: mkMushroom, cabinet: mkCabinet, pylon: mkPylon, terminal: mkTerminal, topiary: mkTopiary, lamppost: mkLamppost, flowers: mkFlowers, phonepole: mkPhonePole, drum: mkDrum, worklamp: mkWorkLamp, cones: mkCones, ringlight: mkRingLight, likes: mkLikes };
 
 // ── Guns ──────────────────────────────────────────────────────────────────────────────────
-export const FINISHES = ["classic", "chrome", "gold", "holo", "neon", "camo"];
+export const FINISHES = ["classic", "chrome", "gold", "holo", "neon", "camo", "crown"];
 function matcap(stops) {
   return canvasTex((g, S) => {
     const grd = g.createRadialGradient(S * 0.38, S * 0.32, S * 0.04, S / 2, S / 2, S * 0.52);
@@ -1075,6 +1075,8 @@ const matcaps = () => MATCAPS ||= {
   silver: matcap([[0, "#ffffff"], [0.2, "#eef1f6"], [0.5, "#b4bcca"], [0.8, "#58627a"], [1, "#dde3ee"]]),
   // holo: a pastel pink / lilac / ice-blue sheen; neon: a near-black gun lit at the edges in magenta and cyan.
   holo: matcap([[0, "#ffe9fb"], [0.25, "#ffb0e8"], [0.5, "#b9a0ff"], [0.75, "#8fe0ff"], [1, "#ff9fe0"]]),
+  // crown (earned on HARD): polished obsidian with a hot red rim, worn with gold fittings and a small gold crown.
+  crown: matcap([[0, "#d9cfe6"], [0.1, "#5a4a66"], [0.32, "#1c1622"], [0.72, "#0c090f"], [0.9, "#8c1f30"], [1, "#ff5d6c"]]),
   neon: matcap([[0, "#6a2a8c"], [0.3, "#1a1030"], [0.7, "#0d0a1c"], [0.9, "#ff2bd6"], [1, "#2de2ff"]]),
 };
 let CAMO = null;
@@ -1102,7 +1104,7 @@ function camoGeo(geo, s = [1, 1, 1]) {
 
 function bodyMaterial(color, skin) {
   const f = skin?.finish || "classic";
-  if (f === "chrome" || f === "gold" || f === "neon") return new THREE.MeshMatcapMaterial({ matcap: matcaps()[f] });
+  if (f === "chrome" || f === "gold" || f === "neon" || f === "crown") return new THREE.MeshMatcapMaterial({ matcap: matcaps()[f] });
   if (f === "holo") { const m = new THREE.MeshMatcapMaterial({ matcap: matcaps().holo }); m.userData.holo = true; return m; }
   if (f === "camo") return new THREE.MeshToonMaterial({ map: CAMO ||= camoTex(), gradientMap: RAMP });
   return toonMat(color);
@@ -1234,11 +1236,18 @@ function gunModel(weapon, skin, { hands = true } = {}) {
   const hand = (x, y, z, s = 1) => hands && P(G.sph, tm(handC), { pos: [x, y, z], scale: [0.045 * s, 0.045 * s, 0.05 * s] });
   const t = h.t, muzzle = new THREE.Object3D();
   if (t === "pistol" || t === "rifle" || t === "cannon" || t === "staff" || t === "tube" || t === "blade") {
-    const dark = fin ? tm([40, 34, 58]) : am, wood = fin ? bm : am;
+    const crowned = skin?.finish === "crown", gold = crowned && new THREE.MeshMatcapMaterial({ matcap: matcaps().gold });
+    const dark = gold || (fin ? tm([40, 34, 58]) : am), wood = fin ? bm : am;
     const hg = heroGun(t, { bodyM: bm, dark, wood, magM: matcaps().bronze });
     // art units are x-forward and ~2 long; the held gun is z-forward (−z) and ~0.8 long. gx,gy = the grip, kept near the hand.
     const [s, gx, gy, mx, my, f2] = { pistol: [0.27, -0.52, -0.26, 1.4, 0.2, null], rifle: [0.2, -0.45, -0.34, 2.25, 0.2, [0.6, -0.15]], cannon: [0.2, -0.1, -0.5, 1.7, 0.1, [0.7, -0.2]], staff: [0.18, -0.15, 0.0, 1.9, 0.0, [0.7, 0.0]], tube: [0.19, 0.1, -0.2, 1.7, 0.1, [0.8, -0.1]], blade: [0.2, -0.14, 0.0, 1.5, 0.75, null] }[t];
     if (t === "blade") hg.rotation.x = -1.05; // roll the sabre so its flat face shows to the player
+    if (crowned) { // a small gold crown on top of the gun
+      const [cx, cy, k] = { pistol: [0.15, 0.4, 2.1], rifle: [0.1, 0.66, 1.9], cannon: [0.25, 0.47, 2.6], staff: [0.62, 0.18, 2], tube: [0.2, 0.42, 2.4], blade: [0.1, 0.2, 2] }[t], c = new THREE.Group();
+      c.add(new THREE.Mesh(CROWN_BAND, gold));
+      for (let i = 0; i < 5; i++) { const a = i / 5 * TAU, s = new THREE.Mesh(CROWN_SPIKE, gold); s.position.set(Math.cos(a) * 0.07, 0.055, Math.sin(a) * 0.07); c.add(s); }
+      c.position.set(cx, cy, 0); c.scale.setScalar(k); hg.add(c);
+    }
     const wrap = new THREE.Group(); wrap.add(hg); wrap.scale.setScalar(s); wrap.rotation.y = Math.PI / 2; wrap.rotation.x = { staff: 0.3, blade: 0.5 }[t] || 0; wrap.position.set(0, -0.07 - gy * s, gx * s); gun.add(wrap);
     hand(0, -0.07, 0.0, 1.1); if (f2) hand(0.0, f2[1] * s + wrap.position.y, -(f2[0] - gx) * s, 0.95);
     muzzle.position.set(0, my * s + wrap.position.y, -(mx - gx) * s);

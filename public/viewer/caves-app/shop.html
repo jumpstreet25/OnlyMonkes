@@ -145,6 +145,7 @@ function lookPanel() {
   label("Gun finish");
   for (const f of ["classic", ...lk.finishes]) fin.append(mk(cap(f), cur === f, () => { store.set("skin", f); draw(); say(`Gun finish: ${f}`); }));
   box.append(fin);
+  if (me.hard && !lk.finishes.includes("crown")) { const c = document.createElement("small"); c.textContent = `👑 Crown finish: not for sale. Beat all ${me.hard.of} caves on HARD to earn it (${me.hard.beaten} so far).`; c.style.cssText = "display:block;margin-top:8px"; box.append(c); }
   choices("tracer", "Shot colour", lk.tracers, "buy Tracer colours to unlock", TRACERS.map((c) => ({ id: c, color: c })), "Shot colour set");
   choices("gun", "Gun shape", lk.guns.length > 0, "buy a gun look to unlock", lk.guns.map((id) => ({ id })), "Gun shape set");
   choices("flash", "Muzzle flash", lk.flash, "buy Muzzle flash colours", FLASH.map((c) => ({ id: c, color: c })), "Muzzle flash set");

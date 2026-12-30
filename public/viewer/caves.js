@@ -591,7 +591,7 @@ let seen = new Uint8Array(1); // map cells the player has seen (automap)
 const DAILY_ON = false;
 let daily = null, dailyShare = "", dailyTop = null;
 // HARD mode (v17): a switch on the cave menu for caves you've beaten. Off for the daily, the demo and Royale.
-// Test version: a HARD clear keeps its best time on this device only; nothing is posted (no board, no bananas).
+// A HARD clear is posted as cave 100 + N (worker caves.ts): its own board, double bananas, and all ten earn the Crown finish.
 let hardOn = /[?&]debug\b/.test(location.search) && /[?&]hard\b/.test(location.search); // ?debug=1&hard: play-tests
 const hardRun = () => hardOn && !daily && !DEMO && !ROYALE;
 const currentLevel = () => (ROYALE ? ARENAS[0] : daily ?? LEVELS[levelIx]);
@@ -1031,10 +1031,10 @@ function showBoard(d) {
   if ((state !== "clear" && state !== "won") || msg.className !== "card" || !Array.isArray(d.top)) return;
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
   const board = el("div", "stats");
-  board.append(el("span", null, d.daily ? `TODAY · DAILY #${dailyNumber(d.daily)}` : `ALL-TIME · CAVE ${levelIx + 1}`), el("b"));
+  board.append(el("span", null, d.daily ? `TODAY · DAILY #${dailyNumber(d.daily)}` : `${hardRun() ? "👑 HARD" : "ALL-TIME"} · CAVE ${levelIx + 1}`), el("b"));
   d.top.slice(0, 5).forEach((r, i) => {
     const name = el("span", null, `${i + 1}. ${r.name}`);
-    if (r.rp) { const w = el("button", "watch", "▶"); Object.assign(w.dataset, { watchWeek: d.week, watchCave: String(levelIx + 1), watchRank: String(i + 1), watchName: r.name, watchFrom: "clear" }); name.append(" ", w); }
+    if (r.rp) { const w = el("button", "watch", "▶"); Object.assign(w.dataset, { watchWeek: d.week, watchCave: String(levelIx + 1), watchRank: String(i + 1), watchName: r.name, watchFrom: "clear", watchHard: hardRun() ? "1" : "" }); name.append(" ", w); }
     board.append(name, el("b", null, fmtRun(r.t)));
   });
   const you = el("div", d.improved && d.rank ? "tag" : "dim",
@@ -1054,10 +1054,11 @@ function showBoard(d) {
       ? el("div", "tag", d.weekly.first ? `WEEKLY CHALLENGE DONE · +${d.weekly.bananas} BANANAS` : "WEEKLY CHALLENGE · already done this week")
       : el("div", "dim", `Weekly challenge not met: ${weekly?.text || "try again"}`), cta);
   }
+  if (d.bonus > 0) msg.insertBefore(el("div", "tag", `+${d.bonus} BANANAS · first HARD clear of this cave`), cta);
   if (typeof d.bananas === "number") {
-    const cap = d.cap || 100;
-    msg.insertBefore(d.bananas > 0
-      ? el("div", "tag", `+${d.bananas} BANANAS · today ${d.today}/${cap}`)
+    const cap = d.cap || 100, paid = d.bananas - (d.bonus || 0);
+    msg.insertBefore(paid > 0
+      ? el("div", "tag", `+${paid} BANANAS · today ${d.today}/${cap}`)
       : el("div", "dim", d.today >= cap ? `Daily cave bananas reached (${cap})` : "This cave already paid bananas today"), cta);
   }
 }
@@ -1066,6 +1067,7 @@ if (inApp || TESTER || APP) {
     if (!window.ReactNativeWebView && e.origin !== location.origin) return;
     let d = e.data;
     if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
+    if ((d?.type === "cavesRun" && d.ok) || d?.type === "cavesProgress") noteHard(d.hard);
     if (d?.type === "cavesRun" && d.ok) { showBoard(d); if (Number.isInteger(d.max)) noteBeaten(d.max); }
     if (d?.type === "cavesProgress" && d.access) { appAccess = { ...d.access, clip: d.clip | 0 }; if (d.looks) { const l = d.looks, arr = (a) => (Array.isArray(a) ? a : []); appLooks = { finishes: arr(l.finishes), tracers: !!l.tracers, guns: arr(l.guns), flash: !!l.flash, sparks: !!l.sparks, kills: !!l.kills, cross: !!l.cross, hud: !!l.hud }; applyLooks(); } if (state === "title") titleCard(); }
     if (d?.type === "cavesProgress" && Number.isInteger(d.max)) noteBeaten(d.max);
@@ -1087,7 +1089,7 @@ if (store.get("beaten10") === null && store.get("beaten") !== null) store.set("b
 const BEATEN_KEY = TESTER ? "beaten10t" : "beaten10";
 let beaten = DEMO ? 0 : parseInt(store.get(BEATEN_KEY) || "0", 10) || 0, picked = false;
 // The start card's all-time board, kept and drawn by titleCard() so it grows when the progress arrives after it.
-let boardData = null;
+let boardData = null, hardData = null, hardAsked = 0;
 const met = new Set((store.get("met") || "").split(",").filter(Boolean));
 // Clear grade: time vs par 40 pts, kills 30, secrets 20, items 10 → S 90+ · A 75+ · B 55+ · C 35+ · D.
 function grade(ms, par, kills, secs, items) {
@@ -1151,13 +1153,20 @@ function encodeReplay(r, ms = 0) {
   return JSON.stringify({ f: REPLAY_FORMAT, v: r.v, cave: r.cave, n: r.n, ...(r.clip ? { clip: r.clip } : {}), ...(r.hard ? { hard: 1 } : {}), carry: r.carry, ms, wk: { h: runHurt }, ticks: r.inputs.length, data: b64(Int16Array.from(out)), sums: b64(Int16Array.from(r.sums.flat().map((x) => Math.max(-32768, Math.min(32767, x))))) });
 }
 // Clear-time best check before the clear card overwrites the stored best.
+// v17 only eased caves 2, 3, 9 and 10, and the boards carried on: so do this device's best times (replays where they still play).
+if (CAVES_VERSION === 17) for (let c = 1; c <= LEVELS.length; c++) for (const k of c === 1 || (c >= 4 && c <= 8) ? ["best", "replay"] : ["best"]) {
+  const old = store.get(`${k}:16:${c}`);
+  if (old && !store.get(`${k}:17:${c}`)) store.set(`${k}:17:${c}`, old);
+}
 const isBestRun = (ms) => { const best = parseInt(store.get(`best:${CAVES_VERSION}:${levelIx + 1}`) || "0", 10); return !best || ms < best; };
 
 // ── Playback: the same cave from the same start, fed the recorded inputs instead of the controls. ──
 // from: "clear" (back to that clear card) or "title" (back to the cave select).
+// v16 runs of the caves v17 left alone play tick for tick the same, so their replays still do too.
+const sameRules = (v, c) => v === CAVES_VERSION || (v === 16 && CAVES_VERSION === 17 && (c === 1 || (c >= 4 && c <= 8)));
 function startReplay(json, from = "clear", label = "YOUR RUN") {
   let r; try { r = typeof json === "string" ? JSON.parse(json) : json; } catch { return false; }
-  if (!r || r.f !== REPLAY_FORMAT || r.v !== CAVES_VERSION || !LEVELS[r.cave - 1]) { say("REPLAY", "This replay is from another version of the game"); return false; }
+  if (!r || r.f !== REPLAY_FORMAT || !sameRules(r.v, r.cave) || !LEVELS[r.cave - 1]) { say("REPLAY", "This replay is from another version of the game"); return false; }
   if (DEMO && r.cave !== 1) return false; // the demo is cave 1 only, replays too
   // What the real clear left you with, put back when the replay ends (a stopped replay
   // mustn't hand its half-way health and ammo to the next cave).
@@ -1970,6 +1979,7 @@ function applyLooks() {
     if (!appLooks.guns.includes(gun)) gun = "";
     if (!appLooks.flash) fl = ""; if (!appLooks.sparks) sp = ""; if (!appLooks.kills) kill = ""; if (!appLooks.cross) cross = ""; if (!appLooks.hud) hud = "";
   }
+  if (f === "crown" && !crownEarned()) f = "classic"; // earned, never previewed or bought
   T3skin.finish = f; T3skin.tracer = rgbOf(t);
   T3skin.flash = rgbOf(fl); T3skin.spark = rgbOf(sp);
   T3skin.kill = KILL_PACK.includes(kill) ? kill : ""; T3skin.cross = CROSS_STYLES.includes(cross) ? cross : ""; T3skin.hud = HUD_FRAMES.includes(hud) ? hud : "";
@@ -2212,7 +2222,7 @@ function weeklyButton() {
   const fin = weekly.finished ? ` · ${weekly.finished} done` : "";
   return `<button class="daily weekly" data-weekly${open ? "" : " disabled"}>WEEKLY · ${esc(weekly.text)}<small>${sub}${fin}</small></button>`;
 }
-function wireWeekly() { msg.querySelector("button[data-weekly]")?.addEventListener("click", (e) => { e.stopPropagation(); if (weekly && (state === "title" || state === "dead")) { if (state === "dead") playCave(weekly.cave - 1); else pickCave(weekly.cave - 1); } }); }
+function wireWeekly() { msg.querySelector("button[data-weekly]")?.addEventListener("click", (e) => { e.stopPropagation(); if (weekly && (state === "title" || state === "dead")) { hardOn = false; /* the challenge is on normal */ if (state === "dead") playCave(weekly.cave - 1); else if (levelIx === weekly.cave - 1) { loadLevel(); titleCard(); } else pickCave(weekly.cave - 1); } }); }
 if (!ROYALE && !DEMO) fetch("/api/caves/weekly").then((r) => (r.ok ? r.json() : null)).then((d) => {
   if (!d?.week || !Number.isInteger(d.cave) || typeof d.text !== "string") return;
   weekly = d;
@@ -2262,13 +2272,13 @@ if (!ROYALE && DAILY_ON) fetch(`/api/caves/daily?day=${dailyDay()}${TESTER ? "&b
 
 // The all-time #1 per cave on the start card (worker caves.ts, public GET once CAVES_BOARD is "on").
 function boardHtml() {
-  const d = boardData; if (!d?.caves) return `<div class="stats" id="weektop" style="display:none"></div>`;
+  const d = hardOn ? hardData : boardData; if (!d?.caves) return `<div class="stats" id="weektop" style="display:none"></div>`;
   const esc = (t) => String(t).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   // Folded behind its title on a short screen (or when the holder folded it); open on a tall one.
   const shut = store.get("board") ? store.get("board") === "0" : innerHeight < 700;
-  return `<div class="stats${shut ? " shut" : ""}" id="weektop"><button class="bt" data-board>${TESTER ? "TESTERS · ALL-TIME" : "ALL-TIME FASTEST"} ${shut ? "▸" : "▾"}</button>` + LEVELS.slice(0, unlocked()).map((_, i) => {
+  return `<div class="stats${shut ? " shut" : ""}" id="weektop"><button class="bt" data-board>${hardOn ? `👑 ${TESTER ? "TESTERS · " : ""}HARD FASTEST` : TESTER ? "TESTERS · ALL-TIME" : "ALL-TIME FASTEST"} ${shut ? "▸" : "▾"}</button>` + LEVELS.slice(0, hardOn ? Math.min(beaten, unlocked()) : unlocked()).map((_, i) => {
     const r = (d.caves[i + 1] || [])[0];
-    const watch = r?.rp ? ` <button class="watch" data-watch-week="${esc(d.week)}" data-watch-cave="${i + 1}" data-watch-rank="1" data-watch-name="${esc(r.name || "Monke")}" data-watch-from="title">▶</button>` : "";
+    const watch = r?.rp ? ` <button class="watch" data-watch-week="${esc(d.week)}" data-watch-cave="${i + 1}" data-watch-rank="1" data-watch-name="${esc(r.name || "Monke")}" data-watch-from="title" data-watch-hard="${hardOn ? 1 : ""}">▶</button>` : "";
     return `<span class="r">Cave ${i + 1} · ${r ? esc(r.name || "Monke") : "no time yet"}${watch}</span><b class="r">${r ? fmtRun(r.t) : "--"}</b>`;
   }).join("") + `</div>`;
 }
@@ -2277,6 +2287,16 @@ if (!ROYALE && !DEMO) fetch(`/api/caves/board${BOARD_Q ? `?${BOARD_Q}` : ""}`).t
   boardData = d;
   if (state === "title") titleCard();
 }).catch(() => {});
+// The HARD board, asked for when HARD is switched on (and again after a minute, so a new time shows).
+function loadHardBoard() {
+  if (ROYALE || DEMO || !hardOn || Date.now() - hardAsked < 60_000) return;
+  hardAsked = Date.now();
+  fetch(`/api/caves/board?mode=hard${BOARD_Q ? `&${BOARD_Q}` : ""}`).then((r) => (r.ok ? r.json() : null)).then((d) => {
+    if (d?.mode !== "hard" || !d.caves) return; // a server without HARD answers with the normal board
+    hardData = d;
+    if (hardOn && state === "title") titleCard();
+  }).catch(() => {});
+}
 // ▶ on a board row: fetch that week's run from the board (same origin) and play it.
 msg.addEventListener("pointerdown", (e) => {
   const bt = e.target.closest?.("button[data-board]");
@@ -2289,9 +2309,9 @@ msg.addEventListener("pointerdown", (e) => {
   if (msg.style.pointerEvents === "auto" && !e.target.closest?.("button, a")) { e.stopPropagation(); return; } // scrolling the card
   const b = e.target.closest?.("button[data-watch-cave]"); if (!b) return;
   e.stopPropagation(); e.preventDefault();
-  const { watchWeek: week, watchCave: cave, watchRank: rank, watchName: name, watchFrom: from } = b.dataset;
+  const { watchWeek: week, watchCave: cave, watchRank: rank, watchName: name, watchFrom: from, watchHard: isHard } = b.dataset;
   b.disabled = true;
-  fetch(`/api/caves/replay?week=${encodeURIComponent(week)}&cave=${encodeURIComponent(cave)}&rank=${encodeURIComponent(rank)}${BOARD_Q ? `&${BOARD_Q}` : ""}`)
+  fetch(`/api/caves/replay?week=${encodeURIComponent(week)}&cave=${encodeURIComponent(cave)}&rank=${encodeURIComponent(rank)}${isHard ? "&mode=hard" : ""}${BOARD_Q ? `&${BOARD_Q}` : ""}`)
     .then((r) => (r.ok ? r.text() : null))
     .then((t) => { b.disabled = false; if (t && (state === "title" || state === "dead" || state === "clear" || state === "won")) startReplay(t, from === "title" ? "title" : "clear", `#${rank} ${name}`); })
     .catch(() => { b.disabled = false; });
@@ -2312,12 +2332,33 @@ function noteBeaten(c) {
 }
 // NORMAL | HARD on the cave menu, once a cave is beaten. In HARD only beaten caves can be picked.
 function caveOpen(i) { return i >= 0 && i < (hardOn ? Math.min(beaten, unlocked()) : unlocked()); }
-function caveMark(i) { return hardOn ? (hardBest(i) || store.get(`harddone:${CAVES_VERSION}:${i + 1}`) ? "<i> 👑</i>" : "") : i < beaten ? "<i> ✓</i>" : ""; }
+function caveMark(i) { return hardOn ? (hardDone(i) ? "<i> 👑</i>" : "") : i < beaten ? "<i> ✓</i>" : ""; }
 function hardBest(i) { return parseInt(store.get(`hardbest:${CAVES_VERSION}:${i + 1}`) || "0", 10); }
+// Which caves are beaten on HARD: what the server has saved for this player once it has said so, else this device's own clears.
+var hardSaved = null;
+function hardDone(i) { return hardSaved ? hardSaved.includes(i + 1) : hardBest(i) > 0 || store.get(`harddone:${i + 1}`) === "1"; }
+function hardCount() { return LEVELS.filter((_, i) => hardDone(i)).length; }
+// All ten: the Crown gun finish. In the dApp the server says who has it, like every other look.
+function crownEarned() { return APP ? appLooks.finishes.includes("crown") : hardCount() >= LEVELS.length; }
+function noteHard(list) {
+  if (!Array.isArray(list)) return;
+  const had = hardCount();
+  hardSaved = list.slice();
+  for (const c of list) if (Number.isInteger(c) && c >= 1 && c <= LEVELS.length) store.set(`harddone:${c}`, "1");
+  if (list.length >= LEVELS.length && !appLooks.finishes.includes("crown")) appLooks.finishes = [...appLooks.finishes, "crown"];
+  applyLooks();
+  if (state === "title" && hardOn && hardCount() !== had) titleCard();
+}
+function crownLine() {
+  const k = hardCount();
+  if (!crownEarned()) return `<div class="dim">👑 ${k} of ${LEVELS.length} beaten on HARD · beat all ${LEVELS.length} to earn the Crown gun</div>`;
+  const on = T3skin.finish === "crown";
+  return `<div class="mode"><button data-crown class="${on ? "on" : ""}">👑 CROWN GUN · ${on ? "ON" : "OFF"}</button></div>`;
+}
 function modeSwitch() {
   if (DEMO || ROYALE || beaten < 1) return "";
   return `<div class="mode"><button data-mode="0" class="${hardOn ? "" : "on"}">NORMAL</button><button data-mode="1" class="${hardOn ? "on hard" : "hard"}">👑 HARD</button></div>`
-    + (hardOn ? `<div class="dim">Caves you've beaten, with elites. Test version: no board or bananas yet</div>` : "");
+    + (hardOn ? `<div class="dim">Caves you've beaten, with elites${TESTER ? "" : " · double bananas, +100 for each first clear"}</div>${crownLine()}` : "");
 }
 function wireMode(redraw) {
   msg.querySelectorAll("button[data-mode]").forEach((b) => b.addEventListener("click", (e) => {
@@ -2325,25 +2366,35 @@ function wireMode(redraw) {
     const on = b.dataset.mode === "1"; if (on === hardOn) return;
     hardOn = on; if (state === "dead") checkpoint = null; // the other mode is a fresh run
     if (!caveOpen(levelIx) || daily) { daily = null; levelIx = Math.max(0, (hardOn ? Math.min(beaten, unlocked()) : unlocked()) - 1); }
-    picked = true; if (state === "title") loadLevel(); sfx.pick?.(); redraw();
+    picked = true; if (state === "title") loadLevel(); sfx.pick?.(); redraw(); loadHardBoard();
   }));
+  msg.querySelector("button[data-crown]")?.addEventListener("click", (e) => {
+    e.stopPropagation(); store.set("skin", T3skin.finish === "crown" ? "classic" : "crown"); applyLooks(); sfx.pick?.(); redraw();
+  });
+  loadHardBoard();
 }
 function hardClear() {
   clearTime = runTime(); sfx.clear();
   lastRun = rec && t0 && !cpRun ? encodeReplay(rec, Math.round(clearTime)) : null; rec = null; lastClear = null;
   const p = player, best = hardBest(levelIx), isBest = !cpRun && (!best || clearTime < best), last = levelIx === LEVELS.length - 1;
   if (isBest) store.set(`hardbest:${CAVES_VERSION}:${levelIx + 1}`, String(Math.round(clearTime)));
-  if (cpRun && !best) store.set(`harddone:${CAVES_VERSION}:${levelIx + 1}`, "1");
+  const hadCrown = crownEarned();
+  store.set(`harddone:${levelIx + 1}`, "1");
+  if (hardSaved && !hardSaved.includes(levelIx + 1)) hardSaved.push(levelIx + 1);
+  const crown = !hadCrown && hardCount() >= LEVELS.length;
   state = last ? "won" : "clear";
   const pct = (a, b) => `${b ? Math.round((100 * a) / b) : 100}%`;
   card("HARD CLEAR", [
     `<div class="big">👑 ${fmtRun(clearTime)}</div>`,
-    cpRun ? `<div class="dim">Checkpoint run: cleared, no best time</div>` : isBest ? `<div class="tag">${best ? "NEW HARD BEST" : "FIRST HARD CLEAR"}</div>` : `<div class="dim">hard best ${fmtRun(best)}</div>`,
+    cpRun ? `<div class="dim">Checkpoint run: cleared, no board time</div>` : isBest ? `<div class="tag">${best ? "NEW HARD BEST" : "FIRST HARD CLEAR"}</div>` : `<div class="dim">hard best ${fmtRun(best)}</div>`,
     `<div class="stats"><span>KILLS</span><b>${pct(p.kills, totals.foes)}</b><span>ITEMS</span><b>${pct(p.items, totals.items)}</b><span>SECRETS</span><b>${secretsFound}/${secrets}</b></div>`,
+    crown ? `<div class="tag">👑 ALL ${LEVELS.length} BEATEN ON HARD · CROWN GUN EARNED<br>switch it on in the HARD menu</div>` : `<div class="dim">👑 ${hardCount()} of ${LEVELS.length} beaten on HARD</div>`,
     lastRun ? `<button class="share" id="replaybtn">WATCH REPLAY</button>` : "",
     `<div class="cta">${tapWord()} ${last ? "for the cave menu" : `for cave ${levelIx + 2}${levelIx + 1 < beaten ? " · HARD" : " · normal"}`}</div>`,
   ]);
   document.getElementById("replaybtn")?.addEventListener("pointerdown", (e) => { e.stopPropagation(); if (lastRun) startReplay(lastRun, "clear", "YOUR HARD RUN"); });
+  hardAsked = 0; // the menu asks for the board again
+  if (t0) post({ event: "clear", v: CAVES_VERSION, level: 100 + levelIx + 1, timeMs: Math.round(clearTime), kills: p.kills, secrets: secretsFound, bananas: p.bananas, replay: cpRun ? "checkpoint" : lastRun || undefined });
 }
 function pickCave(i) {
   if (state !== "title" || !caveOpen(i) || i === levelIx) return;

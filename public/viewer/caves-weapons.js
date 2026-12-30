@@ -157,13 +157,14 @@ export function shotMask(shape) { return SHOT_MASKS[shape] || SHOT_MASKS.bolt; }
 // Ammo that goes with a gun finish (cosmetic only: flight, damage and fire rate never change). Returns an
 // [r,g,b] for the i-th shot at time t, or null for no finish. A chosen tracer colour replaces the colour
 // but a finish keeps its own shot shape (holo fires halo rings).
-const NEON = [[255, 43, 214], [45, 226, 255]], CAMO_AMMO = [[150, 196, 64], [232, 206, 126], [110, 168, 70]], HOLO = [[255, 150, 225], [180, 150, 255], [150, 235, 255]];
+const NEON = [[255, 43, 214], [45, 226, 255]], CAMO_AMMO = [[150, 196, 64], [232, 206, 126], [110, 168, 70]], CROWN_AMMO = [[255, 93, 108], [255, 214, 90]], HOLO = [[255, 150, 225], [180, 150, 255], [150, 235, 255]];
 export function finishAmmoColour(finish, i, t) {
   if (finish === "chrome") return [214, 230, 255];
   if (finish === "gold") return [255, 205, 70];
   if (finish === "neon") return NEON[i & 1];
   if (finish === "holo") return HOLO[(i + Math.floor(t / 400)) % 3];
   if (finish === "camo") return CAMO_AMMO[i % 3];
+  if (finish === "crown") return CROWN_AMMO[i & 1]; // earned on HARD (all ten caves), never sold
   return null;
 }
 export function shotColour(colour, t) {
