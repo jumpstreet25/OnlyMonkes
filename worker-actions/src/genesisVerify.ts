@@ -22,6 +22,8 @@ import { rpcUrl, verifyRpcUrl, fetchWithTimeout } from "./index";
 export const SAGA_GENESIS_COLLECTION_ADDRESS = "46pcSL5gmjBrPqGKFaLbbCmR6iVuLJbnQy13hAe7s6CC";
 const SGT_MINT_AUTHORITY = "GT2zuHVaZQYZSyQMgJPLzvkmyztfyXg2NJunqFp4p3A4";
 const DAS_TIMEOUT_MS = 12_000;
+/** Free, no key, answers getAssetsByOwner including Token-2022 NFTs. */
+const PUBLIC_RPC = "https://api.mainnet-beta.solana.com";
 
 function hasCollectionGrouping(items: any[], collection: string): boolean {
   return items.some((asset: any) =>
@@ -97,34 +99,61 @@ export async function verifySagaGenesisToken(wallet: string, env: Env): Promise<
   return false;
 }
 
+/** Mints that say they belong to a token group. Only candidates: the mint authority is checked on chain. */
+export function groupMemberMints(items: any[]): string[] {
+  return items.filter((a) => typeof a?.id === "string" && !a.burnt && a.mint_extensions?.token_group_member).map((a) => a.id);
+}
+
+/** The wallet's NFTs from an indexer (3 pages at most). */
+async function groupMintsFromIndexer(url: string, wallet: string): Promise<string[]> {
+  const mints: string[] = [];
+  for (let page = 1; page <= 3; page++) {
+    const res = await fetchWithTimeout(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: "genesis-gate", method: "getAssetsByOwner", params: { ownerAddress: wallet, page, limit: 1000, displayOptions: { showFungible: false } } }),
+    }, DAS_TIMEOUT_MS);
+    const data = await res.json() as any;
+    if (!res.ok || !Array.isArray(data?.result?.items)) throw new Error(`HTTP ${res.status}`);
+    mints.push(...groupMemberMints(data.result.items));
+    if (data.result.items.length < 1000) break;
+  }
+  return mints;
+}
+
+async function anySeekerMint(connection: Connection, mints: string[]): Promise<boolean> {
+  for (let i = 0; i < mints.length; i += 100) {
+    const infos = await connection.getMultipleParsedAccounts(mints.slice(i, i + 100).map((m) => new PublicKey(m)));
+    if (infos.value.some((info) => {
+      const parsed = (info?.data as { parsed?: { info?: { mintAuthority?: string } } } | undefined)?.parsed;
+      return !!info?.owner.equals(TOKEN_2022_PROGRAM_ID) && parsed?.info?.mintAuthority === SGT_MINT_AUTHORITY;
+    })) return true;
+  }
+  return false;
+}
+
 /**
- * Verify a wallet holds the Seeker Genesis Token — direct on-chain Token-2022 mint-authority
- * check, no DAS needed. Uses the general RPC key (not the isolated verify key) since this is a
- * plain getParsedTokenAccountsByOwner call, same tier as other general RPC reads.
+ * Verify a wallet holds the Seeker Genesis Token: its Token-2022 mints, each checked on chain for the
+ * SGT mint authority. Agave 5.0 (mainnet ~2027-01-25) removes getTokenAccountsByOwner, so when that
+ * fails the mints come from an indexer (Helius, then the free public RPC). Never throws into a gate.
  */
 export async function hasSeekerGenesisToken(wallet: string, env: Env): Promise<boolean> {
   if (!wallet) return false;
+  const connection = new Connection(rpcUrl(env), "confirmed");
   try {
-    const connection = new Connection(rpcUrl(env), "confirmed");
-    const owner = new PublicKey(wallet);
-    const resp = await connection.getParsedTokenAccountsByOwner(owner, {
-      programId: TOKEN_2022_PROGRAM_ID,
-    });
-
-    const mints = resp.value
+    const resp = await connection.getParsedTokenAccountsByOwner(new PublicKey(wallet), { programId: TOKEN_2022_PROGRAM_ID });
+    return await anySeekerMint(connection, resp.value
       .map((a) => a.account.data.parsed?.info?.mint as string | undefined)
-      .filter((m): m is string => !!m);
-    if (mints.length === 0) return false;
-
-    const mintInfos = await connection.getMultipleParsedAccounts(mints.map((m) => new PublicKey(m)));
-    return mintInfos.value.some((info) => {
-      const parsed = (info?.data as { parsed?: { info?: { mintAuthority?: string } } } | undefined)?.parsed;
-      return parsed?.info?.mintAuthority === SGT_MINT_AUTHORITY;
-    });
-  } catch {
-    // Fail closed to "unknown/false" — never throw into a gating path.
-    return false;
+      .filter((m): m is string => !!m));
+  } catch { /* removed or down: ask an indexer */ }
+  for (const url of [verifyRpcUrl(env), PUBLIC_RPC]) {
+    try {
+      const mints = await groupMintsFromIndexer(url, wallet);
+      return await anySeekerMint(url === PUBLIC_RPC ? new Connection(PUBLIC_RPC, "confirmed") : connection, mints);
+    } catch { /* next */ }
   }
+  console.warn("[genesis] Seeker Genesis Token check: no provider answered");
+  return false;
 }
 
 export type GenesisTokenKind = "saga" | "seeker" | null;
