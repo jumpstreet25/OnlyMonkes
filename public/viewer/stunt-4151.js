@@ -14,7 +14,25 @@ export function testing(params) {
   if (!["1", "2"].includes(params.get("monke"))) return false;
   return /^(localhost|127\.0\.0\.1)$/.test(location.hostname) || hash(params.get("k") || "") === KEY_HASH;
 }
-export const dealTest = () => ({ nth: 1 + Math.floor(Math.random() * 2) });
+export const dealTest = () => ({ nth: 1 });
+
+/** How the run went with him, for the crash card: { kind, title, text }, or null when he wasn't in it. */
+export function result(run, track) {
+  const mk = track.monke;
+  if (run.caught) return { kind: "caught", title: `YOU CAUGHT #${NUMBER}!`, text: "Grabbed, tricked and landed." };
+  if (!track.hunt) return null;
+  if (mk?.state === "gone") return { kind: "gone", title: `#${NUMBER} GOT AWAY`, text: run.slipped === "trick" ? "You had him! Do a trick on that same jump next time." : "You had him! Land the jump next time." };
+  const left = mk ? Math.round(mk.x - run.x) : null;
+  if (left !== null && left < 3) return { kind: "gone", title: `YOU MISSED #${NUMBER}`, text: "Hit his ramp at full speed and touch him in the air." };
+  return { kind: "far", title: `YOU DIDN'T REACH #${NUMBER}`, text: left ? `He was ${left} m further on.` : "He hangs over a big ramp further down the street." };
+}
+/** The line on screen while riding, or "": from when his ramp comes into range until he is caught or gone. */
+export function tip(run, track) {
+  const mk = track.monke; if (!mk || run.mode === "crashed") return "";
+  if (mk.state === "held") return "GOT HIM! Trick, then land it";
+  const left = Math.round(mk.x - (run.air ? run.air.cx : run.x));
+  return mk.state === "hang" && left > 0 ? `🍌 #${NUMBER} in ${left} m${left < 90 ? " · full speed!" : ""}` : "";
+}
 
 /** g: the whole thing, its origin at the monke's middle. */
 export function buildHanger(scene, monke) {

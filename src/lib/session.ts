@@ -9,6 +9,7 @@
 
 import * as SecureStore from "expo-secure-store";
 import { AppState, AppStateStatus } from "react-native";
+import { useAppStore } from "@/store/appStore";
 import type { WalletAccount, OwnedNFT } from "@/types";
 import { loadPass } from "@/lib/founderPass";
 
@@ -37,6 +38,11 @@ export async function saveSession(wallet: WalletAccount): Promise<void> {
  * Returns the saved WalletAccount if a session exists and hasn't expired.
  * Sessions expire after 7 days — reconnect wallet to refresh.
  */
+/** The signed-in wallet. A screen opened straight from a link skips the connect screen, which is what fills the store, so this also reads the saved session. */
+export async function signedInWallet(): Promise<string | null> {
+  return useAppStore.getState().wallet?.address ?? (await loadSession())?.address ?? null;
+}
+
 export async function loadSession(): Promise<WalletAccount | null> {
   try {
     const [address, label, ts] = await Promise.all([

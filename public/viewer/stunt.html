@@ -202,11 +202,18 @@
   .card .map:hover { background: #2b66ab; } .card .map.on:hover { background: var(--blue-hi); }
   .card .map.holi { background: linear-gradient(90deg, #c4125f, #d6a417); border-color: var(--ink); }
   .card .note { font-family: var(--body); font-weight: 600; }
+  /* #4151: how the run went with him, and how far he is while riding */
+  .card .hunt { margin: 8px 0; padding: 9px 12px; border: 3px solid var(--ink); border-radius: 14px; background: var(--btn); color: #fff; }
+  .card .hunt b { display: block; font: 700 21px/1.1 var(--fun); } .card .hunt span { font: 600 12px/1.3 var(--body); }
+  .card .hunt.caught { background: var(--banana); color: var(--ink); } .card .hunt.gone { background: #a8401c; }
+  #huntTip { position: fixed; left: 50%; top: calc(max(10px, env(safe-area-inset-top)) + 122px); transform: translateX(-50%); padding: 6px 14px; border: 3px solid var(--ink); border-radius: 999px; background: var(--banana); color: var(--ink); font: 700 16px/1 var(--fun); white-space: nowrap; pointer-events: none; z-index: 3; }
+  #huntTip[hidden] { display: none; }
   /* Landscape phones: a wider, shorter card so the title card shows maps and buttons without scrolling */
   @media (orientation: landscape) and (max-height: 560px) {
     .card { width: min(600px, 100%); padding: 0 14px 10px; } .card h1 { margin: 8px 0 4px; font-size: 24px; padding: 4px 14px 3px; }
     .card .talk { margin: 6px 0; gap: 8px; } .card .talk img { width: 44px; height: 44px; } .card .talk p { padding: 6px 10px; font-size: 12px; }
     .card .talk p::before { top: 12px; } .card .talk p::after { top: 15px; } .card .shopHead { margin: 6px 0 3px; }
+    .card .hunt { margin: 5px 0; padding: 5px 10px; } .card .hunt b { font-size: 16px; } #huntTip { top: calc(max(8px, env(safe-area-inset-top)) + 58px); }
     .card .maps { grid-template-columns: repeat(4, 1fr); gap: 5px; margin-bottom: 6px; } .card .map { padding: 6px; } .card .map span { font-size: 9px; }
     .card .acts { margin-top: 6px; } .card .acts button { padding: 8px; } .card .note { margin-top: 5px; } .card details { margin-top: 6px; padding: 5px 8px; }
     .card .sub { margin: 2px 0 6px; } .card button.go { padding: 9px; font-size: 17px; } .tabs { margin: 6px 0; }
@@ -257,6 +264,7 @@
 <div id="live"><b id="livePts">0</b><span id="liveName">WHEELIE</span></div>
 <div id="lesson" hidden></div>
 <div id="feed"></div>
+<div id="huntTip" hidden></div>
 <div id="pop"></div>
 <div id="bubble"></div>
 <div id="keys">

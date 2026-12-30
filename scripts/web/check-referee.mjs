@@ -95,7 +95,7 @@ const fresh = (ref, who = A, ip = IP) => { const d = ref.deal(who, ip), p = play
   ok(ref.submit(null, IP).error && ref.submit({ deal: {} }, IP).error && ref.deal(null, IP).error, "junk requests are refused");
   const off = make({ window: null }); ok(off.deal(A, IP).on === false, "outside the campaign it deals nothing");
   const t = make({ window: null, testKeySha: createHash("sha256").update("k1").digest("hex") }), td = t.deal({ ...A, k: "k1" }, IP); ok(td.test && t.deal({ ...A, k: "k2" }, IP).on === false, "the test key works only with the right key");
-  ok([1, 2, 3, 4].every(() => t.deal({ ...A, k: "k1", every: true }, IP).nth), "the test key can ask for him in every run");
+  ok([1, 2, 3, 4].every(() => t.deal({ ...A, k: "k1", every: true }, IP).nth === 1), "the test key can ask for him in every run, over the first big ramp");
   const live = make(); let n = 0; for (let i = 0; i < 9; i++) { n += !!live.deal({ ...A, every: true }, IP).nth; clock += SLOT_MS; } ok(n <= 2, "nobody else can");
 }
 { // limits

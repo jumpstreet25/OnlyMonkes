@@ -6,7 +6,7 @@
  */
 import * as SecureStore from "expo-secure-store";
 import { holderGameProof } from "@/lib/royaleProof";
-import { useAppStore } from "@/store/appStore";
+import { signedInWallet } from "@/lib/session";
 
 const URL_PASS = "https://onlymonkes.app/api/play/pass";
 const KEY = "om_games_pass_v1";
@@ -17,6 +17,8 @@ const good = (p: Pass | null, wallet: string) => !!p && p.wallet === wallet && t
 
 let asking: Promise<string | null> | null = null;
 let refused = { wallet: "", until: 0 };
+/** Why the last answer was "no pass", for the game page to show. */
+let why: "signed out" | "sign-in not accepted" | null = null;
 
 async function fetchPass(wallet: string): Promise<string | null> {
   try {
@@ -39,19 +41,22 @@ async function fetchPass(wallet: string): Promise<string | null> {
 
 /** This player's pass, or null (not signed in, not a holder, no connection). */
 export async function gamesPass(): Promise<string | null> {
-  const wallet = useAppStore.getState().wallet?.address;
-  if (!wallet) return null;
-  asking ??= fetchPass(wallet).finally(() => { asking = null; });
+  asking ??= (async () => {
+    const wallet = await signedInWallet().catch(() => null);
+    const pass = wallet ? await fetchPass(wallet) : null;
+    why = pass ? null : wallet ? "sign-in not accepted" : "signed out";
+    return pass;
+  })().finally(() => { asking = null; });
   return asking;
 }
 
 /**
- * For every game's screen: answers the page's { event: "pass" } with { type: "gamesPass", pass }.
+ * For every game's screen: answers the page's { event: "pass" } with { type: "gamesPass", pass, why }.
  * Returns true when the message was that question.
  */
 export function answerPassRequest(msg: { event?: unknown } | null | undefined, post: (json: string) => void): boolean {
   if (msg?.event !== "pass") return false;
-  void gamesPass().then((pass) => post(JSON.stringify({ type: "gamesPass", pass })));
+  void gamesPass().then((pass) => post(JSON.stringify({ type: "gamesPass", pass, why })));
   return true;
 }
 
