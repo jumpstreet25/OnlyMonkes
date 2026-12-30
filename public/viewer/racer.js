@@ -16,6 +16,8 @@ import { RIVALS, createRivals, launchRivals, stepRivals, playerPlace } from "/vi
 import { landscapeButton } from "/viewer/landscape.js";
 import { toonDriver } from "/viewer/racer-toon.js";
 import { buildLogoEngine, EXHAUST } from "/viewer/kart-engine.js";
+import { recorder, replay } from "/viewer/racer-replay.js";
+import { referee } from "/viewer/fair.js";
 import { testerSeat, testerPost, testerLine } from "/viewer/tester.js";
 import { ERAS, BOUNCE_R, KICK, RV, DT, LAPS, ROAD_W, SHOULDER, V_MAX, V_BOOST, DRIFT_TIERS, driftTier, launch, buildTrack, createRun, step, speedOf, sideOf, autopilot, todayId, cupWeek, weekDays, openDays, isSunday, addDays, hazardXZ, PEEL_R, OIL_R, nextTrackAt, rng, hashSeed, nearest, heightAt, slopeAt, inTunnel, TUNNEL_H } from "/viewer/racer-sim.js";
 
@@ -35,7 +37,8 @@ const DEMO = (!inApp || params.get("mode") === "demo" || !!ERA) && (!TESTER || !
 const BOARD_Q = TESTER ? "&board=testers" : "";
 const GET_APP = `<a href="https://onlymonkes.app/get" target="_blank" rel="noopener">Get OnlyMonkes</a>`;
 const isTouch = matchMedia("(pointer: coarse)").matches;
-const AUTO = params.has("auto");
+// A Solana Cup race is recorded and driven again by the referee (fair.js, scripts/referee). The normal game isn't recorded.
+const CHECKED = !!ERA, AUTO = params.has("auto") && (!CHECKED || ERA_LOCAL);
 // ?toon=1 (onlymonkes.app/kart-test, 2026-12-15): the modelled cartoon monkes drive instead of the
 // block monkes. Looks only — the sim, track and times are the same.
 // 2026-12-16 (owner): the cartoon monkes are the game look; ?toon=0 keeps the block monkes
@@ -74,6 +77,12 @@ const store = {
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* full or private */ } },
 };
+let fair = null, deal = null, rec = null, fairLine = "", gotPass = null, guestWhy = "no answer from the app";
+if (CHECKED) {
+  let gid = store.get("rc:gid"); if (!gid) store.set("rc:gid", (gid = crypto.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}xxxx`));
+  const json = { get: (k, d) => { try { return JSON.parse(store.get("rc:" + k)) ?? d; } catch { return d; } }, set: (k, v) => store.set("rc:" + k, JSON.stringify(v)) };
+  setTimeout(() => { fair = referee({ game: "kart", gid, k: params.get("k") ?? "", store: json, atStart: true, pass: inApp ? () => new Promise((r) => { gotPass = r; post({ event: "pass" }); }) : null }); });   // once the page has loaded: the app's answer needs its listener
+}
 const K = { best: `rc:best:${RV}:${COURSE}`, splits: `rc:splits:${RV}:${COURSE}`, lap: `rc:lap:${RV}:${COURSE}` };
 let best = Number(store.get(K.best)) || null, bestLap = Number(store.get(K.lap)) || null;
 // Medals (2026-11-26): par = the autopilot's time on this track (racer-sim.js is deterministic, so
@@ -1609,7 +1618,7 @@ function placeCamera(snap) {
 }
 
 function newRace() {
-  run = createRun(T);
+  run = createRun(T); rec = CHECKED ? recorder(COURSE) : null; fairLine = "";
   acc = 0; countT = 0; prevS.ok = false;
   for (const p of puffs) { p.s.visible = false; p.life = 0; }
   clearSkids(); lastTier = 0; lastA = null; lastVf = 0; lean = 0;
@@ -1769,11 +1778,19 @@ function doLaunch(now) {
     q = early > 700 ? 0 : early > 350 ? 1 - (early - 350) / 350 : 1;
     if (early > 700) toast("TOO EARLY");
   } else if (now - goAt <= 200) q = 0.5;
-  const s = launch(run, q);
+  const s = launch(run, rec ? rec.boost(q) : q);
   if (s > 0.15) { sfx.boost(s); buzz(15); toast(q >= 0.95 ? "PERFECT START" : "GOOD START"); }
 }
 
-function countdown() {
+let asking = false;
+/** A checked race asks the referee first, so its clock starts with the race. No answer: the race still runs, unchecked. */
+async function countdown() {
+  if (!fair) return startCount();
+  if (asking) return; asking = true;
+  audio(); card.hidden = true; state = "wait"; toast("GET READY");
+  deal = await fair.begin().catch(() => null); asking = false; startCount();
+}
+function startCount() {
   lastReply = null;
   card.hidden = true; audio(); startEngine();
   newRace();
@@ -1820,7 +1837,7 @@ function tickFinishMove(dt) {
 }
 let donutYaw = 0;
 function finish(ms) {
-  state = "done"; showPads(); startFinishMove(); funnel.step("finish"); if (medalFor(ms) !== "x") funnel.step("medal");
+  state = "done"; showPads(); startFinishMove(); if (rec) checkRace(ms); funnel.step("finish"); if (medalFor(ms) !== "x") funnel.step("medal");
   const lapBest = Math.min(...run.laps), isBest = !best || ms < best;
   prevBestMs = best;
   if (isBest) { best = ms; store.set(K.best, String(ms)); splits = run.cpTimes.slice(); store.set(K.splits, JSON.stringify(splits)); }
@@ -1832,6 +1849,15 @@ function finish(ms) {
   result = { ms, medal, rank: 0 };
   resultsBack = () => { resultsCard(ms, medal, isBest, prevBest, lapBest); if (result.reply) showBoard(result.reply); };
   setTimeout(() => resultsCard(ms, medal, isBest, prevBest, lapBest), finFx ? 2400 : 1400);
+}
+
+/** Test only: does this phone's own replay agree, and what does the referee say? Shown on the results card. */
+function checkRace(ms) {
+  const mine = rec, out = replay(rec.rec), say = (t) => { if (rec !== mine) return; fairLine = `TEST · this phone ${out.ms === ms ? "✅ matches" : `❌ ${out.error || fmt(out.ms)}`}<br>Referee: <b>${t}</b>`; const el = document.getElementById("fairV"); if (el) el.innerHTML = fairLine; };
+  if (!deal) return say("didn't answer, so this race isn't checked");
+  say("checking…");
+  fair.send(deal, rec.rec, false).then((v) => say(v.offline ? (v.sent ? "⏳ sent, no answer yet" : "⏳ can't reach the referee, it will be sent later") : v.error ? `❌ refused: ${esc(v.error)}`
+    : `${v.ms === ms ? "✅ agrees:" : "❌ got"} ${fmt(v.ms)} (${v.holder ? "holder" : `guest: ${esc(inApp ? guestWhy : "opened outside the app")}`})`));
 }
 
 // ── Results screen (2026-11-26) ──
@@ -1854,7 +1880,7 @@ function resultsCard(ms, medal, isBest, prevBest, lapBest) {
     <div class="lb" id="lb">${DEMO
       ? `<div class="lbmsg">The daily leaderboard and bananas are for Saga Monke holders<br>${GET_APP}</div>`
       : `<div class="lbh"><span>${TESTER ? "TESTERS · THIS TRACK" : "TRACK BOARD"}</span><span id="lbme"></span></div><div id="lbrows"><div class="skel"></div><div class="skel"></div><div class="skel"></div></div>`}</div>
-    <div class="earn" id="earn"></div>
+    ${rec ? `<div class="lbmsg" id="fairV">${fairLine}</div>` : ""}<div class="earn" id="earn"></div>
     <div class="acts"><button class="go" data-act="again">RACE AGAIN</button>${canShare ? `<button data-act="share">SHARE</button>` : ""}<button data-act="board" ${canShare ? "" : 'style="grid-column:1/-1"'}>FULL BOARD</button></div>
   `, (act) => {
     if (act === "again") countdown();
@@ -1920,6 +1946,7 @@ if (inApp || TESTER) {
     if (!window.ReactNativeWebView && e.origin !== location.origin) return;
     let d = e.data;
     if (typeof d === "string") { try { d = JSON.parse(d); } catch { return; } }
+    if (d?.type === "gamesPass") { if (typeof d.why === "string") guestWhy = d.why.slice(0, 40); gotPass?.(d.pass); gotPass = null; return; }
     if (d?.type === "racerRun" && d.ok && Array.isArray(d.top) && d.day === COURSE) showBoard(d);
     if (d?.type === "racerGarage" && Array.isArray(d.owned)) {
       garage = { owned: d.owned.filter((id) => typeof id === "string" && KART[id]), balance: Number.isFinite(d.balance) ? d.balance : null, prices: d.prices && typeof d.prices === "object" ? d.prices : {}, usd: Number.isFinite(d.usd) && d.usd > 0 ? d.usd : 0, skrOff: Number.isFinite(d.skrOff) ? Math.max(0, Math.min(0.5, d.skrOff)) : 0, canBuy: !!d.canBuy,
@@ -2020,8 +2047,9 @@ function frame(now) {
     while (acc >= DT) {
       acc -= DT;
       prevS.x = run.x; prevS.z = run.z; prevS.y = run.y; prevS.a = run.a; prevS.ok = true;
-      const inp = state === "race" ? (AUTO ? autopilot(run) : readInput()) : state === "done" ? { steer: 0, gas: 0, brake: 0.3, drift: false } : { steer: 0, gas: 0, brake: 0, drift: false };
-      handle(step(run, inp));
+      let inp = state === "race" ? (AUTO ? autopilot(run) : readInput()) : state === "done" ? { steer: 0, gas: 0, brake: 0.3, drift: false } : { steer: 0, gas: 0, brake: 0, drift: false };
+      if (rec) inp = state === "race" ? rec.hold(inp) : state === "count" ? rec.idle() : inp;
+      if (inp) handle(step(run, inp));
       if (rivals) {
         const racing = state === "race" || state === "done";
         const { bump } = stepRivals(rivals, run, racing, raceK);

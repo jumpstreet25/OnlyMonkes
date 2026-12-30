@@ -8,7 +8,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useTranslation } from "react-i18next";
 import { WebView } from "react-native-webview";
@@ -17,6 +17,7 @@ import { useAppStore } from "@/store/appStore";
 import { parseMonkeNumber } from "@/lib/monkeMeme/monkeNumbers";
 import { getRacerConfig, racerVisible } from "@/lib/racer/config";
 import { submitRacerRun } from "@/lib/racer/run";
+import { answerPassRequest, testParams } from "@/lib/gamesPass";
 
 const GAME_URL = Platform.OS === "web" ? "/viewer/racer" : "https://onlymonkes.app/viewer/racer";
 
@@ -34,15 +35,17 @@ export default function RacerRoute() {
   useEffect(() => {
     if (allowed === false) router.back();
   }, [allowed]);
+  const test = testParams(useLocalSearchParams<{ era?: string; k?: string }>());   // the private Solana Cup test link
   const uri = useMemo(() => {
     const n = parseMonkeNumber(verifiedNft?.name) ?? allNfts.map((x) => parseMonkeNumber(x.name)).find((x) => x != null);
-    return n ? `${GAME_URL}?n=${n}` : GAME_URL;
-  }, [verifiedNft, allNfts]);
+    return n ? `${GAME_URL}?n=${n}${test}` : test ? `${GAME_URL}?${test.slice(1)}` : GAME_URL;
+  }, [verifiedNft, allNfts, test]);
   const web = useRef<WebView>(null);
   const onMessage = useCallback((e: { nativeEvent: { data: string } }) => {
     let d: any;
     try { d = JSON.parse(e.nativeEvent.data); } catch { return; }
-    if (d?.type !== "racer" || d.event !== "clear") return;
+    if (d?.type !== "racer") return;
+    if (answerPassRequest(d, (m) => web.current?.postMessage(m)) || d.event !== "clear") return;
     void submitRacerRun(d).then((r) => { if (r) web.current?.postMessage(JSON.stringify({ type: "racerRun", ...r })); });
   }, []);
   return (
