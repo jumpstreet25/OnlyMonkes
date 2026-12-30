@@ -21,8 +21,8 @@ const stunt = {
     for (const x of m) { if (!Array.isArray(x) || !int(x[0], at, total) || !["mount", "swap", "bail"].includes(x[1]) || !goodBike(x[2])) return "bad recording"; at = x[0]; }
     return null;
   },
-  /** The street and the sighting must be the ones the referee dealt. */
-  dealt: (rec, d) => rec.seed === d.s && (rec.hunt?.nth ?? null) === d.n,
+  /** The street must be the dealt one, and #4151 only where he was dealt. A run without him is always fine: the game hides him on a restart. */
+  dealt: (rec, d) => rec.seed === d.s && (rec.hunt === null || rec.hunt.nth === d.n),
   replay(rec) { const o = rideStunt(rec); return o.error ? o : { pts: o.pts, dist: Math.round(o.dist * 10) / 10, secs: o.secs, caught: !!o.caught }; },
   /** Things a person rarely does. They never reject a run; they put it on top of the owner's review pile. */
   signs(rec) {

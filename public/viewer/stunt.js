@@ -16,7 +16,8 @@ import { pickLine, CRASH_TITLE } from "/viewer/stunt-voice.js";
 import { LESSONS } from "/viewer/stunt-train.js";
 import { buildToonFor } from "/viewer/toonFor.js";
 import { recorder, replay } from "/viewer/stunt-replay.js";
-import { NUMBER as WANTED, testing, dealTest, dealer, buildHanger } from "/viewer/stunt-4151.js";
+import { NUMBER as WANTED, testing, dealTest, buildHanger } from "/viewer/stunt-4151.js";
+import { referee } from "/viewer/fair.js";
 import { imageFor, bustImg } from "/viewer/monkeModel.js";
 
 const params = new URLSearchParams(location.search);
@@ -538,7 +539,9 @@ if (store.get("tilt", false) && document.body.classList.contains("touch") && typ
 // ── Game state ──
 // #4151 (stunt-4151.js): private test only for now. A run with him in it is recorded and ridden again at the end.
 const HUNTING = testing(params);
-let rec = null, hanger = null, deals = null, deal = null;
+let rec = null, hanger = null, deal = null, sent = false;
+const newReferee = () => referee({ game: "stunt", gid: gid(), k: params.get("k") ?? "", every: params.get("monke") === "1", store });
+let fair = null;
 if (HUNTING) buildToonFor(WANTED, { lod: 0.7 }).then((m) => { if (m) hanger = buildHanger(scene, m); }).catch((e) => console.warn("[stunt] 4151", e));
 let mode = "level";          // level | training
 let track = makeTrack(MAPS[mapId].ramps);
@@ -562,10 +565,10 @@ function newTrack() {
   return mode === "level" ? makeTrack(MAPS[mapId].locked || kindId === "classic" ? MAPS[mapId].ramps : KINDS[kindId].gen) : trainingTrack();
 }
 function restart() {
-  track = newTrack(); rec = null; deal = null;
+  leaveRun(); track = newTrack(); rec = null; deal = null; sent = false;
   if (HUNTING && mode === "level") {
     const map = MAPS[mapId].locked || kindId === "classic" ? MAPS[mapId].ramps : KINDS[kindId].gen;
-    if (params.get("monke") === "2") { deal = (deals ??= dealer({ gid: gid(), k: params.get("k") })).take(); if (deal) track = makeTrack(map, deal.seed); }
+    deal = (fair ??= newReferee()).take(); if (deal) track = makeTrack(map, deal.seed);
     const hunt = deal ? (deal.nth ? { nth: deal.nth } : null) : params.get("monke") === "1" ? dealTest() : null;
     if (hunt) track.hunt = hunt;
     rec = recorder({ map, seed: track.seed, hunt: track.hunt, upgrades: upgrades() });
@@ -606,7 +609,7 @@ syncMusicBtn();
 // Pause → Main menu: ends the run (points and cash are paid like any run), then back to the map list.
 function toMainMenu() {
   if (mode === "level") payRun();
-  fall = null; clearDebris(); copGroup.visible = false; siren(0);
+  leaveRun(); fall = null; clearDebris(); copGroup.visible = false; siren(0);
   titleCard();
 }
 function crashOut() {
@@ -997,12 +1000,26 @@ function stepFall(dt) {
     Object.assign(cur, basePose()); applyPose(monke, cur);
   }
 }
+/** The finished run goes to the referee. Its answer lands in the crash card, if that card is still up. */
+function sendRun() {
+  if (!rec || !deal || sent) return; sent = true;
+  const mine = rec, pts = run.pts, caught = !!run.caught;
+  fair.send(deal, rec.rec, caught).then((v) => {
+    const el = $("fairV"); if (!el || rec !== mine) return;
+    if (v.offline) el.textContent = v.sent ? "⏳ sent, no answer yet" : "⏳ can't reach the referee, it will be sent later";
+    else if (v.error) el.textContent = `❌ refused: ${v.error}`;
+    else el.textContent = v.pts === pts && v.caught === caught ? `✅ agrees: ${v.pts} points${v.caught ? ", CAUGHT" : ""}` : `❌ got ${v.pts} points${v.caught ? ", caught" : ""}`;
+  });
+}
+/** Leaving a run without crashing (main menu): a catch in it still counts. */
+function leaveRun() { if (run?.caught) sendRun(); }
 function huntNote() {
   const out = replay(rec.rec), same = !out.error && out.pts === run.pts && out.dist === run.dist && !!out.caught === !!run.caught;
-  return `<div class="note">TEST · #${WANTED}: <b>${run.caught ? "CAUGHT" : track.monke ? "got away" : track.hunt ? "not reached" : "not in this run"}</b>${params.get("monke") === "2" ? (deal ? " · dealt by the server" : " · no server deal") : ""} · replay check ${same ? "✅ matches" : `❌ ${esc(out.error || `${out.pts} points on replay`)}`}</div>`;
+  return `<div class="note">TEST · #${WANTED}: <b>${run.caught ? "CAUGHT" : track.monke ? "got away" : track.hunt ? "not reached" : "not in this run"}</b> · this phone ${same ? "✅ matches" : `❌ ${esc(out.error || `${out.pts} points on replay`)}`}<br>Referee: <b id="fairV">${deal ? "checking…" : "didn't answer, so this run isn't checked"}</b></div>`;
 }
 function deadCard() {
   state = "dead";
+  sendRun();
   const e = fall.info, kind = e.kind === "whip" && onBoard() ? "kickflip" : e.kind, line = pickLine(kind, e), pay = payRun() || { earned: 0 };
   showCard(`<h1>${CRASH_TITLE[kind] || "WIPEOUT!"}</h1>${rec ? huntNote() : ""}
     <div class="talk">${bustImg(n, 'alt=""')}<p>${esc(line.text)}</p></div>
@@ -1166,6 +1183,6 @@ window.__stunt = { get track() { return track; }, get rec() { return rec?.rec; }
 loadMonke(n);
 syncRamps(track); placeTail();
 loadWorld();
-if (HUNTING && params.get("monke") === "2") deals = dealer({ gid: gid(), k: params.get("k") });
+if (HUNTING) { fair ??= newReferee(); addEventListener("pagehide", () => { if (rec && deal && !sent && run.caught) fair.save(deal, rec.rec, true); }); }
 titleCard();
 requestAnimationFrame(frame);

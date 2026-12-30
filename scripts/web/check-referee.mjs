@@ -72,6 +72,14 @@ const fresh = (ref, who = A, ip = IP) => { const d = ref.deal(who, ip), p = play
   }
   ok(caught > LIMITS.catchesPerDay && !wrong, `real catches are confirmed by the replay (${caught} in ${sent} runs, ${wrong} disagreements)`);
   ok(counted === LIMITS.catchesPerDay, `at most ${LIMITS.catchesPerDay} catches a day count (${counted} of ${caught})`);
+  { // restarting in the same window: he is one sighting, on the server too
+    const r2 = make(); let d; for (clock = day; !(d = r2.deal(A, IP)).nth; clock += SLOT_MS); clock = Math.floor(clock / SLOT_MS) * SLOT_MS + 1000;
+    const deals = [r2.deal(A, IP), r2.deal(A, IP)], runs = deals.map(hunter); clock += SLOT_MS + 40_000;
+    const out = []; for (let i = 0; i < 2; i++) { const s = r2.submit({ ...A, deal: deals[i].deal, rec: runs[i].rec }, IP); await r2.work(); out.push(r2.result(s.id)); }
+    ok(out.every((o) => o.caught) && out[0].counts === 1 && out[1].counts === 0, "two catches in one window count once");
+    let q; while (!(q = r2.deal(A, IP)).nth) clock += SLOT_MS;
+    const plain = play({ ...q, nth: null }, 5); clock += 9000; ok(r2.submit({ ...A, deal: q.deal, rec: plain.rec }, IP).ok, "a restart without him is an honest run");
+  }
   const list = ref.review(); ok(list.length === counted && list.every((x) => GAMES.stunt.replay(ref.recording(x.id)).caught), "every counted catch is kept for the owner to watch");
 }
 { // junk
@@ -83,6 +91,8 @@ const fresh = (ref, who = A, ip = IP) => { const d = ref.deal(who, ip), p = play
   ok(ref.submit(null, IP).error && ref.submit({ deal: {} }, IP).error && ref.deal(null, IP).error, "junk requests are refused");
   const off = make({ window: null }); ok(off.deal(A, IP).on === false, "outside the campaign it deals nothing");
   const t = make({ window: null, testKeySha: createHash("sha256").update("k1").digest("hex") }), td = t.deal({ ...A, k: "k1" }, IP); ok(td.test && t.deal({ ...A, k: "k2" }, IP).on === false, "the test key works only with the right key");
+  ok([1, 2, 3, 4].every(() => t.deal({ ...A, k: "k1", every: true }, IP).nth), "the test key can ask for him in every run");
+  const live = make(); let n = 0; for (let i = 0; i < 9; i++) { n += !!live.deal({ ...A, every: true }, IP).nth; clock += SLOT_MS; } ok(n <= 2, "nobody else can");
 }
 { // limits
   const ref = make(); let n = 0; for (let i = 0; i < 40; i++) if (ref.deal({ ...A, gid: `flood-player-${i}` }, IP).on) n++; ok(n === LIMITS.dealsPerNetMin, `one network gets ${n} deals a minute`);
