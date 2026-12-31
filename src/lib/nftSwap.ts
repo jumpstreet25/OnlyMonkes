@@ -190,6 +190,16 @@ export async function fetchSolSkrRate(): Promise<number> {
   return rate;
 }
 
+/**
+ * The one place a SKR price becomes the two payments, in base units. The seller's
+ * build and the buyer's check both use it, so the check can demand exact amounts.
+ */
+export function splitSkrPrice(skrPrice: number, decimals: number): { sellerBaseUnits: number; feeBaseUnits: number } {
+  const total = Math.round(skrPrice * 10 ** decimals);
+  const feeBaseUnits = Math.round(total * NFT_SALE_FEE_PCT);
+  return { sellerBaseUnits: total - feeBaseUnits, feeBaseUnits };
+}
+
 interface CompressionData {
   tree: PublicKey;
   root: number[];
@@ -404,9 +414,7 @@ export async function buildSwapTransaction(params: SwapParams): Promise<{
     ),
   );
 
-  const totalBaseUnits = Math.round(params.skrPrice * 10 ** decimals);
-  const feeBaseUnits = Math.round(totalBaseUnits * NFT_SALE_FEE_PCT);
-  const sellerBaseUnits = totalBaseUnits - feeBaseUnits;
+  const { sellerBaseUnits, feeBaseUnits } = splitSkrPrice(params.skrPrice, decimals);
 
   tx.add(
     createTransferCheckedInstruction(
@@ -464,20 +472,30 @@ export interface SwapParties {
   seller: PublicKey;
   dev: PublicKey;
   skrMint: PublicKey;
-  /** Total SKR the buyer agreed to pay, in base units. */
-  expectedBaseUnits: number;
+  /** The listed cNFT's asset ID. */
+  asset: PublicKey;
+  /** Exact payments for the agreed price (splitSkrPrice). */
+  sellerBaseUnits: number;
+  feeBaseUnits: number;
 }
+
+// Bubblegum transfer data: 8-byte tag, root, dataHash, creatorHash (32 each), u64 nonce, u32 index
+const TRANSFER_NONCE_AT = 104;
+const TRANSFER_DATA_LEN = 116;
 
 /**
  * Structural check of a seller-built swap transaction. Every instruction must
  * be one of the six buildSwapTransaction writes, in any order:
- *   - 1 Bubblegum transfer, seller → buyer, seller signing
+ *   - 1 Bubblegum transfer of the listed cNFT, seller → buyer, seller signing
  *   - 3 idempotent SKR ATA creates paid by the buyer, for buyer, seller, dev
- *   - 2 SKR TransferChecked from the buyer: one to the seller, one to dev
+ *   - 2 SKR TransferChecked from the buyer: the exact seller and fee amounts
  * Anything else (a SOL transfer, an approve, a second Bubblegum transfer that
  * moves the buyer's own cNFT) is rejected — the buyer signs the whole tx.
- * Returns the reason it fails, or null. The listed asset itself is checked
- * separately (validateSwapTransaction compares the dataHash against DAS).
+ * A cNFT's asset ID is derived from its tree and nonce, so the listed asset is
+ * recognised here without asking a server; a copy with the same metadata in
+ * another tree has another ID. Returns the reason it fails, or null.
+ * The rules are proven in Lean (OnlyMonkes-proofs/monke-trade): a change here
+ * needs the same change in Checker.lean, then compare.sh.
  */
 export function checkSwapInstructions(tx: Transaction, p: SwapParties): string | null {
   if (tx.instructions.length !== 6) return `Unexpected instruction count: ${tx.instructions.length}`;
@@ -495,7 +513,6 @@ export function checkSwapInstructions(tx: Transaction, p: SwapParties): string |
   let bubblegum = 0;
   let toSeller = 0;
   let toDev = 0;
-  let total = 0;
 
   for (const ix of tx.instructions) {
     const k = ix.keys.map((m) => m.pubkey);
@@ -516,10 +533,14 @@ export function checkSwapInstructions(tx: Transaction, p: SwapParties): string |
       if (ix.data.length !== 10 || ix.data[0] !== 12 || k.length !== 4) return "Unexpected token instruction";
       if (!k[1].equals(p.skrMint)) return "SKR transfer is not for the SKR mint";
       if (!k[0].equals(buyerAta) || !k[3].equals(p.buyer)) return "SKR transfer source/authority is not the buyer";
-      if (k[2].equals(sellerAta)) toSeller++;
-      else if (k[2].equals(devAta)) toDev++;
-      else return "SKR transfer destination is not the seller or OnlyMonkes vault";
-      total += Number(ix.data.readBigUInt64LE(1));
+      const amount = ix.data.readBigUInt64LE(1);
+      if (k[2].equals(sellerAta)) {
+        if (amount !== BigInt(p.sellerBaseUnits)) return `SKR amount mismatch: seller should get ${p.sellerBaseUnits}, got ${amount}`;
+        toSeller++;
+      } else if (k[2].equals(devAta)) {
+        if (amount !== BigInt(p.feeBaseUnits)) return `SKR amount mismatch: vault should get ${p.feeBaseUnits}, got ${amount}`;
+        toDev++;
+      } else return "SKR transfer destination is not the seller or OnlyMonkes vault";
       continue;
     }
 
@@ -530,6 +551,12 @@ export function checkSwapInstructions(tx: Transaction, p: SwapParties): string |
       if (!k[1].equals(p.seller)) return "NFT transfer leafOwner is not the seller";
       if (!k[3].equals(p.buyer)) return "NFT transfer newLeafOwner is not the buyer";
       if (!ix.keys[1].isSigner) return "Seller is not a required signer on the transfer instruction";
+      if (ix.data.length !== TRANSFER_DATA_LEN) return "Unexpected NFT transfer data";
+      const [asset] = PublicKey.findProgramAddressSync(
+        [Buffer.from("asset"), k[4].toBuffer(), ix.data.subarray(TRANSFER_NONCE_AT, TRANSFER_NONCE_AT + 8)],
+        BUBBLEGUM_PROGRAM_ID,
+      );
+      if (!asset.equals(p.asset)) return "NFT transfer is not for the listed NFT";
       bubblegum++;
       continue;
     }
@@ -540,19 +567,14 @@ export function checkSwapInstructions(tx: Transaction, p: SwapParties): string |
   if (bubblegum !== 1) return `Expected one NFT transfer, found ${bubblegum}`;
   if (toSeller !== 1 || toDev !== 1) return "Expected one SKR payment to the seller and one to the vault";
   if (pendingAtas.length) return "Missing SKR token-account setup";
-  // 1% tolerance for rounding of the 98/2 split
-  if (Math.abs(total - p.expectedBaseUnits) > p.expectedBaseUnits * 0.01) {
-    return `SKR amount mismatch: expected ${p.expectedBaseUnits}, got ${total}`;
-  }
   return null;
 }
 
 /**
  * Validate a serialized swap transaction before the buyer counter-signs:
- * checkSwapInstructions, then the Bubblegum transfer's embedded dataHash must
- * match a fresh DAS lookup for expectedMint — that pins the transfer to the
- * SPECIFIC listed asset (a cNFT has no mint key to compare, and a seller could
- * otherwise send a cheaper cNFT they also own).
+ * checkSwapInstructions (which pins the exact listed asset and amounts), then
+ * the Bubblegum transfer's embedded dataHash must match a fresh lookup for
+ * expectedMint, so a stale listing fails here instead of on-chain.
  */
 export async function validateSwapTransaction(
   serializedTx: string,
@@ -571,7 +593,8 @@ export async function validateSwapTransaction(
       seller: new PublicKey(sellerWallet),
       dev: new PublicKey(DEV_WALLET),
       skrMint: new PublicKey(SKR_MINT),
-      expectedBaseUnits: Math.round(expectedSkrPrice * 10 ** decimals),
+      asset: new PublicKey(expectedMint),
+      ...splitSkrPrice(expectedSkrPrice, decimals),
     });
     if (reason) return { valid: false, reason };
 

@@ -21,8 +21,9 @@ import {
   ASSOCIATED_TOKEN_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
 } from "@solana/spl-token";
-import { createTransferInstruction } from "@metaplex-foundation/mpl-bubblegum";
-import { checkSwapInstructions, type SwapParties } from "@/lib/nftSwap";
+import { createTransferInstruction, getLeafAssetId } from "@metaplex-foundation/mpl-bubblegum";
+const BN = require("bn.js"); // ships no types
+import { checkSwapInstructions, splitSkrPrice, type SwapParties } from "@/lib/nftSwap";
 import { swapMatchesMyBid, addListing, recordHistoryEntry, BID_EXPIRY_MS, type NftSwapMessage } from "@/lib/marketplace";
 
 const pk = () => Keypair.generate().publicKey;
@@ -34,22 +35,25 @@ const attacker = pk();
 const DECIMALS = 6;
 const TOTAL = 100 * 10 ** DECIMALS;
 const FEE = TOTAL * 0.02;
-const parties: SwapParties = { buyer, seller, dev, skrMint, expectedBaseUnits: TOTAL };
+const tree = pk();
+const NONCE = 1;
+const parties: SwapParties = { buyer, seller, dev, skrMint, asset: PublicKey.default, sellerBaseUnits: TOTAL - FEE, feeBaseUnits: FEE };
+beforeAll(async () => { parties.asset = await getLeafAssetId(tree, new BN(NONCE)); });
 const ata = (owner: PublicKey) => getAssociatedTokenAddressSync(skrMint, owner);
 
-function nftTransfer(from: PublicKey, to: PublicKey): TransactionInstruction {
+function nftTransfer(from: PublicKey, to: PublicKey, merkleTree = tree, nonce = NONCE): TransactionInstruction {
   const ix = createTransferInstruction(
     {
       treeAuthority: pk(),
       leafOwner: from,
       leafDelegate: from,
       newLeafOwner: to,
-      merkleTree: pk(),
+      merkleTree,
       logWrapper: pk(),
       compressionProgram: pk(),
       anchorRemainingAccounts: [{ pubkey: pk(), isSigner: false, isWritable: false }],
     },
-    { root: Array(32).fill(1), dataHash: Array(32).fill(2), creatorHash: Array(32).fill(3), nonce: 1, index: 1 },
+    { root: Array(32).fill(1), dataHash: Array(32).fill(2), creatorHash: Array(32).fill(3), nonce, index: nonce },
   );
   for (const k of ix.keys) if (k.pubkey.equals(from)) k.isSigner = true;
   return ix;
@@ -118,6 +122,8 @@ describe("checkSwapInstructions — buyer only signs what the swap is", () => {
   it("rejects paying the seller twice and skipping the vault fee", () => {
     const ixs = goodIxs();
     ixs[5] = pay(seller, FEE);
+    expect(checkSwapInstructions(tx(ixs), parties)).toMatch(/amount mismatch/);
+    ixs[5] = pay(seller, TOTAL - FEE);
     expect(checkSwapInstructions(tx(ixs), parties)).toMatch(/one SKR payment to the seller/);
   });
 
@@ -125,6 +131,47 @@ describe("checkSwapInstructions — buyer only signs what the swap is", () => {
     const ixs = goodIxs();
     ixs[4] = pay(seller, TOTAL * 2);
     expect(checkSwapInstructions(tx(ixs), parties)).toMatch(/amount mismatch/);
+  });
+
+  it("rejects one base unit more or less than agreed, to either side", () => {
+    for (const [i, to, amount] of [[4, seller, TOTAL - FEE], [5, dev, FEE]] as const) {
+      for (const off of [1, -1]) {
+        const ixs = goodIxs();
+        ixs[i] = pay(to, amount + off);
+        expect(checkSwapInstructions(tx(ixs), parties)).toMatch(/amount mismatch/);
+      }
+    }
+  });
+
+  it("rejects moving the vault fee to the seller", () => {
+    const ixs = goodIxs();
+    ixs[4] = pay(seller, TOTAL);
+    ixs[5] = pay(dev, 0);
+    expect(checkSwapInstructions(tx(ixs), parties)).toMatch(/amount mismatch/);
+  });
+
+  it("rejects the same metadata from another tree or another spot in the tree", () => {
+    for (const ix of [nftTransfer(seller, buyer, pk()), nftTransfer(seller, buyer, tree, NONCE + 1)]) {
+      const ixs = goodIxs();
+      ixs[0] = ix;
+      expect(checkSwapInstructions(tx(ixs), parties)).toMatch(/not for the listed NFT/);
+    }
+  });
+
+  it("rejects cut-off or padded transfer data", () => {
+    for (const change of [(d: Buffer) => d.subarray(0, 60), (d: Buffer) => Buffer.concat([d, Buffer.from([0])])]) {
+      const ixs = goodIxs();
+      ixs[0].data = change(ixs[0].data);
+      expect(checkSwapInstructions(tx(ixs), parties)).toMatch(/Unexpected NFT transfer data/);
+    }
+  });
+
+  it("splits a price into whole units that add up", () => {
+    for (const price of [0.01, 1, 33.333333, 99.99, 1234.567891]) {
+      const { sellerBaseUnits, feeBaseUnits } = splitSkrPrice(price, DECIMALS);
+      expect(Number.isInteger(sellerBaseUnits) && Number.isInteger(feeBaseUnits)).toBe(true);
+      expect(sellerBaseUnits + feeBaseUnits).toBe(Math.round(price * 10 ** DECIMALS));
+    }
   });
 
   it("rejects an extra instruction", () => {
