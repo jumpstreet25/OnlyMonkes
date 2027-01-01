@@ -130,9 +130,9 @@ describe("probeBot", () => {
     global.fetch = jest.fn().mockResolvedValue(res(401)) as never;
     expect((await probeBot("https://bot.example/")).up).toBe(true);
     global.fetch = jest.fn().mockResolvedValue(res(530)) as never;
-    expect(await probeBot("https://bot.example")).toEqual({ up: false, detail: "HTTP 530" });
+    expect(await probeBot("https://bot.example", [0, 0])).toEqual({ up: false, detail: "HTTP 530" });
     global.fetch = jest.fn().mockRejectedValue(new Error("x")) as never;
-    expect((await probeBot("https://bot.example")).up).toBe(false);
+    expect((await probeBot("https://bot.example", [0, 0])).up).toBe(false);
   });
   test("never sends a secret", async () => {
     const f = jest.fn().mockResolvedValue(res(401));

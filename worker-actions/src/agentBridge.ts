@@ -170,7 +170,6 @@ export function holdersChangeEvent(s: StatsLike): AgentEvent | null {
   return { type: "holders_change", data: { holders: s.holders, delta: s.holdersDelta } };
 }
 
-/** Bot health transition (only on change, see probeBot). Down is urgent. */
 /** The Daily Monke went out: its X draft for the agents to stage for the owner (draft only, never posted by them). */
 export function newspaperDraftEvent(r: { date: string; issueNo: number; headline: string; xText: string }, pageUrl: string, imageUrl: string | null): AgentEvent {
   return {
@@ -188,8 +187,16 @@ export function newspaperDraftEvent(r: { date: string; issueNo: number; headline
   };
 }
 
+/**
+ * Bot health transition (only on change, see probeBot). Down is urgent. The check is hourly, so
+ * the gap between "down" and "recovered" is not the real downtime: the note says so
+ * (2026-12-31: short hangs were added up as about 7 hours down).
+ */
 export function botHealthEvent(up: boolean, detail: string, downSinceIso: string | null): AgentEvent {
-  return { type: "bot_health", priority: !up, data: { state: up ? "recovered" : "down", detail: detail.slice(0, 200), downSince: downSinceIso } };
+  const note = up
+    ? "Checked once an hour: it may have come back long before this. Do not report the gap as downtime."
+    : "Three checks over about a minute failed. Checked once an hour, so the length is not known.";
+  return { type: "bot_health", priority: !up, data: { state: up ? "recovered" : "down", detail: detail.slice(0, 200), downSince: downSinceIso, note } };
 }
 
 /**
@@ -197,13 +204,27 @@ export function botHealthEvent(up: boolean, detail: string, downSinceIso: string
  * (the bot is up and refusing, as it should). Anything else — 5xx, Cloudflare 530, timeout —
  * counts as down. Never sends the bot secret.
  */
-export async function probeBot(baseUrl: string): Promise<{ up: boolean; detail: string }> {
+async function probeOnce(baseUrl: string): Promise<{ up: boolean; detail: string }> {
   try {
     const res = await fetch(`${baseUrl.replace(/\/$/, "")}/command`, { method: "POST", signal: AbortSignal.timeout(RELAY_TIMEOUT_MS * 2) });
     return res.status === 401 ? { up: true, detail: "401 as expected" } : { up: false, detail: `HTTP ${res.status}` };
   } catch (err) {
     return { up: false, detail: (err as Error)?.name === "TimeoutError" ? "timeout" : "unreachable" };
   }
+}
+
+/** Waits before the 2nd and 3rd look: longer than a deploy restart or a hang of a few seconds. */
+export const PROBE_RETRY_WAITS_MS = [20_000, 50_000];
+
+/** "Down" only when every look fails; one good answer means up. */
+export async function probeBot(baseUrl: string, waitsMs: number[] = PROBE_RETRY_WAITS_MS): Promise<{ up: boolean; detail: string }> {
+  let last = await probeOnce(baseUrl);
+  for (const ms of waitsMs) {
+    if (last.up) return last;
+    await new Promise((r) => setTimeout(r, ms));
+    last = await probeOnce(baseUrl);
+  }
+  return last;
 }
 
 // ─── Signals and upgrades (2026-12-21) ───────────────────────────────────────
