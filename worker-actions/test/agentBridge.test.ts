@@ -1,6 +1,6 @@
 /** @jest-environment node */
 import { createHmac } from "crypto";
-import { relayEvent, scrubPrivate, signRelayBody, signalEvent, upgradeEvent, type SignalToken } from "../src/agentBridge";
+import { botHealthEvent, probeBot, relayEvent, scrubPrivate, signRelayBody, signalEvent, upgradeEvent, type SignalToken } from "../src/agentBridge";
 
 const tok = (symbol: string, composite: number): SignalToken => ({ symbol, composite, regime: "trend", alignedTFs: 3 });
 
@@ -74,5 +74,36 @@ describe("signRelayBody", () => {
     const body = '{"a":1}';
     const sig = await signRelayBody("secret", body, 1_700_000_123_456);
     expect(sig).toBe(`t=1700000123,v1=${createHmac("sha256", "secret").update(`1700000123.${body}`).digest("hex")}`);
+  });
+});
+
+describe("probeBot", () => {
+  const realFetch = global.fetch;
+  afterEach(() => { global.fetch = realFetch; });
+  const answers = (...a: Array<number | "timeout">) => {
+    const f = jest.fn(async () => {
+      const x = a.shift()!;
+      if (x === "timeout") throw Object.assign(new Error("t"), { name: "TimeoutError" });
+      return { status: x } as Response;
+    });
+    global.fetch = f as unknown as typeof fetch;
+    return f;
+  };
+  it("asks once when the bot answers", async () => {
+    const f = answers(401);
+    expect((await probeBot("https://bot.example", [0, 0])).up).toBe(true);
+    expect(f).toHaveBeenCalledTimes(1);
+  });
+  it("one slow answer or a restart is not down", async () => {
+    answers("timeout", 502, 401);
+    expect((await probeBot("https://bot.example", [0, 0])).up).toBe(true);
+  });
+  it("is down only when every look fails", async () => {
+    const f = answers("timeout", "timeout", 530);
+    expect(await probeBot("https://bot.example", [0, 0])).toEqual({ up: false, detail: "HTTP 530" });
+    expect(f).toHaveBeenCalledTimes(3);
+  });
+  it("tells the agents the gap is not the downtime", () => {
+    expect(String(botHealthEvent(true, "401", "2026-12-31T03:00:00Z").data.note)).toMatch(/once an hour/);
   });
 });
