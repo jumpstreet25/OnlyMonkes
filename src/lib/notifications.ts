@@ -14,6 +14,7 @@
  * on startup — their importance was locked to LOW by users so v3 replaces them.
  */
 
+import { dmPushRoute } from "@/lib/dmPushRoute";
 import { REVIEW_CATEGORY, REVIEW_NO, REVIEW_YES, parseReviewTap } from "@/lib/tradeReviewAnswer";
 import * as SecureStore from "expo-secure-store";
 import Constants from "expo-constants";
@@ -92,10 +93,9 @@ async function handleBananaBetNotificationData(data: Record<string, unknown> | u
   const { useAppStore } = await import("@/store/appStore");
   if (data.type === "dm") {
     // 2026-11-21: tapping a DM push opens that DM (the bot sends the sender's
-    // inbox id as `from`; older bots only the name → the Messages list). Before
+    // inbox id; older bots only the name → the Messages list). Before
     // login the route waits like a deep link and opens once chat is ready.
-    const from = typeof data.from === "string" && /^[0-9a-f]{64}$/i.test(data.from) ? data.from.toLowerCase() : null;
-    const route = from ? `/dm/${from}` : "/dms";
+    const route = dmPushRoute(data);
     // Android can report the push that launched the app again on later normal
     // launches — open each one once, or every start would jump into an old DM.
     if (responseId) {
