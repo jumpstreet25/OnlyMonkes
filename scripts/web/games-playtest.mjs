@@ -61,8 +61,9 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
   const { page, errors } = await open("/viewer/caves.html?debug=1&n=8982&toon=0");
   if (!(await until(page, () => !!window.__caves, 15000))) fail("caves: debug hook never appeared");
   await page.waitForTimeout(1500);
-  // A slow runner can still be loading the title: press again until the cave runs.
-  for (let k = 0; k < 8 && (await page.evaluate(() => window.__caves.state)) !== "play"; k++) { await page.keyboard.press("Space"); await page.waitForTimeout(1000); }
+  // A slow runner can still be loading the title: press again until the cave runs. Held, not tapped:
+  // a tap can go down and up between two frames and the game never sees it (run 52838600493).
+  for (let k = 0; k < 8 && (await page.evaluate(() => window.__caves.state)) !== "play"; k++) { await page.keyboard.down("Space"); await page.waitForTimeout(300); await page.keyboard.up("Space"); await page.waitForTimeout(700); }
   if (!(await until(page, () => window.__caves.state === "play", 5000))) fail(`caves: not playing after start (${await page.evaluate(() => window.__caves.state)})`);
   const rate = await fps(page, 3000);
   (rate >= 15 ? ok : fail)(`caves: ${rate.toFixed(1)} fps (floor 15)`);
@@ -164,10 +165,11 @@ const until = async (page, fn, ms, arg) => { const t = Date.now(); while (Date.n
 {
   const { page, errors } = await open("/viewer/racer.html?debug=1&auto&n=1234&q=low");
   if (!(await until(page, () => window.__rc?.state === "race", 25000))) fail(`kart: never reached the race (${await page.evaluate(() => window.__rc?.state)})`);
-  const rate = await fps(page, 3000);
-  // Software GL runs three.js at ~2–4 fps on a PC (cartoon monkes, the default since 2026-12-16,
-  // ~2); this floor only catches a hang.
-  (rate >= 1 ? ok : fail)(`kart: ${rate.toFixed(1)} fps (floor 1, software GL)`);
+  // Software GL runs three.js at ~1–4 fps on GitHub's runners (0.9 twice in the last week of 2026
+  // with every racing check below passing). Best of up to 3 looks; the floor only catches a hang.
+  let rate = 0;
+  for (let i = 0; i < 3 && rate < 1; i++) rate = Math.max(rate, await fps(page, 3000));
+  (rate >= 0.5 ? ok : fail)(`kart: ${rate.toFixed(1)} fps (floor 0.5, software GL)`);
   // Sampled every half second: forward steps add up; crossing the line wraps the index back to 0.
   let moved = 0, prev = await page.evaluate(() => window.__rc.run.idx);
   for (let i = 0; i < 24; i++) {
