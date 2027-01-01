@@ -10,6 +10,7 @@
  */
 
 import { useCallback } from "react";
+import { Platform } from "react-native";
 import { useAppStore } from "@/store/appStore";
 import { useMobileWallet } from "./useMobileWallet";
 import { issueDeviceIntegrityAttestation, type DeviceIntegrityResult } from "@/lib/deviceIntegrity";
@@ -20,6 +21,9 @@ export function useDeviceIntegrity() {
   const { signMessage } = useMobileWallet();
 
   const checkDeviceIntegrity = useCallback(async (): Promise<DeviceIntegrityResult> => {
+    // A browser has no hardware key: nothing to check and nothing to report (Sentry ONLYMONKES-1Y).
+    // The website's proof is the holder sign-in token.
+    if (Platform.OS !== "android") return { status: "unverified", error: "not a phone" };
     if (!wallet?.address) {
       return { status: "unverified", error: "No wallet connected" };
     }
